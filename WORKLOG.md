@@ -135,6 +135,12 @@
 
 ---
 
+**2026-11-28（銀行台帳・社長承認の開発）🟡 段階8（口座と店舗の紐付けの期間履歴／旧入金DBと銀行明細の二重計上の解消）を SQL・テスト・実環境の巻き戻しリハーサルまで作成（本番未適用・未 push）**
+- ブランチ `bank-stage8`（worktree `ns-portal-wt-stage8`）。`supabase/2026-11-28_bank_ledger_stage8_periods.sql`＋`_ROLLBACK.sql`（期間・履歴・置き換えの記録があると止まる）。テスト `tools/bank-ledger-test/run.mjs` に 14・15 節を追加（661 件、壊した版 10 種で検知を確認）。実環境リハーサル `rehearsal_stage8.py A|B|C`（必ず巻き戻す。本番は不変を確認済み）。
+- A: 期間表 `bank_account_store_periods`（重なり禁止・削除不可・専用関数だけ）と追記専用履歴。境界（開始日・終了日の前後 7 日・隙間・期間外）の明細には自動で店舗を付けず、`bank_tx_assign_store` で 1 件ずつ。`bank_period_apply_all`（サービスロール）は取込の直後に毎日呼べる。期間のある口座に `bank_account_assign_store`（一括）は使えない。
+- B: じんべぇ新横浜の旧行と銀行の行の二重計上を `bank_legacy_supersede_run`（同店舗・同日・同額で旧と銀行が同数のグループだけ 1 対 1）で解消。match_status に superseded を追加。`bank_tx_guard`・`bank_deposit_daily`・`bank_legacy_plan` を 1 点ずつ置き換え。
+- 適用は社長確認後（承認待ち）。適用順: SQL → `bank_legacy_supersede_run(null,null,理由)` → 照合。
+
 **2026-11-28（担当D・社長依頼）採用: 直接フォームの応募者が「フォーム未受信」になる不具合を修正（本番反映・確認済）**
 - `supabase/2026-11-28_recruit_direct_form_received.sql`（＋`_rollback`）: `apply_submit` の新規作成で `form_received_at` を付ける。選考中で印が無かった1名は受信日時＝応募日時で直した（Slack は通知の控えを先にそろえ、返信の行を増やさず親・カードだけ更新されたことを確認）。終了済みの過去分は変えていない。前の項の「担当Bへ（未修正）」はこれで対応済み。
 - 確認のみ: Slack の［面接を確定］は、応募者の希望日時（時刻指定・時間帯の始まり）を選択肢で出す（配置中のコードに実際の形を入れて確認）。「いつでも」は文で表示。変更なし。
