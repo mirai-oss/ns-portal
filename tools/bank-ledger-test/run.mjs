@@ -17,6 +17,8 @@ const STAGE6_ROLLBACK = readFileSync(join(here, '../../supabase/2026-11-28_bank_
 const GRANT_HQ = `insert into public.bank_ledger_global_users (user_id, note) values ('00000000-0000-4000-8000-000000000102', 'テスト: 本部(hq)に全法人の閲覧権限を付与')`;
 const STAGE7 = readFileSync(process.env.STAGE7_FILE || join(here, '../../supabase/2026-11-28_bank_ledger_stage7_readonly.sql'), 'utf8');
 const STAGE7_ROLLBACK = readFileSync(join(here, '../../supabase/2026-11-28_bank_ledger_stage7_readonly_ROLLBACK.sql'), 'utf8');
+const STAGE8 = readFileSync(process.env.STAGE8_FILE || join(here, '../../supabase/2026-11-28_bank_ledger_stage8_periods.sql'), 'utf8');
+const STAGE8_ROLLBACK = readFileSync(join(here, '../../supabase/2026-11-28_bank_ledger_stage8_periods_ROLLBACK.sql'), 'utf8');
 const STAGE4_ROLLBACK = readFileSync(join(here, '../../supabase/2026-11-28_bank_ledger_stage4_ROLLBACK.sql'), 'utf8');
 const STAGE3_ROLLBACK = readFileSync(join(here, '../../supabase/2026-11-28_bank_ledger_stage3_ROLLBACK.sql'), 'utf8');
 const STAGE2_ROLLBACK = readFileSync(join(here, '../../supabase/2026-11-28_bank_ledger_stage2_ROLLBACK.sql'), 'utf8');
@@ -1306,6 +1308,387 @@ async function main() {
     await db.exec(`update public.bank_ledger_global_users set revoked_at = now() where revoked_at is null`);
     const rb2 = await script(db, STAGE7_ROLLBACK); ok('付与を取り消したあとは、ロールバックが通り、関数は段階6までの定義に戻る', rb2.ok, rb2.err);
     ok('もう一度適用できる', (await script(db, STAGE7)).ok);
+  }
+
+  // ---------- 14. 段階8: 口座と店舗の紐付けの期間履歴 ----------
+  section('14. 段階8（期間）: 重なり禁止・削除不可・履歴・理由必須／権限／境界フラグ／境界を飛ばして適用／確定済み・訂正済み・店舗付きは動かさない／冪等／期間のある口座は一括紐付け不可／所有法人≠帰属法人／原本の事実は不変／ロールバック');
+  {
+    const db = await fresh(); for (const f of [STAGE2, STAGE3, STAGE4, STAGE5, STAGE6]) await db.exec(f);
+    await db.exec(GRANT_HQ.replace("'テスト", "'テスト（段階8前）")); await db.exec(STAGE7);
+    const A1 = ID.storeA1, A2 = ID.storeA2, B1 = ID.storeB1;
+    const X = U(901), Y = U(902), Z = U(903), W = U(904), PA = U(905), M = U(906);
+    await db.exec(`insert into public.bank_accounts (id, bank_code, login_group, account_no, corporation_id, store_id, store_status) values
+      ('${X}','gmo_aozora','g','ACCT-S8-X-7654','${ID.corp1}',null,'unassigned'), ('${Y}','gmo_aozora','g','S8-Y','${ID.corp1}',null,'unassigned'),
+      ('${Z}','gmo_aozora','g','S8-Z','${ID.corp2}',null,'unassigned'), ('${W}','gmo_aozora','g','S8-W','${ID.corp1}','${A1}','assigned'),
+      ('${PA}','gmo_aozora','g','S8-P','${ID.corp1}',null,'unassigned'), ('${M}','gmo_aozora','g','S8-M','${ID.corp1}',null,'unassigned');
+      update public.bank_accounts set usage_mode='multi' where id='${M}';`);
+    const tx = (n, acct, corp, date, dep, extra = {}) => db.exec(`insert into public.bank_transactions (id, bank_account_id, corporation_id, store_id, txn_date, description, deposit_amount, source_kind, dedupe_key, match_status, tx_kind, counts_as_sales_deposit)
+      values ('${U(n)}','${acct}','${corp}',${extra.store ? `'${extra.store}'` : 'null'},'${date}','ATM ${n}',${dep},'manual_entry','s8-${n}','verified','atm_deposit',true)`);
+    await tx(1001, X, ID.corp1, '2026-09-20', 100); await tx(1002, X, ID.corp1, '2026-10-05', 200); await tx(1003, X, ID.corp1, '2026-10-15', 300); await tx(1004, X, ID.corp1, '2026-10-27', 400);
+    await tx(1005, X, ID.corp1, '2026-11-04', 500); await tx(1006, X, ID.corp1, '2026-11-12', 600); await tx(1007, X, ID.corp1, '2026-11-25', 700);
+    await tx(1008, X, ID.corp1, '2026-10-16', 800); await tx(1009, X, ID.corp1, '2026-10-17', 900); await tx(1010, X, ID.corp1, '2026-10-18', 1000, { store: A2 });
+    await tx(1011, X, ID.corp1, '2026-10-08', 1100); await tx(1012, X, ID.corp1, '2026-10-09', 1200); await tx(1013, X, ID.corp1, '2026-10-24', 1300); await tx(1014, X, ID.corp1, '2026-10-23', 1400);
+    await tx(1021, Y, ID.corp1, '2026-10-15', 111); await tx(1022, Z, ID.corp2, '2026-10-15', 222);
+    await db.exec(`update public.bank_transactions set confirm_status='confirmed', confirmed_at=now() where id='${U(1008)}'; update public.bank_transactions set adj_deposit_amount=850 where id='${U(1009)}'`);
+    const snap0 = await snapshot(db);
+    const ap = await script(db, STAGE8); ok('段階8の SQL が最後まで流れる', ap.ok, ap.err);
+    ok('2 回流しても同じ（3 回目も）', (await script(db, STAGE8)).ok && (await script(db, STAGE8)).ok);
+    const snap1 = await snapshot(db);
+    // --- 既存への影響 ---
+    const fkey = (f) => f.proname + '|' + f.def;
+    const oldFuncs = new Map(snap0.funcs.map((f) => [f.proname + '/' + f.def.split('\n')[0], f]));
+    const changedFuncs = snap1.funcs.filter((f) => { const o = oldFuncs.get(f.proname + '/' + f.def.split('\n')[0]); return o && o.def !== f.def; }).map((f) => f.proname).sort();
+    ok('置き換わった既存の関数は、bank_tx_guard・bank_deposit_daily・bank_legacy_plan の 3 つだけ', same(changedFuncs, ['bank_deposit_daily', 'bank_legacy_plan', 'bank_tx_guard']), changedFuncs.join(','));
+    ok('既存のポリシーは 1 つも変わらない（新しい表のポリシーが増えるだけ）', same(snap0.policies, snap1.policies.filter((p) => !/^(bank_account_store_period|bank_legacy_supersede)/.test(p.tablename))));
+    const oldRowsum = Object.fromEntries(Object.entries(snap1.rowsum).filter(([k]) => k in snap0.rowsum));
+    ok('既存の表のデータは 1 行も変わらない（明細・口座・履歴・差異のすべて）', same(snap0.rowsum, oldRowsum));
+    const chg = snap1.constraints.filter((c) => !snap0.constraints.some((o) => o.t === c.t && o.conname === c.conname && o.d === c.d)).map((c) => c.conname);
+    ok('付け替わった／増えた制約: match_status・event_kind の check と、新しい表のもの', chg.includes('bank_tx_match_status_check') && chg.includes('bank_tx_events_kind_check') && !snap1.constraints.some((c) => c.conname === 'bank_transactions_match_status_check'));
+    ok('match_status の check は、既存の 4 値に superseded が 1 つ足されただけ', /superseded/.test(snap1.constraints.find((c) => c.conname === 'bank_tx_match_status_check').d) && ['new', 'legacy_pending', 'verified', 'held'].every((v) => snap1.constraints.find((c) => c.conname === 'bank_tx_match_status_check').d.includes(v)));
+    const rowsum = async () => (await sup(db, `select md5(string_agg(x::text, '|' order by id)) h, count(*)::int n from public.bank_transactions x`)).rows[0];
+    const factSig = async () => (await sup(db, `select md5(string_agg(concat_ws('|', id, bank_account_id, txn_date, txn_time, description, deposit_amount, withdrawal_amount, balance, source_kind, dedupe_key, tx_kind, counts_as_sales_deposit, adj_txn_date, adj_description, adj_deposit_amount, adj_withdrawal_amount, match_status, confirm_status), ';' order by id)) h from public.bank_transactions`)).rows[0].h;
+    const call = (who, sql) => as(db, who, sql);
+    const fact0 = await factSig(); const all0 = await rowsum();
+    // --- 期間の追加（社長）---
+    const add = (who, acct, store, from, to, reason = 'テスト') => call(who, `select public.bank_period_add('${acct}', '${store}', ${from ? `'${from}'` : 'null'}, ${to ? `'${to}'` : 'null'}, ${reason === null ? 'null' : `'${reason}'`}) r`);
+    const P1r = await add('ceo', X, A1, '2026-10-01', '2026-10-31', '10 月は A1 店のレジ口座として使用');
+    const P2r = await add('ceo', X, B1, '2026-11-10', null, '11/10 から B1 店（別法人）の売上を受ける');
+    ok('期間を足せる（期間 1: A1 店 10/1〜10/31／期間 2: B1 店 11/10〜現在）', P1r.ok && P2r.ok && P1r.rows[0].r.transactions_changed === 0, P1r.err || P2r.err);
+    const P1 = P1r.rows?.[0]?.r?.period_id, P2 = P2r.rows?.[0]?.r?.period_id;
+    const prow = async (id) => (await sup(db, `select * from public.bank_account_store_periods where id='${id}'`)).rows[0];
+    const r1 = await prow(P1), r2 = await prow(P2);
+    ok('所有法人は口座の法人（法人1）。売上帰属法人は店舗の運営法人（期間1=法人1／期間2=法人2＝所有法人と別でよい）', r1.owner_corporation_id === ID.corp1 && r1.sales_corporation_id === ID.corp1 && r2.owner_corporation_id === ID.corp1 && r2.sales_corporation_id === ID.corp2, JSON.stringify([r1, r2]));
+    ok('期間を足しただけでは、どの明細も 1 行も動かない（過去の自動再分類なし）', same(await rowsum(), all0));
+    // --- 重なりの禁止 ---
+    const bad = async (from, to, store = A2) => { const r = await add('ceo', X, store, from, to); return !r.ok && /重なります/.test(r.err); };
+    ok('重なる期間は足せない: 終了日にふれる（10/31 から）', await bad('2026-10-31', '2026-11-05'));
+    ok('重なる期間は足せない: 既存の期間の中に入る', await bad('2026-10-10', '2026-10-12'));
+    ok('重なる期間は足せない: 既存の期間を丸ごと含む', await bad('2026-09-01', '2026-12-31'));
+    ok('重なる期間は足せない: 現在も有効な期間と重なる（終了日なし同士・開始日が後）', await bad('2027-01-01', null));
+    ok('重なる期間は足せない: 現在も有効な期間の開始日より前から、開始日をまたぐ', await bad('2026-11-01', '2026-11-10'));
+    ok('重なりで断られても、期間も履歴も増えていない（X の期間は 2 件・履歴は 2 件）', (await sup(db, `select (select count(*) from public.bank_account_store_periods where bank_account_id='${X}')::int p, (select count(*) from public.bank_account_store_period_history where bank_account_id='${X}')::int h`)).rows[0].p === 2 && (await sup(db, `select count(*)::int n from public.bank_account_store_period_history where bank_account_id='${X}'`)).rows[0].n === 2);
+    const adj = await add('ceo', X, A2, '2026-11-06', '2026-11-09');
+    ok('期間 2 の開始日（11/10）の前日で終わる、隣り合う期間（11/6〜11/9）は足せる', adj.ok, adj.err);
+    const ADJ = adj.rows?.[0]?.r?.period_id;
+    const mv = await call('ceo', `select public.bank_period_correct('${ADJ}', '2026-11-06', '2026-11-07', 'テスト用に短くする') r`);
+    ok('期間は訂正できる（11/6〜11/9 を 11/6〜11/7 に短くする）', mv.ok, mv.err);
+    ok('訂正でも重なりは作れない（11/6〜11/7 を 11/6〜11/10 にすると、11/10 から始まる期間と重なる）', await (async () => { const r = await call('ceo', `select public.bank_period_correct('${ADJ}', '2026-11-06', '2026-11-10', '重なる訂正') r`); return !r.ok && /重なります/.test(r.err); })());
+    // --- 削除・直接変更の禁止 ---
+    for (const who of ['ceo', 'service']) {
+      const i = await as(db, who, `insert into public.bank_account_store_periods (bank_account_id, store_id, valid_from, reason) values ('${PA}','${A1}','2030-01-01','x')`);
+      const u = await as(db, who, `update public.bank_account_store_periods set valid_to = '2026-12-31' where id='${P2}'`);
+      const d = await as(db, who, `delete from public.bank_account_store_periods where id='${P1}'`);
+      const pu = await as(db, who, `insert into public.bank_account_store_period_history (period_id, bank_account_id, action, after_values, reason) values ('${P1}','${X}','add','{}','x')`);
+      ok(`${who}: 期間・履歴を直接 追加・更新・削除できない（専用の関数だけ）`, denied(i) && denied(u) && denied(d) && denied(pu));
+    }
+    const sd = await sup(db, `delete from public.bank_account_store_periods where id='${P1}'`); ok('管理者権限（postgres）でも、期間は削除できない（トリガー）', !sd.ok && /削除できません/.test(sd.err), sd.err);
+    const si = await sup(db, `insert into public.bank_account_store_periods (bank_account_id, store_id, valid_from, reason) values ('${PA}','${A1}','2030-01-01','x')`); ok('管理者権限でも、関数を通さない追加はできない', !si.ok && /専用の関数/.test(si.err), si.err);
+    const su = await sup(db, `update public.bank_account_store_periods set valid_to='2026-12-31' where id='${P2}'`); ok('管理者権限でも、関数を通さない更新はできない', !su.ok && /専用の関数/.test(su.err), su.err);
+    // 関数を通っても、口座・店舗・所有法人・理由・作成者は変えられない
+    const sx = await sup(db, `select set_config('app.bank_period_fn','on',false)`); const sx2 = await sup(db, `update public.bank_account_store_periods set store_id='${A2}' where id='${P1}'`); await sup(db, `select set_config('app.bank_period_fn','',false)`);
+    ok('関数の中でも、期間の店舗は変えられない（足し直す）', !sx2.ok && /変更できません/.test(sx2.err), sx2.err);
+    // --- 理由が必須 ---
+    for (const [label, rs] of [['空', ''], ['空白だけ', '   '], ['null', null]]) {
+      const r = await add('ceo', PA, A1, '2031-01-01', '2031-01-31', rs); ok(`理由が${label}の追加は拒否`, !r.ok && /理由が必要/.test(r.err), r.err);
+    }
+    ok('理由が空の終了・訂正・一括反映は拒否', !(await call('ceo', `select public.bank_period_end('${P2}', '2026-12-31', '')`)).ok && !(await call('ceo', `select public.bank_period_correct('${P2}', '2026-11-10', '2026-12-31', ' ')`)).ok && !(await call('ceo', `select public.bank_period_apply('${X}', '')`)).ok);
+    ok('開始日なし・終了日が開始日より前の追加は拒否', !(await add('ceo', PA, A1, null, null)).ok && !(await add('ceo', PA, A1, '2031-02-10', '2031-02-01')).ok);
+    // --- 履歴 ---
+    const hist = (await sup(db, `select action, before_values, after_values, reason, actor_id, actor_label from public.bank_account_store_period_history where period_id='${P1}'`)).rows;
+    ok('追加の履歴が残る（変更後の値・理由・実行者）', hist.length === 1 && hist[0].action === 'add' && hist[0].after_values.valid_from === '2026-10-01' && hist[0].reason.includes('10 月は A1') && hist[0].actor_id === ID.ceo && hist[0].actor_label === '社長', JSON.stringify(hist));
+    const hu = await sup(db, `update public.bank_account_store_period_history set reason='改ざん'`); const hd = await sup(db, `delete from public.bank_account_store_period_history`);
+    ok('履歴は追記専用（更新・削除できない。管理者権限でも）', !hu.ok && !hd.ok && /追記専用/.test(hu.err + hd.err));
+    // --- 閲覧: 一覧・履歴 ---
+    const lst = await call('ceo', `select period_id, account_last4, store_name, valid_from::text f, valid_to::text t from public.bank_period_list('${X}')`);
+    ok('一覧: 口座の期間が開始日の順に出る・口座番号は末尾 4 桁だけ', lst.ok && lst.rows.length === 3 && lst.rows[0].f === '2026-10-01' && lst.rows.every((r) => r.account_last4 === '7654') && !JSON.stringify(lst.rows).includes('ACCT-S8-X'), JSON.stringify(lst));
+    const hl = await call('ceo', `select action from public.bank_period_history('${X}')`);
+    ok('変更履歴の一覧が読める', hl.ok && hl.rows.length >= 3, JSON.stringify(hl));
+    // --- 権限 ---
+    {
+      const who = ['ceo', 'master', 'hqLtd', 'hq', 'hqOff', 'team', 'tenchoA', 'tenchoB', 'shain', 'al', 'anon', 'service'];
+      const res = {};
+      for (let i = 0; i < who.length; i++) res[who[i]] = await add(who[i], PA, A1, `2030-${String(i + 1).padStart(2, '0')}-01`, `2030-${String(i + 1).padStart(2, '0')}-02`, 'テスト');
+      const okSet = who.filter((w) => res[w].ok).join(',');
+      ok('期間を足せるのは、社長・マスター・法人限定の本部（自法人の口座・店舗）だけ', okSet === 'ceo,master,hqLtd', okSet + ' / ' + who.map((w) => w + ':' + (res[w].ok ? 'ok' : (res[w].err || '').slice(0, 20))).join(' '));
+      ok('閲覧専用の付与を受けた本部は「権限がありません」で断られる', !res.hq.ok && /権限がありません/.test(res.hq.err), res.hq.err);
+      ok('店長・チーム長・社員・アルバイト・無効な本部・サービスロールは「権限がありません」', ['team', 'tenchoA', 'tenchoB', 'shain', 'al', 'hqOff', 'service'].every((w) => !res[w].ok && /権限がありません/.test(res[w].err)));
+      ok('未ログインは関数を呼べない', denied(res.anon));
+      const oth = await add('hqLtd', Z, B1, '2030-05-01', '2030-05-02'); ok('法人限定の本部（法人1）は、他法人（法人2）の口座には足せない', !oth.ok && /権限がありません/.test(oth.err), oth.err);
+      const crossStore = await add('hqLtd', PA, B1, '2033-01-01', '2033-01-02'); ok('法人限定の本部は、自法人の口座でも、他法人の店舗（売上帰属法人が法人2）の期間は足せない', !crossStore.ok && /権限がありません/.test(crossStore.err), crossStore.err);
+      const dir = {
+        end: (w) => call(w, `select public.bank_period_end('${P2}', '2026-12-31', 'x')`), correct: (w) => call(w, `select public.bank_period_correct('${P2}', '2026-11-10', '2026-12-31', 'x')`),
+        apply: (w) => call(w, `select public.bank_period_apply('${X}', 'x')`), preview: (w) => call(w, `select * from public.bank_period_preview('${X}')`),
+      };
+      for (const [k, f] of Object.entries(dir)) {
+        const who8 = k === 'preview' ? ['tenchoA', 'al', 'team', 'shain', 'tenchoB', 'hqOff', 'service'] : ['hq', 'tenchoA', 'al', 'team', 'shain', 'tenchoB', 'hqOff', 'service'];
+        const rs = {}; for (const w of who8) rs[w] = await f(w);
+        ok(`${k}: ${k === 'preview' ? '' : '閲覧専用・'}店長・チーム長・社員・アルバイト・無効な本部・サービスロールは「権限がありません」`, Object.values(rs).every((r) => !r.ok && /権限がありません/.test(r.err)), JSON.stringify(Object.fromEntries(Object.entries(rs).map(([a2, b2]) => [a2, b2.ok ? 'ok' : b2.err.slice(0, 30)]))));
+      }
+      ok('preview は閲覧専用の本部でも読める（書き込みではない）', (await call('hq', `select * from public.bank_period_preview('${X}')`)).ok);
+      ok('未ログインは preview・list・history も呼べない', denied(await call('anon', `select * from public.bank_period_preview('${X}')`)) && denied(await call('anon', `select * from public.bank_period_list()`)) && denied(await call('anon', `select * from public.bank_period_history()`)));
+      // 読み取り（法人別）
+      const cnt = async (w, sql) => { const r = await call(w, sql); return r.ok ? r.rows[0].n : 'ERR'; };
+      const ltdAcct = (await call('hqLtd', `select distinct bank_account_id from public.bank_period_list()`)).rows.map((r) => r.bank_account_id).sort().join(',');
+      ok('法人限定の本部: 期間の一覧は自法人の口座（X・PA）だけ。他法人の口座 Z の期間は見えない', ltdAcct === [X, PA].sort().join(','), ltdAcct);
+      ok('法人限定の本部: 表を直接読んでも、自法人の分だけ', await cnt('hqLtd', `select count(*)::int n from public.bank_account_store_periods where bank_account_id='${Z}'`) === 0);
+      ok('社長・マスター・閲覧専用の付与者: 全法人の期間が読める', (await Promise.all(['ceo', 'master', 'hq'].map((w) => cnt(w, `select count(distinct bank_account_id)::int n from public.bank_period_list()`)))).every((n) => n >= 2));
+      for (const w of ['tenchoA', 'tenchoB', 'shain', 'al', 'team', 'hqOff']) ok(`${w}: 期間は 0 件（一覧・履歴・表のすべて）`, await cnt(w, `select count(*)::int n from public.bank_period_list()`) === 0 && await cnt(w, `select count(*)::int n from public.bank_period_history()`) === 0 && await cnt(w, `select count(*)::int n from public.bank_account_store_periods`) === 0 && await cnt(w, `select count(*)::int n from public.bank_account_store_period_history`) === 0);
+      ok('未ログインは表も読めない', denied(await call('anon', `select 1 from public.bank_account_store_periods`)) && denied(await call('anon', `select 1 from public.bank_account_store_period_history`)));
+    }
+    // 権限テストで足した期間（PA の各人 2030 年）は、あとの検証の邪魔にならない口座 PA にだけある
+    // --- 境界フラグ（X: 期間1 10/1〜10/31 A1／すき間／期間 11/1〜11/2 A2(ADJ)／期間2 11/10〜 B1）---
+    // ここでは検証しやすいよう、すき間用の期間 ADJ は 11/1〜11/2 のまま。11/4 は ADJ の終了日（11/2）から 2 日後、期間2 の開始日（11/10）の 6 日前。
+    const pv = async (days) => { const r = await call('ceo', days === undefined ? `select * from public.bank_period_preview('${X}')` : `select * from public.bank_period_preview('${X}', ${days})`); if (!r.ok) throw new Error(r.err); return Object.fromEntries(r.rows.map((x) => [x.transaction_id, x])); };
+    const hBefore = (await sup(db, `select count(*)::int n from public.bank_assignment_history`)).rows[0].n;
+    let v7 = await pv();
+    const kind = (v, n) => v[U(n)] ? (v[U(n)].is_boundary ? v[U(n)].boundary_kind : 'ok:' + v[U(n)].candidate_store_id.slice(-2)) : 'LISTED-NOT';
+    ok('境界フラグ: 期間より前＝期間外 no_period／期間の開始日から 4 日＝near_start／期間の途中＝候補 A1', kind(v7, 1001) === 'no_period' && kind(v7, 1002) === 'near_start' && kind(v7, 1003) === 'ok:11', [1001, 1002, 1003].map((n) => kind(v7, n)).join());
+    ok('境界フラグ: 終了日から 4 日前＝near_end／別の期間のすき間（11/4 は 11/2 の終了日の後・11/10 の開始日の前）＝gap', kind(v7, 1004) === 'near_end' && kind(v7, 1005) === 'gap', [1004, 1005].map((n) => kind(v7, n)).join());
+    ok('境界フラグ: 期間2 の開始日から 2 日後＝near_start／期間2 の途中（開始日から 15 日）＝候補 B1（所有法人と別の法人）', kind(v7, 1006) === 'near_start' && kind(v7, 1007) === 'ok:13' && v7[U(1007)].candidate_sales_corporation_id === ID.corp2, [1006, 1007].map((n) => kind(v7, n)).join());
+    ok('ちょうど 7 日＝境界（開始日 10/1 の 10/8、終了日 10/31 の 10/24）／8 日＝境界ではない（10/9・10/23）', kind(v7, 1011) === 'near_start' && kind(v7, 1013) === 'near_end' && kind(v7, 1012) === 'ok:11' && kind(v7, 1014) === 'ok:11', [1011, 1013, 1012, 1014].map((n) => kind(v7, n)).join());
+    ok('対象外は一覧に出ない: 確定済み（1008）・訂正済み（1009）・店舗が付いた明細（1010）・別の口座の明細', ![1008, 1009, 1010, 1021, 1022].some((n) => v7[U(n)]));
+    ok('候補は、入金日を含む期間から決まる（入金日だけで決めない＝境界は候補つきで人が決める）', v7[U(1002)].candidate_store_id === A1 && v7[U(1002)].candidate_period_id === P1 && v7[U(1002)].is_boundary === true);
+    ok('preview は、何も書かない（履歴・明細は変わらない）', same(await rowsum(), all0) && (await sup(db, `select count(*)::int n from public.bank_assignment_history`)).rows[0].n === hBefore);
+    const v3 = await pv(3);
+    ok('境界の日数を変えると変わる（3 日: 10/5・10/27 は境界でなくなる／11/12 は 2 日後なので境界のまま）', kind(v3, 1002) === 'ok:11' && kind(v3, 1004) === 'ok:11' && kind(v3, 1006) === 'near_start' && kind(v3, 1011) === 'ok:11');
+    ok('境界の日数 0: 開始日・終了日の当日だけが境界', (await pv(0))[U(1006)].is_boundary === false);
+    ok('境界の日数が負の数は拒否', !(await call('ceo', `select * from public.bank_period_preview('${X}', -1)`)).ok);
+    // --- 適用（境界を飛ばす）---
+    const ro = await call('hq', `select public.bank_period_apply('${X}', 'x') r`); const ten = await call('tenchoA', `select public.bank_period_apply('${X}', 'x') r`);
+    ok('適用: 閲覧専用の本部・店長は拒否／何も動かない', !ro.ok && !ten.ok && same(await rowsum(), all0));
+    const lt = await call('hqLtd', `select public.bank_period_apply('${Z}', 'x') r`); ok('適用: 法人限定の本部は他法人の口座に使えない', !lt.ok && /権限がありません/.test(lt.err), lt.err);
+    ok('適用: 期間の無い口座には使えない', !(await call('ceo', `select public.bank_period_apply('${Y}', '期間なし') r`)).ok);
+    const a1 = await call('ceo', `select public.bank_period_apply('${X}', '10〜11 月の期間から店舗を付ける') r`);
+    const R1 = a1.rows?.[0]?.r;
+    ok('適用: 境界ではない 4 件（1003・1007・1012・1014）だけに店舗が付く／境界 5 件・期間外 2 件は見送り', a1.ok && R1.applied === 4 && R1.skipped_boundary === 5 && R1.skipped_no_period === 2, JSON.stringify(a1));
+    const st = async (n) => (await sup(db, `select store_id, corporation_id, confirm_status, is_adjusted from public.bank_transactions where id='${U(n)}'`)).rows[0];
+    ok('1003=A1 店・法人1、1012・1014=A1 店', (await st(1003)).store_id === A1 && (await st(1003)).corporation_id === ID.corp1 && (await st(1012)).store_id === A1 && (await st(1014)).store_id === A1);
+    ok('所有法人≠帰属法人でも動く: 1007 は B1 店・帰属法人は法人2（口座の所有は法人1のまま）', (await st(1007)).store_id === B1 && (await st(1007)).corporation_id === ID.corp2 && (await sup(db, `select corporation_id from public.bank_accounts where id='${X}'`)).rows[0].corporation_id === ID.corp1);
+    ok('境界（1002・1004・1006・1011・1013）と期間外（1001・1005）は、店舗未確定のまま', (await Promise.all([1002, 1004, 1006, 1011, 1013, 1001, 1005].map(st))).every((r) => r.store_id === null));
+    ok('確定済み（1008）・訂正済み（1009）は動かさない・店舗が付いた 1010 は A2 のまま', (await st(1008)).store_id === null && (await st(1009)).store_id === null && (await st(1010)).store_id === A2);
+    const hs = (await sup(db, `select h.kind, h.action, h.after_values, h.reason, h.actor_id from public.bank_assignment_history h where h.transaction_id in ('${U(1003)}','${U(1007)}','${U(1012)}','${U(1014)}')`)).rows;
+    ok('紐付けの履歴（bank_assignment_history）に、期間の ID・理由・実行者つきで残る', hs.length === 4 && hs.every((h) => h.kind === 'transaction' && h.action === 'assign' && h.reason.includes('期間から店舗') && h.actor_id === ID.ceo) && hs.filter((h) => h.after_values.period_id === P1).length === 3 && hs.filter((h) => h.after_values.period_id === P2).length === 1, JSON.stringify(hs));
+    const ev = (await sup(db, `select event_kind, reason from public.bank_transaction_events where transaction_id='${U(1003)}'`)).rows; ok('明細の変更履歴（events）にも assign_store と理由が残る', ev.length === 1 && ev[0].event_kind === 'assign_store' && ev[0].reason.includes('期間から店舗'), JSON.stringify(ev));
+    const factAfter = await factSig(); ok('原本の事実・摘要・金額・日付・売上入金の分類（counts_as_sales_deposit）・訂正値・照合状態は 1 つも変わらない', factAfter === fact0);
+    ok('2 回目の適用は何も動かさない（冪等）', (await call('ceo', `select public.bank_period_apply('${X}', '再実行') r`)).rows[0].r.applied === 0);
+    const daily = (await call('ceo', `select store_id, corporation_id, deposit_date::text d, amount::int a from public.bank_deposit_daily() where deposit_date between '2026-10-01' and '2026-11-30' order by d`)).rows;
+    ok('日次集計: 付いた明細だけが店舗別に出る（A1: 10/15 300・10/9 1200・10/23 1400／B1: 11/25 700は法人2）', daily.filter((r) => r.store_id === A1).map((r) => r.a).sort().join() === '1200,1400,300' && daily.some((r) => r.store_id === B1 && r.corporation_id === ID.corp2 && r.a === 700), JSON.stringify(daily));
+    // --- 取り消し（既存の紐付けの取り消しが期間の適用にも使える）---
+    const hid = (await sup(db, `select id from public.bank_assignment_history where transaction_id='${U(1012)}' and action='assign'`)).rows[0].id;
+    ok('期間による適用は、既存の bank_assignment_revert で 1 件ずつ取り消せる', (await call('ceo', `select public.bank_assignment_revert('${hid}', '誤り') r`)).ok && (await st(1012)).store_id === null);
+    const rr = await call('ceo', `select public.bank_period_apply('${X}', 'もう一度') r`); ok('取り消した明細は、もう一度 apply で付く', rr.ok && rr.rows[0].r.applied === 1 && (await st(1012)).store_id === A1);
+    // --- apply_all ---
+    await tx(1031, X, ID.corp1, '2026-10-20', 1500); await tx(1032, X, ID.corp1, '2026-10-03', 1600);
+    ok('apply_all は社長・本部・店長・未ログインは呼べない（サービスロール専用）', denied(await call('ceo', `select public.bank_period_apply_all('x')`)) && denied(await call('hq', `select public.bank_period_apply_all('x')`)) && denied(await call('tenchoA', `select public.bank_period_apply_all('x')`)) && denied(await call('anon', `select public.bank_period_apply_all('x')`)));
+    ok('apply_all は理由が必須', !(await call('service', `select public.bank_period_apply_all('')`)).ok);
+    const aa = await call('service', `select public.bank_period_apply_all('取込の直後に毎日実行') r`); const AA = aa.rows?.[0]?.r;
+    ok('apply_all: 期間のある全口座（X・PA）を処理。X の新しい明細のうち境界でない 1031 だけ付く／境界の 1032 は付かない', aa.ok && AA.accounts === 2 && AA.applied === 1 && (await st(1031)).store_id === A1 && (await st(1032)).store_id === null, JSON.stringify(aa));
+    ok('apply_all: 期間の無い口座 Y・他法人の口座 Z の明細には触れない', (await st(1021)).store_id === null && (await st(1022)).store_id === null);
+    const aa2 = await call('service', `select public.bank_period_apply_all('取込の直後に毎日実行') r`); ok('apply_all を何度流しても同じ（2 回目は 0 件）', aa2.ok && aa2.rows[0].r.applied === 0 && aa2.rows[0].r.skipped_boundary === AA.skipped_boundary);
+    // --- 境界を含める ---
+    const inc = await call('ceo', `select public.bank_period_apply('${X}', '境界も確認のうえ付ける', true) r`);
+    ok('境界を含める（確認済み）: 期間に入っている境界 6 件に付く／どの期間にも入らない 1001・1005 は付かない', inc.ok && inc.rows[0].r.applied === 6 && inc.rows[0].r.skipped_no_period === 2 && (await st(1002)).store_id === A1 && (await st(1006)).store_id === B1 && (await st(1001)).store_id === null && (await st(1005)).store_id === null, JSON.stringify(inc));
+    // 期間外は、既存の bank_tx_assign_store で 1 件ずつ決められる
+    ok('境界・期間外の明細は、既存の bank_tx_assign_store で 1 件ずつ決められる', (await call('ceo', `select public.bank_tx_assign_store(array['${U(1005)}']::uuid[], '${A1}', '11/4 は A1 店の入金と確認') r`)).rows?.[0]?.r?.updated_transactions === 1 && (await st(1005)).store_id === A1);
+    // --- 期間のある口座に、口座ぜんぶの紐付けは使えない ---
+    const histN = (await sup(db, `select count(*)::int n from public.bank_assignment_history where kind='account'`)).rows[0].n;
+    const aas = await call('ceo', `select public.bank_account_assign_store('${X}', '${A1}', 'まとめて付ける') r`);
+    ok('期間のある口座には、既存の bank_account_assign_store（口座ぜんぶを一括で店舗に付ける）は使えない', !aas.ok && /期間のある口座/.test(aas.err), aas.err);
+    ok('断られたあと、口座の店舗は空のまま・口座の履歴も増えていない', (await sup(db, `select store_id from public.bank_accounts where id='${X}'`)).rows[0].store_id === null && (await sup(db, `select count(*)::int n from public.bank_assignment_history where kind='account'`)).rows[0].n === histN);
+    const up = await call('service', `select public.bank_account_upsert('gmo_aozora','g','ACCT-S8-X-7654','x','${A1}')`); ok('取込側の口座登録（bank_account_upsert）で店舗を指定しても、期間のある口座には付かない', !up.ok && /期間のある口座/.test(up.err), up.err);
+    ok('店舗を指定しない口座登録は、期間のある口座でも通る', (await call('service', `select public.bank_account_upsert('gmo_aozora','g','ACCT-S8-X-7654','表示名')`)).ok);
+    const ay = await call('ceo', `select public.bank_account_assign_store('${Y}', '${A1}', '期間のない口座は従来どおり') r`); ok('期間のない口座は、従来どおり口座ぜんぶを紐付けられる（影響なし）', ay.ok && ay.rows[0].r.updated_transactions === 1, ay.err);
+    ok('口座に店舗が直接付いている口座には、期間を足せない', !(await add('ceo', Y, A1, '2026-01-01', null)).ok && !(await add('ceo', W, A1, '2026-01-01', null)).ok && /直接紐付いている/.test((await add('ceo', W, A1, '2026-01-01', null)).err));
+    ok('複数店舗で共有する口座（multi）にも期間は足せない', !(await add('ceo', M, A1, '2026-01-01', null)).ok);
+    // --- 訂正・終了・履歴 ---
+    const c1 = await call('ceo', `select public.bank_period_correct('${P2}', '2026-11-10', '2026-11-20', '11/20 で契約終了') r`);
+    ok('訂正: 期間を縮める。すでにこの期間で付けた明細（11/25 の 1007）は動かさず、範囲の外になった件数を返す', c1.ok && c1.rows[0].r.applied_transactions_now_outside_range >= 1 && (await st(1007)).store_id === B1, JSON.stringify(c1));
+    const ch = (await sup(db, `select before_values, after_values, reason from public.bank_account_store_period_history where period_id='${P2}' and action='correct'`)).rows;
+    ok('訂正の履歴に、変更前の終了日（なし）・変更後（11/20）・理由が残る', ch.length === 1 && ch[0].before_values.valid_to === null && ch[0].after_values.valid_to === '2026-11-20' && ch[0].reason === '11/20 で契約終了', JSON.stringify(ch));
+    ok('変更がない訂正は拒否', !(await call('ceo', `select public.bank_period_correct('${P2}', '2026-11-10', '2026-11-20', 'x')`)).ok);
+    const c2 = await call('ceo', `select public.bank_period_correct('${P2}', '2026-11-10', null, '契約延長') r`); ok('訂正: 終了日を空に戻せる（現在も有効）', c2.ok && (await sup(db, `select valid_to::text t from public.bank_account_store_periods where id='${P2}'`)).rows[0].t === null, c2.err);
+    const en = await call('ceo', `select public.bank_period_end('${P2}', '2026-12-31', '12 月末で終了') r`); ok('終了: 現在も有効な期間に終了日を入れられる', en.ok && (await sup(db, `select valid_to::text t from public.bank_account_store_periods where id='${P2}'`)).rows[0].t === '2026-12-31', en.err);
+    ok('終了日がすでにある期間の終了は拒否／開始日より前の終了日も拒否', !(await call('ceo', `select public.bank_period_end('${P2}', '2027-01-31', 'x')`)).ok && !(await call('ceo', `select public.bank_period_end('${P1}', '2026-09-01', 'x')`)).ok);
+    const lastHist = (await sup(db, `select action from public.bank_account_store_period_history where period_id='${P2}' order by created_at, id`)).rows.map((r) => r.action).join();
+    ok('期間 2 の履歴は、追加・訂正・訂正・終了の順に 4 件', lastHist === 'add,correct,correct,end', lastHist);
+    const hq2 = await call('ceo', `select updated_by_label, created_by_label from public.bank_period_list('${X}') where period_id='${P2}'`); ok('変更者・変更日時が一覧に出る', hq2.ok && hq2.rows[0].updated_by_label === '社長');
+    // --- ロールバック ---
+    const rb = await script(db, STAGE8_ROLLBACK); ok('期間・履歴・紐付けのデータがあると、ロールバックは何も消さずに止まる', !rb.ok && /取り消しを中止/.test(rb.err), rb.err);
+    ok('止まったあと、関数も表もそのまま', (await sup(db, `select count(*)::int n from pg_proc where proname in ('bank_period_add','bank_period_apply_all','bank_legacy_supersede_run')`)).rows[0].n === 3 && (await sup(db, `select count(*)::int n from public.bank_account_store_periods`)).rows[0].n >= 3);
+  }
+  {
+    // データが無い状態: 適用 → ロールバック → 段階7までと完全に同じ → もう一度適用
+    const db = await fresh(); for (const f of [STAGE2, STAGE3, STAGE4, STAGE5, STAGE6]) await db.exec(f); await db.exec(STAGE7);
+    const s0 = await snapshot(db);
+    await db.exec(STAGE8);
+    const rb = await script(db, STAGE8_ROLLBACK); ok('データが無ければ、ロールバックが通る', rb.ok, rb.err);
+    const s1 = await snapshot(db);
+    ok('ロールバック後: 関数・ポリシー・制約・トリガー・索引・列・権限が、段階8の前と完全に同じ', same(s0.funcs, s1.funcs) && same(s0.policies, s1.policies) && same(s0.constraints, s1.constraints) && same(s0.triggers, s1.triggers) && same(s0.indexes, s1.indexes) && same(s0.cols, s1.cols) && same(s0.grants, s1.grants),
+      ['funcs', 'policies', 'constraints', 'triggers', 'indexes', 'cols', 'grants'].filter((k) => !same(s0[k], s1[k])).join(','));
+    ok('ロールバックを 2 回流しても平気／戻したあと、もう一度適用できる', (await script(db, STAGE8_ROLLBACK)).ok && (await script(db, STAGE8)).ok && (await script(db, STAGE8)).ok);
+  }
+
+  // ---------- 15. 段階8: 旧入金DBの行と銀行の明細の二重計上の解消 ----------
+  section('15. 段階8（二重計上の解消）: 旧行と銀行の行を 1 対 1 で置き換え／件数が合わないグループ・訂正済みは触らない／冪等／集計・照合が二重に数えない／原本は不変／権限／ロールバック');
+  {
+    const db = await fresh(); for (const f of [STAGE2, STAGE3, STAGE4, STAGE5, STAGE6, STAGE7, STAGE8]) await db.exec(f);
+    const svc = (sql) => as(db, 'service', sql);
+    const one = async (sql) => { const r = await svc(sql); if (!r.ok) throw new Error(r.err + ' :: ' + sql.slice(0, 160)); return Object.values(r.rows[0])[0]; };
+    const j = (o) => `'${JSON.stringify(o).replace(/'/g, "''")}'::jsonb`;
+    const sha = (x) => createHash('sha256').update(JSON.stringify(x)).digest('hex');
+    const jst = new Date(Date.now() + 9 * 3600e3);
+    const d = (n) => new Date(jst.getTime() - n * 86400e3).toISOString().slice(0, 10);
+    const A1 = ID.storeA1, A2 = ID.storeA2;
+    const acct1 = await one(`select public.bank_account_upsert('gmo_aozora','gmo_corp','S8-G1','GMO A1','${A1}')`);
+    const acct2 = await one(`select public.bank_account_upsert('paypay','paypayA','S8-P2','PayPay A2','${A2}')`);
+    let n = 0;
+    const csv = async (acct, rows, bank = 'paypay') => {
+      const hex = ('d' + (++n).toString(16)).padEnd(64, '0');
+      await sup(db, `insert into storage.objects (bucket_id, name, metadata) values ('bank-csv-originals', '${bank}/${acct}/${hex}.csv', '{"size": 10}')`);
+      const imp = await one(`select public.bank_import_register('${acct}','playwright','s8.csv')`);
+      await svc(`select public.bank_import_attach_original('${imp}', '${hex}', 10)`); await svc(`select public.bank_import_record_verification('${imp}', '${hex}', 10)`);
+      const r = await svc(`select public.bank_import_ingest('${imp}', ${j(rows)}, true)`); if (!r.ok) throw new Error(r.err); await svc(`select public.bank_import_commit('${imp}')`);
+    };
+    let kk = 0;
+    const b = (date, dep, time = '') => ({ date, time, desc: 'ATM セブン銀行', dep, wd: 0, bal: 1, key: 'k' + (++kk), basis: 'seq_no' });
+    const lrow = (store, sid, date, amount, token = '') => ({ row_no: 0, store, store_id: sid, date, amount, desc: 'ATM セブン銀行', token, registered_at: '2026-11-10T05:00:00Z' });
+    const load = async (rows, tag) => one(`select public.bank_legacy_load(${j({ source: 'rehearsal', columns_present: ['店舗', '日付', '入金額', '摘要', '取引時刻', '登録日時'], payload_sha256: sha([tag, rows]) })}, ${j(rows.map((r, i) => ({ ...r, row_no: i + 3 })))}, '[]'::jsonb)`);
+    let day = 0, prev = null;
+    const recon = async (rows, tag) => { const bid = await load(rows, tag); const r = await svc(`select public.bank_reconcile_run('${bid}', ${prev ? `'${prev}'` : 'null'}, '${d(-(day++))}') r`); prev = bid; if (!r.ok) throw new Error(r.err); return r.rows[0].r; };
+    const d1 = d(30), d2 = d(29), d3 = d(28), d4 = d(27), d5 = d(26), d6 = d(25), d7 = d(24);
+    const legacy = [lrow('A1', A1, d1, 10000), lrow('A1', A1, d2, 5000), lrow('A1', A1, d2, 5000), lrow('A1', A1, d3, 7000), lrow('A1', A1, d4, 3000), lrow('A1', A1, d4, 3000),
+                    lrow('A1', A1, d6, 4000), lrow('A1', A1, d7, 6000), lrow('A2', A2, d1, 2000, '10:00:00')];
+    // A2 は、段階3の移行の前から銀行 CSV が入っている店舗（PayPay 等）: 普通に 1 対 1 で結ばれる
+    await csv(acct2, [b(d1, 2000, '10:00:00')]);
+    // 1 日目: 旧シートを移行（A1 の旧行は、まだ銀行 CSV が無いので全部 legacy_pending の行として移行される）
+    const r1 = await recon(legacy, 'day1');
+    ok('1 日目: A1 の旧行 8 件が legacy_pending で移行され、A2 の旧行は銀行の行と 1 対 1 で結ばれる（二重にならない）', r1.migrate.migrated_rows === 8 && r1.paired_total === 1 && r1.status === 'ok', JSON.stringify(r1));
+    // 移行のあとで、A1 の口座を初めて取り込む（実際に起きた不具合の再現）
+    await csv(acct1, [b(d1, 10000), b(d2, 5000), b(d2, 5000), b(d3, 7000), b(d3, 7000), b(d4, 3000), b(d5, 9000), b(d6, 4000), b(d7, 6000)], 'gmo_aozora');
+    const lg = async (date) => (await sup(db, `select id from public.bank_transactions where source_kind='legacy_sheet' and txn_date='${date}' order by legacy_seq`)).rows.map((x) => x.id);
+    await sup(db, `update public.bank_transactions set confirm_status='confirmed', confirmed_at=now() where id='${(await lg(d6))[0]}'`);     // d6 の旧行は確定済み
+    await sup(db, `update public.bank_transactions set adj_deposit_amount=6000 where id='${(await lg(d7))[0]}'`);                          // d7 の旧行は訂正済み
+    const dailyA = async (store) => (await as(db, 'ceo', `select deposit_date::text d, amount::int a, deposit_count c, legacy_pending_count lp from public.bank_deposit_daily() where store_id='${store}' order by 1`)).rows;
+    const before = { a1: await dailyA(A1), a2: await dailyA(A2) };
+    ok('【不具合の再現】銀行の行が入ると、店舗×日付の件数・金額が二重になる（d1: 旧 1 件 10000 ＋ 銀行 1 件 → 2 件 20000）', before.a1.find((r) => r.d === d1)?.a === 20000 && before.a1.find((r) => r.d === d1)?.c === 2, JSON.stringify(before.a1));
+    const r2 = await recon(legacy, 'day2');
+    const boItems = async () => (await sup(db, `select count(*)::int n from public.bank_diff_items where kind='bank_only' and status in ('open','held')`)).rows[0].n;
+    ok('【不具合の再現】照合が mismatch になり、銀行のみ（bank_only）の差異が出る（A1 の 7 日ぶんが不一致・差異 9 件）', r2.status === 'mismatch' && r2.mismatches_open === 7 && (await boItems()) === 9, JSON.stringify([r2.status, r2.mismatches_open, await boItems()]));
+    const factsBefore = (await sup(db, `select md5(string_agg(concat_ws('|', id, bank_account_id, txn_date, txn_time, description, deposit_amount, withdrawal_amount, balance, source_kind, dedupe_key, tx_kind, counts_as_sales_deposit, adj_txn_date, adj_deposit_amount, legacy_batch, legacy_seq, legacy_payload::text, confirm_status, store_id, corporation_id), ';' order by id)) h from public.bank_transactions`)).rows[0].h;
+    const bankRowsBefore = (await sup(db, `select md5(string_agg(x::text, '|' order by id)) h from public.bank_transactions x where source_kind in ('playwright','manual_csv')`)).rows[0].h;
+    // --- 権限・入力 ---
+    const run = (who, args) => as(db, who, `select public.bank_legacy_supersede_run(${args}) r`);
+    ok('サービスロール以外（社長・本部・店長・未ログイン）は実行できない', (await Promise.all(['ceo', 'hq', 'master', 'tenchoA', 'hqLtd', 'anon'].map((w) => run(w, `null, null, 'x'`)))).every(denied));
+    ok('理由が空は拒否', !(await run('service', `null, null, ''`)).ok && !(await run('service', `null, null, null`)).ok);
+    const dry = await run('service', `null, null, '二重計上の解消', true`); const D0 = dry.rows?.[0]?.r;
+    ok('ドライラン: 何も変えず、「置き換えられる件数」と「件数が合わないグループ」を返す（4 件・グループ 3）', dry.ok && D0.dry_run === true && D0.superseded === 0 && D0.would_supersede === 4 && D0.mismatch_group_count === 3, JSON.stringify(dry));
+    ok('ドライランは、明細も差異も 1 つも変えない', (await sup(db, `select count(*)::int n from public.bank_transactions where match_status='superseded'`)).rows[0].n === 0 && (await boItems()) === 9 && (await sup(db, `select count(*)::int n from public.bank_legacy_supersede`)).rows[0].n === 0);
+    const dryA2 = await run('service', `null, '${A2}', 'A2 だけ', true`); ok('絞り込み: 店舗 A2 だけなら 0 件（A2 の旧行は銀行の行と結ばれ済み）', dryA2.rows[0].r.would_supersede === 0 && dryA2.rows[0].r.mismatch_group_count === 0, JSON.stringify(dryA2));
+    const dryAc = await run('service', `'${acct1}', null, '口座で絞る', true`); ok('絞り込み: 口座 A1（GMO）で絞っても同じ 4 件。PayPay の口座で絞ると 0 件', dryAc.rows[0].r.would_supersede === 4 && (await run('service', `'${acct2}', null, 'x', true`)).rows[0].r.would_supersede === 0, JSON.stringify(dryAc));
+    // --- 実行 ---
+    const ex = await run('service', `null, '${A1}', '旧入金DBと銀行の行の二重計上を解消（同日・同額・同数のグループだけ 1 対 1）'`); const E = ex.rows?.[0]?.r;
+    ok('実行: 旧行 4 件（d1 が 1・d2 が 2・d6 が 1＝確定済みの旧行を含む）が置き換えられる', ex.ok && E.superseded === 4 && E.groups_matched === 3, JSON.stringify(ex));
+    ok('件数が合わないグループ（d3: 旧 1・銀行 2／d4: 旧 2・銀行 1）と、訂正済みの旧行を含むグループ（d7）は、何もせず一覧で返す', E.mismatch_group_count === 3 && E.mismatch_groups.map((g) => g.date).sort().join() === [d3, d4, d7].sort().join() && E.mismatch_groups.find((g) => g.date === d7).why === 'adjusted_row' && E.mismatch_groups.find((g) => g.date === d3).why === 'count_differs', JSON.stringify(E.mismatch_groups));
+    const lstat = async (date) => (await sup(db, `select match_status, confirm_status from public.bank_transactions where source_kind='legacy_sheet' and txn_date='${date}' order by legacy_seq`)).rows.map((r) => r.match_status + '/' + r.confirm_status);
+    ok('置き換え後の旧行: d1・d2×2・d6（確定済み）が superseded。d3・d4×2・d7（訂正済み）は legacy_pending のまま', same(await lstat(d1), ['superseded/open']) && same(await lstat(d2), ['superseded/open', 'superseded/open']) && same(await lstat(d6), ['superseded/confirmed']) && same(await lstat(d3), ['legacy_pending/open']) && same(await lstat(d4), ['legacy_pending/open', 'legacy_pending/open']) && same(await lstat(d7), ['legacy_pending/open']), JSON.stringify([await lstat(d1), await lstat(d2), await lstat(d6), await lstat(d3), await lstat(d4), await lstat(d7)]));
+    const sp = (await sup(db, `select s.legacy_tx_id, s.bank_tx_id, s.reason, s.store_id, s.txn_date::text d, s.amount, l.txn_date::text ld, b.txn_date::text bd, l.deposit_amount la, b.deposit_amount ba from public.bank_legacy_supersede s join public.bank_transactions l on l.id=s.legacy_tx_id join public.bank_transactions b on b.id=s.bank_tx_id`)).rows;
+    ok('置き換えの記録 4 件: 旧行と銀行の行は、店舗・日付・金額が同じ 1 対 1（それぞれ 1 回だけ使われる）／理由つき', sp.length === 4 && sp.every((x) => x.ld === x.bd && x.la === x.ba && x.reason.includes('二重計上')) && new Set(sp.map((x) => x.bank_tx_id)).size === 4 && new Set(sp.map((x) => x.legacy_tx_id)).size === 4);
+    ok('原本の事実は変わらない: 銀行の行は 1 行も変わらず、旧行は match_status 以外（日付・金額・摘要・控え・確定・店舗）が同じ', (await sup(db, `select md5(string_agg(x::text, '|' order by id)) h from public.bank_transactions x where source_kind in ('playwright','manual_csv')`)).rows[0].h === bankRowsBefore
+      && (await sup(db, `select md5(string_agg(concat_ws('|', id, bank_account_id, txn_date, txn_time, description, deposit_amount, withdrawal_amount, balance, source_kind, dedupe_key, tx_kind, counts_as_sales_deposit, adj_txn_date, adj_deposit_amount, legacy_batch, legacy_seq, legacy_payload::text, confirm_status, store_id, corporation_id), ';' order by id)) h from public.bank_transactions`)).rows[0].h === factsBefore);
+    const evs = (await sup(db, `select event_kind, before_values, after_values, reason from public.bank_transaction_events where event_kind='supersede'`)).rows;
+    ok('旧行の履歴（events）に supersede・変更前後（legacy_pending → superseded）・理由が 4 件残る', evs.length === 4 && evs.every((e) => e.before_values.match_status === 'legacy_pending' && e.after_values.match_status === 'superseded' && e.reason.includes('二重計上')));
+    // --- 集計・照合 ---
+    const after = { a1: await dailyA(A1), a2: await dailyA(A2) };
+    const row = (arr, date) => arr.find((r) => r.d === date);
+    ok('日次集計: 置き換えた日は 1 件ぶんだけ（d1: 10000・1 件／d2: 10000・2 件／d6: 4000・1 件）で、legacy_pending の数も減る', row(after.a1, d1).a === 10000 && row(after.a1, d1).c === 1 && row(after.a1, d1).lp === 0 && row(after.a1, d2).a === 10000 && row(after.a1, d2).c === 2 && row(after.a1, d6).a === 4000 && row(after.a1, d6).c === 1, JSON.stringify(after.a1));
+    ok('日次集計: 置き換えなかった日（d3・d4・d5・d7）は、いまの数字のまま', ['d3', 'd4', 'd5', 'd7'].every((k) => same(row(after.a1, { d3, d4, d5, d7 }[k]), row(before.a1, { d3, d4, d5, d7 }[k]))), JSON.stringify([after.a1, before.a1]));
+    ok('他の店舗（A2・PayPay）の数字は 1 つも変わらない', same(after.a2, before.a2));
+    ok('置き換えた銀行の行の「銀行のみ」の差異（4 件）は resolved になり、残りの open は 5 件（d3 の 2・d4・d5・d7）', (await boItems()) === 5 && (await sup(db, `select count(*)::int n from public.bank_diff_items where kind='bank_only' and status='resolved'`)).rows[0].n === 4);
+    const r3 = await recon(legacy, 'day3');
+    ok('次の照合: 不一致は 7 日 → 4 日（d3・d4・d5・d7）に減り、d1・d2・d6 は自動で解消済みになる。A2 は一致のまま', r3.status === 'mismatch' && r3.mismatches_open === 4 && r3.resolved === 3, JSON.stringify([r3.status, r3.mismatches_open, r3.resolved]));
+    const mm = (await sup(db, `select txn_date::text d, store_id from public.bank_reconcile_mismatches where status='open' order by 1`)).rows;
+    ok('開いている不一致は A1 の d3・d4・d5・d7 だけ（A2 は無い）', same(mm.map((x) => x.d), [d3, d4, d5, d7].sort()) && mm.every((x) => x.store_id === A1));
+    ok('照合のあとも、置き換えた銀行の行の「銀行のみ」の差異が再び現れない（bank_legacy_plan が除外する）', (await boItems()) === 5);
+    // --- 冪等 ---
+    const ex2 = await run('service', `null, null, '2 回目（全体）'`); ok('何度流しても同じ: 2 回目は 0 件（全体を対象にしても、置き換え済みの行は再度対象にならない）', ex2.ok && ex2.rows[0].r.superseded === 0 && (await sup(db, `select count(*)::int n from public.bank_legacy_supersede`)).rows[0].n === 4 && (await boItems()) === 5);
+    // --- 守り ---
+    const dl = (await lg(d3))[0];
+    const g1 = await sup(db, `update public.bank_transactions set match_status='superseded' where id='${dl}'`); ok('関数を通さずに superseded にはできない', !g1.ok && /専用の関数/.test(g1.err), g1.err);
+    const bankRow = (await sup(db, `select id from public.bank_transactions where source_kind='playwright' and txn_date='${d5}'`)).rows[0].id;
+    await sup(db, `select set_config('app.bank_supersede','on',false)`);
+    const g2 = await sup(db, `update public.bank_transactions set match_status='superseded' where id='${bankRow}'`); await sup(db, `select set_config('app.bank_supersede','',false)`);
+    ok('専用の印があっても、旧シートの照合待ちの行以外（銀行の行）は superseded にできない', !g2.ok && /旧シートの照合待ち/.test(g2.err), g2.err);
+    const sdone = (await sup(db, `select legacy_tx_id l, bank_tx_id b from public.bank_legacy_supersede limit 1`)).rows[0];
+    const g3 = await sup(db, `update public.bank_transactions set adj_description='x' where id='${sdone.l}'`); const g4 = await sup(db, `update public.bank_transactions set match_status='legacy_pending' where id='${sdone.l}'`); const g5 = await sup(db, `delete from public.bank_transactions where id='${sdone.l}'`);
+    ok('superseded になった旧行は、そのあと何も変えられない（訂正・元に戻す・削除）', !g3.ok && !g4.ok && !g5.ok && /置き換え済み/.test(g3.err) && /置き換え済み/.test(g4.err), g3.err + g4.err);
+    const g6 = await sup(db, `update public.bank_transactions set txn_date = txn_date + 1 where id='${(await lg(d3))[0]}'`); ok('原本の事実（日付）は、いつもどおり変えられない', !g6.ok && /原本/.test(g6.err), g6.err);
+    const g7 = await sup(db, `update public.bank_legacy_supersede set reason='x'`); const g8 = await sup(db, `delete from public.bank_legacy_supersede`); ok('置き換えの記録は追記専用（更新・削除できない）', !g7.ok && !g8.ok && /追記専用/.test(g7.err));
+    const g9 = await sup(db, `insert into public.bank_legacy_supersede (legacy_tx_id, bank_tx_id, store_id, txn_date, amount, reason) select '${(await lg(d3))[0]}', id, store_id, txn_date, deposit_amount, 'x' from public.bank_transactions where source_kind='playwright' and txn_date='${d5}'`);
+    ok('でたらめな対応（日付・金額が違う）は、記録の時点で拒否される', !g9.ok && /一致しない/.test(g9.err), g9.err);
+    const g10 = await sup(db, `insert into public.bank_transactions (txn_date, source_kind, legacy_batch, legacy_seq, match_status, store_id) values ('${d1}', 'legacy_sheet', 'zz', 1, 'superseded', '${A1}')`); ok('いきなり superseded の明細は作れない', !g10.ok && /新しく作れません/.test(g10.err), g10.err);
+    ok('置き換えの記録は法人別に読める（社長・自法人の本部は 4 件・店長は 0 件・未ログインは不可）', (await as(db, 'ceo', `select count(*)::int n from public.bank_legacy_supersede`)).rows[0].n === 4 && (await as(db, 'tenchoA', `select count(*)::int n from public.bank_legacy_supersede`)).rows[0].n === 0 && denied(await as(db, 'anon', `select 1 from public.bank_legacy_supersede`)) && (await as(db, 'hqLtd', `select count(*)::int n from public.bank_legacy_supersede`)).rows[0].n === 4);
+    // --- そのあとで旧シートに同じ店舗・同日・同額の行が増えたとき（本当に 2 件目の入金）---
+    const legacy4 = [...legacy, lrow('A1', A1, d1, 10000)];
+    const r4 = await recon(legacy4, 'day4');
+    const inwin = (await sup(db, `select count(*)::int n from public.bank_diff_items where kind='legacy_only_in_window' and store_id='${A1}' and txn_date='${d1}'`)).rows[0].n;
+    ok('旧シートに同日・同額の行が 1 件増えたら、置き換えに使った銀行の行とは対応づけず、「旧のみ（要確認）」の差異になる（二重に結ばない）', inwin === 1 && (await boItems()) === 5, `inwin=${inwin}`);
+    // --- 取込のほうが先に置き換えられた場合（次の照合の前に置き換え → bank_legacy_plan が、その銀行の行を「銀行のみ」にしない）---
+    {
+      const B1 = ID.storeB1;
+      const acct3 = await one(`select public.bank_account_upsert('gmo_aozora','gmo_corp','S8-G3','GMO B1','${B1}')`);
+      const legacy5 = [...legacy4, lrow('B1', B1, d(20), 12000)];
+      const r5 = await recon(legacy5, 'day5');
+      ok('B1 店: 銀行 CSV が無い間に、旧行が移行される（legacy_pending）', r5.migrate.migrated_rows === 1, JSON.stringify(r5.migrate));
+      await csv(acct3, [b(d(20), 12000)], 'gmo_aozora');
+      const s3 = await run('service', `null, '${B1}', 'B1 店の二重計上を解消'`); ok('B1 店: 1 件が置き換えられる（この時点では、銀行のみの差異はまだ無い）', s3.rows[0].r.superseded === 1 && s3.rows[0].r.bank_only_items_resolved === 0, JSON.stringify(s3));
+      const r6 = await recon(legacy5, 'day6');
+      const bid = (await sup(db, `select id from public.bank_transactions where bank_account_id='${acct3}'`)).rows[0].id;
+      ok('次の照合: 置き換えた銀行の行は「銀行のみ」の差異にならない（plan が除外）／B1 の不一致は無い', (await sup(db, `select count(*)::int n from public.bank_diff_items where kind='bank_only' and transaction_ids[1]='${bid}'`)).rows[0].n === 0
+        && (await sup(db, `select count(*)::int n from public.bank_reconcile_mismatches where status='open' and store_id='${B1}'`)).rows[0].n === 0, JSON.stringify([r6.status, r6.mismatches_open]));
+    }
+    // --- ロールバック ---
+    const rb = await script(db, STAGE8_ROLLBACK); ok('置き換えの記録・superseded の明細があると、ロールバックは何も消さずに止まる', !rb.ok && /取り消しを中止/.test(rb.err), rb.err);
+    ok('止まったあとも、置き換えの記録と関数はそのまま', (await sup(db, `select count(*)::int n from public.bank_legacy_supersede`)).rows[0].n === 5 && (await sup(db, `select 1 from pg_proc where proname='bank_legacy_supersede_run'`)).rows.length === 1);
+  }
+  {
+    // 件数が違うとき・対象外の行のときに、何も触らないことの最小ケース（壊した版の検知用）
+    const db = await fresh(); for (const f of [STAGE2, STAGE3, STAGE4, STAGE5, STAGE6, STAGE7, STAGE8]) await db.exec(f);
+    const A1 = ID.storeA1;
+    await db.exec(`insert into public.bank_accounts (id, bank_code, login_group, account_no, corporation_id, store_id, store_status) values ('${U(951)}','gmo_aozora','g','S8-ONE','${ID.corp1}','${A1}','assigned');
+      insert into public.bank_import_files (id, bank_account_id, source) values ('${U(971)}','${U(951)}','playwright');
+      insert into public.bank_transactions (id, bank_account_id, corporation_id, store_id, txn_date, description, deposit_amount, source_kind, import_file_id, dedupe_key, match_status, tx_kind, counts_as_sales_deposit, legacy_batch, legacy_seq) values
+       ('${U(961)}',null,'${ID.corp1}','${A1}','2026-11-01','旧',1000,'legacy_sheet',null,null,'legacy_pending','atm_deposit',true,'h',1),
+       ('${U(962)}','${U(951)}','${ID.corp1}','${A1}','2026-11-01','銀行',1000,'playwright','${U(971)}','k1','verified','atm_deposit',true,null,null),
+       ('${U(963)}','${U(951)}','${ID.corp1}','${A1}','2026-11-01','銀行',1000,'playwright','${U(971)}','k2','verified','atm_deposit',true,null,null)`);
+    const r = await as(db, 'service', `select public.bank_legacy_supersede_run(null, null, 'テスト') r`);
+    ok('旧 1 件・銀行 2 件（同店舗・同日・同額）は、何も置き換えず、一覧に出す（1 件も superseded にならない）', r.ok && r.rows[0].r.superseded === 0 && r.rows[0].r.mismatch_group_count === 1 && (await sup(db, `select count(*)::int n from public.bank_transactions where match_status='superseded'`)).rows[0].n === 0, JSON.stringify(r));
+    // 手入力（manual_entry）の銀行行は、銀行 CSV 由来ではないので対象外
+    await db.exec(`insert into public.bank_transactions (id, bank_account_id, corporation_id, store_id, txn_date, description, deposit_amount, source_kind, dedupe_key, match_status, tx_kind, counts_as_sales_deposit, legacy_batch, legacy_seq) values
+       ('${U(964)}',null,'${ID.corp1}','${A1}','2026-11-02','旧',2000,'legacy_sheet',null,'legacy_pending','atm_deposit',true,'h',2),
+       ('${U(965)}','${U(951)}','${ID.corp1}','${A1}','2026-11-02','手入力',2000,'manual_entry','k3','verified','atm_deposit',true,null,null)`);
+    ok('手入力（manual_entry）の行は、銀行 CSV 由来ではないので置き換えの相手にならない', (await as(db, 'service', `select public.bank_legacy_supersede_run(null, null, 'テスト') r`)).rows[0].r.superseded === 0);
+    // 調整行・売上入金でない行は対象外
+    await db.exec(`insert into public.bank_transactions (id, corporation_id, store_id, txn_date, description, deposit_amount, withdrawal_amount, source_kind, match_status, tx_kind, counts_as_sales_deposit, legacy_batch, legacy_seq) values
+       ('${U(966)}','${ID.corp1}','${A1}','2026-11-03','調整',3000,0,'legacy_sheet','legacy_pending','adjustment',true,'h',3)`);
+    await db.exec(`insert into public.bank_transactions (id, bank_account_id, corporation_id, store_id, txn_date, description, deposit_amount, source_kind, import_file_id, dedupe_key, match_status, tx_kind, counts_as_sales_deposit) values
+       ('${U(967)}','${U(951)}','${ID.corp1}','${A1}','2026-11-03','銀行',3000,'playwright','${U(971)}','k4','verified','atm_deposit',true)`);
+    ok('調整行（adjustment）は、置き換えの対象外', (await as(db, 'service', `select public.bank_legacy_supersede_run(null, null, 'テスト', true) r`)).rows[0].r.would_supersede === 0);
+    // 旧 1 件・銀行 1 件（銀行 CSV 由来・同店舗・同日・同額）は置き換わる（最小ケース）
+    await db.exec(`insert into public.bank_transactions (id, corporation_id, store_id, txn_date, description, deposit_amount, source_kind, match_status, tx_kind, counts_as_sales_deposit, legacy_batch, legacy_seq) values
+       ('${U(968)}','${ID.corp1}','${A1}','2026-11-04','旧',4000,'legacy_sheet','legacy_pending','atm_deposit',true,'h',4)`);
+    await db.exec(`insert into public.bank_transactions (id, bank_account_id, corporation_id, store_id, txn_date, description, deposit_amount, source_kind, import_file_id, dedupe_key, match_status, tx_kind, counts_as_sales_deposit) values
+       ('${U(969)}','${U(951)}','${ID.corp1}','${A1}','2026-11-04','銀行',4000,'playwright','${U(971)}','k5','verified','atm_deposit',true)`);
+    const one1 = await as(db, 'service', `select public.bank_legacy_supersede_run(null, null, 'テスト') r`);
+    ok('旧 1 件・銀行 1 件（同店舗・同日・同額）は置き換わる。そのほかのグループ（旧 1・銀行 2）は触らない', one1.ok && one1.rows[0].r.superseded === 1 && (await sup(db, `select match_status from public.bank_transactions where id='${U(968)}'`)).rows[0].match_status === 'superseded' && (await sup(db, `select match_status from public.bank_transactions where id='${U(961)}'`)).rows[0].match_status === 'legacy_pending', JSON.stringify(one1));
+    // 旧行と銀行の行で帰属法人が違っても（旧行は店舗マスタの法人・銀行の行は口座の法人）、置き換え後の日次集計に「0 件・0 円」の行が残らない
+    await db.exec(`insert into public.bank_transactions (id, corporation_id, store_id, txn_date, description, deposit_amount, source_kind, match_status, tx_kind, counts_as_sales_deposit, legacy_batch, legacy_seq) values
+       ('${U(970)}','${ID.corp2}','${A1}','2026-11-05','旧',5000,'legacy_sheet','legacy_pending','atm_deposit',true,'h',5)`);
+    await db.exec(`insert into public.bank_transactions (id, bank_account_id, corporation_id, store_id, txn_date, description, deposit_amount, source_kind, import_file_id, dedupe_key, match_status, tx_kind, counts_as_sales_deposit) values
+       ('${U(972)}','${U(951)}','${ID.corp1}','${A1}','2026-11-05','銀行',5000,'playwright','${U(971)}','k6','verified','atm_deposit',true)`);
+    const dBefore = (await as(db, 'service', `select count(*)::int n from public.bank_deposit_daily() where store_id='${A1}' and deposit_date='2026-11-05'`)).rows[0].n;
+    await as(db, 'service', `select public.bank_legacy_supersede_run(null, null, 'テスト') r`);
+    const dAfter = (await as(db, 'service', `select amount::int a, deposit_count c from public.bank_deposit_daily() where store_id='${A1}' and deposit_date='2026-11-05'`)).rows;
+    ok('帰属法人が違う旧行を置き換えたあと、日次集計には 5000 円・1 件の行だけが残る（置き換え済みの旧行だけの 0 件・0 円の行は出ない）', dBefore === 2 && dAfter.length === 1 && dAfter[0].a === 5000 && dAfter[0].c === 1, JSON.stringify([dBefore, dAfter]));
   }
 
   // ---------- 7. ロールバック ----------
