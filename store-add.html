@@ -89,6 +89,7 @@ th.k{width:11em}
   <div id="head"></div>
   <div id="app"><div class="spin">読み込み中…</div></div>
 </div>
+<script src="ns-form.js"></script>
 <script>
 /* ============================================================
    店舗追加フォームと進み具合（担当F 2026-11-30）
@@ -230,7 +231,7 @@ function fld(id,label,o={}){
   const tag=o.req?'<em class="req">必須</em>':'<em class="opt">あとでもOK</em>';
   let body;
   if(o.options) body=`<select id="${id}">${o.options.map(([v,l])=>`<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select>`;
-  else body=`<input id="${id}" type="${o.type||"text"}" placeholder="${esc(o.ph||"")}" ${o.type==="password"?'autocomplete="new-password"':'autocomplete="off"'}>`;
+  else body=`<input id="${id}" type="${o.type||"text"}" placeholder="${esc(o.ph||"")}" ${o.money?'data-ns-money inputmode="decimal"':""} ${o.type==="password"?'autocomplete="new-password"':'autocomplete="off"'}>`;
   return `<div class="${o.cls||""}" data-w="${id}"><label for="${id}">${esc(label)} ${tag}</label>${body}${o.note?`<div class="note">${esc(o.note)}</div>`:""}</div>`;
 }
 const sec=(title,inner,cls="",note="")=>`<div class="card ${cls}"><h2>${esc(title)}</h2>${note?`<div class="note">${esc(note)}</div>`:""}<div class="grid">${inner}</div></div>`;
@@ -249,8 +250,8 @@ function formHtml(){
   +sec("委託先（他社）",fld("vendor_id","登録済みの委託先",{options:vend})+fld("vendor_name","会社名（新しい委託先）",{req:1,cls:"only-newvendor"})+fld("vendor_number","法人番号（13桁・Tなし）",{cls:"only-newvendor"})
     +fld("vendor_email","精算書の送り先メール",{type:"email",cls:"only-newvendor"})+fld("vendor_invoice","インボイス登録番号（T＋13桁）")+fld("vendor_rep","代表者")+fld("vendor_address","委託先の住所"),"only-c")
   +sec("委託の契約と精算の条件",fld("contract_start","契約の開始日",{type:"date",note:"空欄なら、扱い始める月の1日"})+fld("term_months","契約の期間（何か月）",{type:"number"})+fld("auto_renew","自動更新",{options:YN})
-    +fld("rate","歩合（売上の何%）")+fld("fixed","固定の金額（月・税込）")+fld("insurance","保険料（月）")+fld("accounting","会計費（月）")+fld("other_fixed","その他の固定費")+fld("payment","締め日と支払日",{ph:"例: 月末締め・翌月20日払い"}),"only-bc","金額は Slack には送りません。")
-  +sec("家賃",fld("landlord","家主（貸主）")+fld("rent_amount","家賃（月額）")+fld("rent_tax","税込・税抜",{options:[["","未定"],["税込","税込"],["税抜","税抜"]]})+fld("rent_term","契約期間・更新料・敷金")+fld("rent_pay","支払日と支払い方法"))
+    +fld("rate","歩合（売上の何%）")+fld("fixed","固定の金額（月・税込）",{money:1})+fld("insurance","保険料（月）",{money:1})+fld("accounting","会計費（月）",{money:1})+fld("other_fixed","その他の固定費",{money:1})+fld("payment","締め日と支払日",{ph:"例: 月末締め・翌月20日払い"}),"only-bc","金額は Slack には送りません。")
+  +sec("家賃",fld("landlord","家主（貸主）")+fld("rent_amount","家賃（月額）",{money:1})+fld("rent_tax","税込・税抜",{options:[["","未定"],["税込","税込"],["税抜","税抜"]]})+fld("rent_term","契約期間・更新料・敷金")+fld("rent_pay","支払日と支払い方法"))
   +sec("レジ",fld("reg_type","レジの種類",{req:1,options:[["","選んでください"],["smaregi","スマレジ"],["ubiregi","ユビレジ"],["other","その他"]]})+fld("reg_name","レジの名前",{req:1,cls:"only-other"})
     +fld("reg_url","ログイン画面のURL",{ph:"https://",cls:"only-other"})+fld("reg_owner","レジの契約名義")+fld("reg_user","ログインID")+fld("reg_pass","パスワード",{type:"password",note:"下書きには残しません。登録のときに社内情報管理へ保存します"})
     +fld("file_video","売上を取り出す手順の動画",{type:"file",cls:"only-other",note:"mp4・mov、50MBまで。パスワードが映らないように撮ってください"}),"","ログイン情報は、この店舗の「社内情報管理 → ID・パスワード」に保存します。Slackには送りません。")
@@ -262,7 +263,8 @@ function formHtml(){
   +sec("グループ運営の店だけ",fld("g_manager","店長・責任者")+fld("g_payroll","スタッフの給与を払う会社")+fld("g_punch","勤怠の打刻方法")+fld("g_infomart","仕入れ（インフォマートの店舗名）")+fld("g_google","Googleの店舗名")+fld("g_ads","広告・グルメサイト")+fld("g_delivery","デリバリー")+fld("g_slack","Slackの店舗チャンネル",{options:[["","未定"],["作る","作る"],["既存に入れる","既存に入れる"]]}),"only-ab")
   +`<div id="formmsg"></div><div class="right"><button class="btn ghost" data-act="clear">入力を消して新しくする</button><button class="btn ghost" data-act="saveDraft">下書き保存</button><button class="btn" data-act="confirm">確認へ進む</button></div>`;
 }
-const val=id=>{const e=$(id); return e?e.value.trim():""};
+/* 金額の欄は画面ではカンマ付き、保存や送信には数字だけを使う（ns-form.js） */
+const val=id=>{const e=$(id); if(!e) return ""; const v=e.value.trim(); return e.hasAttribute("data-ns-money")&&window.NsForm?window.NsForm.raw(v):v};
 const formKind=()=>(document.querySelector('input[name=form]:checked')||{}).value||"C";
 function syncVisibility(){
   const k=formKind(), reg=val("reg_type"), mode=val("bank_mode"), nv=!val("vendor_id");
