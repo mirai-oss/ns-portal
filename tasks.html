@@ -1298,9 +1298,10 @@ function renderDetail(u){
         <div class="body">
           <div id="commentlist">${(t._comments||[]).map(c=>commentHtml(c)).join("")||'<div class="meta">まだコメントはありません</div>'}</div>
           <div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--line);position:relative">
-            <label>コメントを追加（@で本部メンバーをメンション）</label>
-            <textarea id="comment-body" rows="2" placeholder="コメントを入力…　@で本部メンバーをメンション"></textarea>
+            <label>コメントを追加（名前を書くと通知します）</label>
+            <textarea id="comment-body" rows="2" placeholder="コメントを入力…　「青山さん」のように書くか @ で通知"></textarea>
             <div id="mention-dropdown" style="display:none;position:absolute;z-index:10;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.12);max-height:180px;overflow-y:auto;width:calc(100% - 4px)"></div>
+            <div id="mention-preview"></div>
             <div style="margin-top:6px"><label class="linkbtn" style="cursor:pointer">📎 写真・PDFを添付<input type="file" id="comment-files" accept="image/*,application/pdf" multiple style="display:none"></label> <span class="meta" id="comment-files-n"></span></div>
             <button class="btn sm" style="margin-top:8px" id="comment-send">投稿</button>
             <div class="err" id="comment-msg"></div>
@@ -2027,6 +2028,7 @@ function commentHtml(c){
       ${c.created_by===ME.id?`<button class="linkbtn" data-delcomment="${c.id}">削除</button>`:""}
     </span>
     ${c.body?`<div style="margin-top:4px;font-size:14px">${highlightMentions(c.body)}</div>`:""}
+    ${(()=>{ const ids=(c.mentions||[]).filter(id=>!(c.body||"").includes("@"+userName(id))); return ids.length?`<div class="meta" style="margin-top:3px">🔔 通知: ${ids.map(id=>esc(userName(id))).join("・")}</div>`:""; })()}
     ${(c._files&&c._files.length)?`<div class="photo-grid" style="margin-top:6px">${c._files.map(f=>photoOrDocHtml(f)).join("")}</div>`:""}
   </div>`;
 }
@@ -2034,8 +2036,56 @@ function findMentionCandidates(prefix){
   const p=prefix.toLowerCase();
   return assignableUsers().filter(x=>x.name.toLowerCase().includes(p));
 }
+/* 2026-12-01: 「@」を付けなくても、名前を書くだけでメンションになるようにする（社長依頼）。
+   自動で通知するのは「氏名そのまま」か「名字＋さん等」のときだけ。敬称なしで名字だけのときや、同じ名字が
+   複数いるときは候補として出すだけにする。投稿前に「通知する人」を表示して外せるので、意図しない通知を防ぐ。
+   1文字の名字（原）は、直前が漢字だと別の名前（松原・藤原など）とみなして拾わない */
+const NAME_HONORIFIC=/^[ \u3000]?(さん|さま|くん|ちゃん|様(?![一-龠々])|君(?![一-龠々])|氏(?![一-龠々])|社長|部長|課長|店長|チーム長|マネージャー)/;
+const nameVariant=s=>String(s||"").replace(/[齋齊斉]/g,"斎"); // 齋藤・斎藤・斉藤は同じ人とみなす
+function detectNameMentions(body){
+  const text=nameVariant(body);
+  const auto=new Set(), maybe=new Set(), called={};
+  assignableUsers().filter(x=>x.id!==ME.id && !/テスト|連携用|[（(]/.test(x.name||"")).forEach(x=>{ // 連携用・テスト用のアカウントは自動では拾わない
+    const parts=nameVariant(x.name).trim().split(/[ \u3000]+/), full=parts.join("");
+    if(full.length>=2 && new RegExp([...full].map(c=>c.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("[ \\u3000]?")).test(text)) auto.add(x.id);
+    // 呼び方の候補: 姓と名が分かれていれば姓。分かれていなければ先頭2文字以上（青山純→青山）
+    const keys=parts.length>1?[parts[0]]:Array.from({length:Math.max(0,full.length-2)},(_,i)=>full.slice(0,i+2));
+    keys.forEach(k=>{
+      for(let i=text.indexOf(k);i>=0;i=text.indexOf(k,i+1)){
+        if(k.length===1 && /[一-龠々]/.test(text.charAt(i-1))) continue;
+        if(NAME_HONORIFIC.test(text.slice(i+k.length))) (called[k]=called[k]||new Set()).add(x.id);
+        else if(k.length>=2) maybe.add(x.id);
+      }
+    });
+  });
+  Object.values(called).forEach(ids=>ids.forEach(id=>(ids.size===1?auto:maybe).add(id)));
+  auto.forEach(id=>maybe.delete(id));
+  return {auto,maybe};
+}
+// 投稿で実際に通知する人（on）と、候補だが通知しない人（off）
+function resolveMentions(body,excluded,added){
+  const explicit=assignableUsers().filter(x=>body.includes("@"+x.name)).map(x=>x.id);
+  const d=detectNameMentions(body);
+  const on=new Set(explicit);
+  d.auto.forEach(id=>{ if(!excluded.has(id)) on.add(id); });
+  added.forEach(id=>{ if(d.auto.has(id)||d.maybe.has(id)) on.add(id); });
+  const off=[...new Set([...d.auto,...d.maybe])].filter(id=>!on.has(id));
+  return {explicit,on:[...on],off};
+}
 function wireCommentBox(t,u){
   const ta=$("comment-body"); if(!ta) return;
+  const excluded=new Set(), added=new Set();
+  const preview=$("mention-preview");
+  const showMentions=()=>{
+    const r=resolveMentions(ta.value,excluded,added);
+    const chip=(id,label,attr)=>`<button type="button" class="chip${attr==="off"?"":" active"}" ${attr?`data-mention${attr}="${id}"`:"disabled"} style="font-family:inherit">${label}</button>`;
+    preview.innerHTML=(r.on.length?`<div class="chiprow" style="margin:8px 0 0;align-items:center"><span class="meta">🔔 通知する人</span>${r.on.map(id=>r.explicit.includes(id)?chip(id,esc(userName(id)),""):chip(id,esc(userName(id))+" ✕","on")).join("")}</div>`:"")
+      +(r.off.length?`<div class="chiprow" style="margin:6px 0 0;align-items:center"><span class="meta">通知しない（押すと追加）</span>${r.off.map(id=>chip(id,"＋ "+esc(userName(id)),"off")).join("")}</div>`:"");
+    preview.querySelectorAll("[data-mentionon]").forEach(b=>b.onclick=()=>{ excluded.add(b.dataset.mentionon); added.delete(b.dataset.mentionon); showMentions(); });
+    preview.querySelectorAll("[data-mentionoff]").forEach(b=>b.onclick=()=>{ added.add(b.dataset.mentionoff); excluded.delete(b.dataset.mentionoff); showMentions(); });
+  };
+  preview.onmousedown=e=>e.preventDefault(); // 押してもキーボードを閉じさせない
+  ta.addEventListener("input",showMentions);
   const dd=$("mention-dropdown");
   // 2026-11-30: スマホで「メンションの後に文字が打てなくなることがある」への対応。候補を押した瞬間に
   // 入力欄からカーソルが外れる（キーボードが閉じかける）のを止め、日本語変換の途中なら確定してから差し込む
@@ -2062,6 +2112,7 @@ function wireCommentBox(t,u){
         ta.focus();
         ta.setSelectionRange(before.length,before.length); // 差し込んだ名前のすぐ後ろから続けて打てるように
         dd.style.display="none";
+        showMentions();
       };
     });
   };
@@ -2073,7 +2124,7 @@ function wireCommentBox(t,u){
     const files=$("comment-files")?[...$("comment-files").files].slice(0,10):[];
     const msg=$("comment-msg"); msg.textContent="";
     if(!body&&!files.length){ msg.textContent="コメントを入力するか、写真・PDFを添付してください"; return; }
-    const mentions=assignableUsers().filter(x=>body.includes("@"+x.name)).map(x=>x.id);
+    const mentions=resolveMentions(body,excluded,added).on;
     $("comment-send").disabled=true; msg.textContent="投稿中…";
     const r=await authed("/rest/v1/hq_task_comments",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify({task_id:t.id,body,mentions,created_by:ME.id})});
     $("comment-send").disabled=false;
@@ -2105,6 +2156,7 @@ function wireCommentBox(t,u){
       if(!name||name==="—") return;
       const tag="@"+name+" ";
       if(!ta.value.startsWith(tag)) ta.value=tag+ta.value;
+      showMentions();
       ta.focus();
       const pos=ta.value.length;
       ta.setSelectionRange(pos,pos);
