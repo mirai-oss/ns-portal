@@ -7,6 +7,13 @@
 
 ---
 
+**2026-12-01（担当D・社長指示「A」）応募フォームに氏名を表示しない — 作成・試験（★本番未反映・ns-portal と nippo のブランチ `d/apply-noname`）**
+- 専用リンクで開いても氏名は出さない（本人が入力）。回答は、氏名・電話番号・メールのどれかが合えば同じ応募者にまとまり、どれも合わないときは元の応募者を変えず別の応募者として受け付けて担当へ注意書き。LINE 案内文（管理画面・Slack）の「○○ 様」も外す。応募・入社フォームは、欄の中にしかなかった項目名を欄の上に出す（フローティングラベルは採用せず）。
+- 反映の順: SQL `2026-11-30_apply_noname.sql`（戻し `_rollback`）→ nippo 公開 → EF `slack-interact`（`_shared/recruit-invite.ts`。本番を取り直して差分だけ。**配置の前に担当F へ一言**）。
+- 試験: deno 共有テスト成功（変更前から失敗の3件を除く）／SQL は巻き戻し付きで9項目／画面は模擬の環境で確認（今回7項目＋前回16項目）。
+
+---
+
 **2026-12-01（担当F・社長依頼）店舗間移動と経費の申請を Slack で承認する仕組み（作成・手元で試験済み／SQL と EF は本番未反映）**:
 - 追加: `supabase/2026-12-01_approval_slack.sql`（戻し `_rollback`）／`_shared/approval-slack.ts`。ポータルの `?open=<メニュー>`（Slack の「詳細確認」用）は反映のときに公開する。通知は申請の表のトリガー（スイッチ `app_settings.approval_slack` は両方 false で入る）。画面で処理しても同じ投稿の状態が変わる。経費の 3 関数は anon の実行権限を外す。
 - `slack-interact` への追加は 2 行だけ（`import { approvalHandlers } from "../_shared/approval-slack.ts";` と、ヘルパーの前の `Object.assign(handlers, approvalHandlers({ text, json, openModal, waitUntil }));`）。配置は本番を取り直して足す（管理ボード17番の決まり）。担当B が main へまとめるときの材料。
