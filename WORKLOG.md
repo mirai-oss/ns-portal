@@ -7,6 +7,12 @@
 
 ---
 
+**2026-11-30（担当C・社長が実施）Mac mini の ns-daily-import 更新で、停止中の smaregi-payroll が 11:12 に起動（担当Cの手順の不具合）**
+- 原因: ローカルの未コミット変更（smaregi-payroll 停止など）を退避→更新→当て直しする手順で、試験後に main が進み（gmo-legacy-send の登録がローカル変更と同じ内容でコミットされた）、当て直しが失敗。停止の行が無い状態で定時の起動が走った。
+- 対応: 停止の行を除き直し、プロセス終了を指示（config.js と lib/morning-state.js に smaregi-payroll の行が無いことを確認）。取込がどこまで進んだかは未確定（import_runs は running のまま・11:14 時点）。
+- 残り: `import_schedule` の smaregi-payroll が active=true（11/19 に false にした分。戻すのは社長承認後）。10月以降のダッシュボードの人件費は Supabase の RPC で計算するため表示への影響は小さい見込み（担当D に確認依頼）。
+- 注意: Mac mini の停止は今も未コミットのローカル変更。main にコミットすれば次の更新で衝突しない（担当D・社長承認）。
+
 **2026-11-30（担当D・社長OK）ユビレジの売上を毎朝自動で取り込む仕組みを反映（Mac mini の設定はこれから）**
 - ns-daily-import `5e238dd`: タスク `ubiregi-sales`（06:20・画面から CSV → EF `ubiregi-sales-import`）。過去の日の訂正はレジに合わせて書き換えて知らせる（社長決定）。.env `UBIREGI_AUTO=1` まで定時実行はスキップ。
 - 確認: 試験 174 件成功・1 件対象外／練習用の画面で通し確認。本物の画面での自動取得は未確認（Mac mini の試し実行で確認）。
