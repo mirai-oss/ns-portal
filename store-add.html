@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>🏪 店舗追加 — N-Styleグループ ポータル</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏪</text></svg>">
+<style>
+:root{
+  --bg:#f5f4f1; --card:#ffffff; --ink:#26221e; --muted:#8a8377;
+  --accent:#1f5fbf; --accent2:#184c99; --line:#e7e3dc; --ok:#2e7d32;
+  --warn:#b58a00; --bad:#c62828; --soft:#f1f5f9;
+}
+@media(prefers-color-scheme:dark){
+  :root{--bg:#1d1b18; --card:#282521; --ink:#f0ece5; --muted:#a29a8c; --line:#3a362f; --soft:#33302a;}
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--ink);min-height:100vh;font-size:14px}
+.wrap{max-width:1120px;margin:0 auto;padding:18px 16px 70px}
+button{color:var(--ink)}
+@media(min-width:1200px){.wrap{max-width:1600px;padding-left:28px;padding-right:28px}}
+a{color:var(--accent)}
+.spin{text-align:center;color:var(--muted);padding:60px 0}
+h1{font-size:19px}
+.sub{font-size:12px;color:var(--muted);line-height:1.6;margin-top:3px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:0 1px 4px rgba(0,0,0,.04);margin-bottom:14px}
+.tabrow{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0}
+.tabrow button{padding:9px 16px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--muted);font-size:13px;font-weight:700;cursor:pointer}
+.tabrow button.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+.tabrow .cnt{background:var(--bad);color:#fff;border-radius:99px;padding:0 6px;font-size:10px;margin-left:5px}
+label{display:block;font-size:12px;color:var(--muted);margin:10px 0 3px;font-weight:600}
+input,select,textarea{width:100%;padding:8px 10px;font-size:13px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font-family:inherit}
+input[type=checkbox],input[type=radio]{width:auto}
+.btn{display:inline-block;padding:8px 14px;font-size:13px;font-weight:700;color:#fff;background:var(--accent);border:none;border-radius:8px;cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--accent2)}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--line)}
+.btn.warn{background:var(--bad)}
+.btn.sm{padding:5px 10px;font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{font-size:11px;color:var(--muted);text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:none}
+.scroll{overflow-x:auto}
+.pill{display:inline-block;border-radius:99px;padding:2px 9px;font-size:11px;white-space:nowrap}
+.pill.ok{background:rgba(46,125,50,.16);color:var(--ok)}
+.pill.warn{background:rgba(181,138,0,.16);color:var(--warn)}
+.pill.off{background:var(--soft);color:var(--muted)}
+.pill.bad{background:rgba(198,40,40,.14);color:var(--bad)}
+.chip{display:inline-flex;align-items:center;gap:4px;background:var(--soft);border:1px solid var(--line);border-radius:99px;padding:2px 4px 2px 10px;font-size:12px;margin:2px 4px 2px 0}
+.chip button{border:none;background:none;color:var(--muted);cursor:pointer;font-size:13px;padding:0 5px}
+.msg-err{color:var(--bad);font-size:13px;background:rgba(198,40,40,.08);border-radius:8px;padding:8px 10px;margin:10px 0}
+.msg-ok{color:var(--ok);font-size:13px;background:rgba(46,125,50,.08);border-radius:8px;padding:8px 10px;margin:10px 0}
+.note{font-size:11px;color:var(--muted);line-height:1.5}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.dyn{background:var(--soft);border-radius:10px;padding:12px 14px;margin-top:10px}
+.hist{font-size:12px;color:var(--muted);margin-top:6px}
+.hist div{padding:2px 0}
+.right{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:10px}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.toolbar select,.toolbar input{width:auto;min-width:150px}
+
+.stages{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;margin:12px 0}
+.stage{border-radius:10px;border:1px solid var(--line);padding:8px 10px;font-size:12px}.stage span{display:block;color:var(--muted);margin-top:2px}
+.stage.full{background:rgba(46,125,50,.12);border-color:rgba(46,125,50,.4)}.stage.part{background:rgba(181,138,0,.12);border-color:rgba(181,138,0,.45)}
+.big{font-size:26px;font-weight:800;margin:10px 0 4px}.big small{font-size:13px;color:var(--muted);font-weight:600}
+.bar{height:10px;background:var(--soft);border-radius:99px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}
+.head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+details{margin-top:10px}summary{cursor:pointer;color:var(--accent);font-weight:700;font-size:13px;padding:4px 0}
+.grp{font-size:12px;font-weight:800;color:var(--muted);margin:14px 0 4px}
+.grid{gap:0 12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+h2{font-size:15px;margin-bottom:4px}
+em{font-style:normal;font-size:10px;border-radius:99px;padding:0 6px}.req{background:rgba(198,40,40,.14);color:var(--bad)}.opt{background:var(--soft);color:var(--muted)}
+.kind{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.kind label{margin:0;border:1px solid var(--line);border-radius:10px;padding:10px 14px;cursor:pointer;color:var(--ink);font-size:13px}
+.kind input{margin-right:6px}.kind label.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}
+.hide{display:none!important}
+.missing{border-color:var(--bad)!important;box-shadow:0 0 0 2px rgba(198,40,40,.25)}
+pre{background:var(--soft);border-radius:8px;padding:10px 12px;white-space:pre-wrap;font-size:12px;margin:6px 0;font-family:inherit}
+th.k{width:11em}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="head"></div>
+  <div id="app"><div class="spin">読み込み中…</div></div>
+</div>
+<script>
+/* ============================================================
+   店舗追加フォームと進み具合（担当F 2026-11-30）
+   DB: supabase/2026-11-30_store_add_requests.sql（smv2_req_*）。登録そのものは smv2_add_store。
+   パスワードは下書き・Slack に残さない（登録の呼び出しで社内情報管理にだけ保存する）。
+   Slack は notify-slack（チャンネルキー hq.store_add）。口座番号は下4桁だけを送る。
+   認証は masters.html と同一実装（nsportal_session_v1 の形式は変更しない）
+   ============================================================ */
+const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
+const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
+const LS_KEY="nsportal_session_v1";
+const EMBED=new URLSearchParams(location.search).get("embed")==="1";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const sess={get:()=>{try{return JSON.parse(localStorage.getItem(LS_KEY))}catch(e){return null}},
+            set:v=>localStorage.setItem(LS_KEY,JSON.stringify(v)),
+            clear:()=>localStorage.removeItem(LS_KEY)};
+async function api(path,opt={},token){
+  const r=await fetch(SUPA_URL+path,{...opt,headers:{
+    "apikey":SUPA_KEY,"Content-Type":"application/json",
+    ...(token?{"Authorization":"Bearer "+token}:{}),...(opt.headers||{})}});
+  let body=null; const tx=await r.text(); try{body=tx?JSON.parse(tx):null}catch(e){}
+  return {ok:r.ok,status:r.status,body};
+}
+async function authed(path,opt={}){
+  const s=sess.get(); if(!s) return {ok:false,status:401,body:null};
+  let r=await api(path,opt,s.at);
+  if(r.status===401){ if(!await refresh()) return r; r=await api(path,opt,sess.get().at); }
+  return r;
+}
+async function refresh(){
+  const s=sess.get(); if(!s?.rt) return false;
+  const r=await api("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:s.rt})});
+  if(!r.ok){sess.clear();return false}
+  sess.set({at:r.body.access_token,rt:r.body.refresh_token,uid:r.body.user.id});
+  return true;
+}
+async function fetchMe(){
+  const s=sess.get(); if(!s) return null;
+  const r=await authed(`/rest/v1/users?id=eq.${s.uid}&select=id,name,role,is_master,is_active`);
+  return (r.ok&&Array.isArray(r.body)&&r.body[0])||null;
+}
+
+const PORTAL="https://mirai-oss.github.io/ns-portal/";
+const CHANNEL="hq.store_add";
+const FORM_LABEL={A:"グループ直営",B:"グループ会社に運営委託",C:"他社に業務委託"};
+const REG_LABEL={smaregi:"スマレジ",ubiregi:"ユビレジ",other:"その他"};
+const BANK={gmo_aozora:"GMOあおぞら",paypay:"PayPay銀行",other:"その他"};
+const LOGIN={gmo_corp:"法人ログイン",paypayA:"ログインA",paypayB:"ログインB",other:"その他"};
+const KIND_LABEL={lease:"賃貸借契約書",consign:"業務委託契約書",other:"その他の書類",video:"手順の動画"};
+const STAGE=["入力","店舗の登録","開店の準備","営業開始","最後の確認"];
+const AREAS=[["東京都 新宿区",35.6938,139.7034],["東京都 台東区（上野）",35.7126,139.78],["東京都 港区",35.6581,139.7516],["東京都 多摩市",35.637,139.4463],
+  ["神奈川県 横浜市",35.4437,139.638],["神奈川県 川崎市",35.5308,139.703],["神奈川県 厚木市",35.4431,139.3625],["埼玉県 さいたま市",35.8617,139.6455],
+  ["千葉県 千葉市",35.6074,140.1065],["宮城県 仙台市",38.2682,140.8694],["北海道 札幌市",43.0618,141.3545],["愛知県 名古屋市",35.1815,136.9066],
+  ["大阪府 大阪市",34.6937,135.5023],["福岡県 福岡市",33.5904,130.4017]];
+
+const S={me:null,tab:"prog",P:null,corps:[],vendors:[],accounts:[],draftId:null,busy:false,detail:{},extract:{},result:null,msg:null,err:null};
+const today=()=>new Date(Date.now()+9*3600e3).toISOString().slice(0,10);
+async function rpc(name,args){
+  const r=await authed("/rest/v1/rpc/"+name,{method:"POST",body:JSON.stringify(args||{})});
+  if(!r.ok){
+    if(r.status===404||(r.body&&r.body.code==="PGRST202")) throw new Error("準備中です（データベースの設定がまだ反映されていません）");
+    throw new Error((r.body&&(r.body.message||r.body.hint))||("失敗しました（"+r.status+"）"));
+  }
+  return r.body;
+}
+async function sel(path){ const r=await authed("/rest/v1/"+path); return (r.ok&&Array.isArray(r.body))?r.body:[]; }
+/* 指示書や Slack に入れる文字は1行にする（改行・記号で文面が崩れないように） */
+const line1=s=>String(s??"").replace(/[\r\n`]+/g," ").trim().slice(0,120);
+const slackEsc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+const last4=s=>{const d=String(s??"").replace(/\D/g,""); return d?d.slice(-4):""};
+
+/* ---------- ファイル ---------- */
+const safeExt=n=>{const m=String(n||"").toLowerCase().match(/\.([a-z0-9]{1,5})$/); return m?"."+m[1]:""};
+async function storageUpload(bucket,path,file){
+  await authed("/rest/v1/users?id=eq."+sess.get().uid+"&select=id");   // 期限切れならここで更新される
+  const r=await fetch(`${SUPA_URL}/storage/v1/object/${bucket}/${path}`,{method:"POST",
+    headers:{apikey:SUPA_KEY,Authorization:"Bearer "+sess.get().at,"Content-Type":file.type||"application/octet-stream"},body:file});
+  if(!r.ok){ const t=await r.text().catch(()=>""); throw new Error(r.status===413||/exceeded|too large/i.test(t)?"ファイルが大きすぎます":"アップロードできませんでした（"+r.status+"）"); }
+}
+function checkFile(kind,f){
+  if(kind==="video"){ if(!/^video\/(mp4|quicktime|webm)$/.test(f.type)) return "動画は mp4・mov・webm にしてください"; if(f.size>50*1024*1024) return "動画は 50MB までです"; }
+  else if(f.size>20*1024*1024) return "書類は 20MB までです";
+  return "";
+}
+async function attachFile(reqId,corpId,kind,f){
+  const bad=checkFile(kind,f); if(bad) throw new Error(bad);
+  const bucket=kind==="video"?"store-add-videos":"documents";
+  const name=`${kind}-${Date.now()}${safeExt(f.name)}`;
+  const path=kind==="video"?`${reqId}/${name}`:`${corpId}/store-add/${reqId}/${name}`;
+  await storageUpload(bucket,path,f);
+  await rpc("smv2_req_attach",{p_id:reqId,p_kind:kind,p_path:path,p_name:f.name,p_mime:f.type||null,p_size:f.size});
+}
+
+/* ---------- Slack ---------- */
+async function slackSend(text,dedupe,thread){
+  const r=await authed("/functions/v1/notify-slack",{method:"POST",body:JSON.stringify({action:"send",channel_key:CHANNEL,source:"ns-portal",event:"store_add",
+    text,dedupe_key:dedupe,...(thread?{thread_ts:thread}:{}),username:"店舗追加",icon_emoji:":convenience_store:"})});
+  if(!r.ok||!r.body||!r.body.ok) throw new Error("Slackに送れませんでした: "+((r.body&&r.body.error)||r.status));
+  return r.body.ts;
+}
+/* 登録内容から、担当ごとの作業と Mac mini 向けの指示書を作る */
+function buildMessages(req){
+  const p=req.payload||{}, c=p.core||{}, name=line1(c.name), bc=c.form!=="A", files=req.files||[];
+  const reg=p.register||{}, bank=p.bank||{}, card=p.card||{};
+  const regName=reg.type==="other"?line1(reg.name):(REG_LABEL[reg.type]||"未定");
+  const jobs=[];
+  if(bc) jobs.push("• 担当C: 精算の条件の登録・取引先");
+  jobs.push("• 担当D: レジの売上の取り込み・「分析対象店舗」シート");
+  if(files.some(f=>f.kind==="lease")) jobs.push("• 本部: 賃貸借契約書の読み取り結果を確認して物件に登録");
+  jobs.push("• 担当A: 家賃・PL・ダッシュボード","• 銀行台帳の担当: 入金口座と店舗の紐付け");
+  if(!bc) jobs.push("• 担当B・D: 勤怠・シフト・給与・仕入れ・口コミ");
+  if(bc) jobs.push("• 社長: 委託先の振込先口座を登録");
+  const main=`🏪 *新しい店舗を登録しました：${name}*（営業前）\n形: ${FORM_LABEL[c.form]||""}／扱い始め: ${line1(c.effective_from)}\n\n*担当ごとの作業*\n${jobs.join("\n")}\n\n進み具合と入力内容: ポータル → 管理 → 店舗追加\n${PORTAL}store-add.html#req=${req.id}`;
+  const parts=[];
+  if(card.terminal||card.company) parts.push({k:"card",title:"🖥️ Mac mini の指示書（カード端末の追加）",who:"次の文を担当Cの画面に貼ってください。追加できたら、Mac mini で最新にして取り込みを実行します。",
+    body:`店舗追加の依頼です。カード取込の端末の対応表に追加してください。\n店舗名: ${name}\nカード会社: ${line1(card.company)||"未入力"}\n端末番号: ${line1(card.terminal)||"未入力"}\nCSVの店舗名の表記: ${line1(card.csv_name)||"未確認（取込のエラー内容で確認）"}`});
+  if(bank.mode==="list"?bank.account_id:bank.account_no){
+    const label=bank.mode==="list"?line1(bank.account_label):`${BANK[bank.bank]||line1(bank.bank)}／ログイン: ${LOGIN[bank.login_group]||line1(bank.login_group)}／口座: 下4桁 ${last4(bank.account_no)}`;
+    parts.push({k:"bank",title:"🏦 Mac mini の指示書（入金口座の取り込み）",who:"次の文を Mac mini の Claude に貼ってください。",
+      body:`店舗の入金口座を取り込みの対象にしてください。\n店舗: ${name}\n口座: ${label}（ログインは登録済みのものを使う。全部の番号はポータルの「店舗の口座を確認」か店舗追加の入力内容で確認）\n使い始め: ${line1(bank.start_date)||"未入力（必ず社長に確認）"}（それより前の入金はこの店舗に入れない）\n終わったら、取り込めた件数をこのスレッドに返してください。`});
+  }
+  if(reg.type==="other") parts.push({k:"register",title:"🎬 Mac mini の指示書（新しいレジの取り込みを作る）",
+    who:(files.some(f=>f.kind==="video")?"手順の動画（ログインが必要）: ":"手順の動画はまだありません。追加する場所: ")+`${PORTAL}store-add.html#req=${req.id}\n次の文を、動画を渡して Mac mini の Claude に貼ってください。`,
+    body:`手順の動画を見て、まず手順書にしてください。内容を社長が確認したら、売上を取り出すプログラムを作り、試してから毎日の実行に登録してください。\n店舗: ${name}\nレジ: ${regName}\nログイン画面: ${line1(reg.url)}\nログイン情報: 社内情報管理の「ID・パスワード」（この店舗）で確認。チャットや Slack に書かないこと。`});
+  else if(reg.type) parts.push({k:"register",title:"🖥️ Mac mini の指示書（レジの取り込みに店舗を追加）",who:"次の文を担当Dの画面に貼ってください。",
+    body:`店舗追加の依頼です。レジの売上の取り込みに追加してください。\n店舗名: ${name}\nレジ: ${regName}／契約名義: ${line1(reg.owner)||"未入力"}\n扱い始め: ${line1(c.effective_from)}\nログイン情報: 社内情報管理の「ID・パスワード」（この店舗）で確認。チャットや Slack に書かないこと。\n「分析対象店舗」シートへの追加も忘れずに。`});
+  return {main,parts};
+}
+async function sendAll(req,again){
+  const m=buildMessages(req), suffix=again?":"+Date.now():"";
+  const ts=await slackSend(slackEsc(m.main),`store_add:${req.id}:main${suffix}`);
+  await rpc("smv2_req_notified",{p_id:req.id,p_ts:ts});
+  for(const x of m.parts) await slackSend(slackEsc(`*${x.title}*\n${x.who}`)+"\n```"+slackEsc(x.body)+"```",`store_add:${req.id}:${x.k}${suffix}`,ts);
+}
+
+/* ---------- 入力フォーム ---------- */
+function fld(id,label,o={}){
+  const tag=o.req?'<em class="req">必須</em>':'<em class="opt">あとでもOK</em>';
+  let body;
+  if(o.options) body=`<select id="${id}">${o.options.map(([v,l])=>`<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select>`;
+  else body=`<input id="${id}" type="${o.type||"text"}" placeholder="${esc(o.ph||"")}" ${o.type==="password"?'autocomplete="new-password"':'autocomplete="off"'}>`;
+  return `<div class="${o.cls||""}" data-w="${id}"><label for="${id}">${esc(label)} ${tag}</label>${body}${o.note?`<div class="note">${esc(o.note)}</div>`:""}</div>`;
+}
+const sec=(title,inner,cls="",note="")=>`<div class="card ${cls}"><h2>${esc(title)}</h2>${note?`<div class="note">${esc(note)}</div>`:""}<div class="grid">${inner}</div></div>`;
+function formHtml(){
+  const corp=[["","選んでください"],...S.corps.map(c=>[c.name,c.name])];
+  const vend=[["","新しい委託先を入力する"],...S.vendors.map(v=>[v.id,v.name])];
+  const acc=[["","選んでください"],...S.accounts.map(a=>[a.id,`${BANK[a.bank_code]||a.bank_code}・${LOGIN[a.login_group]||a.login_group}・下4桁 ${a.account_last4}${a.display_name?"（"+a.display_name+"）":""}`])];
+  const YN=[["","未定"],["あり","あり"],["なし","なし"]];
+  return `<div class="card"><h2>運営の形</h2><div class="note">選んだ形に合わせて、下の欄が変わります。</div><div class="kind">${["A","B","C"].map(k=>`<label><input type="radio" name="form" value="${k}" ${k==="C"?"checked":""}>${FORM_LABEL[k]}</label>`).join("")}</div></div>`
+  +sec("お店",fld("name","正式な店舗名",{req:1,ph:"例: ○○酒場 ○○店",note:"40文字まで。ほかの仕組みもこの名前で突き合わせます"})+fld("display_name","画面に出す短い名前",{req:1})+fld("brand","業態",{ph:"例: ○○酒場"})
+    +fld("official_url","食べログなどのURL",{ph:"https://"})+fld("postal_code","郵便番号")+fld("address","住所")+fld("phone","電話番号")+fld("business_hours","営業時間",{ph:"例: 17:00〜24:00"})
+    +fld("opened_on","オープン日",{type:"date"})+fld("start_month","扱い始める月",{req:1,type:"month"})
+    +fld("area","天気を表示する地域",{options:[["","選んでください"],...AREAS.map((a,i)=>[String(i),a[0]])]}))
+  +sec("会社",fld("lease_corporation","借りている会社",{req:1,options:corp})+fld("revenue_corporation","売上を計上する会社",{options:[["","借りている会社と同じ"],...S.corps.map(c=>[c.name,c.name])]})+fld("mf_department_name","マネーフォワードの部門名"))
+  +sec("運営するグループ会社",fld("operator_corporation","運営する会社",{req:1,options:corp}),"only-b")
+  +sec("委託先（他社）",fld("vendor_id","登録済みの委託先",{options:vend})+fld("vendor_name","会社名（新しい委託先）",{req:1,cls:"only-newvendor"})+fld("vendor_number","法人番号（13桁・Tなし）",{cls:"only-newvendor"})
+    +fld("vendor_email","精算書の送り先メール",{type:"email",cls:"only-newvendor"})+fld("vendor_invoice","インボイス登録番号（T＋13桁）")+fld("vendor_rep","代表者")+fld("vendor_address","委託先の住所"),"only-c")
+  +sec("委託の契約と精算の条件",fld("contract_start","契約の開始日",{type:"date",note:"空欄なら、扱い始める月の1日"})+fld("term_months","契約の期間（何か月）",{type:"number"})+fld("auto_renew","自動更新",{options:YN})
+    +fld("rate","歩合（売上の何%）")+fld("fixed","固定の金額（月・税込）")+fld("insurance","保険料（月）")+fld("accounting","会計費（月）")+fld("other_fixed","その他の固定費")+fld("payment","締め日と支払日",{ph:"例: 月末締め・翌月20日払い"}),"only-bc","金額は Slack には送りません。")
+  +sec("家賃",fld("landlord","家主（貸主）")+fld("rent_amount","家賃（月額）")+fld("rent_tax","税込・税抜",{options:[["","未定"],["税込","税込"],["税抜","税抜"]]})+fld("rent_term","契約期間・更新料・敷金")+fld("rent_pay","支払日と支払い方法"))
+  +sec("レジ",fld("reg_type","レジの種類",{req:1,options:[["","選んでください"],["smaregi","スマレジ"],["ubiregi","ユビレジ"],["other","その他"]]})+fld("reg_name","レジの名前",{req:1,cls:"only-other"})
+    +fld("reg_url","ログイン画面のURL",{ph:"https://",cls:"only-other"})+fld("reg_owner","レジの契約名義")+fld("reg_user","ログインID")+fld("reg_pass","パスワード",{type:"password",note:"下書きには残しません。登録のときに社内情報管理へ保存します"})
+    +fld("file_video","売上を取り出す手順の動画",{type:"file",cls:"only-other",note:"mp4・mov、50MBまで。パスワードが映らないように撮ってください"}),"","ログイン情報は、この店舗の「社内情報管理 → ID・パスワード」に保存します。Slackには送りません。")
+  +sec("売上の入金口座",fld("bank_mode","口座の選び方",{options:[["","まだ決まっていない"],["list","登録済みの口座から選ぶ"],["new","新しい口座を入力"]]})+fld("bank_account","登録済みの口座",{options:acc,cls:"only-list"})
+    +fld("bank_name","銀行",{options:Object.entries(BANK),cls:"only-new"})+fld("bank_login","どのログインで見るか",{options:Object.entries(LOGIN),cls:"only-new"})+fld("bank_no","口座番号",{cls:"only-new"})
+    +fld("bank_start","この店舗で使い始める日",{type:"date",note:"前に別の店舗で使っていた口座は必ず入れてください"}),"","銀行のパスワードは入力しません。Slackには口座番号の下4桁だけを送ります。")
+  +sec("カード・QR・現金",fld("card_company","カード会社")+fld("card_terminal","カード端末番号")+fld("card_csv","カード明細の店舗名の表記")+fld("paypay","PayPay",{options:YN})+fld("cash","現金売上の扱い",{ph:"誰がどこへ入金するか"}))
+  +sec("契約書の添付",fld("file_lease","賃貸借契約書",{type:"file",note:"PDF・写真（登録の後に自動読み取りができます・15MBまで）"})+fld("file_consign","業務委託契約書",{type:"file",cls:"only-bc",note:"PDF・写真（保存のみ）"})+fld("file_other","その他の書類",{type:"file"}),"","社内情報管理の「書類」に、この店舗の書類として保存します。添付は下書きに残らないので、登録する日に選んでください。")
+  +sec("グループ運営の店だけ",fld("g_manager","店長・責任者")+fld("g_payroll","スタッフの給与を払う会社")+fld("g_punch","勤怠の打刻方法")+fld("g_infomart","仕入れ（インフォマートの店舗名）")+fld("g_google","Googleの店舗名")+fld("g_ads","広告・グルメサイト")+fld("g_delivery","デリバリー")+fld("g_slack","Slackの店舗チャンネル",{options:[["","未定"],["作る","作る"],["既存に入れる","既存に入れる"]]}),"only-ab")
+  +`<div id="formmsg"></div><div class="right"><button class="btn ghost" data-act="clear">入力を消して新しくする</button><button class="btn ghost" data-act="saveDraft">下書き保存</button><button class="btn" data-act="confirm">確認へ進む</button></div>`;
+}
+const val=id=>{const e=$(id); return e?e.value.trim():""};
+const formKind=()=>(document.querySelector('input[name=form]:checked')||{}).value||"C";
+function syncVisibility(){
+  const k=formKind(), reg=val("reg_type"), mode=val("bank_mode"), nv=!val("vendor_id");
+  const show={"only-b":k==="B","only-c":k==="C","only-bc":k!=="A","only-ab":k!=="C","only-other":reg==="other","only-list":mode==="list","only-new":mode==="new","only-newvendor":nv};
+  for(const [cls,on] of Object.entries(show)) document.querySelectorAll("#form ."+cls).forEach(e=>e.classList.toggle("hide",!on));
+  document.querySelectorAll(".kind label").forEach(l=>l.classList.toggle("on",l.querySelector("input").checked));
+}
+const PMAP={vendor:{invoice_number:"vendor_invoice",representative:"vendor_rep",address:"vendor_address"},
+  contract:{start:"contract_start",rate:"rate",fixed:"fixed",insurance:"insurance",accounting:"accounting",other_fixed:"other_fixed",payment:"payment"},
+  rent:{landlord:"landlord",amount:"rent_amount",tax:"rent_tax",term:"rent_term",payment:"rent_pay"},
+  register:{type:"reg_type",name:"reg_name",url:"reg_url",owner:"reg_owner"},
+  bank:{mode:"bank_mode",account_id:"bank_account",bank:"bank_name",login_group:"bank_login",account_no:"bank_no",start_date:"bank_start"},
+  card:{company:"card_company",terminal:"card_terminal",csv_name:"card_csv"},
+  other:{paypay:"paypay",cash:"cash"},
+  group:{manager:"g_manager",payroll_corp:"g_payroll",punch:"g_punch",infomart:"g_infomart",google:"g_google",ads:"g_ads",delivery:"g_delivery",slack_channel:"g_slack"}};
+function collect(){
+  const k=formKind(), core={form:k};
+  const put=(key,v)=>{ if(v!==""&&v!=null) core[key]=v; };
+  put("name",val("name")); put("display_name",val("display_name"));
+  for(const x of ["official_url","postal_code","address","phone","business_hours","opened_on","mf_department_name","lease_corporation","revenue_corporation"]) put(x,val(x));
+  if(val("brand")) core.brand={name:val("brand")};
+  const start=(k!=="A"&&val("contract_start"))||(val("start_month")?val("start_month")+"-01":""); put("effective_from",start);
+  if(k==="B") put("operator_corporation",val("operator_corporation"));
+  if(k==="C"){
+    if(val("vendor_id")) core.operator_vendor={id:val("vendor_id")};
+    else if(val("vendor_name")){ const v={name:val("vendor_name")}; if(val("vendor_number")) v.corporation_number=val("vendor_number"); if(val("vendor_email")) v.contact_email=val("vendor_email"); core.operator_vendor=v; }
+  }
+  if(k!=="A"){ if(val("term_months")) core.term_months=Number(val("term_months")); if(val("auto_renew")) core.auto_renew=val("auto_renew")==="あり"; }
+  const p={core,start_month:val("start_month")};
+  const a=val("area"); if(a!==""){const x=AREAS[Number(a)]; p.weather={area:x[0],lat:x[1],lon:x[2]};}
+  for(const [g,m] of Object.entries(PMAP)){
+    if((g==="vendor"&&k!=="C")||(g==="contract"&&k==="A")||(g==="group"&&k==="C")) continue;
+    const o={}; for(const [key,id] of Object.entries(m)){ const v=val(id); if(v) o[key]=v; }
+    if(o.type!=="other"&&g==="register"){ delete o.name; delete o.url; }
+    if(g==="bank"){ if(o.mode!=="list") delete o.account_id; if(o.mode!=="new"){ delete o.bank; delete o.login_group; delete o.account_no; }
+      if(o.account_id){ const s=$("bank_account"); o.account_label=s.options[s.selectedIndex].text; } }
+    if(Object.keys(o).length) p[g]=o;
+  }
+  return p;
+}
+function fill(p){
+  $("form").innerHTML=formHtml();
+  const c=(p&&p.core)||{}; const set=(id,v)=>{ const e=$(id); if(e&&v!=null&&e.type!=="file") e.value=v; };
+  if(c.form){ const r=document.querySelector(`input[name=form][value="${c.form}"]`); if(r) r.checked=true; }
+  for(const x of ["name","display_name","official_url","postal_code","address","phone","business_hours","opened_on","mf_department_name","lease_corporation","revenue_corporation","operator_corporation","term_months"]) set(x,c[x]);
+  set("brand",c.brand&&c.brand.name); set("start_month",p&&p.start_month);
+  const v=c.operator_vendor||{}; set("vendor_id",v.id); set("vendor_name",v.name); set("vendor_number",v.corporation_number); set("vendor_email",v.contact_email);
+  if(c.auto_renew!=null) set("auto_renew",c.auto_renew?"あり":"なし");
+  if(p&&p.weather){ const i=AREAS.findIndex(a=>a[0]===p.weather.area); if(i>=0) set("area",String(i)); }
+  for(const [g,m] of Object.entries(PMAP)) for(const [key,id] of Object.entries(m)) set(id,p&&p[g]&&p[g][key]);
+  syncVisibility();
+}
+function validate(){
+  const k=formKind(), need=["name","display_name","start_month","lease_corporation","reg_type"];
+  if(k==="B") need.push("operator_corporation");
+  if(k==="C"&&!val("vendor_id")) need.push("vendor_name");
+  if(val("reg_type")==="other") need.push("reg_name");
+  document.querySelectorAll("#form .missing").forEach(e=>e.classList.remove("missing"));
+  const miss=need.filter(id=>!val(id)); miss.forEach(id=>$(id).classList.add("missing"));
+  const errs=[]; if(miss.length) errs.push("赤い枠の「必須」の欄を入れてください。");
+  if(val("name").length>40) errs.push("正式な店舗名は40文字までです。");
+  for(const kind of ["lease","consign","other","video"]){ const f=fileOf(kind); if(f){ const b=checkFile(kind,f); if(b) errs.push(b); } }
+  return errs;
+}
+function fileOf(kind){ const e=$("file_"+kind); if(!e||!e.files||!e.files[0]) return null; const w=e.closest(".card"), d=e.closest("[data-w]"); if((d&&d.classList.contains("hide"))||(w&&w.classList.contains("hide"))) return null; return e.files[0]; }
+function loginInput(){
+  const user=val("reg_user"), pass=$("reg_pass")?$("reg_pass").value:"", url=val("reg_type")==="other"?val("reg_url"):"";
+  if(!user&&!pass&&!url) return null;
+  const type=val("reg_type"); return {service:type==="other"?val("reg_name"):(REG_LABEL[type]||"レジ"),url,username:user,password:pass};
+}
+async function saveDraft(){
+  const p=collect();
+  S.draftId=await rpc("smv2_req_save",{p_id:S.draftId,p_payload:p});
+  return p;
+}
+function formMsg(html){ $("formmsg").innerHTML=html; }
+function showConfirm(p,pv){
+  const c=p.core, rows=[["運営の形",FORM_LABEL[c.form]],["正式な店舗名",c.name],["短い名前",c.display_name],["店舗番号",pv.store_no+"（自動）"],["扱い始め",p.start_month+"（開始日 "+c.effective_from+"）"],
+    ["借りている会社",c.lease_corporation],["売上を計上する会社",c.revenue_corporation||c.lease_corporation]];
+  if(c.form!=="A") rows.push([c.form==="C"?"委託先":"運営する会社",pv.operator+(pv.new_vendor?"（新しく登録）":"")]);
+  rows.push(["レジ",p.register.type==="other"?"その他（"+(p.register.name||"")+"）":REG_LABEL[p.register.type]||""]);
+  const lg=loginInput(); rows.push(["レジのログイン情報",lg?"社内情報管理に保存"+(lg.password?"（パスワード ●●●●）":"（パスワードなし）"):"入力なし"]);
+  const files=["lease","consign","other","video"].filter(fileOf).map(k=>KIND_LABEL[k]+": "+fileOf(k).name);
+  rows.push(["添付",files.join("、")||"なし"]);
+  const blanks=[...document.querySelectorAll("#form [data-w]")].filter(d=>!d.classList.contains("hide")&&!d.closest(".card").classList.contains("hide")&&d.querySelector("em.opt")&&!d.querySelector("input,select").value).map(d=>d.querySelector("label").firstChild.textContent.trim());
+  $("confirm").innerHTML=`<div class="card"><h2>登録内容の確認</h2><div class="note">この時点では、まだ登録されていません。</div><div class="scroll"><table>${rows.map(([k,v])=>`<tr><th class="k">${esc(k)}</th><td>${esc(v)}</td></tr>`).join("")}</table></div></div>
+    <div class="card"><h2>まだ空欄の項目</h2><div>${blanks.map(b=>`<span class="chip" style="padding-right:10px">${esc(b)}</span>`).join("")||"ありません"}</div><div class="note">空欄のままでも登録できます。</div></div>
+    <div class="card"><h2>「登録する」を押すと</h2><div style="line-height:1.9">・店舗が<b>営業前</b>の状態で登録されます<br>・担当ごとの作業と指示書が Slack に届きます<br>・ログイン情報と契約書が、社内情報管理に保存されます<br>・請求書の画面で店舗を選べるようになります（<b>営業開始までは処理しないでください</b>）<br>・全店舗が対象の本部タスクが、この店にも付きます<br>・経営ダッシュボードと全店舗日報には、まだ出ません</div>
+    <div id="regmsg"></div><div class="right"><button class="btn ghost" data-act="back">入力に戻る</button><button class="btn" data-act="register">登録する</button></div></div>`;
+}
+async function doRegister(){
+  const out=$("regmsg"); const login=loginInput(), files=["lease","consign","other","video"].map(k=>[k,fileOf(k)]).filter(x=>x[1]);
+  const say=t=>out.innerHTML=`<div class="msg-ok">${esc(t)}</div>`;
+  say("店舗を登録しています…");
+  await saveDraft();
+  const id=S.draftId;
+  const r=await rpc("smv2_req_register",{p_id:id,p_login:login});
+  /* ここから先は、失敗しても登録は取り消さない（進み具合の画面からやり直せる） */
+  S.draftId=null; if($("reg_pass")) $("reg_pass").value="";
+  const problems=[];
+  for(const [k,f] of files){ say(KIND_LABEL[k]+"を保存しています…"); try{ await attachFile(id,r.info_corporation_id,k,f); }catch(e){ problems.push(KIND_LABEL[k]+": "+e.message); } }
+  say("Slackに送っています…");
+  try{ await sendAll(await rpc("smv2_req_get",{p_id:id}),false); }catch(e){ problems.push(e.message); }
+  fill(null); $("confirm").innerHTML="";
+  S.msg=`「${r.name}」を店舗番号 ${r.store_no} で登録しました（営業前）。`;
+  S.err=problems.length?"次は完了していません。下の店舗の「入力内容・添付・指示書」からやり直せます。／ "+problems.join("／ "):null;
+  S.detail[r.store_id]=problems.length>0;
+  await showTab("prog",true);
+}
+
+/* ---------- 進み具合 ---------- */
+function stageHtml(steps){
+  return `<div class="stages">${STAGE.map((n,i)=>{const g=steps.filter(x=>x.stage===i+1); if(!g.length) return ""; const d=g.filter(x=>x.done).length;
+    return `<div class="stage ${d===g.length?"full":d?"part":""}"><b>${i+1} ${n}</b><span>${d===g.length?"✅ 完了":d+" / "+g.length}</span></div>`}).join("")}</div>`;
+}
+function stepRows(st,list){
+  return list.map(x=>`<tr><td><span class="pill ${x.done?"ok":"warn"}">${x.done?(x.mode==="auto"?"✅ 済（自動で確認）":"✅ 済（手で確認）"):"⬜ 残り"}</span></td><td><b>${esc(x.label)}</b><div class="note">${esc(x.memo||"")}</div></td><td style="white-space:nowrap;font-size:12px">${esc(x.owner)}</td>
+    <td style="text-align:right">${x.mode==="hand"?`<button class="btn sm ghost" data-act="check" data-s="${st.store_id}" data-k="${x.key}" data-v="${x.done?0:1}">${x.done?"取り消す":"済にする"}</button>`:(x.done?"":'<span class="note">自動で判定</span>')}</td></tr>`).join("");
+}
+function storeCard(st){
+  const total=st.steps.length, done=st.steps.filter(x=>x.done).length, rest=st.steps.filter(x=>!x.done);
+  const who={}; rest.forEach(x=>who[x.owner]=(who[x.owner]||0)+1);
+  const flags=st.steps.find(x=>x.key==="flags"), canOpen=!st.is_active||(flags&&!flags.done);
+  return `<div class="card"><div class="head"><h2>${esc(st.name)}</h2><span class="pill off">${FORM_LABEL[st.form]||""}</span><span class="pill ${st.is_active?"ok":"warn"}">${st.is_active?"営業中":"営業前"}</span>${rest.length?"":'<span class="pill ok">登録完了</span>'}</div>
+    <div class="big">${done} / ${total} <small>${rest.length?"完了まで残り "+rest.length+" 件":"すべて済みました"}</small></div><div class="bar"><i style="width:${total?Math.floor(done*100/total):0}%"></i></div>
+    ${stageHtml(st.steps)}
+    ${canOpen?`<div class="right" style="justify-content:flex-start"><button class="btn" data-act="open" data-s="${st.store_id}">営業開始${flags?"（営業中にして精算の設定をオン）":""}</button></div>`:""}
+    ${rest.length?`<div class="grp">残っていること（だれの番か）</div><div>${Object.entries(who).map(([k,v])=>`<span class="chip" style="padding-right:10px">${esc(k)} <b>${v}件</b></span>`).join("")}</div><div class="scroll"><table>${stepRows(st,rest)}</table></div>`:""}
+    <details><summary>すべての手順を見る</summary>${STAGE.map((n,i)=>{const g=st.steps.filter(x=>x.stage===i+1); return g.length?`<div class="grp">${i+1} ${n}</div><div class="scroll"><table>${stepRows(st,g)}</table></div>`:""}).join("")}</details>
+    ${st.request_id?`<div class="right"><button class="btn sm ghost" data-act="progressSlack" data-s="${st.store_id}">進み具合をSlackに送る</button><button class="btn sm ghost" data-act="detail" data-s="${st.store_id}">入力内容・添付・指示書</button></div><div id="detail-${st.store_id}"></div>`:'<div class="note" style="margin-top:8px">フォームより前に登録した店舗のため、入力内容の記録はありません。</div>'}
+  </div>`;
+}
+function progHtml(){
+  const P=S.P; if(!P) return "";
+  const drafts=P.drafts.map(d=>`<div class="card"><div class="head"><h2>${esc(d.name||"（名前未入力）")}</h2><span class="pill warn">下書き</span><span class="note">${esc(d.by||"")}・${esc(String(d.updated_at).slice(0,10))}</span></div><div class="right"><button class="btn sm ghost" data-act="delDraft" data-id="${d.id}">削除</button><button class="btn sm" data-act="openDraft" data-id="${d.id}">続きを入力する</button></div></div>`).join("");
+  return `${S.err?`<div class="msg-err">${esc(S.err)}</div>`:""}${S.msg?`<div class="msg-ok">${esc(S.msg)}</div>`:""}
+    ${P.settle_count>=P.settle_limit?`<div class="msg-err">精算の対象店舗が上限（${P.settle_limit}店）に達しています。次の委託店舗の「営業開始」は、担当Aの修正の後にできます。</div>`:""}
+    ${drafts}${P.stores.map(storeCard).join("")||(drafts?"":'<div class="card">まだありません。「新しい店舗を入力」から始めてください。</div>')}
+    <div class="right"><button class="btn sm ghost" data-act="reload">最新の状態にする</button></div>
+    <div class="note">「自動で確認」はシステムがデータを読んで判定します。自動で分からない手順は、担当が「済にする」を押します。</div>`;
+}
+async function renderDetail(storeId){
+  const st=S.P.stores.find(x=>x.store_id===storeId), box=$("detail-"+storeId); if(!st||!box) return;
+  box.innerHTML='<div class="spin" style="padding:16px">読み込み中…</div>';
+  const req=await rpc("smv2_req_get",{p_id:st.request_id}); S.detail["req:"+storeId]=req;
+  const m=buildMessages(req), p=req.payload||{};
+  const flat=[]; const LAB={}; for(const mp of Object.values(PMAP)) for(const [k,id] of Object.entries(mp)){ const l=document.querySelector(`label[for="${id}"]`); LAB[id]=l?l.firstChild.textContent.trim():k; }
+  for(const [g,mp] of Object.entries(PMAP)) for(const [k,id] of Object.entries(mp)) if(p[g]&&p[g][k]&&k!=="account_id") flat.push([LAB[id],k==="type"?REG_LABEL[p[g][k]]||p[g][k]:k==="bank"?BANK[p[g][k]]||p[g][k]:k==="login_group"?LOGIN[p[g][k]]||p[g][k]:k==="mode"?(p[g][k]==="list"?"登録済みから選ぶ":"新しい口座"):p[g][k]]);
+  if(p.bank&&p.bank.account_label) flat.push(["登録済みの口座",p.bank.account_label]);
+  const hasLease=req.files.some(f=>f.kind==="lease"), prop=st.steps.find(x=>x.key==="property");
+  box.innerHTML=`<div class="dyn"><b>入力内容</b><div class="scroll"><table>${flat.map(([k,v])=>`<tr><th class="k">${esc(k)}</th><td>${esc(v)}</td></tr>`).join("")||"<tr><td>追加の入力はありません</td></tr>"}</table></div></div>
+    <div class="dyn"><b>添付</b><div>${req.files.map(f=>`<div style="margin:4px 0">${esc(KIND_LABEL[f.kind])}: ${esc(f.file_name||"")} <button class="btn sm ghost" data-act="openFile" data-b="${esc(f.bucket)}" data-p="${esc(f.path)}">開く</button></div>`).join("")||'<div class="note">ありません</div>'}</div>
+      <div class="toolbar" style="margin-top:8px"><select id="addkind-${storeId}">${Object.entries(KIND_LABEL).map(([k,l])=>`<option value="${k}">${l}</option>`).join("")}</select><input type="file" id="addfile-${storeId}"><button class="btn sm" data-act="addFile" data-s="${storeId}">追加で保存</button></div></div>
+    ${hasLease&&prop&&!prop.done?`<div class="dyn"><b>賃貸借契約書の読み取り</b><div class="note">契約書をAIが読み取ります。内容を確認してから、社内情報管理の物件に登録します。</div><div class="right" style="justify-content:flex-start"><button class="btn sm" data-act="extract" data-s="${storeId}">読み取る</button></div><div id="extract-${storeId}"></div></div>`:""}
+    <div class="dyn"><b>指示書</b><pre>${esc(m.main)}</pre>${m.parts.map((x,i)=>`<div class="grp">${esc(x.title)}</div><div class="note" style="white-space:pre-line">${esc(x.who)}</div><pre>${esc(x.body)}</pre><button class="btn sm ghost" data-act="copyPart" data-s="${storeId}" data-i="${i}">依頼文をコピー</button>`).join("")}
+      <div class="right"><button class="btn sm" data-act="resend" data-s="${storeId}">指示書をSlackに送り直す</button></div></div>
+    <div id="dmsg-${storeId}"></div>`;
+}
+const PROP_LABEL={landlord_name:"貸主",landlord_phone:"貸主の電話",management_company:"管理会社",mgmt_phone:"管理会社の電話",mgmt_contact:"担当者",rent:"毎月の支払額の合計（税別）",tsubo:"坪数",contract_type:"契約の種類",contract_date:"契約日",renewal_date:"更新日",deposit:"敷金・保証金",amortization:"償却",memo:"内訳"};
+
+/* ---------- 画面の切り替えと操作 ---------- */
+async function loadProgress(){ S.P=await rpc("smv2_req_progress",{}); }
+async function showTab(tab,reload){
+  S.tab=tab;
+  document.querySelectorAll(".tabrow button").forEach(b=>b.classList.toggle("active",b.dataset.k===(tab==="confirm"?"form":tab)));
+  $("prog").classList.toggle("hide",tab!=="prog"); $("form").classList.toggle("hide",tab!=="form"); $("confirm").classList.toggle("hide",tab!=="confirm");
+  if(tab==="prog"){
+    if(reload){ try{ await loadProgress(); }catch(e){ S.err=e.message; } }
+    $("prog").innerHTML=progHtml();
+    if(S.P) for(const st of S.P.stores) if(S.detail[st.store_id]) await renderDetail(st.store_id);
+  }
+  window.scrollTo(0,0);
+}
+async function act(b){
+  const a=b.dataset.act, s=b.dataset.s;
+  const st=s&&S.P?S.P.stores.find(x=>x.store_id===s):null;
+  if(a==="tab"){ S.msg=null; S.err=null; return showTab(b.dataset.k,b.dataset.k==="prog"); }
+  if(a==="reload"){ S.msg=null; S.err=null; return showTab("prog",true); }
+  if(a==="clear"){ if(!confirm("入力中の内容を消して、新しく入力しますか？（保存した下書きは残ります）")) return; S.draftId=null; fill(null); return; }
+  if(a==="saveDraft"){ await saveDraft(); formMsg('<div class="msg-ok">下書きを保存しました（パスワードと添付は残りません）。</div>'); return; }
+  if(a==="confirm"){ const errs=validate(); if(errs.length){ formMsg(`<div class="msg-err">${errs.map(esc).join("<br>")}</div>`); return; }
+    const p=await saveDraft(); const pv=await rpc("smv2_req_preview",{p_id:S.draftId}); formMsg(""); showConfirm(p,pv); return showTab("confirm"); }
+  if(a==="back") return showTab("form");
+  if(a==="register") return doRegister();
+  if(a==="openDraft"){ const r=await rpc("smv2_req_get",{p_id:b.dataset.id}); S.draftId=r.id; fill(r.payload); return showTab("form"); }
+  if(a==="delDraft"){ if(!confirm("この下書きを削除しますか？")) return; await rpc("smv2_req_cancel",{p_id:b.dataset.id}); if(S.draftId===b.dataset.id) S.draftId=null; return showTab("prog",true); }
+  if(!st&&["check","open","progressSlack","detail","addFile","extract","saveProp","resend","copyPart"].includes(a)) return;
+  if(a==="check"){
+    await rpc("smv2_req_check",{p_store_id:s,p_key:b.dataset.k,p_done:b.dataset.v==="1"}); await loadProgress();
+    const now=S.P.stores.find(x=>x.store_id===s); S.msg=null; S.err=null;
+    if(b.dataset.v==="1"&&now&&now.slack_ts){ try{ await slackSend(slackEsc(progressText(now)),`store_add:${s}:p:${b.dataset.k}:${today()}`,now.slack_ts); }catch(e){ S.err=e.message; } }
+    const y=window.scrollY; await showTab("prog",false); window.scrollTo(0,y); return;
+  }
+  if(a==="open"){
+    const bc=st.form!=="A", left=st.steps.filter(x=>x.stage===3&&!x.done).length;
+    if(!confirm(`「${st.name}」を営業開始にします。${left?`\n※開店の準備が ${left} 件残っています。`:""}\n・営業中になり、経営ダッシュボードや各画面の店舗選択に出ます${bc?"\n・精算の設定がオンになり、全店舗日報に載ります。請求書は精算書の流れになります":""}\nよろしいですか？`)) return;
+    await rpc("smv2_req_open",{p_store_id:s}); S.msg=`「${st.name}」を営業開始にしました。`; S.err=null; await showTab("prog",true);
+    const now=S.P.stores.find(x=>x.store_id===s); if(now&&now.slack_ts){ try{ await slackSend(slackEsc(`🎉 営業開始にしました：${line1(now.name)}\n`+progressText(now)),`store_add:${s}:open:${today()}`,now.slack_ts); }catch(_){} }
+    return;
+  }
+  if(a==="progressSlack"){ if(!st.slack_ts) throw new Error("先に「指示書をSlackに送り直す」を押してください（元の投稿がまだありません）"); await slackSend(slackEsc(progressText(st)),`store_add:${s}:p:${Date.now()}`,st.slack_ts); b.textContent="送りました"; return; }
+  if(a==="detail"){ S.detail[s]=!S.detail[s]; if(S.detail[s]) return renderDetail(s); $("detail-"+s).innerHTML=""; return; }
+  if(a==="openFile"){ const r=await authed(`/storage/v1/object/sign/${b.dataset.b}/${b.dataset.p}`,{method:"POST",body:JSON.stringify({expiresIn:600})});
+    if(!r.ok||!r.body) throw new Error("開けませんでした。社内情報管理の閲覧権限が必要な場合があります");
+    const url=SUPA_URL+"/storage/v1"+(r.body.signedURL||r.body.signedUrl); b.outerHTML=`<a class="btn sm" style="text-decoration:none" target="_blank" rel="noopener" href="${esc(url)}">ここを押して開く（10分間）</a>`; return; }
+  if(a==="addFile"){ const f=$("addfile-"+s).files[0], k=$("addkind-"+s).value; if(!f) throw new Error("ファイルを選んでください");
+    b.textContent="保存中…"; const req=S.detail["req:"+s]; await attachFile(st.request_id,req.info_corporation_id,k,f); await loadProgress(); await showTab("prog",false); return; }
+  if(a==="extract"){ const req=S.detail["req:"+s]; const f=[...req.files].reverse().find(x=>x.kind==="lease"); b.textContent="読み取り中…（1分ほど）";
+    const r=await authed("/functions/v1/contract-extract",{method:"POST",body:JSON.stringify({document_id:f.document_id})});
+    b.textContent="読み取る"; if(!r.ok||!r.body||!r.body.success) throw new Error((r.body&&r.body.error)||"読み取れませんでした");
+    const x=r.body.fields||{}; const fields={}; for(const k of Object.keys(PROP_LABEL)){ const v=k==="memo"?x.rent_breakdown:x[k]; if(v!=null&&v!=="") fields[k]=String(v); }
+    S.extract[s]=fields;
+    $("extract-"+s).innerHTML=`<div class="scroll"><table>${Object.entries(fields).map(([k,v])=>`<tr><th class="k">${esc(PROP_LABEL[k])}</th><td><input data-ex="${k}" value="${esc(v)}"></td></tr>`).join("")}</table></div>
+      ${(r.body.warnings||[]).length?`<div class="msg-err">${r.body.warnings.map(esc).join("<br>")}</div>`:""}<div class="note">契約書と見比べて、違う所は直してから登録してください。</div><div class="right"><button class="btn sm" data-act="saveProp" data-s="${s}">この内容で物件に登録</button></div>`; return; }
+  if(a==="saveProp"){ const fields={}; $("extract-"+s).querySelectorAll("[data-ex]").forEach(i=>{ if(i.value.trim()) fields[i.dataset.ex]=i.value.trim(); });
+    await rpc("smv2_req_save_property",{p_id:st.request_id,p_fields:fields}); S.msg="物件に登録しました。"; S.err=null; return showTab("prog",true); }
+  if(a==="resend"){ if(!confirm("指示書をSlackに送り直しますか？")) return; b.textContent="送信中…"; await sendAll(S.detail["req:"+s],true); b.textContent="送りました"; await loadProgress(); return; }
+  if(a==="copyPart"){ const m=buildMessages(S.detail["req:"+s]); try{ await navigator.clipboard.writeText(m.parts[Number(b.dataset.i)].body); b.textContent="コピーしました"; }catch(_){ b.textContent="コピーできません（枠の文字を選んでコピーしてください）"; } return; }
+}
+function progressText(st){
+  const total=st.steps.length, rest=st.steps.filter(x=>!x.done);
+  return `📊 ${line1(st.name)}：${total-rest.length} / ${total}`+(rest.length?`\n残り: ${rest.slice(0,8).map(x=>x.label+"（"+x.owner+"）").join("、")}${rest.length>8?" ほか":""}`:"\n✅ 登録完了です");
+}
+document.addEventListener("click",async e=>{
+  const b=e.target.closest("button[data-act]"); if(!b||S.busy) return;
+  S.busy=true; b.disabled=true;
+  try{ await act(b); }
+  catch(err){
+    const m=`<div class="msg-err">${esc(err.message||err)}</div>`, s=b.dataset.s;
+    if(S.tab==="form") formMsg(m);
+    else if(S.tab==="confirm"&&$("regmsg")) $("regmsg").innerHTML=m;
+    else if(s&&$("dmsg-"+s)&&$("dmsg-"+s).isConnected&&S.detail[s]) $("dmsg-"+s).innerHTML=m;
+    else { S.err=err.message||String(err); S.msg=null; $("prog").innerHTML=progHtml(); window.scrollTo(0,0); }
+  }
+  finally{ S.busy=false; b.disabled=false; }
+});
+document.addEventListener("change",e=>{ if(e.target.closest("#form")) syncVisibility(); });
+async function init(){
+  const app=$("app");
+  $("head").innerHTML=`<div style="display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap">
+    <div>${EMBED?"":"<h1>🏪 店舗追加</h1>"}<div class="sub">新しい店舗を入力して登録し、登録完了までの進み具合を確認します。</div></div>${EMBED?"":'<a href="portal.html">← ポータルへ</a>'}</div>`;
+  if(!sess.get()){ app.innerHTML=`<div class="card">ログインが必要です。ポータルにログインしてから開いてください。<div style="margin-top:10px"><a class="btn" style="text-decoration:none" href="portal.html">← ポータルへ</a></div></div>`; return; }
+  try{
+    S.me=await fetchMe();
+    if(!S.me||!S.me.is_active||!(S.me.is_master||["CEO","HQ"].includes(S.me.role))){ app.innerHTML=`<div class="card">この画面は、マスター・社長・本部だけが使えます。</div>`; return; }
+    const [corps,vroles,vendors,accounts]=await Promise.all([
+      sel("corporations?select=id,name,is_group_company&order=sort_order"),
+      sel("vendor_roles?select=vendor_id&role_type=eq.operator"),
+      sel("vendors?select=id,name&is_active=eq.true&order=name&limit=1000"),
+      sel("bank_accounts?select=id,bank_code,login_group,account_last4,display_name&is_active=eq.true&order=bank_code,login_group,account_last4")]);
+    S.corps=corps.filter(c=>c.is_group_company); const ops=new Set(vroles.map(x=>x.vendor_id)); S.vendors=vendors.filter(v=>ops.has(v.id)); S.accounts=accounts;
+    app.innerHTML=`<div class="tabrow"><button data-act="tab" data-k="prog">① 進み具合</button><button data-act="tab" data-k="form">② 新しい店舗を入力</button></div><div id="prog"></div><div id="form" class="hide"></div><div id="confirm" class="hide"></div>`;
+    fill(null);
+    const m=location.hash.match(/req=([0-9a-f-]{36})/);
+    try{ await loadProgress(); }catch(e){ S.err=e.message; }
+    if(m&&S.P){ const st=S.P.stores.find(x=>x.request_id===m[1]); if(st){ S.detail[st.store_id]=true; S.P.stores=[st,...S.P.stores.filter(x=>x!==st)]; } }
+    await showTab("prog",false);
+  }catch(e){ app.innerHTML=`<div class="msg-err">${esc(e.message||e)}</div>`; }
+}
+init();
+
+</script>
+</body>
+</html>

@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>🏦 店舗の口座を確認 — N-Styleグループ ポータル</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏦</text></svg>">
+<style>
+:root{
+  --bg:#f5f4f1; --card:#ffffff; --ink:#26221e; --muted:#8a8377;
+  --accent:#1f5fbf; --accent2:#184c99; --line:#e7e3dc; --ok:#2e7d32;
+  --warn:#b58a00; --bad:#c62828; --soft:#f1f5f9;
+}
+@media(prefers-color-scheme:dark){
+  :root{--bg:#1d1b18; --card:#282521; --ink:#f0ece5; --muted:#a29a8c; --line:#3a362f; --soft:#33302a;}
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--ink);min-height:100vh;font-size:14px}
+.wrap{max-width:1120px;margin:0 auto;padding:18px 16px 70px}
+button{color:var(--ink)}
+@media(min-width:1200px){.wrap{max-width:1600px;padding-left:28px;padding-right:28px}}
+a{color:var(--accent)}
+.spin{text-align:center;color:var(--muted);padding:60px 0}
+h1{font-size:19px}
+.sub{font-size:12px;color:var(--muted);line-height:1.6;margin-top:3px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:0 1px 4px rgba(0,0,0,.04);margin-bottom:14px}
+.tabrow{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0}
+.tabrow button{padding:9px 16px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--muted);font-size:13px;font-weight:700;cursor:pointer}
+.tabrow button.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+.tabrow .cnt{background:var(--bad);color:#fff;border-radius:99px;padding:0 6px;font-size:10px;margin-left:5px}
+label{display:block;font-size:12px;color:var(--muted);margin:10px 0 3px;font-weight:600}
+input,select,textarea{width:100%;padding:8px 10px;font-size:13px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font-family:inherit}
+input[type=checkbox],input[type=radio]{width:auto}
+.btn{display:inline-block;padding:8px 14px;font-size:13px;font-weight:700;color:#fff;background:var(--accent);border:none;border-radius:8px;cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--accent2)}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--line)}
+.btn.warn{background:var(--bad)}
+.btn.sm{padding:5px 10px;font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{font-size:11px;color:var(--muted);text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:none}
+.scroll{overflow-x:auto}
+.pill{display:inline-block;border-radius:99px;padding:2px 9px;font-size:11px;white-space:nowrap}
+.pill.ok{background:rgba(46,125,50,.16);color:var(--ok)}
+.pill.warn{background:rgba(181,138,0,.16);color:var(--warn)}
+.pill.off{background:var(--soft);color:var(--muted)}
+.pill.bad{background:rgba(198,40,40,.14);color:var(--bad)}
+.chip{display:inline-flex;align-items:center;gap:4px;background:var(--soft);border:1px solid var(--line);border-radius:99px;padding:2px 4px 2px 10px;font-size:12px;margin:2px 4px 2px 0}
+.chip button{border:none;background:none;color:var(--muted);cursor:pointer;font-size:13px;padding:0 5px}
+.msg-err{color:var(--bad);font-size:13px;background:rgba(198,40,40,.08);border-radius:8px;padding:8px 10px;margin:10px 0}
+.msg-ok{color:var(--ok);font-size:13px;background:rgba(46,125,50,.08);border-radius:8px;padding:8px 10px;margin:10px 0}
+.note{font-size:11px;color:var(--muted);line-height:1.5}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.dyn{background:var(--soft);border-radius:10px;padding:12px 14px;margin-top:10px}
+.hist{font-size:12px;color:var(--muted);margin-top:6px}
+.hist div{padding:2px 0}
+.right{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:10px}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.toolbar select,.toolbar input{width:auto;min-width:150px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="head"></div>
+  <div id="app"><div class="spin">読み込み中…</div></div>
+</div>
+<script>
+/* ============================================================
+   店舗の入金口座の一覧（読み取り専用・担当F 2026-11-30）
+   銀行台帳（public.bank_accounts / bank_account_store_periods / bank_account_sync_state）を、
+   ログインした人の権限（RLS）のまま読むだけ。書き込みはしない。口座の紐付けの変更は銀行台帳側で行う。
+   認証は masters.html と同一実装（nsportal_session_v1 の形式は変更しない）
+   ============================================================ */
+const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
+const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
+const LS_KEY="nsportal_session_v1";
+const EMBED=new URLSearchParams(location.search).get("embed")==="1";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const sess={get:()=>{try{return JSON.parse(localStorage.getItem(LS_KEY))}catch(e){return null}},
+            set:v=>localStorage.setItem(LS_KEY,JSON.stringify(v)),
+            clear:()=>localStorage.removeItem(LS_KEY)};
+async function api(path,opt={},token){
+  const r=await fetch(SUPA_URL+path,{...opt,headers:{
+    "apikey":SUPA_KEY,"Content-Type":"application/json",
+    ...(token?{"Authorization":"Bearer "+token}:{}),...(opt.headers||{})}});
+  let body=null; const tx=await r.text(); try{body=tx?JSON.parse(tx):null}catch(e){}
+  return {ok:r.ok,status:r.status,body};
+}
+async function authed(path,opt={}){
+  const s=sess.get(); if(!s) return {ok:false,status:401,body:null};
+  let r=await api(path,opt,s.at);
+  if(r.status===401){ if(!await refresh()) return r; r=await api(path,opt,sess.get().at); }
+  return r;
+}
+async function refresh(){
+  const s=sess.get(); if(!s?.rt) return false;
+  const r=await api("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:s.rt})});
+  if(!r.ok){sess.clear();return false}
+  sess.set({at:r.body.access_token,rt:r.body.refresh_token,uid:r.body.user.id});
+  return true;
+}
+async function fetchMe(){
+  const s=sess.get(); if(!s) return null;
+  const r=await authed(`/rest/v1/users?id=eq.${s.uid}&select=id,name,role,is_master,is_active`);
+  return (r.ok&&Array.isArray(r.body)&&r.body[0])||null;
+}
+
+const BANK={gmo_aozora:"GMOあおぞら",paypay:"PayPay銀行"};
+const LOGIN={gmo_corp:"法人ログイン",paypayA:"ログインA",paypayB:"ログインB"};
+const today=()=>new Date(Date.now()+9*3600e3).toISOString().slice(0,10);
+const jst=ts=>ts?new Date(new Date(ts).getTime()+9*3600e3).toISOString().slice(0,16).replace("T"," "):"";
+const day=d=>d?String(d).slice(0,10).replace(/-/g,"/"):"";
+async function sel(path){
+  const r=await authed("/rest/v1/"+path);
+  if(!r.ok) throw new Error((r.body&&r.body.message)||("取得に失敗しました（"+r.status+"）"));
+  return r.body||[];
+}
+const S={D:null,q:""};
+
+/* 1口座×1期間を1行にする。期間の登録が無い口座は、口座に直接ついた店舗を使う */
+function buildRows(D){
+  const rows=[], t=today();
+  for(const a of D.accounts){
+    const ps=D.periods.filter(p=>p.bank_account_id===a.id).sort((x,y)=>String(x.valid_from||"").localeCompare(String(y.valid_from||"")));
+    if(ps.length) for(const p of ps) rows.push({a,storeId:p.store_id,from:p.valid_from,to:p.valid_to,current:(!p.valid_from||p.valid_from<=t)&&(!p.valid_to||p.valid_to>=t)});
+    if(a.store_id&&!ps.some(p=>p.store_id===a.store_id)) rows.push({a,storeId:a.store_id,from:null,to:null,current:true});
+  }
+  return rows;
+}
+function syncCell(a){
+  const s=S.D.sync.find(x=>x.bank_account_id===a.id);
+  if(!s) return `<span class="note">記録なし</span>`;
+  const err=s.last_error_at&&(!s.last_success_at||s.last_error_at>s.last_success_at);
+  return `<span class="pill ${err?"bad":s.last_success_at?"ok":"off"}">${err?"直近は失敗":s.last_success_at?"成功":"未取得"}</span><div class="note">${esc(jst(s.last_success_at))}</div>`;
+}
+function acctCells(a){
+  const no=a.account_no||"";
+  return `<td>${esc(BANK[a.bank_code]||a.bank_code||"—")}</td>
+    <td>${esc(LOGIN[a.login_group]||a.login_group||"—")}</td>
+    <td><b style="letter-spacing:.04em">${esc(no||("下4桁 "+(a.account_last4||"—")))}</b> ${no?`<button class="btn sm ghost" data-copy="${esc(no)}">コピー</button>`:""}
+      <div class="note">${esc(a.display_name||"")}${a.is_active?"":"（停止中の口座）"}</div></td>`;
+}
+const HEAD=`<tr><th>店舗</th><th>銀行</th><th>ログイン</th><th>口座番号</th><th>使う期間</th><th>最後の取り込み</th></tr>`;
+function render(){
+  const D=S.D, rows=buildRows(D), q=S.q.trim();
+  const hit=(s,list)=>!q||[s?s.name:"",...list.flatMap(r=>[r.a.account_no,r.a.display_name,BANK[r.a.bank_code]])].join(" ").includes(q);
+  const stores=D.stores.filter(s=>String(s.store_no||"")<"99"&&(s.is_active||rows.some(r=>r.storeId===s.id)));
+  let missing=0, body="";
+  for(const s of stores){
+    const mine=rows.filter(r=>r.storeId===s.id).sort((x,y)=>Number(y.current)-Number(x.current));
+    const has=mine.some(r=>r.current&&r.a.is_active);
+    if(!has&&s.is_active) missing++;
+    if(!hit(s,mine)) continue;
+    const label=`<b>${esc(s.display_name||s.name)}</b>${s.is_active?"":'<div class="note">営業していない店舗</div>'}`;
+    if(!mine.length){ body+=`<tr><td>${label}</td><td colspan="5"><span class="pill warn">${D.global?"口座が紐付いていません":"あなたが見られる口座はありません"}</span></td></tr>`; continue; }
+    mine.forEach((r,i)=>{
+      const term=r.from||r.to?`${esc(day(r.from))}〜${esc(day(r.to))}`:`<span class="note">期間の登録なし</span>`;
+      body+=`<tr style="${r.current?"":"opacity:.55"}"><td>${i?"":label}</td>${acctCells(r.a)}<td>${term}${r.current?"":'<div class="note">過去</div>'}</td><td>${syncCell(r.a)}</td></tr>`;
+    });
+  }
+  const free=D.accounts.filter(a=>!rows.some(r=>r.a.id===a.id&&r.current));
+  const freeRows=free.filter(a=>hit(null,[{a}])).map(a=>`<tr>${acctCells(a)}<td>${syncCell(a)}</td></tr>`).join("");
+  $("app").innerHTML=
+    (D.global?"":`<div class="msg-err">表示しているのは、あなたに閲覧権限がある法人の口座だけです。</div>`)+
+    (!D.accounts.length?`<div class="card">口座を表示できません。銀行の情報を見る権限がない可能性があります。</div>`:`
+    <div class="toolbar"><input id="q" style="min-width:260px" placeholder="店舗名・口座番号でさがす" value="${esc(S.q)}">
+      <span class="pill off">口座 ${D.accounts.length}件</span>
+      ${D.global?`<span class="pill ${missing?"warn":"ok"}">営業中で口座がない店舗 ${missing}件</span><span class="pill ${free.length?"warn":"ok"}">どの店舗にも紐付いていない口座 ${free.length}件</span>`:""}</div>
+    <div class="card"><b>店舗の入金口座</b><div class="scroll"><table>${HEAD}${body||'<tr><td colspan="6">該当なし</td></tr>'}</table></div></div>
+    <div class="card"><b>${D.global?"どの店舗にも紐付いていない口座":"現在の店舗が分からない口座"}</b><div class="scroll"><table>
+      <tr><th>銀行</th><th>ログイン</th><th>口座番号</th><th>最後の取り込み</th></tr>${freeRows||'<tr><td colspan="4">ありません</td></tr>'}</table></div></div>
+    <div class="note">この画面は見るだけです。口座と店舗の紐付けは銀行台帳側で行います。銀行台帳に登録されている口座を表示します（カードやQR決済の入金先の指定は含みません）。</div>`);
+  const i=$("q"); if(i) i.oninput=e=>{ if(e.isComposing) return; S.q=e.target.value; const p=i.selectionStart; render(); const n=$("q"); n.focus(); n.setSelectionRange(p,p); };
+  if(i) i.addEventListener("compositionend",e=>{ S.q=e.target.value; render(); $("q").focus(); });
+}
+document.addEventListener("click",async e=>{
+  const b=e.target.closest("[data-copy]"); if(!b) return;
+  try{ await navigator.clipboard.writeText(b.dataset.copy); b.textContent="コピーしました"; }
+  catch(_){ b.textContent="コピーできません"; }
+});
+async function init(){
+  const app=$("app");
+  $("head").innerHTML=`<div style="display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+    <div>${EMBED?"":"<h1>🏦 店舗の口座を確認</h1>"}<div class="sub">どの店舗が、どの銀行のどの口座を使っているかの一覧です。</div></div>${EMBED?"":'<a href="portal.html">← ポータルへ</a>'}</div>`;
+  if(!sess.get()){ app.innerHTML=`<div class="card">ログインが必要です。ポータルからアクセスしてください。<div style="margin-top:10px"><a class="btn" style="text-decoration:none" href="portal.html">← ポータルへ</a></div></div>`; return; }
+  try{
+    const me=await fetchMe();
+    if(!me||!me.is_active||!(me.is_master||["CEO","HQ"].includes(me.role))){ app.innerHTML=`<div class="card">この画面は、マスター・社長・本部だけが使えます。</div>`; return; }
+    const [accounts,periods,sync,stores,g]=await Promise.all([
+      sel("bank_accounts?select=id,bank_code,login_group,account_no,account_last4,display_name,store_id,is_active&order=bank_code,login_group,account_last4"),
+      sel("bank_account_store_periods?select=bank_account_id,store_id,valid_from,valid_to"),
+      sel("bank_account_sync_state?select=bank_account_id,last_success_at,last_error_at"),
+      sel("stores?select=id,name,display_name,store_no,sort_order,is_active&order=sort_order"),
+      authed("/rest/v1/rpc/bank_global_admin",{method:"POST",body:"{}"})]);
+    S.D={accounts,periods,sync,stores,global:g.ok&&g.body===true};
+    render();
+  }catch(e){ app.innerHTML=`<div class="msg-err">${esc(e.message||e)}</div>`; }
+}
+init();
+</script>
+</body>
+</html>
