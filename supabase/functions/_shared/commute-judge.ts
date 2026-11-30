@@ -79,6 +79,15 @@ export function judge(cands: Candidate[], claimed: number | null, rules: Rules):
 // 通勤手段の表示名（nippo の入社フォームと同じ言い方。Slack・判定理由に英字のキーを出さない）
 export const METHOD_JA: Record<string, string> = { train: "電車", train_bus: "電車＋バス", bus: "バス", bike: "自転車", walk: "徒歩", car: "車・バイク", other: "その他" };
 export function methodJa(m: string | null | undefined): string { return m ? (METHOD_JA[m] ?? m) : ""; }
+// 2026-11-30 社長指示: 本人の申請額が API の算出額より安いときは、申請額を採用する。自転車・徒歩で金額の記入が無いときは 0 円（支給なし）。
+export const NO_FARE_METHODS = ["bike", "walk"];
+export function effectiveClaim(method: string | null | undefined, claimed: number | null | undefined): number | null {
+  if (claimed !== null && claimed !== undefined) return claimed;
+  return method && NO_FARE_METHODS.includes(method) ? 0 : null;
+}
+/** 自転車・徒歩で 0 円（経路の検索が要らない） */
+export const isNoFare = (method: string | null | undefined, claimed: number | null | undefined): boolean => !!method && NO_FARE_METHODS.includes(method) && effectiveClaim(method, claimed) === 0;
+
 export type AutoRules = {
   enabled: boolean;            // true で実際に承認する（既定 false）
   shadow: boolean;             // true なら「もし有効なら自動承認したか」を記録だけする（既定 true）
@@ -110,9 +119,15 @@ export function autoJudge(j: { judgement: string; computed: Candidate | null; re
   if (!input.method) no.push("通勤手段が未記入");
   if (a.require_home_station && !input.home_station_known) no.push("本人の最寄り駅が未登録（住所からの推定）");
   if (!input.store_station_known) no.push("店舗の最寄り駅が未登録");
-  const eligible = no.length === 0 && mode !== "off";
-  const fare = eligible && input.claimed !== null && input.claimed !== undefined ? input.claimed : null;
-  const reasons = eligible ? [`申請額 ${fare} 円 ≦ API 算出額 ${j.computed?.fare} 円・片道 ${a.max_oneway_yen} 円以内・バスなし・通勤手段 ${methodJa(input.method)}`] : no;
+  const claimed = input.claimed;
+  if (mode !== "off" && isNoFare(input.method, claimed)) return { mode, eligible: true, fare: 0, reasons: [`通勤手段が ${methodJa(input.method)} のため交通費は 0 円（支給なし）`] };
+  // 安い申請額の採用: 駅が分かって API の金額が出ていて、申請額がそれより安い（同額を含む）。通勤手段は問わない（バスは会社ルールで本部確認）
+  const cheaper = claimed !== null && claimed !== undefined && !!j.computed && j.computed.fare !== null && claimed <= j.computed.fare && claimed <= a.max_oneway_yen
+    && input.home_station_known && input.store_station_known && !(/bus/.test(String(input.method ?? "")) && !a.allow_bus) && !(j.computed.uses_bus && !a.allow_bus)
+    && !!input.method && !a.require_exact_match && j.judgement === "auto_approvable";
+  const eligible = (no.length === 0 || cheaper) && mode !== "off";
+  const fare = eligible && claimed !== null && claimed !== undefined ? claimed : null;
+  const reasons = eligible ? [`申請額 ${fare} 円 ≦ API 算出額 ${j.computed?.fare} 円のため、申請額を採用（通勤手段 ${methodJa(input.method)}）`] : no;
   return { mode, eligible, fare, reasons };
 }
 

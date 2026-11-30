@@ -31,7 +31,7 @@ function authorized(req: Request): boolean {
   return !!bearer && bearer === SERVICE_KEY;
 }
 
-import { parseCourses, judge, autoJudge, normalizeStationName, pickStation, payHint, payPlan, conditionFor, DEFAULT_RULES, arr, type Rules, type Candidate, type AutoResult, type PayPolicy } from "../_shared/commute-judge.ts";
+import { parseCourses, judge, autoJudge, normalizeStationName, pickStation, payHint, payPlan, conditionFor, effectiveClaim, isNoFare, DEFAULT_RULES, arr, type Rules, type Candidate, type AutoResult, type PayPolicy } from "../_shared/commute-judge.ts";
 
 async function eki(path: string, params: Record<string, string>): Promise<any> {
   const u = new URL(`${EKI}${path}`);
@@ -134,7 +134,7 @@ Deno.serve(async (req) => {
     const homeStation = normalizeStationName(homeStationRaw);
     const workStation = normalizeStationName(store?.nearest_station);
     // dry_run のときだけ申請額を差し替えられる（結合テスト用。保存はしない）
-    const claimed: number | null = body.dry_run === true && body.mock_claimed !== undefined && body.mock_claimed !== null && Number.isFinite(Number(body.mock_claimed)) ? Number(body.mock_claimed) : (cm?.claimed_oneway_fare ?? null);
+    const claimed: number | null = effectiveClaim(cm?.method, body.dry_run === true && body.mock_claimed !== undefined && body.mock_claimed !== null && Number.isFinite(Number(body.mock_claimed)) ? Number(body.mock_claimed) : (cm?.claimed_oneway_fare ?? null));
     const key = keyInfo.key;
     const autoRules = (rulesRow?.value as any)?.auto_approve ?? null;
     const mock = body.dry_run === true && body.mock_result_set ? body.mock_result_set : null;
@@ -147,6 +147,16 @@ Deno.serve(async (req) => {
       }
       return json({ ok: false, judgement: "search_failed", error: reason, error_code: code, result, auto: result.auto });
     };
+    // 2026-11-30: 自転車・徒歩で 0 円は、経路を検索せずに「支給なし」にする（承認は呼び出し側）
+    if (isNoFare(cm?.method, claimed)) {
+      const auto: AutoResult = autoJudge({ judgement: "auto_approvable", computed: null, reasonable: [] }, { claimed, method: cm?.method ?? null, home_station_known: !!homeStation, store_station_known: !!workStation }, autoRules);
+      const result = { provider: "none", searched_at: new Date().toISOString(), store_id: store?.id ?? null, store_name: store?.name ?? null, from: null, to: null, candidates: [], auto, no_fare: true };
+      if (!body.dry_run) {
+        await sb.from("employee_commute").upsert({ user_id: uid, search_result: result, judgement: cm?.judgement === "approved" ? "approved" : "auto_approvable", judgement_reasons: auto.reasons, judged_at: new Date().toISOString(), updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+        if (cm?.judgement !== "approved") await setItem(sb, cm?.workflow_id ?? null, uid, "commute_check", "manual_required", { judgement: "auto_approvable", reasons: auto.reasons, claimed, auto }, auto.reasons[0] ?? null);
+      }
+      return json({ ok: true, judgement: "auto_approvable", reasons: auto.reasons, claimed, computed: null, reasonable: [], candidates: [], auto, no_fare: true, store: { name: store?.name } });
+    }
     if (!store) return await fail("所属店舗がありません", "no_store");
     if (!workStation) return await fail(`店舗「${store.name}」の最寄り駅が未設定です（nippo の店舗管理で登録）`, "no_store_station");
     if (!homeStation && !(rules.use_address_lookup === true && prof?.address)) return await fail("本人の最寄り駅（駅名）が登録されていません。本人に最寄り駅を確認してください", "no_home");

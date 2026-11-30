@@ -508,6 +508,12 @@ Deno.serve(async (req) => {
             autoApproved = true;
             await event(sb, wf, "commute.auto_approved", { fare: r.auto.fare, reasons: r.auto.reasons, computed_fare: r.computed?.fare ?? null }, null, "commute_check");
             await thread(sb, wf, `🤖 交通費を自動承認しました（片道 ${yen(r.auto.fare)}）`, autoApprovedBlocks(wf, nid, { fare: r.auto.fare, reasons: r.auto.reasons ?? [], from: r.from, to: r.to, computed_fare: r.computed?.fare ?? null }), "onboarding_commute_auto_approved");
+            // 2026-11-30: 0 円（支給なし）はスマレジに入れるものが無いので、交通費の設定も完了にする。すでにスマレジに登録がある場合は確認をお願いする
+            if (r.auto.fare === 0) {
+              const cur = (await loadView(sb, wf.id))?.items?.commute_set?.state;
+              if (cur === "completed") await thread(sb, wf, "⚠️ 交通費は支給なし（0 円）の申請ですが、スマレジに交通費の登録があります。スマレジの内容を確認してください", undefined, "onboarding_commute_nofare_check");
+              else if (cur !== "cancelled") await setItem(sb, wf.id, "commute_set", "completed", { no_payment: true }, null, "auto");
+            }
           } else {
             await thread(sb, wf, `⚠️ 自動承認の条件を満たしましたが記録できませんでした（${de?.message ?? "不明"}）。上のボタンで承認してください`, undefined, "onboarding_commute_auto_failed");
           }

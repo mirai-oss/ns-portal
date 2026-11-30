@@ -2,7 +2,7 @@
 //   実行: deno test supabase/functions/_shared/commute-judge.test.ts
 //   ★ モックは公開ドキュメントから想定した形。実 API の形はキー到着後に検証（commute-mock.ts 冒頭）。
 import { assertEquals, assert } from "jsr:@std/assert@1";
-import { parseCourses, judge, autoJudge, normalizeStationName, pickStation, payHint, payPlan, monthlyCapFor, conditionFor, DEFAULT_RULES, DEFAULT_AUTO } from "./commute-judge.ts";
+import { parseCourses, judge, autoJudge, normalizeStationName, pickStation, payHint, payPlan, monthlyCapFor, conditionFor, DEFAULT_RULES, DEFAULT_AUTO, effectiveClaim, isNoFare } from "./commute-judge.ts";
 import REAL from "./fixtures/ekispert-real-2026-11-10.json" with { type: "json" };
 import { SCENARIOS, mockResultSet } from "./commute-mock.ts";
 
@@ -224,4 +224,20 @@ Deno.test("往復額の疑い: 申請額の半分が候補の範囲内なら、�
   assertEquals(judge(cands, 2500, DEFAULT_RULES).judgement, "person_review");
   // 最安以下なら従来どおり自動承認の対象
   assertEquals(judge(cands, 400, DEFAULT_RULES).judgement, "auto_approvable");
+});
+
+Deno.test("安い申請額の採用（2026-11-30）: 自転車・徒歩は金額の記入が無ければ 0 円。API より安い申請は通勤手段を問わず採用", () => {
+  assertEquals(effectiveClaim("bike", null), 0); assertEquals(effectiveClaim("walk", undefined), 0); assertEquals(effectiveClaim("train", null), null); assertEquals(effectiveClaim("bike", 100), 100);
+  assert(isNoFare("bike", null) && !isNoFare("bike", 100) && !isNoFare("train", 0) && !isNoFare(null, null));
+  const live = { enabled: true };
+  // 自転車 0 円: 経路が検索できなくても、駅が未登録でも 0 円
+  const b = autoJudge({ judgement: "search_failed", computed: null, reasonable: [] }, input(0, "bike", false, false), live);
+  assertEquals(b.eligible, true); assertEquals(b.fare, 0);
+  assertEquals(autoJudge({ judgement: "search_failed", computed: null, reasonable: [] }, input(0, "bike"), { enabled: false, shadow: false }).eligible, false);
+  const c = parseCourses(SCENARIOS.single().ResultSet); // 算出額 170
+  const cheap = autoJudge(judge(c, 100, DEFAULT_RULES), input(100, "car"), live);
+  assertEquals(cheap.eligible, true); assertEquals(cheap.fare, 100);
+  assertEquals(autoJudge(judge(c, 200, DEFAULT_RULES), input(200, "car"), live).eligible, false);       // 高い申請はこれまでどおり人が見る
+  assertEquals(autoJudge(judge(c, 100, DEFAULT_RULES), input(100, "car", false), live).eligible, false); // 駅が分からないときは API の金額を信用しない
+  assertEquals(autoJudge(judge(c, 100, DEFAULT_RULES), input(100, "bus"), live).eligible, false);        // バスは本部確認のまま
 });

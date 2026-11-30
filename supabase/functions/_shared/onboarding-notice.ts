@@ -1,6 +1,6 @@
 // =============================================================
 // 入社登録の Slack 通知「新しい形」（2026-11-21。共通の形＝親は 1 行・詳細と操作はスレッド。お手本は勤怠確認 attendance-alert-notice.ts）
-//   親メッセージ    = 1 行だけ（状態の印・「入社登録」・氏名・入社日・いまの状態）＋［詳細を確認］（完了・中止のあとも残す）。1 人の入社に親は 1 つ。
+//   親メッセージ    = 状態の印・「入社登録」・氏名・店舗・いまの状態＋残っている項目（担当ごと・漏らさない）＋［詳細を確認］。1 人の入社に親は 1 つ（2026-11-30 社長指示で 1 行から変更）。
 //   スレッド 1 通目 = 「状況カード」（10 項目の一覧・入社後の提出・いま押せるボタン）。変化のたびに同じカードを書き換える（増やさない）。
 //   スレッドの返信  = 人の対応が要るもの（失敗・確認待ち・承認待ち・本人への連絡）と、人が行った操作の記録（だれが・いつ）だけ。
 //                     自動処理の成功・途中経過は、状況カードの書き換えだけ（返信しない）。
@@ -60,18 +60,81 @@ export function noticeState(wf: Pick<WorkflowView, "status" | "items">): NoticeS
   return { code: "progress", mark: "🟢", done: false, ...base };
 }
 
-// ---- 3. 親メッセージ（1 行） ----------------------------------------------------------
+// ---- 3. 親メッセージ（名前・店舗・いまの状態） -----------------------------------------
+// 2026-11-30 社長指示: 親は「名前・店舗名・いまの状態」を簡単に。ただし残っている項目は漏らさない（10 項目のうち未完了は必ずどこか 1 つの行に出す）。
+const SHORT_LABEL: Record<string, string> = {
+  join_form: "入社フォーム", smaregi_staff: "スマレジ従業員の作成", wage: "時給・給与の設定", commute_check: "交通費の経路確認", commute_set: "交通費の設定",
+  withholding_tax: "源泉所得税", web_payslip: "Web給与明細", email: "メール登録", smaregi_account: "スマレジの本人登録", slack_link: "Slack参加",
+};
+const AUTO_WHEN_PENDING = ["email", "web_payslip"];                       // 10 分おきの見回りが自動で入れる項目
+const PERSON_WHEN_PENDING = ["join_form", "slack_link", "smaregi_account"]; // 本人の操作を待つ項目
+export type ParentGroups = { failed: string[]; hq: string[]; approval: string[]; auto: string[]; person: string[] };
+export function parentGroups(wf: Pick<WorkflowView, "items">): ParentGroups {
+  const items = wf.items ?? {};
+  const g: ParentGroups = { failed: [], hq: [], approval: [], auto: [], person: [] };
+  for (const { key, label } of ITEM_ORDER) {
+    const it = items[key];
+    const st = (it?.state ?? "pending") as string;
+    if (st === "completed" || st === "cancelled") continue;
+    const name = SHORT_LABEL[key] ?? label;
+    if (key === "wage" && wageApprovalMark(it) && it?.payload?.approval === "pending") g.approval.push(name);
+    else if (st === "failed") g.failed.push(name);
+    else if (st === "manual_required" || st === "manual_running") g.hq.push(name);
+    else if (st === "running" || st === "retry_wait") g.auto.push(name);
+    else if (AUTO_WHEN_PENDING.includes(key)) g.auto.push(name);
+    else if (PERSON_WHEN_PENDING.includes(key)) g.person.push(name);
+    else g.hq.push(name);
+  }
+  return g;
+}
+// 入社後の提出は、必須で終わっていないものだけ親にも出す（任意・対象外は状況カードで確認）
+function requiredPostJoin(wf: Pick<WorkflowView, "year_end" | "dependents">): string[] {
+  const out: string[] = [];
+  for (const [label, t] of [["年末調整", wf.year_end], ["扶養家族", wf.dependents]] as const) {
+    if (!t?.required || t.target === false || t.form_enabled === false) continue;
+    if (["synced", "none", "skipped", "not_target"].includes(t.status)) continue;
+    out.push(`${label}（${POST_JOIN_STATUS_LABEL[t.status] ?? t.status}）`);
+  }
+  return out;
+}
+export function parentWord(wf: Pick<WorkflowView, "status" | "items">): { mark: string; word: string } {
+  if (wf.status === "completed") return { mark: "✅", word: "完了" };
+  if (wf.status === "cancelled") return { mark: "⛔", word: "中止" };
+  const g = parentGroups(wf);
+  if (g.failed.length) return { mark: "🛑", word: "要対応（失敗あり）" };
+  if (g.hq.length) return { mark: "🟡", word: "本部の対応待ち" };
+  if (g.approval.length) return { mark: "🟡", word: "社長の承認待ち" };
+  if (g.auto.length) return { mark: "🟢", word: "自動で処理中" };
+  if (g.person.length) return { mark: "🔵", word: "本人の操作待ち" };
+  return { mark: "🟢", word: "確認中" };
+}
 /**
- * 例: 🟢 入社登録｜山田太郎｜入社 11/20｜進行中 ／ 🛑 入社登録｜山田太郎｜入社 11/20｜要対応 ／ ✅ 入社登録｜山田太郎｜入社 11/20｜完了 ／ ⛔ 入社登録｜山田太郎｜入社 11/20｜中止
- * 氏名・入社日・いまの状態が 1 行で分かる（2026-11-12 ユーザー決定: 要対応のときも入社日を出す）。入社日が無いときは日付だけ省く（🟢 入社登録｜山田太郎｜進行中）。区分・所属・項目の一覧・操作ボタンは出さない。
- * 「詳細を確認」は、スレッド（状況カード）を開くリンクのボタン。完了・中止のあとも残す（2026-11-12 ユーザー決定）。リンクが無いときはボタンなし（Slack 標準の「○件の返信」から開ける）。
+ * 例:
+ *   🟡 入社登録｜山田太郎｜テスト店｜本部の対応待ち
+ *   • 本部の対応：時給・給与の設定
+ *   • 本人の操作待ち：Slack参加・スマレジの本人登録
+ *   完了 7/10｜入社 11/20
+ * 1 行目だけで名前・店舗・状態が分かる（通知の文面は 1 行目）。完了・中止のあとは 1 行目と入社日だけ。
+ * 「詳細を確認」は、スレッド（状況カード）を開くリンクのボタン。完了・中止のあとも残す（2026-11-12 ユーザー決定）。リンクが無いときはボタンなし。
  */
-export function parentLine(wf: Pick<WorkflowView, "id" | "status" | "items" | "user_name" | "hire_date">, notificationId: string, o: { permalink?: string | null } = {}): { text: string; blocks: unknown[] } {
+export function parentLine(wf: Pick<WorkflowView, "id" | "status" | "items" | "user_name" | "hire_date" | "store_names" | "year_end" | "dependents">, notificationId: string, o: { permalink?: string | null } = {}): { text: string; blocks: unknown[] } {
   const st = noticeState(wf);
+  const w = parentWord(wf);
   const md = monthDay(wf.hire_date);
-  const word = st.code === "done" ? "完了" : st.code === "cancelled" ? "中止" : st.code === "alert" ? "要対応" : "進行中";
-  const text = `${st.mark} 入社登録｜${clean(wf.user_name, 30) || "（氏名不明）"}${md ? `｜入社 ${md}` : ""}｜${word}`;
-  const blocks: unknown[] = [{ type: "section", text: { type: "mrkdwn", text } }];
+  const text = `${w.mark} 入社登録｜${clean(wf.user_name, 30) || "（氏名不明）"}｜${clean(wf.store_names, 60) || "所属なし"}｜${w.word}`;
+  const lines = [text];
+  if (!st.done) {
+    const g = parentGroups(wf);
+    const rows: [string, string[]][] = [["失敗（確認が必要）", g.failed], ["本部の対応", g.hq], ["社長の承認待ち", g.approval], ["自動で処理中", g.auto], ["本人の操作待ち", g.person]];
+    for (const [head, names] of rows) if (names.length) lines.push(`• ${head}：${names.join("・")}`);
+  }
+  if (wf.status !== "cancelled") {
+    const pj = requiredPostJoin(wf);
+    if (pj.length) lines.push(`• 入社後の提出（必須）：${pj.join("・")}`);
+  }
+  const foot = [st.done ? "" : `完了 ${st.doneCount}/${st.total}`, md ? `入社 ${md}` : ""].filter(Boolean).join("｜");
+  if (foot) lines.push(foot);
+  const blocks: unknown[] = [{ type: "section", text: { type: "mrkdwn", text: lines.join("\n") } }];
   if (o.permalink) {
     blocks.push({ type: "actions", block_id: "onboarding_open", elements: [
       // URL ボタンの押下通知は slack-interact の hr.onboarding.link*（何もしない）が受ける

@@ -4,7 +4,7 @@
 //   ③ スレッドに返信を足すか（自動処理の成功は足さない／人の対応が要るもの・人の操作の記録だけ）
 import { assert, assertEquals } from "jsr:@std/assert@1";
 import { parentMessage, setHideAmounts, ITEM_ORDER, type WorkflowView } from "./onboarding-blocks.ts";
-import { pickFormat, rowFormat, noticeState, monthDay, parentLine, statusCard, cardActions, threadWording, wageSyncedNote, commuteDecidedNote, commuteSettingNote, taxSettingNote, accountCheckNote, uiJobNeedsPost, UI_JOB_SUMMARY_V2 } from "./onboarding-notice.ts";
+import { pickFormat, rowFormat, noticeState, monthDay, parentLine, parentGroups, statusCard, cardActions, threadWording, wageSyncedNote, commuteDecidedNote, commuteSettingNote, taxSettingNote, accountCheckNote, uiJobNeedsPost, UI_JOB_SUMMARY_V2 } from "./onboarding-notice.ts";
 import { findAmountLeaks, maskAmountsDeep } from "./amount-mask.ts";
 import golden from "./fixtures/onboarding-parent-v1-golden.json" with { type: "json" };
 
@@ -51,32 +51,56 @@ Deno.test("形の決め方: 設定が無い・v1 は今までの形。v2 は設�
 });
 
 // ---- ② 親メッセージ（1 行） ----
-Deno.test("親メッセージ: 1 行だけ（印・入社登録・氏名・入社日）。入社日のあとに状態（進行中／要対応／完了／中止）。入社日が無ければ日付だけ省く", () => {
+Deno.test("親メッセージ: 1 行目に氏名・店舗・状態。状態の言葉は、残っている項目で決まる（2026-11-30）", () => {
   assertEquals(monthDay("2026-11-20"), "11/20"); assertEquals(monthDay("2026-01-05"), "1/5"); assertEquals(monthDay(null), null); assertEquals(monthDay("未定"), null);
-  assertEquals(parentLine(base, "nid").text, "🟢 入社登録｜テスト 花子｜入社 11/20｜進行中");
-  assertEquals(parentLine({ ...base, hire_date: null }, "nid").text, "🟢 入社登録｜テスト 花子｜進行中");
-  assertEquals(parentLine(withItems({ wage: { state: "failed", last_error: "x" } }), "nid").text, "🛑 入社登録｜テスト 花子｜入社 11/20｜要対応");
-  assertEquals(parentLine(withItems({ wage: { state: "manual_required", payload: { approval: "pending" } } }), "nid").text, "🛑 入社登録｜テスト 花子｜入社 11/20｜要対応");
-  assertEquals(parentLine({ ...base, status: "completed", items: allDone }, "nid").text, "✅ 入社登録｜テスト 花子｜入社 11/20｜完了");
-  assertEquals(parentLine({ ...base, status: "cancelled" }, "nid").text, "⛔ 入社登録｜テスト 花子｜入社 11/20｜中止");
-  assertEquals(parentLine({ ...base, user_name: null }, "nid").text, "🟢 入社登録｜（氏名不明）｜入社 11/20｜進行中");
-  // 自動のやり直し待ち（retry_wait）・処理中は、人の対応が要らないので「要対応」にしない
-  assertEquals(noticeState(withItems({ email: { state: "retry_wait" }, commute_set: { state: "running" } })).code, "progress");
-  // 氏名に区切りの記号や改行が入っていても 1 行のまま
+  const store = base.store_names;
+  const head = (wf: WorkflowView) => parentLine(wf, "nid").text;
+  assertEquals(head(base), `🟡 入社登録｜テスト 花子｜${store}｜本部の対応待ち`);
+  assertEquals(head(withItems({ wage: { state: "failed", last_error: "x" } })), `🛑 入社登録｜テスト 花子｜${store}｜要対応（失敗あり）`);
+  const rest = (open: Record<string, unknown>) => withItems({ ...allDone, ...open });
+  assertEquals(head(rest({ wage: { state: "manual_required", payload: { approval: "pending" } } })), `🟡 入社登録｜テスト 花子｜${store}｜社長の承認待ち`);
+  assertEquals(head(rest({ email: { state: "retry_wait" }, web_payslip: { state: "pending" } })), `🟢 入社登録｜テスト 花子｜${store}｜自動で処理中`);
+  assertEquals(head(rest({ slack_link: { state: "pending" } })), `🔵 入社登録｜テスト 花子｜${store}｜本人の操作待ち`);
+  assertEquals(head({ ...base, status: "completed", items: allDone as any }), `✅ 入社登録｜テスト 花子｜${store}｜完了`);
+  assertEquals(head({ ...base, status: "cancelled" }), `⛔ 入社登録｜テスト 花子｜${store}｜中止`);
+  assertEquals(head({ ...base, user_name: null, store_names: null }), "🟡 入社登録｜（氏名不明）｜所属なし｜本部の対応待ち");
   assert(!parentLine({ ...base, user_name: "テスト｜花子\n二行目" }, "nid").text.includes("\n"));
 });
-Deno.test("親メッセージ: 区分・所属・項目の一覧・操作ボタンは出さない。ボタンは［詳細を確認］（リンク）だけ。完了・中止のあとも残す", () => {
+Deno.test("親メッセージ: 未完了の項目は漏れなく 1 回ずつ出る。完了した項目は出ない", () => {
+  const states = ["pending", "running", "retry_wait", "manual_required", "manual_running", "failed"];
+  for (const st of states) {
+    const wf = { ...base, items: Object.fromEntries(ITEM_ORDER.map(({ key }) => [key, { state: st }])) as any };
+    const g = parentGroups(wf);
+    const all = [...g.failed, ...g.hq, ...g.approval, ...g.auto, ...g.person];
+    assertEquals(all.length, ITEM_ORDER.length, st); assertEquals(new Set(all).size, ITEM_ORDER.length, st);
+    const body = (parentLine(wf, "nid").blocks[0] as any).text.text as string;
+    for (const n of all) assertEquals(body.split("\n").filter((l) => l.startsWith("• ")).join("・").split(n).length - 1 >= 1, true, `${st}: ${n}`);
+    assert(body.includes(`完了 0/${ITEM_ORDER.length}`));
+  }
+  assertEquals(parentGroups({ items: allDone as any }), { failed: [], hq: [], approval: [], auto: [], person: [] });
+  const one = (parentLine(withItems({ ...allDone, wage: { state: "pending" } }), "nid").blocks[0] as any).text.text as string;
+  assertEquals(one.split("\n")[1], "• 本部の対応：時給・給与の設定");
+  assert(!one.includes("Slack参加") && one.includes(`完了 ${ITEM_ORDER.length - 1}/${ITEM_ORDER.length}｜入社 11/20`));
+});
+Deno.test("親メッセージ: 入社後の提出は、必須で未完了のものだけ出す", () => {
+  const wf = withItems(allDone, { status: "completed", year_end: { status: "pending", required: true }, dependents: { status: "pending", required: false } });
+  const body = (parentLine(wf, "nid").blocks[0] as any).text.text as string;
+  assert(body.includes("• 入社後の提出（必須）：年末調整（未提出）") && !body.includes("扶養家族"));
+  assert(!(parentLine({ ...wf, year_end: { status: "synced", required: true } }, "nid").blocks[0] as any).text.text.includes("入社後の提出"));
+});
+Deno.test("親メッセージ: 金額と個人情報は出さない。ボタンは［詳細を確認］（リンク）だけ。完了・中止のあとも残す", () => {
   const link = "https://example.slack.com/archives/C000/p1?thread_ts=1";
   const p = parentLine(withItems({ wage: { state: "completed", completion_source: "smaregi_verified", payload: { rows: wageRows } } }), "nid-p", { permalink: link });
   assertEquals(p.blocks.length, 2);
-  assertEquals((p.blocks[0] as any).text.text, p.text);
+  assert(((p.blocks[0] as any).text.text as string).startsWith(p.text));
   assertEquals(btns(p.blocks), ["hr.onboarding.link.open"]);          // slack-interact の hr.onboarding.link*（何もしない）が受ける
   const b = (p.blocks[1] as any).elements[0];
   assertEquals(b.url, link); assertEquals(JSON.parse(b.value), { workflow_id: W, notification_id: "nid-p" });
-  for (const ng of ["アルバイト", "テスト店", "賃金", "交通費", "1234", "1,234", "901", "スマレジ"]) assert(!JSON.stringify(p.blocks[0]).includes(ng), "親に出ている: " + ng);
+  for (const ng of ["アルバイト", "1234", "1,234", "901", "テスト契約"]) assert(!JSON.stringify(p.blocks[0]).includes(ng), "親に出ている: " + ng);
+  assertEquals(findAmountLeaks(p.text, p.blocks), []);
+  assertEquals(findAmountLeaks(parentLine(base, "nid").text, parentLine(base, "nid").blocks), []);
   assertEquals(btns(parentLine(base, "nid").blocks), []);             // リンクが取れなければボタンなし
-  // 完了・中止のあとも［詳細を確認］は残す（2026-11-12 ユーザー決定）。操作ボタンは出さない
-  assertEquals(btns(parentLine({ ...base, status: "completed", items: allDone }, "nid", { permalink: link }).blocks), ["hr.onboarding.link.open"]);
+  assertEquals(btns(parentLine({ ...base, status: "completed", items: allDone as any }, "nid", { permalink: link }).blocks), ["hr.onboarding.link.open"]);
   assertEquals(btns(parentLine({ ...base, status: "cancelled" }, "nid", { permalink: link }).blocks), ["hr.onboarding.link.open"]);
 });
 
