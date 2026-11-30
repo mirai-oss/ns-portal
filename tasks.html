@@ -1298,8 +1298,8 @@ function renderDetail(u){
         <div class="body">
           <div id="commentlist">${(t._comments||[]).map(c=>commentHtml(c)).join("")||'<div class="meta">まだコメントはありません</div>'}</div>
           <div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--line);position:relative">
-            <label>コメントを追加（名前を書くと通知します）</label>
-            <textarea id="comment-body" rows="2" placeholder="コメントを入力…　「青山さん」のように書くか @ で通知"></textarea>
+            <label>コメントを追加（名前を入れると候補が出ます）</label>
+            <textarea id="comment-body" rows="2" placeholder="コメントを入力…　名前や「全員」を入れて候補を選ぶと通知"></textarea>
             <div id="mention-dropdown" style="display:none;position:absolute;z-index:10;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.12);max-height:180px;overflow-y:auto;width:calc(100% - 4px)"></div>
             <div id="mention-preview"></div>
             <div style="margin-top:6px"><label class="linkbtn" style="cursor:pointer">📎 写真・PDFを添付<input type="file" id="comment-files" accept="image/*,application/pdf" multiple style="display:none"></label> <span class="meta" id="comment-files-n"></span></div>
@@ -2010,7 +2010,7 @@ async function syncTaskDueDate(t){
 /* ---------- C-1: コメント＋@メンション ---------- */
 function highlightMentions(body){
   let html=esc(body);
-  assignableUsers().forEach(x=>{
+  [EVERYONE,...assignableUsers()].forEach(x=>{
     const needle=esc("@"+x.name);
     if(html.includes(needle)){
       html=html.split(needle).join(`<span style="color:var(--accent);font-weight:600">${needle}</span>`);
@@ -2028,63 +2028,59 @@ function commentHtml(c){
       ${c.created_by===ME.id?`<button class="linkbtn" data-delcomment="${c.id}">削除</button>`:""}
     </span>
     ${c.body?`<div style="margin-top:4px;font-size:14px">${highlightMentions(c.body)}</div>`:""}
-    ${(()=>{ const ids=(c.mentions||[]).filter(id=>!(c.body||"").includes("@"+userName(id))); return ids.length?`<div class="meta" style="margin-top:3px">🔔 通知: ${ids.map(id=>esc(userName(id))).join("・")}</div>`:""; })()}
+    ${(()=>{ const ids=(c.body||"").includes("@全員")?[]:(c.mentions||[]).filter(id=>!(c.body||"").includes("@"+userName(id))); return ids.length?`<div class="meta" style="margin-top:3px">🔔 通知: ${ids.map(id=>esc(userName(id))).join("・")}</div>`:""; })()}
     ${(c._files&&c._files.length)?`<div class="photo-grid" style="margin-top:6px">${c._files.map(f=>photoOrDocHtml(f)).join("")}</div>`:""}
   </div>`;
 }
-function findMentionCandidates(prefix){
-  const p=prefix.toLowerCase();
-  return assignableUsers().filter(x=>x.name.toLowerCase().includes(p));
-}
-/* 2026-12-01: 「@」を付けなくても、名前を書くだけでメンションになるようにする（社長依頼）。
-   自動で通知するのは「氏名そのまま」か「名字＋さん等」のときだけ。敬称なしで名字だけのときや、同じ名字が
-   複数いるときは候補として出すだけにする。投稿前に「通知する人」を表示して外せるので、意図しない通知を防ぐ。
-   1文字の名字（原）は、直前が漢字だと別の名前（松原・藤原など）とみなして拾わない */
-const NAME_HONORIFIC=/^[ \u3000]?(さん|さま|くん|ちゃん|様(?![一-龠々])|君(?![一-龠々])|氏(?![一-龠々])|社長|部長|課長|店長|チーム長|マネージャー)/;
+/* 2026-12-01(社長依頼): 「@」を付けなくても、名前（例: 鍋倉）や「全員」を入れると候補が出て、選ぶとメンションになる。
+   選ぶまでは通知しない。敬称を続けて打っていても候補は出し、選ぶと「@氏名さん」の形になる。
+   「全員」は投稿者本人と連携用・テスト用を除く本部メンバー全員 */
 const nameVariant=s=>String(s||"").replace(/[齋齊斉]/g,"斎"); // 齋藤・斎藤・斉藤は同じ人とみなす
-function detectNameMentions(body){
-  const text=nameVariant(body);
-  const auto=new Set(), maybe=new Set(), called={};
-  assignableUsers().filter(x=>x.id!==ME.id && !/テスト|連携用|[（(]/.test(x.name||"")).forEach(x=>{ // 連携用・テスト用のアカウントは自動では拾わない
-    const parts=nameVariant(x.name).trim().split(/[ \u3000]+/), full=parts.join("");
-    if(full.length>=2 && new RegExp([...full].map(c=>c.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("[ \\u3000]?")).test(text)) auto.add(x.id);
-    // 呼び方の候補: 姓と名が分かれていれば姓。分かれていなければ先頭2文字以上（青山純→青山）
-    const keys=parts.length>1?[parts[0]]:Array.from({length:Math.max(0,full.length-2)},(_,i)=>full.slice(0,i+2));
-    keys.forEach(k=>{
-      for(let i=text.indexOf(k);i>=0;i=text.indexOf(k,i+1)){
-        if(k.length===1 && /[一-龠々]/.test(text.charAt(i-1))) continue;
-        if(NAME_HONORIFIC.test(text.slice(i+k.length))) (called[k]=called[k]||new Set()).add(x.id);
-        else if(k.length>=2) maybe.add(x.id);
-      }
-    });
-  });
-  Object.values(called).forEach(ids=>ids.forEach(id=>(ids.size===1?auto:maybe).add(id)));
-  auto.forEach(id=>maybe.delete(id));
-  return {auto,maybe};
+const isRealMember=x=>!/テスト|連携用|[（(]/.test(x.name||"");
+const everyoneMembers=()=>assignableUsers().filter(x=>x.id!==ME.id&&isRealMember(x));
+const EVERYONE={name:"全員"};
+function findMentionCandidates(prefix){
+  const p=nameVariant(prefix).toLowerCase();
+  return [...("全員".startsWith(p)?[EVERYONE]:[]),...assignableUsers().filter(x=>nameVariant(x.name).toLowerCase().includes(p))];
 }
-// 投稿で実際に通知する人（on）と、候補だが通知しない人（off）
-function resolveMentions(body,excluded,added){
-  const explicit=assignableUsers().filter(x=>body.includes("@"+x.name)).map(x=>x.id);
-  const d=detectNameMentions(body);
-  const on=new Set(explicit);
-  d.auto.forEach(id=>{ if(!excluded.has(id)) on.add(id); });
-  added.forEach(id=>{ if(d.auto.has(id)||d.maybe.has(id)) on.add(id); });
-  const off=[...new Set([...d.auto,...d.maybe])].filter(id=>!on.has(id));
-  return {explicit,on:[...on],off};
+// key（空白を除いた入力中の文字）が、その人の名前の始まりかどうか
+function nameStartsWithKey(x,key,prevChar){
+  if(x===EVERYONE) return key.length>=2&&"全員".startsWith(key);
+  const parts=nameVariant(x.name).trim().split(/[ \u3000]+/), full=parts.join("");
+  if(key.length>=2) return full.startsWith(key);
+  // 1文字の名字（原）だけは1文字で候補にする。直前が漢字なら別の名前（松原など）とみなす
+  return parts.length>1&&parts[0]===key&&!/[一-龠々]/.test(prevChar);
+}
+// カーソルより前の文字から、候補と置き換える範囲（start〜end）を返す。無ければ null
+function mentionQuery(before){
+  const at=before.match(/@([^\s@]*)$/);
+  if(at){ const list=findMentionCandidates(at[1]); if(list.length) return {start:before.length-at[0].length,end:before.length,list}; }
+  const hon=before.match(/(さん|さま|くん|ちゃん|様|君|氏)$/);
+  const end=before.length-(hon?hon[0].length:0), head=before.slice(0,end);
+  const targets=[EVERYONE,...everyoneMembers()];
+  for(let len=Math.min(12,head.length);len>=1;len--){
+    const suf=head.slice(-len);
+    if(/^[ \u3000\n]|[ \u3000\n]$/.test(suf)) continue;
+    const start=end-len, key=nameVariant(suf).replace(/[ \u3000]/g,"");
+    const list=targets.filter(x=>nameStartsWithKey(x,key,head.charAt(start-1)));
+    if(list.length) return head.charAt(start-1)==="@"?null:{start,end,list};
+  }
+  return null;
+}
+// 本文の「@氏名」「@全員」から、通知する人を決める
+function mentionIds(body){
+  const ids=new Set(assignableUsers().filter(x=>body.includes("@"+x.name)).map(x=>x.id));
+  if(body.includes("@全員")) everyoneMembers().forEach(x=>ids.add(x.id));
+  return [...ids];
 }
 function wireCommentBox(t,u){
   const ta=$("comment-body"); if(!ta) return;
-  const excluded=new Set(), added=new Set();
   const preview=$("mention-preview");
+  // 「@全員」は誰に届くかを投稿前に表示する
   const showMentions=()=>{
-    const r=resolveMentions(ta.value,excluded,added);
-    const chip=(id,label,attr)=>`<button type="button" class="chip${attr==="off"?"":" active"}" ${attr?`data-mention${attr}="${id}"`:"disabled"} style="font-family:inherit">${label}</button>`;
-    preview.innerHTML=(r.on.length?`<div class="chiprow" style="margin:8px 0 0;align-items:center"><span class="meta">🔔 通知する人</span>${r.on.map(id=>r.explicit.includes(id)?chip(id,esc(userName(id)),""):chip(id,esc(userName(id))+" ✕","on")).join("")}</div>`:"")
-      +(r.off.length?`<div class="chiprow" style="margin:6px 0 0;align-items:center"><span class="meta">通知しない（押すと追加）</span>${r.off.map(id=>chip(id,"＋ "+esc(userName(id)),"off")).join("")}</div>`:"");
-    preview.querySelectorAll("[data-mentionon]").forEach(b=>b.onclick=()=>{ excluded.add(b.dataset.mentionon); added.delete(b.dataset.mentionon); showMentions(); });
-    preview.querySelectorAll("[data-mentionoff]").forEach(b=>b.onclick=()=>{ added.add(b.dataset.mentionoff); excluded.delete(b.dataset.mentionoff); showMentions(); });
+    const list=everyoneMembers();
+    preview.innerHTML=ta.value.includes("@全員")?`<div class="meta" style="margin-top:6px">🔔 全員（${list.length}人）に通知します: ${list.map(x=>esc(x.name)).join("・")}</div>`:"";
   };
-  preview.onmousedown=e=>e.preventDefault(); // 押してもキーボードを閉じさせない
   ta.addEventListener("input",showMentions);
   const dd=$("mention-dropdown");
   // 2026-11-30: スマホで「メンションの後に文字が打てなくなることがある」への対応。候補を押した瞬間に
@@ -2094,18 +2090,15 @@ function wireCommentBox(t,u){
   ta.addEventListener("compositionend",()=>{ composing=false; });
   dd.onmousedown=e=>e.preventDefault();
   ta.oninput=()=>{
-    const v=ta.value.slice(0,ta.selectionStart||ta.value.length);
-    const m=v.match(/@([^\s@]*)$/);
-    if(!m){ dd.style.display="none"; return; }
-    const cands=findMentionCandidates(m[1]);
-    if(!cands.length){ dd.style.display="none"; return; }
-    dd.innerHTML=cands.map(x=>`<div class="link-row" style="cursor:pointer;padding:8px 12px" data-mentionpick="${esc(x.name)}">${esc(x.name)}</div>`).join("");
+    const caret=ta.selectionStart??ta.value.length;
+    const q=mentionQuery(ta.value.slice(0,caret));
+    if(!q){ dd.style.display="none"; return; }
+    dd.innerHTML=q.list.map(x=>`<div class="link-row" style="cursor:pointer;padding:8px 12px" data-mentionpick="${esc(x.name)}">${esc(x.name)}${x===EVERYONE?`（${everyoneMembers().length}人）`:""} <span class="meta" style="margin-left:6px">にメンション</span></div>`).join("");
     dd.style.display="block";
     dd.querySelectorAll("[data-mentionpick]").forEach(el=>{
       el.onclick=()=>{
-        const name=el.dataset.mentionpick;
-        const caret=ta.selectionStart||ta.value.length;
-        const before=ta.value.slice(0,caret).replace(/@([^\s@]*)$/,"@"+name+" ");
+        const tail=ta.value.slice(q.end,caret); // 続けて打った敬称（さん等）は残す
+        const before=ta.value.slice(0,q.start)+"@"+el.dataset.mentionpick+(tail||" ");
         const after=ta.value.slice(caret);
         if(composing){ ta.blur(); composing=false; } // 変換中のまま書き換えると、以降の入力が効かなくなることがある
         ta.value=before+after;
@@ -2124,7 +2117,7 @@ function wireCommentBox(t,u){
     const files=$("comment-files")?[...$("comment-files").files].slice(0,10):[];
     const msg=$("comment-msg"); msg.textContent="";
     if(!body&&!files.length){ msg.textContent="コメントを入力するか、写真・PDFを添付してください"; return; }
-    const mentions=resolveMentions(body,excluded,added).on;
+    const mentions=mentionIds(body);
     $("comment-send").disabled=true; msg.textContent="投稿中…";
     const r=await authed("/rest/v1/hq_task_comments",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify({task_id:t.id,body,mentions,created_by:ME.id})});
     $("comment-send").disabled=false;
