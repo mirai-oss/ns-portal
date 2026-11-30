@@ -131,7 +131,7 @@ Deno.test("案内を送らない（notify=false）・LINE 未連携: 送信箱�
   const r2 = await interviewConfirm(un.d, actor, req());
   const n = r2.notice as { status: string; text: string };
   assertEquals([r2.code, n.status, un.w.order.includes("send_begin"), un.w.lines.length], ["done", "skipped_unlinked", false, 0]);
-  assert(n.text.startsWith("試験 太郎さん\n\nこの度はご応募いただきありがとうございます。") && n.text.includes("【面接日時】11月20日(金) 14:00"));
+  assert(n.text.startsWith("この度はご応募いただきありがとうございます。") && !n.text.includes("太郎") && n.text.includes("【面接日時】11月20日(金) 14:00"));
 });
 
 Deno.test("始まりで断られた（古い値・同時の操作・権限・スイッチ・同じ鍵の 2 回目・すでにその内容）: カレンダーも LINE も保存も呼ばない", async () => {

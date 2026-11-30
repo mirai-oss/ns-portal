@@ -29,6 +29,8 @@ export type OpsDeps = {
   threadPost?(applicantId: string, key: string, text: string): Promise<"sent" | "duplicate" | "no_thread" | "failed">;
   /** すでに出した 1 行（鍵で指す）を、書き換える（ボタンを外す）。無ければ何もしない */
   noteUpdate?(key: string, text: string): Promise<void>;
+  /** 応募者に連携中の LINE の表示名と写真（2026-11-30。採用の窓で相手を確かめる。取れなければ null） */
+  lineProfile?(applicantId: string): Promise<{ name: string; picture: string | null; linked_at: string | null } | null>;
   /** 利用者の氏名と、Slack の利用者 ID（紐づいていなければ null） */
   people?(ids: string[]): Promise<Record<string, { name: string | null; slack: string | null }>>;
   /** スレッドに出す本文の長さ（app_settings.recruit_slack.body_chars。既定 200・0 なら本文を出さない） */
@@ -440,7 +442,10 @@ export async function hireInfo(deps: OpsDeps, actor: OpsActor, b: { applicant_id
   if (!isUuid(b.applicant_id)) return bad("applicant_id が正しくありません");
   const { data, error } = await deps.rpc("recruit_hire_info", { p_applicant: b.applicant_id, p_actor: actor.user_id });
   if (error) return { ok: false, code: "error", message: String(error.message).slice(0, 200) };
-  return { ok: data?.ok === true, code: String(data?.code ?? "error"), message: data?.message ?? undefined, can: data?.can === true, name: data?.name ?? null, kind: data?.kind ?? null, status: data?.status ?? null,
+  // 連携中の LINE の相手（権限がある人にだけ。取れなくても採用の窓は開く）
+  let line: { name: string; picture: string | null; linked_at: string | null } | null = null;
+  if (data?.ok === true && data?.can === true && data?.linked === true && deps.lineProfile) { try { line = await deps.lineProfile(b.applicant_id); } catch (_e) { line = null; } }
+  return { line_profile: line, ok: data?.ok === true, code: String(data?.code ?? "error"), message: data?.message ?? undefined, can: data?.can === true, name: data?.name ?? null, kind: data?.kind ?? null, status: data?.status ?? null,
     default_role: data?.default_role ?? null, roles: Array.isArray(data?.roles) ? data.roles : [], stores: Array.isArray(data?.stores) ? data.stores : [], store_id: data?.store_id ?? null,
     linked: data?.linked === true, is_test: data?.is_test === true, mode: data?.line_mode === "live" ? "live" : "dry",
     classes: Array.isArray(data?.classes) ? data.classes : [], default_class: data?.default_class ?? null };   // 2026-12-04 雇用区分（役割とは別の項目）

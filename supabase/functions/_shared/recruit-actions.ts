@@ -657,6 +657,15 @@ export async function hireOpen(deps: RecruitDeps, _actor: RecruitActor, value: {
     ...(classes.length ? [{ type: "input", block_id: "eclass", label: plain("雇用区分"), element: { type: "static_select", action_id: "eclass", initial_option: opt(CLASS_LABEL[class0], class0), options: classes.map((x) => opt(CLASS_LABEL[x], x)) } }] : []),
     { type: "input", block_id: "stores", label: plain("所属店舗"), element: { type: "multi_static_select", action_id: "stores", placeholder: plain("選んでください"), ...(store0 ? { initial_options: [sOpt(store0)] } : {}), options: stores.map(sOpt) } },
   ];
+  // 2026-11-30: 送る前に、連携中の LINE の相手を見せる（違う人に入社の案内が届くのを防ぐ）
+  if (meta.linked) {
+    const lp = r.line_profile as { name?: unknown; picture?: unknown; linked_at?: unknown } | null | undefined;
+    const at = typeof lp?.linked_at === "string" && Number.isFinite(Date.parse(lp.linked_at)) ? new Date(Date.parse(lp.linked_at) + 9 * 3600e3).toISOString().slice(5, 16).replace("-", "/").replace("T", " ") : "";
+    blocks.push({ type: "section", text: { type: "mrkdwn", text: lp?.name
+      ? `📱 *送り先の LINE：${clean(String(lp.name), 40)}*${at ? `（連携 ${at}）` : ""}\nこの方で間違いないかを確かめてください。違うときは「LINE で本人に送る」を外し、管理画面で連携を解除してください。`
+      : "⚠️ 送り先の LINE の名前を取得できませんでした。管理画面で相手を確かめてから送ってください。" },
+      ...(typeof lp?.picture === "string" ? { accessory: { type: "image", image_url: lp.picture, alt_text: "LINE の写真" } } : {}) });
+  }
   if (meta.linked) blocks.push({ type: "input", optional: true, block_id: "notify", label: plain("招待リンク"), element: { type: "checkboxes", action_id: "notify", initial_options: [opt("LINE で本人に送る", "yes")], options: [opt("LINE で本人に送る", "yes")] } });
   else blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: "この応募者は LINE と連携していないため、招待リンクは、ここからは送れません。採用のあと、管理画面の「リンクを送る」から送ってください。" }] });
   blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: `${r.mode !== "live" && meta.linked ? DRY_NOTE + "\n" : ""}不採用・辞退・採用の取り消しは、管理画面から行ってください。` }] });

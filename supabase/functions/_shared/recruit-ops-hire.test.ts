@@ -95,3 +95,17 @@ Deno.test("採用: 雇用区分を RPC に渡す（無ければ null＝ RPC が�
   const bad = deps({ hire: { ok: false, code: "bad_class", message: "雇用区分が、応募の区分と合っていません" } });
   assertEquals((await hire(bad.d, actor, req({ employment_class: "regular" }))).code, "bad_class");
 });
+
+Deno.test("採用の窓の材料（2026-11-30）: LINE の相手は、権限があって連携中のときだけ取りに行く。取れなくても窓は開ける", async () => {
+  let asked = 0;
+  const make = (info: Record<string, unknown>, fail = false) => ({ rpc: () => Promise.resolve({ data: info, error: null }), lineProfile: () => { asked++; if (fail) return Promise.reject(new Error("x")); return Promise.resolve({ name: "相手", picture: null, linked_at: null }); } }) as unknown as OpsDeps;
+  const base = { ok: true, code: "ok", can: true, linked: true, roles: [], stores: [] };
+  const who = { user_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1", via: "slack" as const };
+  const id = "11111111-1111-4111-8111-111111111111";
+  assertEquals(((await hireInfo(make(base), who, { applicant_id: id })).line_profile as { name: string }).name, "相手");
+  assertEquals((await hireInfo(make({ ...base, linked: false }), who, { applicant_id: id })).line_profile, null);
+  assertEquals((await hireInfo(make({ ...base, can: false }), who, { applicant_id: id })).line_profile, null);
+  assertEquals(asked, 1);
+  const f = await hireInfo(make(base, true), who, { applicant_id: id });
+  assertEquals([f.ok, f.line_profile], [true, null]);
+});

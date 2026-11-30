@@ -340,7 +340,7 @@ Deno.serve(async (req)=>{
         // v2.6.36 送る文面はDB側で作って渡してくる（面接前日のリマインドなど）。
         // 無ければ今までどおり入社登録の催促を送る
         const url = `${APP_URL}?invite=${r.token}`;
-        const text = typeof r.text === "string" && r.text.trim() ? r.text : `${r.name}さん\n\nお世話になっております。\n先日お送りした入社手続きのご登録がまだお済みでないようです。\nお手数ですが、下記より登録をお願いいたします。\n\n${url}\n\nご不明な点があれば、このままご返信ください。`;
+        const text = typeof r.text === "string" && r.text.trim() ? r.text : `お世話になっております。\n先日お送りした入社手続きのご登録がまだお済みでないようです。\nお手数ですが、下記より登録をお願いいたします。\n\n${url}\n\nご不明な点があれば、このままご返信ください。`;
         const res = await linePush(token, ap.line_user_id, text);
         if (res.ok) {
           await sb.rpc("line_log_out", {
@@ -435,7 +435,7 @@ Deno.serve(async (req)=>{
         });
         const { data: usRows } = await sb.from("user_stores").select("stores(name)").eq("user_id", u.id);
         const storeNames = (usRows ?? []).map((r) => r.stores?.name).filter(Boolean).join("・") || "所属未設定";
-        const text2 = `🐔 ${u.name}さん\n\n入社登録が完了しました！\n所属店舗: ${storeNames}\n\nこれからよろしくお願いいたします。シフト提出の締切が近いときなどにこちらへお知らせします。`;
+        const text2 = `🐔 入社登録が完了しました！\n所属店舗: ${storeNames}\n\nこれからよろしくお願いいたします。シフト提出の締切が近いときなどにこちらへお知らせします。`;
         const sent2 = await linePush(token, u.line_user_id, text2 + await slackInviteSection(u.id));
         if (sent2.ok) await sb.from("employee_profiles").update({
           join_welcome_sent_at: new Date().toISOString()
@@ -595,7 +595,7 @@ Deno.serve(async (req)=>{
       const tpl = (tplRow?.value ?? "").trim();
       const { data: usRows } = await sb.from("user_stores").select("stores(name)").eq("user_id", target.id);
       const storeNames = (usRows ?? []).map((r) => r.stores?.name).filter(Boolean).join("・") || "所属未設定";
-      let text = `🐔 ${target.name}さん\n\nご入社ありがとうございます！勤怠・給与管理のため、スマレジ・タイムカードのご登録をお願いいたします。\n\n所属店舗: ${storeNames}`;
+      let text = `🐔 ご入社ありがとうございます！勤怠・給与管理のため、スマレジ・タイムカードのご登録をお願いいたします。\n\n所属店舗: ${storeNames}`;
       if (prof?.smaregi_staff_id) {
         text += tpl ? `\n\n▼ こちらからご登録ください\n${tpl.replace("{ID}", prof.smaregi_staff_id)}` : `\n\n（従業員ID: ${prof.smaregi_staff_id}）`;
       } else {
@@ -678,6 +678,21 @@ Deno.serve(async (req)=>{
         name: info.displayName ?? "",
         basicId: info.basicId ?? ""
       });
+    }
+    // 2026-11-30: 送る前の確認用。応募者に連携中の LINE の表示名と写真を返す（送らない）。見られる人の決まりは push と同じ
+    if (body.action === "applicant_profile") {
+      const aid = String(body.applicant_id ?? "").trim();
+      if (!UUID_RE.test(aid)) return json({ ok: false, error: "指定が不正です" }, 400);
+      const { data: ap } = await sb.from("applicants").select("id,line_user_id,store_id,line_linked_at").eq("id", aid).maybeSingle();
+      if (!ap) return json({ ok: false, error: "応募者が見つかりません" }, 404);
+      const { data: canSee } = await sb.rpc("can_see_applicant", { p_user: uid, p_store: ap.store_id ?? null });
+      if (!canSee) return json({ ok: false, error: "この応募者を見る権限がありません" }, 403);
+      if (!ap.line_user_id) return json({ ok: true, linked: false });
+      if (!token) return json({ ok: false, error: "チャネルアクセストークンが未設定です" }, 400);
+      const res = await fetch(`https://api.line.me/v2/bot/profile/${encodeURIComponent(ap.line_user_id)}`, { headers: { Authorization: `Bearer ${token}` } });
+      const p = await res.json().catch(() => null);
+      if (!res.ok || !p) return json({ ok: false, linked: true, linked_at: ap.line_linked_at, error: `LINE の名前を取得できません（${res.status}）` });
+      return json({ ok: true, linked: true, linked_at: ap.line_linked_at, display_name: String(p.displayName ?? ""), picture_url: typeof p.pictureUrl === "string" && p.pictureUrl.startsWith("https://") ? p.pictureUrl : null });
     }
     if (body.action === "push") {
       if (!token) return json({

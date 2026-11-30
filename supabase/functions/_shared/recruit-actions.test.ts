@@ -649,3 +649,18 @@ Deno.test("LINE 返信の窓: これまでのやり取り（古い→新しい�
   const o2 = await lineInput(d2, actor, inputView("本文", { private_metadata: JSON.stringify({ ...LMETA, dry: false }) }));
   assert(o2.kind === "push" && acts.length === 0);
 });
+
+Deno.test("確認の窓（2026-11-30）: 連携中の LINE の名前・写真・連携の日時を出す。取れないときは注意を出す。未連携では出さない", async () => {
+  const lp = { name: "しょう<!>", picture: "https://example.com/p.jpg", linked_at: "2026-11-30T11:40:00Z" };
+  const o = await hireOpen(hdeps({ info: { ...HINFO, linked: true, line_profile: lp } }).d, actor, { applicant_id: A1 }, PLACE);
+  assert(o.kind === "modal");
+  // deno-lint-ignore no-explicit-any
+  const v = o.view as any;
+  assert(texts(v).includes("送り先の LINE：") && texts(v).includes("（連携 11/30 20:40）") && !texts(v).includes("<!>"));
+  // deno-lint-ignore no-explicit-any
+  assert(v.blocks.some((b: any) => b.accessory?.image_url === lp.picture));
+  const n = await hireOpen(hdeps({ info: { ...HINFO, linked: true, line_profile: null } }).d, actor, { applicant_id: A1 }, PLACE);
+  assert(n.kind === "modal" && texts(n.view).includes("名前を取得できませんでした"));
+  const u = await hireOpen(hdeps({ info: { ...HINFO, linked: false } }).d, actor, { applicant_id: A1 }, PLACE);
+  assert(u.kind === "modal" && !texts(u.view).includes("送り先の LINE"));
+});

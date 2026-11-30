@@ -92,6 +92,18 @@ function makeDeps(sb: any): OpsDeps {
       return String(data?.value ?? "").trim();
     },
     linePush: (token, to, text, retryKey) => linePushOnce(token, to, text, retryKey),
+    async lineProfile(applicantId) {
+      const [{ data: ap }, { data: tk }] = await Promise.all([
+        sb.from("applicants").select("line_user_id,line_linked_at").eq("id", applicantId).maybeSingle(),
+        sb.from("app_secrets").select("value").eq("key", "line_channel_token").maybeSingle(),
+      ]);
+      const token = String(tk?.value ?? "").trim();
+      if (!ap?.line_user_id || !token) return null;
+      const res = await fetch(`https://api.line.me/v2/bot/profile/${encodeURIComponent(ap.line_user_id)}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(2000) });
+      const p = await res.json().catch(() => null);
+      if (!res.ok || !p?.displayName) return null;
+      return { name: String(p.displayName), picture: typeof p.pictureUrl === "string" && p.pictureUrl.startsWith("https://") ? p.pictureUrl : null, linked_at: ap.line_linked_at ?? null };
+    },
     calendar: {
       async config() {
         const { data } = await sb.from("app_secrets").select("key,value").in("key", ["gas_url", "gas_key", "gas_cal"]);
