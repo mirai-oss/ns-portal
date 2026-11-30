@@ -19,6 +19,8 @@ const STAGE7 = readFileSync(process.env.STAGE7_FILE || join(here, '../../supabas
 const STAGE7_ROLLBACK = readFileSync(join(here, '../../supabase/2026-11-28_bank_ledger_stage7_readonly_ROLLBACK.sql'), 'utf8');
 const STAGE8 = readFileSync(process.env.STAGE8_FILE || join(here, '../../supabase/2026-11-28_bank_ledger_stage8_periods.sql'), 'utf8');
 const STAGE8_ROLLBACK = readFileSync(join(here, '../../supabase/2026-11-28_bank_ledger_stage8_periods_ROLLBACK.sql'), 'utf8');
+const STAGE9 = readFileSync(process.env.STAGE9_FILE || join(here, '../../supabase/2026-11-29_bank_ledger_stage9.sql'), 'utf8');
+const STAGE9_ROLLBACK = readFileSync(join(here, '../../supabase/2026-11-29_bank_ledger_stage9_ROLLBACK.sql'), 'utf8');
 const STAGE4_ROLLBACK = readFileSync(join(here, '../../supabase/2026-11-28_bank_ledger_stage4_ROLLBACK.sql'), 'utf8');
 const STAGE3_ROLLBACK = readFileSync(join(here, '../../supabase/2026-11-28_bank_ledger_stage3_ROLLBACK.sql'), 'utf8');
 const STAGE2_ROLLBACK = readFileSync(join(here, '../../supabase/2026-11-28_bank_ledger_stage2_ROLLBACK.sql'), 'utf8');
@@ -176,6 +178,7 @@ async function snapshot(db) {   // 既存の物（bank_ 以外）と全体の指
   };
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const seq = async (arr, f) => { const out = []; for (const x of arr) out.push(await f(x)); return out; };   // as() はロールを切り替えるので、同じ DB への呼び出しは並べずに 1 つずつ
 
 // =====================================================================
 async function main() {
@@ -1689,6 +1692,219 @@ async function main() {
     await as(db, 'service', `select public.bank_legacy_supersede_run(null, null, 'テスト') r`);
     const dAfter = (await as(db, 'service', `select amount::int a, deposit_count c from public.bank_deposit_daily() where store_id='${A1}' and deposit_date='2026-11-05'`)).rows;
     ok('帰属法人が違う旧行を置き換えたあと、日次集計には 5000 円・1 件の行だけが残る（置き換え済みの旧行だけの 0 件・0 円の行は出ない）', dBefore === 2 && dAfter.length === 1 && dAfter[0].a === 5000 && dAfter[0].c === 1, JSON.stringify([dBefore, dAfter]));
+  }
+
+  // ---------- 16. 段階9: 固定紐付けの口座を期間へ移す／境界日数の保存設定／期間訂正の影響一覧と承認つき再分類 ----------
+  section('16. 段階9: 固定紐付けの口座を期間へ移す（過去の明細は不変）／境界日数の保存設定（権限・理由・履歴）／期間訂正の影響一覧（法人別）と承認つき再分類（件数確認・確定済み除外・履歴）／ロールバック');
+  {
+    const db = await fresh(); for (const f of [STAGE2, STAGE3, STAGE4, STAGE5, STAGE6]) await db.exec(f);
+    await db.exec(GRANT_HQ.replace("'テスト", "'テスト（段階9前）")); await db.exec(STAGE7); await db.exec(STAGE8);
+    const A1 = ID.storeA1, A2 = ID.storeA2, B1 = ID.storeB1;
+    const W = U(951), W2 = U(952), W3 = U(953), MM = U(954), YN = U(955), X = U(956);
+    await db.exec(`insert into public.bank_accounts (id, bank_code, login_group, account_no, corporation_id, store_id, store_status) values
+      ('${W}','gmo_aozora','g','ACCT-S9-W-8278','${ID.corp1}','${A1}','assigned'), ('${W2}','gmo_aozora','g','S9-W2','${ID.corp2}','${B1}','assigned'),
+      ('${W3}','gmo_aozora','g','S9-W3','${ID.corp1}','${A2}','assigned'), ('${MM}','gmo_aozora','g','S9-M','${ID.corp1}',null,'unassigned'),
+      ('${YN}','gmo_aozora','g','S9-Y','${ID.corp1}',null,'unassigned'), ('${X}','gmo_aozora','g','ACCT-S9-X-4321','${ID.corp1}',null,'unassigned');
+      update public.bank_accounts set usage_mode='multi' where id='${MM}';`);
+    const tx = (n, acct, corp, date, dep, store = null) => db.exec(`insert into public.bank_transactions (id, bank_account_id, corporation_id, store_id, txn_date, description, deposit_amount, source_kind, dedupe_key, match_status, tx_kind, counts_as_sales_deposit)
+      values ('${U(n)}','${acct}','${corp}',${store ? `'${store}'` : 'null'},'${date}','ATM ${n}',${dep},'manual_entry','s9-${n}','verified','atm_deposit',true)`);
+    // W（A1 店に固定）の過去の明細: 店舗付き（未確定・確定済み・訂正済み）と、店舗未確定の 1 件
+    await tx(2001, W, ID.corp1, '2026-05-10', 100, A1); await tx(2002, W, ID.corp1, '2026-07-10', 200, A1); await tx(2003, W, ID.corp1, '2026-08-10', 300, A1);
+    await tx(2004, W, ID.corp1, '2026-09-10', 400, A1); await tx(2005, W, ID.corp1, '2026-10-10', 500); await tx(2006, W2, ID.corp2, '2026-09-10', 600, B1);
+    await db.exec(`update public.bank_transactions set confirm_status='confirmed', confirmed_at=now() where id='${U(2002)}'; update public.bank_transactions set adj_deposit_amount=250 where id='${U(2003)}'`);
+    const call = (who, sql) => as(db, who, sql);
+    const txSig = async () => (await sup(db, `select md5(string_agg(x::text, '|' order by id)) h from public.bank_transactions x`)).rows[0].h;
+    const factSig = async () => (await sup(db, `select md5(string_agg(concat_ws('|', id, bank_account_id, txn_date, txn_time, description, deposit_amount, withdrawal_amount, balance, source_kind, dedupe_key, tx_kind, counts_as_sales_deposit, adj_txn_date, adj_description, adj_deposit_amount, adj_withdrawal_amount, match_status, confirm_status), ';' order by id)) h from public.bank_transactions`)).rows[0].h;
+    const dailySig = async () => (await sup(db, `select md5(string_agg(concat_ws(':', store_id, corporation_id, deposit_date, amount, deposit_count), ',' order by store_id, deposit_date, corporation_id)) h from public.bank_deposit_daily()`)).rows[0].h;
+    const st = async (n) => (await sup(db, `select store_id, corporation_id from public.bank_transactions where id='${U(n)}'`)).rows[0];
+    const snap0 = await snapshot(db);
+    const ap = await script(db, STAGE9); ok('段階9の SQL が最後まで流れる', ap.ok, ap.err);
+    ok('2 回流しても同じ（3 回目も）', (await script(db, STAGE9)).ok && (await script(db, STAGE9)).ok);
+    const snap1 = await snapshot(db);
+    const oldFuncs = new Map(snap0.funcs.map((f) => [f.proname + '/' + f.def.split('\n')[0].replace(/ DEFAULT [^,)]+/g, ''), f]));
+    const changedFuncs = snap1.funcs.filter((f) => { const o = oldFuncs.get(f.proname + '/' + f.def.split('\n')[0].replace(/ DEFAULT [^,)]+/g, '')); return o && o.def !== f.def; }).map((f) => f.proname).sort();
+    ok('置き換わった既存の関数は bank_period_apply・bank_period_apply_all・bank_period_preview の 3 つだけ（引数の形は同じ）', same(changedFuncs, ['bank_period_apply', 'bank_period_apply_all', 'bank_period_preview']), changedFuncs.join(','));
+    const sig = (fs) => fs.filter((f) => /^bank_period_(apply|apply_all|preview)$/.test(f.proname)).map((f) => f.proname + '(' + f.def.split('\n')[0].replace(/^.*?\(/, '').replace(/ DEFAULT [^,)]+/g, '')).sort();
+    ok('3 つの関数の引数の名前・型・数は段階8と同じ（既定値だけが 7 → null）', same(sig(snap0.funcs), sig(snap1.funcs)) && snap1.funcs.filter((f) => /^bank_period_(apply|apply_all|preview)$/.test(f.proname)).every((f) => /p_boundary_days integer DEFAULT NULL/.test(f.def)));
+    ok('既存のポリシーは 1 つも変わらない（新しい設定の表のポリシーが増えるだけ）', same(snap0.policies, snap1.policies.filter((p) => !/^bank_ledger_settings/.test(p.tablename))));
+    ok('既存の表のデータは 1 行も変わらない', same(snap0.rowsum, Object.fromEntries(Object.entries(snap1.rowsum).filter(([k]) => k in snap0.rowsum))));
+    ok('新しい関数は security definer・search_path=public・anon は実行できない', snap1.funcs.filter((f) => /^bank_(account_to_periods|period_impact|period_impact_core|period_reclassify|period_boundary_days|period_boundary_days_set)$/.test(f.proname)).every((f) => f.prosecdef && /search_path=public/.test(f.cfg) && !/anon=/.test(f.acl || '')) && snap1.funcs.filter((f) => /^bank_(account_to_periods|period_impact|period_reclassify|period_boundary_days)/.test(f.proname)).length === 6);
+    ok('内部関数 bank_period_impact_core は、authenticated・service_role も直接は呼べない', denied(await call('ceo', `select * from public.bank_period_impact_core('${U(1)}', 7)`)) && denied(await call('service', `select * from public.bank_period_impact_core('${U(1)}', 7)`)));
+
+    // ===== 1. 固定紐付けの口座を期間へ移す =====
+    const tp = (who, acct, store, from, reason = '期間で管理するため') => call(who, `select public.bank_account_to_periods('${acct}', ${store ? `'${store}'` : 'null'}, ${from ? `'${from}'` : 'null'}, ${reason === null ? 'null' : `'${reason}'`}) r`);
+    const tx0 = await txSig(), fact0 = await factSig(), daily0 = await dailySig(); const ev0 = (await sup(db, `select count(*)::int n from public.bank_transaction_events`)).rows[0].n;
+    ok('移行: 閲覧専用の付与を受けた本部は「権限がありません」', /権限がありません/.test((await tp('hq', W, A1, '2026-06-01')).err || ''));
+    ok('移行: 店長・チーム長・社員・アルバイト・無効な本部は「権限がありません」／未ログインは呼べない', (await seq(['tenchoA', 'team', 'shain', 'al', 'hqOff'], ((w) => tp(w, W, A1, '2026-06-01')))).every((r) => !r.ok && /権限がありません/.test(r.err)) && denied(await tp('anon', W, A1, '2026-06-01')));
+    ok('移行: 法人限定の本部（法人1）は、他法人（法人2）の口座を移せない', /権限がありません/.test((await tp('hqLtd', W2, B1, '2026-06-01')).err || ''));
+    for (const [label, rs] of [['空', ''], ['空白だけ', '  '], ['null', null]]) ok(`移行: 理由が${label}なら拒否`, /理由が必要/.test((await tp('ceo', W, A1, '2026-06-01', rs)).err || ''));
+    ok('移行: 開始日なしは拒否', /開始日/.test((await tp('ceo', W, A1, null)).err || ''));
+    ok('移行: いま付いている店舗と違う店舗を指定すると拒否（取り違え防止）', /違います/.test((await tp('ceo', W, A2, '2026-06-01')).err || ''));
+    ok('移行: 複数店舗で共有する口座は拒否', /複数店舗/.test((await tp('ceo', MM, A1, '2026-06-01')).err || ''));
+    ok('移行: 店舗の付いていない口座は拒否（期間は bank_period_add で）', /付いていません/.test((await tp('ceo', YN, A1, '2026-06-01')).err || ''));
+    ok('断られた移行では、明細・口座・期間・履歴が 1 つも変わらない', (await txSig()) === tx0 && (await sup(db, `select count(*)::int n from public.bank_account_store_periods`)).rows[0].n === 0 && (await sup(db, `select count(*)::int n from public.bank_assignment_history`)).rows[0].n === 0 && (await sup(db, `select store_id from public.bank_accounts where id='${W}'`)).rows[0].store_id === A1);
+    const mg = await tp('ceo', W, A1, '2026-06-01', '固定紐付けから期間の管理へ移す');
+    const MG = mg.rows?.[0]?.r || {};
+    ok('移行（社長）: 成功。明細は 0 件変更・店舗付きの明細 4 件はそのまま・期間に入る店舗未確定の明細 1 件は付けずに件数だけ返す', mg.ok && MG.transactions_changed === 0 && MG.transactions_with_store_kept === 4 && MG.unassigned_open_in_period_not_applied === 1, mg.err || JSON.stringify(MG));
+    ok('移行: すでに店舗が付いている過去の明細（期間の開始日より前・確定済み・訂正済みを含む）の店舗・法人は 1 件も変わらない（明細の全列が同じ）', (await txSig()) === tx0 && (await factSig()) === fact0);
+    ok('移行: 日次集計（店舗別）は前後で同じ', (await dailySig()) === daily0);
+    const acW = (await sup(db, `select store_id, store_status, corporation_id from public.bank_accounts where id='${W}'`)).rows[0];
+    ok('移行: 口座の店舗は外れる（store_status=unassigned）・口座の法人は法人1のまま', acW.store_id === null && acW.store_status === 'unassigned' && acW.corporation_id === ID.corp1, JSON.stringify(acW));
+    const pW = (await sup(db, `select id, store_id, owner_corporation_id, sales_corporation_id, valid_from::text f, valid_to from public.bank_account_store_periods where bank_account_id='${W}'`)).rows;
+    ok('移行: 期間が 1 件（A1 店・2026-06-01〜終了日なし・所有法人=売上帰属法人=法人1）', pW.length === 1 && pW[0].store_id === A1 && pW[0].f === '2026-06-01' && pW[0].valid_to === null && pW[0].owner_corporation_id === ID.corp1 && pW[0].sales_corporation_id === ID.corp1 && pW[0].id === MG.period_id, JSON.stringify(pW));
+    const ahW = (await sup(db, `select kind, action, before_values, after_values, reason, actor_id from public.bank_assignment_history where account_id='${W}'`)).rows;
+    ok('移行: 口座の履歴（bank_assignment_history）に、変更前（A1 店）・変更後（店舗なし・期間へ移行・期間 ID・開始日）・理由・実行者が残る', ahW.length === 1 && ahW[0].kind === 'account' && ahW[0].action === 'reassign' && ahW[0].before_values.store_id === A1 && ahW[0].after_values.store_id === null && ahW[0].after_values.to_periods === true && ahW[0].after_values.period_id === MG.period_id && ahW[0].after_values.valid_from === '2026-06-01' && ahW[0].reason === '固定紐付けから期間の管理へ移す' && ahW[0].actor_id === ID.ceo, JSON.stringify(ahW));
+    ok('移行: 明細の履歴（bank_assignment_history の明細・bank_transaction_events）は 1 件も増えない', (await sup(db, `select count(*)::int n from public.bank_assignment_history where kind='transaction'`)).rows[0].n === 0 && (await sup(db, `select count(*)::int n from public.bank_transaction_events`)).rows[0].n === ev0);
+    ok('移行: 期間の履歴（add）にも理由つきで残る', (await sup(db, `select count(*)::int n from public.bank_account_store_period_history where bank_account_id='${W}' and action='add' and reason='固定紐付けから期間の管理へ移す'`)).rows[0].n === 1);
+    ok('移行: 2 回目は拒否（もう口座に店舗が無い）', /付いていません/.test((await tp('ceo', W, A1, '2026-06-01')).err || ''));
+    const rvW = await call('ceo', `select public.bank_assignment_revert((select id from public.bank_assignment_history where account_id='${W}' and kind='account'), '戻してみる') r`);
+    ok('移行の口座の履歴は、既存の bank_assignment_revert では戻せない（段階8の守りで止まり、何も変わらない）', !rvW.ok && /期間のある口座/.test(rvW.err) && (await sup(db, `select store_id from public.bank_accounts where id='${W}'`)).rows[0].store_id === null && (await txSig()) === tx0, rvW.err);
+    ok('移行のあと、口座ぜんぶの一括紐付け（bank_account_assign_store）は使えない', /期間のある口座/.test((await call('ceo', `select public.bank_account_assign_store('${W}', '${A1}', 'x')`)).err || ''));
+    // これからの取込（店舗未確定で入る）は、期間から付く。過去の明細は、それでも動かない
+    await tx(2010, W, ID.corp1, '2026-11-20', 1000); await tx(2011, W, ID.corp1, '2026-06-03', 1100);
+    const apW = await call('ceo', `select public.bank_period_apply('${W}', '期間から付ける') r`);
+    ok('移行後: 新しい明細（11/20）と、移行前から店舗未確定だった 10/10 の明細は期間から A1 店に付く／開始日から 2 日の 6/3 は境界で見送り', apW.ok && apW.rows[0].r.applied === 2 && (await st(2010)).store_id === A1 && (await st(2005)).store_id === A1 && (await st(2011)).store_id === null, JSON.stringify(apW));
+    ok('移行後の適用でも、移行前から店舗が付いていた明細（2001〜2004）は同じ', (await seq([2001, 2002, 2003, 2004], (st))).every((r) => r.store_id === A1 && r.corporation_id === ID.corp1));
+    const mg3 = await tp('hqLtd', W3, A2, '2026-01-01', '法人1の口座を移す');
+    ok('移行: 法人限定の本部（法人1）は、自法人の口座・自法人の店舗なら移せる', mg3.ok && mg3.rows[0].r.transactions_changed === 0, mg3.err);
+
+    // ===== 2. 境界日数の保存設定 =====
+    const bd = async (who = 'ceo') => { const r = await call(who, `select public.bank_period_boundary_days() n`); return r.ok ? r.rows[0].n : 'ERR'; };
+    ok('設定: 初期値は 7 日（段階8の既定と同じ）・履歴は初期値の 1 件', (await bd()) === 7 && (await sup(db, `select count(*)::int n from public.bank_ledger_settings_history`)).rows[0].n === 1);
+    ok('設定: 読み取りは社長・本部（閲覧専用を含む）・法人限定の本部・サービスロールができる／未ログインは不可', (await bd('hq')) === 7 && (await bd('hqLtd')) === 7 && (await bd('service')) === 7 && (await bd('anon')) === 'ERR');
+    const setb = (who, d, reason = '切替日の前後 3 日だけ見送る') => call(who, `select public.bank_period_boundary_days_set(${d === null ? 'null' : d}, ${reason === null ? 'null' : `'${reason}'`}) r`);
+    ok('設定の変更: 閲覧専用の本部・法人限定の本部（全法人に効くため）・店長・サービスロールは「権限がありません」／未ログインは呼べない', (await seq(['hq', 'hqLtd', 'tenchoA', 'team', 'shain', 'al', 'hqOff', 'service'], ((w) => setb(w, 3)))).every((r) => !r.ok && /権限がありません/.test(r.err)) && denied(await setb('anon', 3)));
+    ok('設定の変更: 理由が空・null は拒否', /理由が必要/.test((await setb('ceo', 3, '')).err || '') && /理由が必要/.test((await setb('ceo', 3, null)).err || ''));
+    ok('設定の変更: 負の数・61 以上・null は拒否／同じ値も拒否', /0〜60/.test((await setb('ceo', -1)).err || '') && /0〜60/.test((await setb('ceo', 61)).err || '') && /0〜60/.test((await setb('ceo', null)).err || '') && /変更がありません/.test((await setb('ceo', 7)).err || ''));
+    ok('断られた変更では、設定も履歴も変わらない', (await bd()) === 7 && (await sup(db, `select count(*)::int n from public.bank_ledger_settings_history`)).rows[0].n === 1);
+    for (const sql of [`insert into public.bank_ledger_settings (key, value_int, reason) values ('period_boundary_days', 1, 'x')`, `update public.bank_ledger_settings set value_int = 1`, `delete from public.bank_ledger_settings`,
+                       `insert into public.bank_ledger_settings_history (key, after_value, reason) values ('period_boundary_days', 1, 'x')`, `update public.bank_ledger_settings_history set reason='改ざん'`, `delete from public.bank_ledger_settings_history`]) {
+      const r1 = await sup(db, sql), r2 = await as(db, 'ceo', sql), r3 = await as(db, 'service', sql);
+      ok('設定・履歴は関数を通さないと変えられない（管理者権限・社長・サービスロールでも）: ' + sql.slice(0, 50), !r1.ok && denied(r2) && denied(r3));
+    }
+    // 期間のある口座 X で、保存設定の効き方を見る（期間: A1 店 10/1〜10/31）
+    await call('ceo', `select public.bank_period_add('${X}', '${A1}', '2026-10-01', '2026-10-31', '10 月は A1 店')`);
+    await tx(2101, X, ID.corp1, '2026-10-05', 10); await tx(2102, X, ID.corp1, '2026-10-15', 20);
+    const isB = async (sql) => { const r = await call('ceo', sql); return r.ok ? r.rows.find((x) => x.transaction_id === U(2101)).is_boundary : 'ERR:' + r.err; };
+    ok('設定 7 日のとき: 省略・null・7 指定のどれも、10/5（開始日から 4 日）は境界', (await isB(`select * from public.bank_period_preview('${X}')`)) === true && (await isB(`select * from public.bank_period_preview('${X}', null)`)) === true && (await isB(`select * from public.bank_period_preview('${X}', 7)`)) === true);
+    const s3 = await setb('ceo', 3);
+    ok('設定の変更（社長）: 7 → 3 日。取引は 1 件も動かない', s3.ok && s3.rows[0].r.before === 7 && s3.rows[0].r.after === 3 && s3.rows[0].r.transactions_changed === 0, s3.err);
+    const sh = (await sup(db, `select before_value, after_value, reason, actor_id, actor_label from public.bank_ledger_settings_history order by created_at desc, id limit 1`)).rows[0];
+    ok('設定の履歴に、変更前 7・変更後 3・理由・変更者が残る／設定の表にも変更者が残る', sh.before_value === 7 && sh.after_value === 3 && sh.reason === '切替日の前後 3 日だけ見送る' && sh.actor_id === ID.ceo && sh.actor_label === '社長' && (await sup(db, `select updated_by from public.bank_ledger_settings`)).rows[0].updated_by === ID.ceo, JSON.stringify(sh));
+    ok('設定 3 日: 省略・null の preview は保存設定（10/5 は境界でない）／数字を指定した呼び出し（7）は段階8と同じ（境界）', (await isB(`select * from public.bank_period_preview('${X}')`)) === false && (await isB(`select * from public.bank_period_preview('${X}', null)`)) === false && (await isB(`select * from public.bank_period_preview('${X}', 7)`)) === true);
+    const ap7 = await call('ceo', `select public.bank_period_apply('${X}', '7 日で', false, 7) r`);
+    ok('apply に 7 を指定: 10/15 だけ付く（10/5 は境界）', ap7.ok && ap7.rows[0].r.applied === 1 && (await st(2102)).store_id === A1 && (await st(2101)).store_id === null, JSON.stringify(ap7));
+    await tx(2103, X, ID.corp1, '2026-10-06', 30);
+    const aaS = await call('service', `select public.bank_period_apply_all('取込の直後') r`);
+    ok('apply_all を省略で呼ぶと保存設定（3 日）: 10/5・10/6（開始日から 4・5 日）が付く', aaS.ok && (await st(2101)).store_id === A1 && (await st(2103)).store_id === A1, JSON.stringify(aaS));
+    await tx(2104, X, ID.corp1, '2026-10-04', 40); await tx(2105, X, ID.corp1, '2026-10-26', 50);
+    const apN = await call('ceo', `select public.bank_period_apply('${X}', '省略で') r`);
+    ok('apply を省略で呼ぶと保存設定（3 日）: 10/4（3 日）は境界で見送り・10/26（終了日の 5 日前）は付く', apN.ok && apN.rows[0].r.applied === 1 && (await st(2104)).store_id === null && (await st(2105)).store_id === A1, JSON.stringify(apN));
+    const aa7 = await call('service', `select public.bank_period_apply_all('7 日で', 7) r`); ok('apply_all に 7 を指定: 10/4 は付かない（段階8と同じ動き）', aa7.ok && (await st(2104)).store_id === null);
+    ok('負の数の指定は、これまでどおり拒否', /0 以上/.test((await call('ceo', `select * from public.bank_period_preview('${X}', -1)`)).err || ''));
+    const rbS = await script(db, STAGE9_ROLLBACK); ok('境界日数の設定を変えていると、ロールバックは何も消さずに止まる', !rbS.ok && /取り消しを中止/.test(rbS.err) && (await bd()) === 3, rbS.err);
+    await setb('ceo', 7, '既定に戻す');
+
+    // ===== 3. 期間訂正の影響一覧と承認つき再分類 =====
+    const Q = U(957);
+    await db.exec(`insert into public.bank_accounts (id, bank_code, login_group, account_no, corporation_id, store_id, store_status) values ('${Q}','gmo_aozora','g','ACCT-S9-Q-5555','${ID.corp1}',null,'unassigned')`);
+    const P1 = (await call('ceo', `select public.bank_period_add('${Q}', '${A1}', '2026-10-01', '2026-10-31', '10 月は A1 店') r`)).rows[0].r.period_id;
+    for (const [n, d] of [[2201, '2026-10-15'], [2202, '2026-10-20'], [2203, '2026-10-22'], [2204, '2026-10-23'], [2205, '2026-10-25'], [2206, '2026-10-27'], [2207, '2026-10-28']]) await tx(n, Q, ID.corp1, d, n);
+    await call('ceo', `select public.bank_tx_assign_store(array['${U(2207)}']::uuid[], '${A1}', '1 件ずつ決めた')`);
+    const apQ = await call('ceo', `select public.bank_period_apply('${Q}', '期間から付ける（境界も確認済み）', true) r`);
+    ok('準備: 期間 1（A1 店 10/1〜10/31）で 6 件に店舗が付く', apQ.ok && apQ.rows[0].r.applied === 6, JSON.stringify(apQ));
+    await db.exec(`update public.bank_transactions set confirm_status='confirmed', confirmed_at=now() where id='${U(2205)}'; update public.bank_transactions set adj_description='訂正' where id='${U(2206)}'`);
+    const corr = await call('ceo', `select public.bank_period_correct('${P1}', '2026-10-01', '2026-10-18', '10/18 で A1 店の利用終了と判明') r`);
+    ok('訂正（段階8のまま）: 明細は動かさず、範囲外になった件数 5 を返す', corr.ok && corr.rows[0].r.applied_transactions_now_outside_range === 5 && (await st(2202)).store_id === A1, JSON.stringify(corr));
+    const P3 = (await call('ceo', `select public.bank_period_add('${Q}', '${B1}', '2026-10-21', null, '10/21 から B1 店（法人2）') r`)).rows[0].r.period_id;
+    let factQ = await factSig();
+    const imp = async (who, p = P1) => { const r = await call(who, `select * from public.bank_period_impact('${p}')`); return r.ok ? Object.fromEntries(r.rows.map((x) => [x.transaction_id, x])) : { ERR: r.err }; };
+    const I = await imp('ceo');
+    const ki = (n) => I[U(n)];
+    ok('影響一覧: 範囲外になった 5 件（10/20・10/22・10/23・10/25・10/27）だけ。期間内の 10/15・1 件ずつ決めた 10/28 は出ない', Object.keys(I).length === 5 && [2202, 2203, 2204, 2205, 2206].every((n) => ki(n)) && !ki(2201) && !ki(2207), JSON.stringify(Object.keys(I)));
+    ok('影響一覧: 現在の店舗・法人（A1 店・法人1）と店舗名が出る', [2202, 2203].every((n) => ki(n).current_store_id === A1 && ki(n).current_corporation_id === ID.corp1 && ki(n).current_store_name === 'A1店'));
+    ok('影響一覧: 訂正後に付くべき店舗・法人: 10/20 はどの期間にも入らない（店舗未確定・法人は紐付け前の法人1）／10/22・10/23 は期間 3 の B1 店・法人2', ki(2202).expected_store_id === null && ki(2202).expected_period_id === null && ki(2202).expected_corporation_id === ID.corp1 && ki(2203).expected_store_id === B1 && ki(2203).expected_corporation_id === ID.corp2 && ki(2203).expected_period_id === P3 && ki(2203).expected_store_name === 'B1店', JSON.stringify([ki(2202), ki(2203)]));
+    ok('影響一覧: 確定済み（10/25）・訂正済み（10/27）は「再分類できない」と理由つきで出る', ki(2205).reclassifiable === false && ki(2205).not_reclassifiable_reason === 'confirmed' && ki(2206).reclassifiable === false && ki(2206).not_reclassifiable_reason === 'adjusted' && ki(2202).reclassifiable === true);
+    ok('影響一覧: 付くべき期間の境界かどうかも出る（10/22 は期間 3 の開始日から 1 日＝境界）', ki(2203).expected_is_boundary === true && ki(2202).expected_is_boundary === null);
+    ok('影響一覧: 口座番号・残高は出ない', !JSON.stringify(I).includes('ACCT-S9-Q') && !Object.values(I).some((r) => 'balance' in r || 'account_no' in r));
+    ok('影響一覧: 閲覧専用の本部は読める（書き込みではない）', Object.keys(await imp('hq')).length === 5);
+    const IL = await imp('hqLtd');
+    ok('影響一覧（法人限定の本部・法人1）: 見られるが、付け替え先が法人2の 10/22・10/23 は「再分類できない（権限）」', Object.keys(IL).length === 5 && IL[U(2203)].reclassifiable === false && IL[U(2203)].not_reclassifiable_reason === 'no_permission_expected_corporation' && IL[U(2202)].reclassifiable === true, JSON.stringify(IL[U(2203)]));
+    ok('影響一覧: 店長・チーム長・社員・アルバイト・無効な本部は「権限がありません」／未ログインは呼べない', (await seq(['tenchoA', 'team', 'shain', 'al', 'hqOff'], ((w) => imp(w)))).every((r) => /権限がありません/.test(r.ERR || '')) && 'ERR' in (await imp('anon')));
+    const qZ = U(958);
+    await db.exec(`insert into public.bank_accounts (id, bank_code, login_group, account_no, corporation_id, store_id, store_status) values ('${qZ}','gmo_aozora','g','S9-QZ','${ID.corp2}',null,'unassigned')`);
+    const PZ = (await call('ceo', `select public.bank_period_add('${qZ}', '${B1}', '2026-10-01', null, '法人2の口座') r`)).rows[0].r.period_id;
+    ok('影響一覧: 法人限定の本部（法人1）は、法人2だけの期間を見られない', /権限がありません/.test((await imp('hqLtd', PZ)).ERR || ''));
+    // 所有法人は法人1だが、売上帰属法人が法人2の期間（法人限定の本部も期間そのものは見られる）。明細の法人は法人2なので、影響一覧には出さない
+    const QL = U(959);
+    await db.exec(`insert into public.bank_accounts (id, bank_code, login_group, account_no, corporation_id, store_id, store_status) values ('${QL}','gmo_aozora','g','S9-QL','${ID.corp1}',null,'unassigned')`);
+    const PL = (await call('ceo', `select public.bank_period_add('${QL}', '${B1}', '2026-10-01', '2026-10-31', '法人1名義の口座で B1 店（法人2）の売上') r`)).rows[0].r.period_id;
+    await tx(2301, QL, ID.corp1, '2026-10-15', 1); await tx(2302, QL, ID.corp1, '2026-10-25', 2);
+    await call('ceo', `select public.bank_period_apply('${QL}', 'x', true)`);
+    await call('ceo', `select public.bank_period_correct('${PL}', '2026-10-01', '2026-10-20', 'x')`);
+    factQ = await factSig();   // 準備で明細を足したので、ここで取り直す（このあとの影響一覧・再分類で事実が変わらないことを見る）
+    const ILc = await imp('ceo', PL), ILl = await imp('hqLtd', PL);
+    ok('影響一覧（法人別）: 明細の法人が法人2なら、社長には出るが、法人限定の本部（法人1）には出ない（期間は見られても）', Object.keys(ILc).length === 1 && !!ILc[U(2302)] && !('ERR' in ILl) && Object.keys(ILl).length === 0, JSON.stringify([Object.keys(ILc), ILl]));
+    ok('再分類（法人別）: 法人限定の本部（法人1）は、法人2の明細を再分類できない', /影響一覧に無い|権限がありません/.test((await call('hqLtd', `select public.bank_period_reclassify('${PL}', array['${U(2302)}']::uuid[], 1, 'x')`)).err || ''));
+    ok('影響一覧は何も書かない', (await factSig()) === factQ && (await st(2202)).store_id === A1);
+    const rc = (who, ids, cnt, reason = '影響一覧を確認して付け替え') => call(who, `select public.bank_period_reclassify('${P1}', array[${ids.map((n) => `'${U(n)}'`).join(',')}]::uuid[], ${cnt === null ? 'null' : cnt}, ${reason === null ? 'null' : `'${reason}'`}) r`);
+    const histN = async () => (await sup(db, `select count(*)::int n from public.bank_assignment_history`)).rows[0].n;
+    const h0 = await histN(), q0 = await txSig();
+    ok('再分類: 閲覧専用の本部・店長・チーム長・社員・アルバイト・無効な本部は「権限がありません」／未ログインは呼べない', (await seq(['hq', 'tenchoA', 'team', 'shain', 'al', 'hqOff'], ((w) => rc(w, [2202], 1)))).every((r) => !r.ok && /権限がありません/.test(r.err)) && denied(await rc('anon', [2202], 1)));
+    ok('再分類: 理由が空・null は拒否', /理由が必要/.test((await rc('ceo', [2202], 1, ' ')).err || '') && /理由が必要/.test((await rc('ceo', [2202], 1, null)).err || ''));
+    ok('再分類: 確認済みの件数が、指定した明細の数と違えば拒否（2 件指定・件数 1／件数 null）', /確認済みの件数/.test((await rc('ceo', [2202, 2203], 1)).err || '') && /確認済みの件数/.test((await rc('ceo', [2202], null)).err || ''));
+    ok('再分類: 対象が空は拒否', /対象が空/.test((await call('ceo', `select public.bank_period_reclassify('${P1}', array[]::uuid[], 0, 'x')`)).err || ''));
+    ok('再分類: 影響一覧に無い明細（期間内の 10/15・1 件ずつ決めた 10/28）が 1 件でも入っていれば、全体を拒否', /影響一覧に無い/.test((await rc('ceo', [2202, 2201], 2)).err || '') && /影響一覧に無い/.test((await rc('ceo', [2207], 1)).err || ''));
+    ok('再分類: 確定済み（10/25）・訂正済み（10/27）が入っていれば、全体を拒否', /確定済み・訂正済み/.test((await rc('ceo', [2202, 2205], 2)).err || '') && /確定済み・訂正済み/.test((await rc('ceo', [2206], 1)).err || ''));
+    ok('再分類: 法人限定の本部（法人1）は、付け替え先が法人2の明細を再分類できない', /権限がありません/.test((await rc('hqLtd', [2203], 1)).err || ''));
+    ok('断られた再分類では、明細も履歴も 1 つも変わらない', (await txSig()) === q0 && (await histN()) === h0);
+    const r1 = await rc('hqLtd', [2202], 1, '10/20 は A1 店の利用終了後。店舗未確定に戻す');
+    ok('再分類（法人限定の本部・自法人内）: 10/20 を店舗未確定に戻す（法人は紐付け前の法人1）', r1.ok && r1.rows[0].r.reclassified === 1 && r1.rows[0].r.to_unassigned === 1 && (await st(2202)).store_id === null && (await st(2202)).corporation_id === ID.corp1, r1.err || JSON.stringify(r1.rows));
+    const r2 = await rc('ceo', [2203, 2204, 2203], 2, '10/21 から B1 店と確認');
+    ok('再分類（社長）: 10/22・10/23 を B1 店・法人2に付け替え（同じ ID の重複は 1 件として数える）', r2.ok && r2.rows[0].r.reclassified === 2 && r2.rows[0].r.to_other_period === 2 && (await st(2203)).store_id === B1 && (await st(2203)).corporation_id === ID.corp2 && (await st(2204)).store_id === B1, r2.err || JSON.stringify(r2.rows));
+    const rh = (await sup(db, `select transaction_id, kind, action, before_values, after_values, reason, actor_id, actor_label, created_at from public.bank_assignment_history where after_values ? 'reclassified_from_period' order by created_at, transaction_id`)).rows;
+    const rh2 = rh.find((h) => h.transaction_id === U(2203));
+    ok('再分類の履歴（bank_assignment_history）: 3 件・action=reassign・変更前（A1 店・法人1・期間1）・変更後（B1 店・法人2・期間3）・確認済みの件数・まとめの ID・理由・変更者・日時', rh.length === 3 && rh.every((h) => h.kind === 'transaction' && h.action === 'reassign' && h.created_at) && rh2.before_values.store_id === A1 && rh2.before_values.corporation_id === ID.corp1 && rh2.before_values.period_id === P1 && rh2.after_values.store_id === B1 && rh2.after_values.corporation_id === ID.corp2 && rh2.after_values.period_id === P3 && rh2.after_values.confirmed_count === 2 && rh2.after_values.reclassify_batch === r2.rows[0].r.reclassify_batch && rh2.reason === '10/21 から B1 店と確認' && rh2.actor_id === ID.ceo && rh2.actor_label === '社長' && rh.find((h) => h.transaction_id === U(2202)).actor_id === ID.hqLtd, JSON.stringify(rh));
+    const evR = (await sup(db, `select event_kind, before_values, after_values, reason, actor_id from public.bank_transaction_events where transaction_id='${U(2203)}' order by created_at, id`)).rows;
+    ok('明細の変更履歴（events）にも assign_store・変更前後・理由が残る', evR.length === 2 && evR[1].event_kind === 'assign_store' && evR[1].before_values.store_id === A1 && evR[1].after_values.store_id === B1 && evR[1].reason === '10/21 から B1 店と確認' && evR[1].actor_id === ID.ceo, JSON.stringify(evR));
+    ok('再分類のあとも、原本の事実（日付・摘要・金額・分類・訂正値・照合・確定の状態）は 1 つも変わらない', (await factSig()) === factQ);
+    ok('再分類したほかの明細（確定済み・訂正済み・期間内・1 件ずつ決めたもの）は動かない', (await st(2205)).store_id === A1 && (await st(2206)).store_id === A1 && (await st(2201)).store_id === A1 && (await st(2207)).store_id === A1);
+    const I2 = await imp('ceo'); ok('再分類した明細は影響一覧から消える（残りは確定済み・訂正済みの 2 件）', Object.keys(I2).sort().join() === [U(2205), U(2206)].sort().join(), JSON.stringify(Object.keys(I2)));
+    ok('同じ明細の 2 回目の再分類は拒否（影響一覧に無い）', /影響一覧に無い/.test((await rc('ceo', [2203], 1)).err || ''));
+    const dq = (await call('ceo', `select store_id, deposit_date::text d from public.bank_deposit_daily() where deposit_date between '2026-10-20' and '2026-10-23'`)).rows;
+    ok('日次集計: 10/20 は店舗別に出ない（店舗未確定）／10/22・10/23 は B1 店に出て A1 店には出ない', !dq.some((r) => r.d === '2026-10-20') && dq.filter((r) => ['2026-10-22', '2026-10-23'].includes(r.d)).every((r) => r.store_id === B1) && dq.filter((r) => r.d === '2026-10-22').length === 1, JSON.stringify(dq));
+    const rvH = rh2 && (await sup(db, `select id from public.bank_assignment_history where transaction_id='${U(2203)}' and after_values ? 'reclassified_from_period'`)).rows[0].id;
+    const rv = await call('ceo', `select public.bank_assignment_revert('${rvH}', '再分類の取り消し') r`);
+    ok('再分類は、既存の bank_assignment_revert で 1 件ずつ取り消せる（A1 店・法人1に戻り、影響一覧に戻る）', rv.ok && (await st(2203)).store_id === A1 && (await st(2203)).corporation_id === ID.corp1 && !!(await imp('ceo'))[U(2203)], rv.err);
+    ok('全件を一度に再分類する関数は無い（指定した明細だけ）', (await sup(db, `select count(*)::int n from pg_proc where proname like 'bank_period_reclassify%'`)).rows[0].n === 1 && /p_tx_ids uuid\[\], p_confirmed_count integer/.test((await sup(db, `select pg_get_function_identity_arguments('public.bank_period_reclassify(uuid, uuid[], integer, text)'::regprocedure) a`)).rows[0].a));
+    // 同じ店舗の別の期間へ移る再分類（店舗は変わらず、期間だけが移る）／取り消した紐付けのあと、1 件ずつ同じ店舗に付け直した明細は影響一覧に出ない
+    const QS = U(960);
+    await db.exec(`insert into public.bank_accounts (id, bank_code, login_group, account_no, corporation_id, store_id, store_status) values ('${QS}','gmo_aozora','g','S9-QS','${ID.corp1}',null,'unassigned')`);
+    const S1 = (await call('ceo', `select public.bank_period_add('${QS}', '${A1}', '2026-10-01', '2026-10-31', 'A1 店') r`)).rows[0].r.period_id;
+    await tx(2401, QS, ID.corp1, '2026-10-25', 1); await tx(2402, QS, ID.corp1, '2026-10-28', 2);
+    await call('ceo', `select public.bank_period_apply('${QS}', 'x', true)`);
+    await call('ceo', `select public.bank_assignment_revert((select id from public.bank_assignment_history where transaction_id='${U(2402)}' and action='assign'), '取り消し')`);
+    await call('ceo', `select public.bank_tx_assign_store(array['${U(2402)}']::uuid[], '${A1}', '1 件ずつ A1 店と確認')`);
+    await call('ceo', `select public.bank_period_correct('${S1}', '2026-10-01', '2026-10-15', '10/15 で区切る')`);
+    const S2 = (await call('ceo', `select public.bank_period_add('${QS}', '${A1}', '2026-10-16', null, '10/16 から A1 店で再契約') r`)).rows[0].r.period_id;
+    const IS = await imp('ceo', S1);
+    ok('影響一覧: 取り消した期間の紐付けは数えない（取り消し後に 1 件ずつ同じ店舗へ付け直した 10/28 は出ない）', Object.keys(IS).join() === U(2401) && IS[U(2401)].expected_store_id === A1 && IS[U(2401)].expected_period_id === S2, JSON.stringify(IS));
+    const rs = await call('ceo', `select public.bank_period_reclassify('${S1}', array['${U(2401)}']::uuid[], 1, '同じ店舗の新しい期間へ') r`);
+    ok('再分類: 同じ店舗の別の期間へ（店舗・法人は同じまま、履歴の期間が移る）', rs.ok && (await st(2401)).store_id === A1 && (await sup(db, `select after_values ->> 'period_id' p from public.bank_assignment_history where transaction_id='${U(2401)}' and after_values ? 'reclassified_from_period'`)).rows[0].p === S2, rs.err);
+    ok('再分類したあと、元の期間の影響一覧には出ない（店舗が同じでも）', Object.keys(await imp('ceo', S1)).length === 0);
+    await call('ceo', `select public.bank_period_correct('${S2}', '2026-10-26', null, '10/26 からに訂正')`);
+    ok('移った先の期間をさらに訂正すると、その期間の影響一覧に出る（再分類の履歴も期間の紐付けとして扱う）', !!(await imp('ceo', S2))[U(2401)]);
+    const rbD = await script(db, STAGE9_ROLLBACK); ok('（設定を 7 に戻しても履歴があるので）ロールバックは止まる', !rbD.ok && /取り消しを中止/.test(rbD.err));
+  }
+  {
+    // 使っていない状態: 適用 → ロールバック → 段階8と完全に同じ → もう一度適用
+    const db = await fresh(); for (const f of [STAGE2, STAGE3, STAGE4, STAGE5, STAGE6, STAGE7, STAGE8]) await db.exec(f);
+    const s0 = await snapshot(db);
+    await db.exec(STAGE9);
+    const rb = await script(db, STAGE9_ROLLBACK); ok('段階9: 設定を変えていなければ、ロールバックが通る', rb.ok, rb.err);
+    const s1 = await snapshot(db);
+    ok('ロールバック後: 関数・ポリシー・制約・トリガー・索引・列・権限・データが、段階9の前と完全に同じ', ['funcs', 'policies', 'constraints', 'triggers', 'indexes', 'cols', 'grants', 'rowsum'].every((k) => same(s0[k], s1[k])), ['funcs', 'policies', 'constraints', 'triggers', 'indexes', 'cols', 'grants', 'rowsum'].filter((k) => !same(s0[k], s1[k])).join(','));
+    ok('ロールバックを 2 回流しても平気／戻したあと、もう一度適用できる', (await script(db, STAGE9_ROLLBACK)).ok && (await script(db, STAGE9)).ok && (await script(db, STAGE9)).ok);
   }
 
   // ---------- 7. ロールバック ----------
