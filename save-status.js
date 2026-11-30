@@ -2,6 +2,8 @@
    登録・変更・削除・アップロードの「処理中」と「完了」を画面の中央に出す共通部品（担当F 2026-11-30）
    使い方: ページの本体のスクリプトより前に、このファイル（save-status.js）を読み込む行を1つ足すだけ。
    - Supabase への書き込み（表の追加・変更・削除、ファイルの保存、登録系の関数）を見張る。読むだけの通信は出さない。
+   - ページ固有の登録の関数は window.NS_SAVE_RPCS = ["関数名"]、Edge Function は
+     window.NS_SAVE_FUNCTIONS = { "関数名": ["書き込む op や action"] } を読み込みの前に定義する。
    - 画面の裏で自動で行う書き込み（通知の既読など）は出さない。ページ固有に外すときは、読み込みの前に
      window.NS_SAVE_IGNORE_TABLES = ["表の名前"]; を定義する。
    - 変更・削除が0件（権限がない等）のときは「保存されませんでした」と知らせる。
@@ -13,12 +15,17 @@
   var rawFetch = window.fetch.bind(window);
   var IGNORE = ["hq_notifications", "report_feedback_seen", "audit_logs"].concat(window.NS_SAVE_IGNORE_TABLES || []);
   var WRITE_RPC = /^(smv2_)?(add|set|update|close|correct|end|register|save|submit|review|create|delete)_|_(submit|review|save)(_|$)/;
+  var EXTRA_RPC = window.NS_SAVE_RPCS || [], FUNCTIONS = window.NS_SAVE_FUNCTIONS || {};
   var pending = 0, batch = null, timer = null, hideTimer = null, box = null;
 
-  function classify(url, method) {
+  function classify(url, method, body) {
     if (!/^(POST|PUT|PATCH|DELETE)$/.test(method) || url.indexOf(".supabase.co/") < 0) return null;
     var path = url.split("?")[0], m;
-    if ((m = path.match(/\/rest\/v1\/rpc\/([A-Za-z0-9_]+)$/))) return WRITE_RPC.test(m[1]) ? "save" : null;
+    if ((m = path.match(/\/rest\/v1\/rpc\/([A-Za-z0-9_]+)$/))) return WRITE_RPC.test(m[1]) || EXTRA_RPC.indexOf(m[1]) >= 0 ? "save" : null;
+    if ((m = path.match(/\/functions\/v1\/([A-Za-z0-9_-]+)$/))) {
+      var ops = FUNCTIONS[m[1]]; if (!ops || typeof body !== "string") return null;
+      try { var j = JSON.parse(body); return ops.indexOf(j.op || j.action) >= 0 ? "save" : null; } catch (_) { return null; }
+    }
     if ((m = path.match(/\/rest\/v1\/([A-Za-z0-9_]+)$/))) return IGNORE.indexOf(m[1]) >= 0 ? null : (method === "DELETE" ? "delete" : "save");
     if (path.indexOf("/storage/v1/object/") >= 0) {
       if (/\/storage\/v1\/object\/(sign|list)\//.test(path)) return null;
@@ -85,7 +92,7 @@
   window.fetch = function (input, init) {
     var url = typeof input === "string" ? input : (input && (input.href || input.url)) || "";
     var method = String((init && init.method) || (input && input.method) || "GET").toUpperCase();
-    var kind = classify(url, method);
+    var kind = classify(url, method, init && init.body);
     if (!kind) return rawFetch(input, init);
     // 1件を指定した変更・削除（id=eq.…）だけ件数を確かめる（まとめて消す操作は0件でも正しい）
     var rowOp = /\/rest\/v1\/(?!rpc\/)[^?]*\?(?:[^#]*&)?id=eq\./.test(url) && (method === "PATCH" || method === "DELETE");

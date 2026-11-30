@@ -331,6 +331,9 @@ textarea{resize:vertical}
 <div class="wrap">
 <div id="app"><div class="spin">読み込み中…</div></div>
 </div>
+<script>window.NS_SAVE_IGNORE_TABLES=["hq_task_activity"]; window.NS_SAVE_RPCS=["hq_set_task_urgent","hq_create_from_template","hr_register_document","hr_finalize_retirement"]; window.NS_SAVE_FUNCTIONS={"mf-journal":["create","create_standalone"]};</script>
+<script src="save-status.js"></script>
+<script src="ns-form.js"></script>
 <script>
 const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
 const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
@@ -1525,14 +1528,15 @@ function hqmfjBranchRowHtml(br,idx){
     <label>借方勘定科目（検索可）</label><input list="hqmfj-acc-datalist" class="hqmfj-debit" data-idx="${idx}" value="${esc(br.debitLabel||"")}">
     <label>貸方勘定科目（検索可）</label><input list="hqmfj-acc-datalist" class="hqmfj-credit" data-idx="${idx}" value="${esc(br.creditLabel||"")}">
     <label>部門（店舗・任意）</label><select class="hqmfj-dept" data-idx="${idx}">${deptOptions}</select>
-    <label>金額</label><input type="number" class="hqmfj-amount" data-idx="${idx}" value="${esc(String(br.amount??""))}">
+    <label>金額</label><input type="text" inputmode="numeric" data-ns-money class="hqmfj-amount" data-idx="${idx}" value="${esc(String(br.amount??""))}">
   </div>`;
 }
 function hqmfjWireBranchRows(){
   document.querySelectorAll(".hqmfj-debit").forEach(el=>el.oninput=()=>{HQMFJ_STATE.branches[+el.dataset.idx].debitLabel=el.value;});
   document.querySelectorAll(".hqmfj-credit").forEach(el=>el.oninput=()=>{HQMFJ_STATE.branches[+el.dataset.idx].creditLabel=el.value;});
   document.querySelectorAll(".hqmfj-dept").forEach(el=>el.onchange=()=>{HQMFJ_STATE.branches[+el.dataset.idx].department_id=el.value;});
-  document.querySelectorAll(".hqmfj-amount").forEach(el=>el.oninput=()=>{HQMFJ_STATE.branches[+el.dataset.idx].amount=el.value;});
+  // 画面はカンマ付き、持つ値は数字だけ（ns-form.js）
+  document.querySelectorAll(".hqmfj-amount").forEach(el=>el.oninput=()=>{HQMFJ_STATE.branches[+el.dataset.idx].amount=window.NsForm?window.NsForm.raw(el.value):el.value;});
 }
 async function hqmfjRunJournalSearch(u,kw){
   const S=HQMFJ_STATE, stepId=S.stepId;
@@ -1615,7 +1619,7 @@ async function hqmfjSubmit(t,u,stepId){
     const debit=S.accountLabelMap.get(b.debitLabel);
     const credit=S.accountLabelMap.get(b.creditLabel);
     if(!debit||!credit){ S.msg="借方・貸方はプルダウンの候補から選択してください（自由入力のままだと登録できません）"; S.msgOk=false; renderDetail(u); return; }
-    if(!b.amount||+b.amount<=0){ S.msg="各行に金額を入力してください"; S.msgOk=false; renderDetail(u); return; }
+    if(!(+b.amount>0)){ S.msg="各行に金額を入力してください"; S.msgOk=false; renderDetail(u); return; }   // 数字でない入力も止める
     branchesPayload.push({debit:{account_id:debit.account_id,sub_account_id:debit.sub_account_id||undefined},credit:{account_id:credit.account_id,sub_account_id:credit.sub_account_id||undefined},department_id:b.department_id||null,amount:+b.amount});
   }
   S.msg="登録中…"; S.msgOk=false; renderDetail(u);

@@ -60,6 +60,7 @@ textarea{resize:vertical}
 .stepcard{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px 20px;box-shadow:0 1px 4px rgba(0,0,0,.04)}
 .stepcard .stepno{font-size:12px;color:var(--accent);font-weight:700;letter-spacing:.06em}
 .stepcard h2{font-size:17px;margin:4px 0 14px}
+.amtinput[data-ns-money]{text-align:center}
 .amtinput{font-size:36px;font-weight:800;text-align:center;padding:16px;border:2px solid var(--line);border-radius:14px;background:var(--bg)}
 .amtinput:focus{outline:none;border-color:var(--accent)}
 .amtinput::placeholder{color:var(--muted);opacity:1}
@@ -123,6 +124,9 @@ table.mg th{color:var(--muted);font-weight:600;font-size:11.5px;background:var(-
 <div class="wrap">
 <div id="app"><div class="spin">読み込み中…</div></div>
 </div>
+<script>window.NS_SAVE_RPCS=["expense_approve","expense_reject","expense_submit"];</script>
+<script src="save-status.js"></script>
+<script src="ns-form.js"></script>
 <script>
 /* ============================================================
    認証・セッション（index.html / tasks.html と同一実装。
@@ -264,7 +268,7 @@ function wizStepHtml(){
     return `<div class="stepcard">
       <div class="stepno">STEP 1 / 3</div>
       <h2>💰 いくら使いましたか？</h2>
-      <input class="amtinput" id="wz-amount" type="number" inputmode="numeric" placeholder="0" value="${WIZ.amount}">
+      <input class="amtinput" id="wz-amount" type="text" inputmode="numeric" data-ns-money placeholder="0" value="${WIZ.amount}">
       <div class="yenpad">
         ${[500,1000,3000,5000,10000,30000].map(v=>`<button type="button" data-add="${v}">+${v.toLocaleString()}</button>`).join("")}
       </div>
@@ -298,9 +302,10 @@ function wizStepHtml(){
 function wireWizard(u){
   if(WIZ_STEP===1){
     const inp=$("wz-amount");
-    inp.oninput=()=>{ WIZ.amount=inp.value; };
+    // 画面はカンマ付き、持つ値は数字だけ（ns-form.js）
+    inp.oninput=()=>{ WIZ.amount=window.NsForm?window.NsForm.raw(inp.value):inp.value; };
     document.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>{
-      WIZ.amount=String((+WIZ.amount||0)+ +b.dataset.add); inp.value=WIZ.amount;
+      WIZ.amount=String((+WIZ.amount||0)+ +b.dataset.add); inp.value=window.NsForm?window.NsForm.format(WIZ.amount):WIZ.amount;
     });
     $("wz-next1").onclick=()=>{
       const n=+WIZ.amount;
