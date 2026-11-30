@@ -24,6 +24,7 @@
       if (/\/storage\/v1\/object\/(sign|list)\//.test(path)) return null;
       return method === "DELETE" ? "delete" : "upload";
     }
+    if (method === "PUT" && /\/auth\/v1\/user$/.test(path)) return "save"; // パスワードの設定・変更
     return null;
   }
 
