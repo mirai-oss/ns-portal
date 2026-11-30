@@ -16,8 +16,8 @@ export function lineLink(oa: string, code: string): string {
 
 /** Indeed のメッセージに貼り付ける案内文。formUrl（その人専用の応募フォームのリンク）があれば、LINE の登録と応募フォームの 2 つをお願いする文面にする */
 export function inviteText(o: { name: string; oa: string; code: string; formUrl?: string | null }): string {
-  const nm = String(o.name ?? "").trim() ? clean(o.name, 30) : "";   // 氏名が空のとき clean は「—」を返すので、空は先に除く
-  const head = [...(nm ? [`${nm} 様`, ""] : []), "ご応募ありがとうございます。"];
+  // 2026-11-30 社長指示: 案内文には氏名を書かない（違う相手に貼っても名前が伝わらない）
+  const head = ["ご応募ありがとうございます。"];
   const lineBlock = [
     "下のリンクを押すと LINE が開き、文字が入った状態になります。そのまま送信してください。",
     lineLink(o.oa, o.code),
@@ -29,7 +29,7 @@ export function inviteText(o: { name: string; oa: string; code: string; formUrl?
   }
   return [...head, "面接のご連絡は LINE で行っております。お手数ですが、次の 2 つをお願いします。", "",
     "① LINE の登録（1 分ほどです）", ...lineBlock, "",
-    "② 応募フォームのご入力（面接のご希望日時など）", o.formUrl, "※ お名前は入力済みです。電話番号・メールアドレスなどをご入力ください。", "",
+    "② 応募フォームのご入力（面接のご希望日時など）", o.formUrl, "※ お名前・電話番号・メールアドレスなどをご入力ください。", "",
     "ご不明な点があれば、このメッセージにご返信ください。"].join("\n");
 }
 
