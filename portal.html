@@ -1477,7 +1477,10 @@ const SYS_TAB_PARAM={keiei:"tab",nippo:"page",cockpit:"page",seisan:"view",invoi
 // フルリロードが体感の重さの主因とみられる）。invoices.html側にnsPortalSetTabの受け口を
 // 実装済みのため追加する
 const FAST_SWITCH_SYSKEYS=new Set(["keiei","nippo","cockpit","seisan","invoices"]); // nippo側の受け口は担当Bが実装・デプロイ済み（コミットbe020d2・2026-08-27確認）。cockpit側は2026-08-31実装。seisan側はW2-A（2026-09-02）実装。invoices側は担当Cが2026-09-17実装
-let CUR_IFRAME=null, CUR_IFRAME_SYSKEY=null, CUR_IFRAME_ORIGIN=null;
+let CUR_IFRAME=null, CUR_IFRAME_SYSKEY=null, CUR_IFRAME_ORIGIN=null, CUR_IFRAME_BASE=null;
+// 2026-11-30: 同じsysKeyでも別のページ（例: 経営管理の中の store-accounts.html）を開いている間は、
+// postMessageでは画面が切り替わらないため、読み込み先（origin＋パス）が同じときだけ高速切替する
+const frameBase=url=>{ try{ const x=new URL(url,location.href); return x.origin+x.pathname; }catch(e){ return null; } };
 
 /* ============================================================
    F-2: 社内情報管理へのSSOハンドオフ（現在のセッションをURLフラグメントに
@@ -1725,7 +1728,7 @@ function openItem(key,u){
 
   // 高速切替: 同じsysKeyのiframeが既に表示中で、対応済みシステムなら
   // iframeを作り直さずpostMessageでタブ/ページだけ切り替える
-  if(it.sysKey && it.sysKey===CUR_IFRAME_SYSKEY && FAST_SWITCH_SYSKEYS.has(it.sysKey) && CUR_IFRAME){
+  if(it.sysKey && it.sysKey===CUR_IFRAME_SYSKEY && FAST_SWITCH_SYSKEYS.has(it.sysKey) && CUR_IFRAME && frameBase(it.url)===CUR_IFRAME_BASE){
     const paramName=SYS_TAB_PARAM[it.sysKey];
     const itUrl=new URL(it.url,location.href);
     const tabValue=paramName?itUrl.searchParams.get(paramName):null;
@@ -1770,7 +1773,7 @@ function openItem(key,u){
   const iframeEl=document.createElement("iframe");
   iframeEl.src=it.url; iframeEl.setAttribute("allow","clipboard-write"); iframeEl.title=it.label;
   area.querySelector(".framewrap").appendChild(iframeEl);
-  CUR_IFRAME=iframeEl; CUR_IFRAME_SYSKEY=it.sysKey||null;
+  CUR_IFRAME=iframeEl; CUR_IFRAME_SYSKEY=it.sysKey||null; CUR_IFRAME_BASE=frameBase(it.url);
   try{ CUR_IFRAME_ORIGIN=new URL(it.url,location.href).origin; }catch(e){ CUR_IFRAME_ORIGIN=null; }
   closeMobileMore();
   refreshNavActive(u);
