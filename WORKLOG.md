@@ -7,6 +7,14 @@
 
 ---
 
+**2026-11-30（担当D・読み取り確認）停止中の smaregi-payroll が 11:12 に動いた件の影響**
+- 実行は 11:12:28〜11:15:12 で**完了（success）**。売上DB「人件費DB」の当月に追加 476・上書き 1（人件費変動ログに記録）・変更なし 652。import_runs は running のままではない。
+- 画面への影響: なしと判断。10/1 以降のダッシュボードのアルバイト人件費は Supabase の `labor_split_daily` で置き換える作り。11/1〜29 の kd の値と `labor_split_daily` は全行一致（369 行・差 0・11:00 の集計時点）。次の集計のあとにもう一度確認する。
+- 残る影響: シート（人件費DB・分析_日別店舗）を直接見ると、11/19 以降にも CSV の値が入る。追加された行は消さない案。
+- 提案（社長承認待ち）: ①停止（config.js の SCHEDULE と lib/morning-state.js から smaregi-payroll を外す）を ns-daily-import の main にコミット ②`import_schedule` の同ジョブを active=false に戻す。Mac mini 側の未コミット変更との合わせ込みは担当C。
+
+---
+
 **2026-11-30（担当C・社長が実施）Mac mini の ns-daily-import 更新で、停止中の smaregi-payroll が 11:12 に起動（担当Cの手順の不具合）**
 - 原因: ローカルの未コミット変更（smaregi-payroll 停止など）を退避→更新→当て直しする手順で、試験後に main が進み（gmo-legacy-send の登録がローカル変更と同じ内容でコミットされた）、当て直しが失敗。停止の行が無い状態で定時の起動が走った。
 - 対応: 停止の行を除き直し、プロセス終了を指示（config.js と lib/morning-state.js に smaregi-payroll の行が無いことを確認）。取込がどこまで進んだかは未確定（import_runs は running のまま・11:14 時点）。
