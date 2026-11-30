@@ -36,7 +36,7 @@
 //   デプロイ: supabase functions deploy onboarding-notify --no-verify-jwt --project-ref uuvsxzhpxtghojoubjcc --yes（関数内で認証するため）
 // =============================================================
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { maskAmountsText, shouldMaskChannel } from "../_shared/amount-mask.ts";
+import { shouldMaskChannel } from "../_shared/amount-mask.ts";
 import { storeCallName, personReplyText, setHideAmounts, hideAmounts, AMOUNT_HIDDEN, changeEffectBlocks, changeEffectText, payChangeBlocks, payChangeText, transferHoldBlocks, transferHoldText, parentMessage, wageFailedBlocks, wageDateAdjustedBlocks, wageApprovalBlocks, wageApprovalText, WAGE_DIV_LABEL, wageLine, nowJst, commuteCheckBlocks, uiJobResultBlocks, autoApprovedBlocks, personContactTemplate, personContactResultBlocks, staleAlertThreadText, staleAlertSummaryBlocks, postJoinSubmittedBlocks, yearEndCompareText, POST_JOIN_TRACK_LABEL, POST_JOIN_STATUS_LABEL, RELATIONSHIP_LABEL, ITEM_ORDER, PAY_TYPE_LABEL, JUDGEMENT_LABEL, yen, jpDate, type WorkflowView } from "../_shared/onboarding-blocks.ts";
 import { linePush } from "../_shared/line.ts";
 import { pickFormat, rowFormat, parentLine, statusCard, threadWording, wageSyncedNote, commuteDecidedNote, commuteSettingNote, taxSettingNote, accountCheckNote, uiJobNeedsPost, UI_JOB_SUMMARY_V2, type NoticeFormat } from "../_shared/onboarding-notice.ts";
@@ -745,8 +745,8 @@ Deno.serve(async (req) => {
         const text = String(body.text ?? "").trim().slice(0, 1500);
         if (!text) return json({ ok: false, error: "本文がありません" }, 400);
         await event(sb, wf, "person.reply", { channel, text, message_id: String(body.message_id ?? "").slice(0, 80) });
-        // 賃金・交通費の金額は、このチャンネルの決まりで伏せる
-        const r = await thread(sb, wf, maskAmountsText(personReplyText({ channel, text })), undefined, "onboarding_person_reply");
+        // 返信は金額も含めてそのまま出す（2026-11-30 社長指示。本人の返信だけ。ほかの通知の金額の扱いは変えない）
+        const r = await thread(sb, wf, personReplyText({ channel, text }), undefined, "onboarding_person_reply");
         return json({ ok: !!r?.ok, error: r?.ok ? undefined : r?.error });
       }
       // ---- Phase 5: スマレジ GET で API 非対応項目（メール・源泉・Web 明細・交通費）の登録を照合し、登録済みなら項目を ✓。本人アカウントは UI 読み取りへ ----

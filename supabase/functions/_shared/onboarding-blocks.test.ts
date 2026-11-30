@@ -218,10 +218,9 @@ Deno.test("本人への連絡の名乗り（2026-11-30）: 入社する店舗名
   }
   assert(!personContactTemplate("welcome", { name: "テスト" }).includes("招待メール"));
 });
-Deno.test("本人からの返信の投稿: 引用の形。Slack のメンションや書式として働かない。金額は伏せる", () => {
+Deno.test("本人からの返信の投稿: 引用の形。Slack のメンションや書式として働かない。金額はそのまま出す（2026-11-30 社長指示）", () => {
   const t = personReplyText({ channel: "LINE", text: "了解です\n<!channel> 片道 450円 です" });
   assert(t.startsWith("💬 *本人から返信がありました*（LINE・"));
   assert(t.includes("> 了解です\n> &lt;!channel&gt;"));
-  assert(!maskAmountsText(t).includes("450"));
-  assert(maskAmountsText(t).includes("了解です"));
+  assert(t.includes("片道 450円 です"));
 });
