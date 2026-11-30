@@ -659,6 +659,8 @@ Deno.test("確認の窓（2026-11-30）: 連携中の LINE の名前・写真・
   assert(texts(v).includes("送り先の LINE：") && texts(v).includes("（連携 11/30 20:40）") && !texts(v).includes("<!>"));
   // deno-lint-ignore no-explicit-any
   assert(v.blocks.some((b: any) => b.accessory?.image_url === lp.picture));
+  const np = await hireOpen(hdeps({ info: { ...HINFO, linked: true, line_profile: { ...lp, has_phone: false } } }).d, actor, { applicant_id: A1 }, PLACE);
+  assert(np.kind === "modal" && texts(np.view).includes("電話番号がありません") && !texts(v).includes("電話番号がありません"));
   const n = await hireOpen(hdeps({ info: { ...HINFO, linked: true, line_profile: null } }).d, actor, { applicant_id: A1 }, PLACE);
   assert(n.kind === "modal" && texts(n.view).includes("名前を取得できませんでした"));
   const u = await hireOpen(hdeps({ info: { ...HINFO, linked: false } }).d, actor, { applicant_id: A1 }, PLACE);

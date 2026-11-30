@@ -94,7 +94,7 @@ function makeDeps(sb: any): OpsDeps {
     linePush: (token, to, text, retryKey) => linePushOnce(token, to, text, retryKey),
     async lineProfile(applicantId) {
       const [{ data: ap }, { data: tk }] = await Promise.all([
-        sb.from("applicants").select("line_user_id,line_linked_at").eq("id", applicantId).maybeSingle(),
+        sb.from("applicants").select("line_user_id,line_linked_at,phone").eq("id", applicantId).maybeSingle(),
         sb.from("app_secrets").select("value").eq("key", "line_channel_token").maybeSingle(),
       ]);
       const token = String(tk?.value ?? "").trim();
@@ -102,7 +102,7 @@ function makeDeps(sb: any): OpsDeps {
       const res = await fetch(`https://api.line.me/v2/bot/profile/${encodeURIComponent(ap.line_user_id)}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(2000) });
       const p = await res.json().catch(() => null);
       if (!res.ok || !p?.displayName) return null;
-      return { name: String(p.displayName), picture: typeof p.pictureUrl === "string" && p.pictureUrl.startsWith("https://") ? p.pictureUrl : null, linked_at: ap.line_linked_at ?? null };
+      return { name: String(p.displayName), picture: typeof p.pictureUrl === "string" && p.pictureUrl.startsWith("https://") ? p.pictureUrl : null, linked_at: ap.line_linked_at ?? null, has_phone: String(ap.phone ?? "").replace(/[^0-9０-９]/g, "").length >= 4 };
     },
     calendar: {
       async config() {
