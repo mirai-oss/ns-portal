@@ -77,6 +77,11 @@ em{font-style:normal;font-size:10px;border-radius:99px;padding:0 6px}.req{backgr
 .missing{border-color:var(--bad)!important;box-shadow:0 0 0 2px rgba(198,40,40,.25)}
 pre{background:var(--soft);border-radius:8px;padding:10px 12px;white-space:pre-wrap;font-size:12px;margin:6px 0;font-family:inherit}
 th.k{width:11em}
+.ov{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:24px;text-align:center}
+.ovbox{background:var(--card);color:var(--ink);border-radius:16px;padding:24px;width:100%;max-width:320px;box-shadow:0 10px 40px rgba(0,0,0,.3)}
+.ovbox p{margin-top:12px;font-size:15px}
+.ovspin{width:40px;height:40px;margin:0 auto;border-radius:50%;border:4px solid var(--line);border-top-color:var(--accent);animation:ovs 1s linear infinite}@keyframes ovs{to{transform:rotate(360deg)}}
+.ovok{width:48px;height:48px;margin:0 auto;border-radius:50%;background:rgba(46,125,50,.16);color:var(--ok);font-size:26px;line-height:48px}
 </style>
 </head>
 <body>
@@ -350,7 +355,7 @@ function showConfirm(p,pv){
 }
 async function doRegister(){
   const out=$("regmsg"); const login=loginInput(), files=["lease","consign","other","video"].map(k=>[k,fileOf(k)]).filter(x=>x[1]);
-  const say=t=>out.innerHTML=`<div class="msg-ok">${esc(t)}</div>`;
+  const say=t=>overlay("busy",t,"画面を閉じずに、このままお待ちください");
   say("店舗を登録しています…");
   await saveDraft();
   const id=S.draftId;
@@ -366,7 +371,17 @@ async function doRegister(){
   S.err=problems.length?"次は完了していません。下の店舗の「入力内容・添付・指示書」からやり直せます。／ "+problems.join("／ "):null;
   S.detail[r.store_id]=problems.length>0;
   await showTab("prog",true);
+  overlay("done",`「${r.name}」を登録しました`,problems.length?"一部が完了していません。OKを押して、画面の赤いお知らせを確認してください。もう一度登録はしないでください。":"店舗番号 "+r.store_no+"・営業前。進み具合は下の一覧で確認できます。");
 }
+
+/* 処理中と完了を画面の中央に出す（何度も押して二重に登録されるのを防ぐ） */
+function overlay(kind,title,note){
+  let o=$("ov"); if(!o){ o=document.createElement("div"); o.id="ov"; document.body.appendChild(o); }
+  if(!kind){ o.remove(); return; }
+  o.setAttribute("role","alertdialog"); o.className="ov";
+  o.innerHTML=`<div class="ovbox">${kind==="busy"?'<div class="ovspin"></div>':'<div class="ovok">✓</div>'}<p><b>${esc(title)}</b></p>${note?`<div class="note" style="margin-top:6px">${esc(note)}</div>`:""}${kind==="done"?'<button class="btn" style="margin-top:14px;width:100%" data-ov="close">OK</button>':""}</div>`;
+}
+document.addEventListener("click",e=>{ if(e.target.closest("[data-ov]")) overlay(null); });
 
 /* ---------- 進み具合 ---------- */
 function stageHtml(steps){
@@ -437,11 +452,11 @@ async function act(b){
   if(a==="tab"){ S.msg=null; S.err=null; return showTab(b.dataset.k,b.dataset.k==="prog"); }
   if(a==="reload"){ S.msg=null; S.err=null; return showTab("prog",true); }
   if(a==="clear"){ if(!confirm("入力中の内容を消して、新しく入力しますか？（保存した下書きは残ります）")) return; S.draftId=null; fill(null); return; }
-  if(a==="saveDraft"){ await saveDraft(); formMsg('<div class="msg-ok">下書きを保存しました（パスワードと添付は残りません）。</div>'); return; }
+  if(a==="saveDraft"){ overlay("busy","下書きを保存しています…"); try{ await saveDraft(); }catch(e){ overlay(null); throw e; } overlay("done","下書きを保存しました","パスワードと添付は下書きに残りません。"); return; }
   if(a==="confirm"){ const errs=validate(); if(errs.length){ formMsg(`<div class="msg-err">${errs.map(esc).join("<br>")}</div>`); return; }
     const p=await saveDraft(); const pv=await rpc("smv2_req_preview",{p_id:S.draftId}); formMsg(""); showConfirm(p,pv); return showTab("confirm"); }
   if(a==="back") return showTab("form");
-  if(a==="register") return doRegister();
+  if(a==="register"){ try{ return await doRegister(); }catch(e){ overlay(null); throw e; } }
   if(a==="openDraft"){ const r=await rpc("smv2_req_get",{p_id:b.dataset.id}); S.draftId=r.id; fill(r.payload); return showTab("form"); }
   if(a==="delDraft"){ if(!confirm("この下書きを削除しますか？")) return; await rpc("smv2_req_cancel",{p_id:b.dataset.id}); if(S.draftId===b.dataset.id) S.draftId=null; return showTab("prog",true); }
   if(!st&&["check","open","progressSlack","detail","addFile","extract","saveProp","resend","copyPart"].includes(a)) return;
@@ -454,7 +469,8 @@ async function act(b){
   if(a==="open"){
     const bc=st.form!=="A", left=st.steps.filter(x=>x.stage===3&&!x.done).length;
     if(!confirm(`「${st.name}」を営業開始にします。${left?`\n※開店の準備が ${left} 件残っています。`:""}\n・営業中になり、経営ダッシュボードや各画面の店舗選択に出ます${bc?"\n・精算の設定がオンになり、全店舗日報に載ります。請求書は精算書の流れになります":""}\nよろしいですか？`)) return;
-    await rpc("smv2_req_open",{p_store_id:s}); S.msg=`「${st.name}」を営業開始にしました。`; S.err=null; await showTab("prog",true);
+    overlay("busy","営業開始にしています…");
+    try{ await rpc("smv2_req_open",{p_store_id:s}); }finally{ overlay(null); } S.msg=`「${st.name}」を営業開始にしました。`; S.err=null; await showTab("prog",true);
     const now=S.P.stores.find(x=>x.store_id===s); if(now&&now.slack_ts){ try{ await slackSend(slackEsc(`🎉 営業開始にしました：${line1(now.name)}\n`+progressText(now)),`store_add:${s}:open:${today()}`,now.slack_ts); }catch(_){} }
     return;
   }
