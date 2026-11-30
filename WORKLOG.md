@@ -7,6 +7,13 @@
 
 ---
 
+**2026-12-01 00:1x（担当D・社長承認）🟢 入社の第2弾を本番反映**
+- 順: nippo main `7c3a198`（Pages built を確認・公開ページに新しい処理あり）→ EF `line-webhook`（main と同じ）・`recruit-action`／`slack-interact`（本番の中身を元に今回の差分だけ。配置後に一致・認証なし/署名なしは 401）→ SQL `2026-11-30_hire_identity.sql`（関数 6 つに印・`invitations` に列 2・文面の `{name}` 残り 0・確認用の補助関数は anon 実行不可）→ ns-portal main へマージ。
+- 反映時点で未使用・期限内の応募者あて招待は 0 件。実際の LINE・スマホでの通し確認は未実施。戻し方: SQL `_rollback` → EF と画面を前の版。
+- `slack-interact`・`recruit-action` は引き続き本番と main に差がある（main からそのまま配置しない）。
+
+---
+
 **2026-11-30 深夜（担当D・社長指示「第2弾進めて」）入社の第2弾を作成・試験（★本番未反映・ns-portal と nippo のブランチ `d/hire-identity`）**
 - ① 応募者への招待は、応募時の電話番号の下4桁が合うまで中身を返さない・登録もできない（10回間違えると使えない。番号の無い応募者は氏名・電話番号を入れずに表示）。② 送る前に連携中の LINE の名前・写真を確認（管理画面は確認の窓・Slack の採用の窓にも表示）。③ LINE の案内文から氏名を外す（連携の返事・招待・入社案内・面接の案内/変更/取消/前日・催促）。④ 応募者の手動追加は店舗の選択が必須。
 - 反映の順: ① nippo の画面を公開（古いデータベースでもそのまま動く）→ ② EF `line-webhook`・`recruit-action`・`slack-interact`（recruit-action と slack-interact は本番が main と違うので、本番を取得して差分だけ足す）→ ③ SQL `2026-11-30_hire_identity.sql`（戻し `_rollback`）。
