@@ -47,16 +47,33 @@ Deno.serve(async (req) => {
     const formToken = String(sec?.value ?? "").trim();
     if (!formToken || String(body.token ?? "").trim() !== formToken) return json({ ok: false, error: "unauthorized" }, 401);
 
+    // 2026-12-01: 経費申請は、管理システムにログインしている社員（アルバイト以外）だけ。申請者はログイン中の本人。見積もりは今までどおり
+    let me: { id: string; name: string } | null = null;
+    if (form === "expense") {
+      const jwt = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+      const { data: au } = jwt ? await sb.auth.getUser(jwt) : { data: { user: null } };
+      const { data: u, error: ue } = au?.user
+        ? await sb.from("users").select("id,name,role").eq("id", au.user.id).eq("is_active", true).maybeSingle()
+        : { data: null, error: null };
+      if (ue) return json({ ok: false, error: "利用者の確認に失敗しました。もう一度お試しください" }, 500);
+      if (!u) return json({ ok: false, code: "login_required", error: "ログインしてから申請してください（管理システムの「経費申請」からも申請できます）" }, 401);
+      if (!["CEO", "HQ", "TEAM", "TENCHO", "SHAIN"].includes(String(u.role))) return json({ ok: false, code: "not_allowed", error: "経費の申請は社員のみ行えます" }, 403);
+      me = { id: u.id, name: u.name };
+      if (body.action === "me") return json({ ok: true, me });
+    }
+
     const { data: storeRows } = await sb.from("stores").select("id,name,corporation_id,sort_order").eq("is_active", true).order("sort_order");
     const stores = storeRows ?? [];
 
     if (body.action === "options") {
-      const { data: staff } = await sb.from("users").select("id,name").eq("is_active", true).order("name");
+      // 経費は名簿を返さない（申請者は本人）
+      const { data: staff } = me ? { data: [] as any[] } : await sb.from("users").select("id,name").eq("is_active", true).order("name");
       const out: any = { ok: true, stores: stores.map((s: any) => String(s.name)), staff: (staff ?? []).filter((u: any) => String(u.name ?? "").trim()).map((u: any) => ({ id: u.id, name: u.name })) };
       if (form === "expense") {
         const { data: cats } = await sb.from("expense_categories").select("id,name").eq("is_active", true).order("sort_order");
         out.categories = cats ?? [];
       }
+      if (me) out.me = me;
       return json(out);
     }
 
@@ -67,7 +84,7 @@ Deno.serve(async (req) => {
     const now = Date.now(), d = new Date(date + "T00:00:00+09:00").getTime();
     if (isNaN(d) || d < now - 400 * 86400000 || d > now + 30 * 86400000) return json({ ok: false, error: "日付が範囲外です" }, 400);
     const requesterId = String(body.requesterId ?? "").trim();
-    const { data: ru } = await sb.from("users").select("id,name").eq("id", requesterId).eq("is_active", true).maybeSingle();
+    const { data: ru } = me ? { data: me } : await sb.from("users").select("id,name").eq("id", requesterId).eq("is_active", true).maybeSingle();
     if (!ru) return json({ ok: false, error: "申請者を選んでください" }, 400);
 
     const since = new Date(now - 3600 * 1000).toISOString();

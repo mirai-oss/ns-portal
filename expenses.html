@@ -724,6 +724,11 @@ async function main(){
   if(!u){sess.clear();renderLogin();return}
   if(u.is_active===false){renderLogin();return}
   ME=u;
+  // 2026-12-01（社長指示）: 経費の申請は社員のみ。DB でも止めている
+  if(u.role==="AL"&&!u.is_master){
+    $("app").innerHTML='<div class="card"><b>経費の申請は社員のみです。</b><div style="margin-top:8px;color:var(--muted);font-size:13px">立て替えた経費がある場合は、店長か本部に伝えてください。</div></div>';
+    return;
+  }
   await fetchMasters();
   resetWizard();
   const ar=await authed(`/rest/v1/expense_requests?approver_id=eq.${u.id}&status=eq.pending&select=id`);
