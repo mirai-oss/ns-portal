@@ -2043,13 +2043,11 @@ function findMentionCandidates(prefix){
   const p=nameVariant(prefix).toLowerCase();
   return [...("全員".startsWith(p)?[EVERYONE]:[]),...assignableUsers().filter(x=>nameVariant(x.name).toLowerCase().includes(p))];
 }
-// key（空白を除いた入力中の文字）が、その人の名前の始まりかどうか
+// key（空白を除いた入力中の文字）が、その人の名前の始まりかどうか。1文字（鍋・原など）でも候補にするが、
+// 1文字で直前が漢字のときは別の言葉・別の名前（松原・安全など）とみなして出さない
 function nameStartsWithKey(x,key,prevChar){
-  if(x===EVERYONE) return key.length>=2&&"全員".startsWith(key);
-  const parts=nameVariant(x.name).trim().split(/[ \u3000]+/), full=parts.join("");
-  if(key.length>=2) return full.startsWith(key);
-  // 1文字の名字（原）だけは1文字で候補にする。直前が漢字なら別の名前（松原など）とみなす
-  return parts.length>1&&parts[0]===key&&!/[一-龠々]/.test(prevChar);
+  if(!key||(key.length===1&&/[一-龠々]/.test(prevChar))) return false;
+  return nameVariant(x.name).replace(/[ \u3000]/g,"").startsWith(key);
 }
 // カーソルより前の文字から、候補と置き換える範囲（start〜end）を返す。無ければ null
 function mentionQuery(before){
