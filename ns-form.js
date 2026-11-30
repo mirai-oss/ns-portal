@@ -30,8 +30,7 @@
   function formatMoney(el) { var f = format(el.value); if (f !== el.value) el.value = f; }
 
   /* ---------- 見た目 ---------- */
-  var css = "[data-nsf]{position:relative}" +
-    "[data-nsf-c]{margin-top:10px!important;min-height:44px}" +
+  var css = "[data-nsf-c]{margin-top:10px!important;min-height:44px}" +
     "[data-nsf-l]{position:absolute!important;z-index:2;margin:0!important;padding:0 4px!important;width:auto!important;white-space:nowrap;pointer-events:none;line-height:18px!important;font-size:12px!important;border-radius:4px;transition:top .12s,font-size .12s}" +
     "[data-nsf-l][data-nsf-down]{font-size:13px!important;background:transparent!important}" +
     "input[data-ns-money]{text-align:right}" +
@@ -66,15 +65,16 @@
   }
   function attach(el) {
     var p = el.parentElement;
-    if (el.hasAttribute("data-nsf-c") || el.hasAttribute("data-nsf-no") || !p || p.hasAttribute("data-nsf") || !floatable(el)) return;
+    if (el.hasAttribute("data-nsf-c") || el.hasAttribute("data-nsf-no") || !p || !floatable(el)) return;
     var l = labelFor(el); if (!l) return;
-    var controls = Array.prototype.filter.call(p.children, function (c) { return /^(INPUT|SELECT|TEXTAREA)$/.test(c.tagName) && c.type !== "hidden"; });
-    if (controls.length !== 1) return;
+    if (l.hasAttribute("data-nsf-l")) return; // 1つの項目名は1つの欄にだけ
     if (!el.offsetWidth) return; // 隠れている欄は、表示されてから
     var wrap = l.style.whiteSpace; l.style.whiteSpace = "nowrap";
     var range = document.createRange(); range.selectNodeContents(l);
     var textWidth = range.getBoundingClientRect().width; l.style.whiteSpace = wrap;
     if (textWidth * 1.08 > el.offsetWidth - 16) { el.setAttribute("data-nsf-no", "1"); return; } // 長すぎる項目名は今のまま
+    // 項目名の位置の基準にする。固定表示などの位置指定がある枠は変えない
+    if (getComputedStyle(p).position === "static") p.style.position = "relative";
     p.setAttribute("data-nsf", "1"); el.setAttribute("data-nsf-c", "1"); l.setAttribute("data-nsf-l", "1");
     var rec = { el: el, label: l, bg: background(p) };
     tracked.push(rec); place(rec);
