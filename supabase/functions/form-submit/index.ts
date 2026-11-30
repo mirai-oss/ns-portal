@@ -49,21 +49,34 @@ Deno.serve(async (req) => {
 
     // 2026-12-01: 経費申請は、管理システムにログインしている社員（アルバイト以外）だけ。申請者はログイン中の本人。見積もりは今までどおり
     let me: { id: string; name: string } | null = null;
+    let seesAll = false; // 社長・本部・マスターは全店舗と「本部」を選べる
     if (form === "expense") {
       const jwt = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
       const { data: au } = jwt ? await sb.auth.getUser(jwt) : { data: { user: null } };
       const { data: u, error: ue } = au?.user
-        ? await sb.from("users").select("id,name,role").eq("id", au.user.id).eq("is_active", true).maybeSingle()
+        ? await sb.from("users").select("id,name,role,is_master").eq("id", au.user.id).eq("is_active", true).maybeSingle()
         : { data: null, error: null };
       if (ue) return json({ ok: false, error: "利用者の確認に失敗しました。もう一度お試しください" }, 500);
       if (!u) return json({ ok: false, code: "login_required", error: "ログインしてから申請してください（管理システムの「経費申請」からも申請できます）" }, 401);
       if (!["CEO", "HQ", "TEAM", "TENCHO", "SHAIN"].includes(String(u.role))) return json({ ok: false, code: "not_allowed", error: "経費の申請は社員のみ行えます" }, 403);
       me = { id: u.id, name: u.name };
+      seesAll = !!u.is_master || u.role === "CEO" || u.role === "HQ";
       if (body.action === "me") return json({ ok: true, me });
     }
 
     const { data: storeRows } = await sb.from("stores").select("id,name,corporation_id,sort_order").eq("is_active", true).order("sort_order");
-    const stores = storeRows ?? [];
+    let stores: any[] = storeRows ?? [];
+    // 2026-12-01: 経費で選べるのは直営店とグループ運営の店舗だけ。社長・本部は全店舗と「本部」（見積もりは全店のまま）
+    if (form === "expense" && seesAll) {
+      const { data: hq, error: hqError } = await sb.from("stores").select("id,name,corporation_id,sort_order").eq("name", "本部").eq("location_type", "hq");
+      if (hqError) return json({ ok: false, error: "店舗の確認に失敗しました。もう一度お試しください" }, 500);
+      for (const h of hq ?? []) if (!stores.some((s: any) => s.id === h.id)) stores = [...stores, h];
+    } else if (form === "expense") {
+      const { data: okStores, error: okError } = await sb.from("store_directory_v").select("id").eq("group_run", true);
+      if (okError) return json({ ok: false, error: "店舗の確認に失敗しました。もう一度お試しください" }, 500);
+      const okIds = new Set((okStores ?? []).map((s: any) => String(s.id)));
+      stores = stores.filter((s: any) => okIds.has(String(s.id)));
+    }
 
     if (body.action === "options") {
       // 経費は名簿を返さない（申請者は本人）

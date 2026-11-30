@@ -223,6 +223,11 @@ function todayStr(){ const d=new Date(); return d.getFullYear()+"-"+String(d.get
    ============================================================ */
 let ME=null;
 let CATEGORIES=[], STORES=[], CORPS=[], MY_STORES=[];
+// 2026-12-01: 申請で選べるのは直営店とグループ運営の店舗だけ（取れないときは null＝全店）。一覧の絞り込みや名前の表示は全店のまま
+// 社長・本部・マスターは全店舗と「本部」を選べる
+let GROUP_RUN=null;
+const applyStores=()=>GROUP_RUN?STORES.filter(s=>GROUP_RUN.has(s.id)):STORES;
+const applyStoreId=id=>applyStores().some(s=>s.id===id)?id:null;
 let VIEW="new";          // new | mine | approve | manage
 const canManage=u=>!!(u&&(u.is_master||u.role==="CEO"||u.role==="HQ"));
 const isApproverRole=u=>!!(u&&(u.is_master||["CEO","HQ","TEAM"].includes(u.role)));
@@ -236,6 +241,14 @@ async function fetchMasters(){
   ]);
   CATEGORIES=(c.ok&&Array.isArray(c.body))?c.body:[];
   STORES=(s.ok&&Array.isArray(s.body))?s.body:[];
+  if(canManage(ME)){
+    GROUP_RUN=null;
+    const hq=await authed("/rest/v1/stores?select=id,name,store_no,corporation_id&name=eq.%E6%9C%AC%E9%83%A8&location_type=eq.hq");
+    if(hq.ok&&Array.isArray(hq.body)) hq.body.forEach(x=>{ if(!STORES.some(s=>s.id===x.id)) STORES.push(x); });
+  }else{
+    const gr=await authed("/rest/v1/store_directory_v?select=id&group_run=eq.true");
+    GROUP_RUN=(gr.ok&&Array.isArray(gr.body)&&gr.body.length)?new Set(gr.body.map(x=>x.id)):null;
+  }
   CORPS=(corp.ok&&Array.isArray(corp.body))?corp.body:[];
   MY_STORES=(us.ok&&Array.isArray(us.body))?us.body.map(x=>x.store_id):[];
 }
@@ -253,7 +266,7 @@ let WIZ_STEP=1;
 let WIZ={amount:"",photos:[],use_date:todayStr(),store_id:null,category_id:null,purpose:"",memo:""};
 function resetWizard(){
   WIZ_STEP=1;
-  WIZ={amount:"",photos:[],use_date:todayStr(),store_id:MY_STORES[0]||null,category_id:CATEGORIES[0]?CATEGORIES[0].id:null,purpose:"",memo:""};
+  WIZ={amount:"",photos:[],use_date:todayStr(),store_id:MY_STORES.map(applyStoreId).find(Boolean)||null,category_id:CATEGORIES[0]?CATEGORIES[0].id:null,purpose:"",memo:""};
 }
 function renderWizard(u){
   VIEW="new";
@@ -291,7 +304,7 @@ function wizStepHtml(){
     <h2>📝 何に使いましたか？</h2>
     <label>用途</label><textarea id="wz-purpose" rows="2" placeholder="例: 取引先訪問のタクシー代">${esc(WIZ.purpose)}</textarea>
     <label>利用日</label><input id="wz-date" type="date" value="${WIZ.use_date}">
-    <label>店舗</label><select id="wz-store"><option value="">選択してください</option>${STORES.map(s=>`<option value="${s.id}" ${WIZ.store_id===s.id?"selected":""}>${esc(s.name)}</option>`).join("")}</select>
+    <label>店舗</label><select id="wz-store"><option value="">選択してください</option>${applyStores().map(s=>`<option value="${s.id}" ${WIZ.store_id===s.id?"selected":""}>${esc(s.name)}</option>`).join("")}</select>
     <label>科目</label><select id="wz-category">${CATEGORIES.map(c=>`<option value="${c.id}" ${WIZ.category_id===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select>
     <label>備考（任意）</label><textarea id="wz-memo" rows="2">${esc(WIZ.memo)}</textarea>
     <div class="err" id="wz-msg3"></div>
@@ -508,7 +521,7 @@ async function openReqDetail(u,reqId,fromView){
     $("req-reapply").onclick=()=>{
       modal.remove();
       resetWizard();
-      WIZ.amount=String(req.amount); WIZ.use_date=req.use_date; WIZ.store_id=req.store_id; WIZ.category_id=req.category_id;
+      WIZ.amount=String(req.amount); WIZ.use_date=req.use_date; WIZ.store_id=applyStoreId(req.store_id); WIZ.category_id=req.category_id;
       WIZ.purpose=req.purpose; WIZ.memo=req.memo||""; WIZ_STEP=3;
       renderWizard(u);
     };

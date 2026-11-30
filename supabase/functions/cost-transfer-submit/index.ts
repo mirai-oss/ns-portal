@@ -56,6 +56,12 @@ Deno.serve(async (req) => {
     if (!fromStore || !toStore) return json({ ok: false, error: "移動元・移動先の店舗を選んでください" }, 400);
     if (fromStore === toStore) return json({ ok: false, error: "移動元と移動先は別の店舗にしてください" }, 400);
 
+    // 2026-12-01: 選べるのは直営店とグループ運営の店舗だけ
+    const { data: okStores, error: okError } = await sb.from("store_directory_v").select("name").eq("is_active", true).eq("group_run", true);
+    if (okError) return json({ ok: false, error: "店舗の確認に失敗しました。もう一度お試しください" }, 500);
+    const okNames = new Set((okStores ?? []).map((s: any) => String(s.name)));
+    if (!okNames.has(fromStore) || !okNames.has(toStore)) return json({ ok: false, error: "選べない店舗が入っています。画面を開き直して選び直してください" }, 400);
+
     const itemsIn = Array.isArray(body.items) ? body.items : [];
     if (!itemsIn.length) return json({ ok: false, error: "商品を1つ以上追加してください" }, 400);
 
