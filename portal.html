@@ -1224,6 +1224,8 @@ const TOP_ITEMS=[
 // そのアカウント自身の承認待ち件数になる（ログイン中ユーザー基準で都度計算するため）
 const SHINSEI_GROUP={cap:"申請",ico:"🔁", section:"genba", items:[
   {key:"expenses",sysKey:"expenses",ico:"🧾",label:"経費申請",url:"expenses.html",countKey:"expense"},
+  // 2026-12-01: 仕入れ移動の申請。sysKeyなし＝管理システムに登録している人は全員が開ける（社長指示）
+  {key:"transfer-request",ico:"🔀",label:"仕入れ移動の申請",url:"transfer-request.html"},
   // 2026-11-07 勤怠の追加・修正申請（店長が申請→マスターが Slack で承認→スマレジと管理システムに反映）。
   // 申請できる人は kintai.html 側（RPC）で判定するため、ここでは出し分けしない
   {key:"kintai",ico:"⏰",label:"勤怠の追加・修正",url:"kintai.html"},

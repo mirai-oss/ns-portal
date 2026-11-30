@@ -37,12 +37,16 @@ Deno.serve(async (req) => {
       return json({ ok: false, error: "unauthorized" }, 401);
     }
 
-    // 申請者の選択肢（従業員名簿）。フォームのトークンを持つ人だけに返す（名簿を誰でも読める状態にしないため）。
-    if (body.action === "staff") {
-      const { data: staff, error: se } = await sb.from("users").select("id,name").eq("is_active", true).order("name");
-      if (se) return json({ ok: false, error: "名簿の取得に失敗しました" }, 500);
-      return json({ ok: true, staff: (staff ?? []).filter((u: any) => String(u.name ?? "").trim()).map((u: any) => ({ id: u.id, name: u.name })) });
-    }
+    // 2026-12-01: 申請できるのは、管理システムにログインしている在職の人だけ。申請者はログイン中の本人（ほかの人は選べない）
+    const jwt = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+    const { data: au } = jwt ? await sb.auth.getUser(jwt) : { data: { user: null } };
+    const { data: me, error: meError } = au?.user
+      ? await sb.from("users").select("id,name").eq("id", au.user.id).eq("is_active", true).maybeSingle()
+      : { data: null, error: null };
+    if (meError) return json({ ok: false, error: "利用者の確認に失敗しました。もう一度お試しください" }, 500);
+    if (!me) return json({ ok: false, code: "login_required", error: "ログインしてから申請してください（管理システムの「仕入れ移動の申請」から開けます）" }, 401);
+    if (body.action === "me") return json({ ok: true, me: { id: me.id, name: me.name } });
+    if (body.action) return json({ ok: false, error: "この操作は使えません。画面を開き直してください" }, 400);
 
     const date = String(body.date ?? "").trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ ok: false, error: "移動日が不正です" }, 400);
@@ -74,11 +78,7 @@ Deno.serve(async (req) => {
       total += amount;
     }
 
-    // 申請者（2026-10-05追加）: 名簿に実在する有効な従業員のIDだけ受け付ける（名前はサーバー側で引き直す＝なりすまし防止）
-    const requesterId = String(body.requesterId ?? "").trim();
-    if (!requesterId) return json({ ok: false, error: "申請者を選んでください" }, 400);
-    const { data: ru } = await sb.from("users").select("id,name").eq("id", requesterId).eq("is_active", true).maybeSingle();
-    if (!ru) return json({ ok: false, error: "申請者が見つかりません。名前を選び直してください" }, 400);
+    const ru = me; // 申請者はログイン中の本人。body.requesterId は使わない
 
     const note = String(body.note ?? "").trim().slice(0, 300);
     const { data: inserted, error } = await sb

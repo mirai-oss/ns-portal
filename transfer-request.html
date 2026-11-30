@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>仕入れ移動の申請</title>
+<style>
+:root{--bg:#f5f4f1;--card:#fff;--ink:#26221e;--muted:#8a8377;--line:#e7e3dc;--bad:#c62828}
+@media(prefers-color-scheme:dark){:root{--bg:#1d1b18;--card:#282521;--ink:#f0ece5;--muted:#a29a8c;--line:#3a362f;--bad:#ef7b72}}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--ink);line-height:1.7}
+.card{max-width:520px;margin:24px auto;padding:18px;background:var(--card);border:1px solid var(--line);border-radius:14px}
+a{color:inherit}.err{color:var(--bad);font-weight:700}
+</style>
+</head>
+<body>
+<div class="card" id="app">申請フォームを開いています…</div>
+<script>
+// 2026-12-01: ログインしている人なら誰でも、仕入れ移動の申請フォーム（今までのフォーム）を開ける
+const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
+const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
+const LS_KEY="nsportal_session_v1";
+const FORM_URL="https://mirai-oss.github.io/tori-dashboard/transfer-form.html";
+const sess={get:()=>{try{return JSON.parse(localStorage.getItem(LS_KEY))}catch(e){return null}},set:v=>localStorage.setItem(LS_KEY,JSON.stringify(v))};
+const show=html=>{document.getElementById("app").innerHTML=html};
+const LOGIN='ログインが必要です。<br><a href="portal.html?open=transfer-request" target="_top">ポータルでログインして開く</a>';
+async function api(path,body,token){
+  const r=await fetch(SUPA_URL+path,{method:"POST",headers:{apikey:SUPA_KEY,"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify(body)});
+  let j=null; try{j=await r.json()}catch(e){}
+  return {ok:r.ok,status:r.status,body:j};
+}
+async function main(){
+  let s=sess.get(); if(!s) return show(LOGIN);
+  try{
+    let r=await api("/rest/v1/rpc/cost_transfer_request_link",{},s.at);
+    if(r.status===401&&s.rt){
+      const t=await api("/auth/v1/token?grant_type=refresh_token",{refresh_token:s.rt});
+      if(!t.ok) return show(LOGIN);
+      s={at:t.body.access_token,rt:t.body.refresh_token,uid:t.body.user.id}; sess.set(s);
+      r=await api("/rest/v1/rpc/cost_transfer_request_link",{},s.at);
+    }
+    if(!r.ok||typeof r.body!=="string"||!r.body) return show('<span class="err">申請フォームを開けませんでした。もう一度開いても直らない場合は、本部に連絡してください。</span>');
+    window.NS_GO(FORM_URL+"?k="+encodeURIComponent(r.body));
+  }catch(e){ show('<span class="err">通信できませんでした。電波のよい場所で、もう一度開いてください。</span>'); }
+}
+window.NS_GO=window.NS_GO||(u=>location.replace(u));
+main();
+</script>
+</body>
+</html>
