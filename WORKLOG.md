@@ -7,6 +7,15 @@
 
 ---
 
+**2026-11-30 深夜（担当D・社長承認）🟢 本人への連絡をオン・返信を入社スレッドへ・名乗りを店舗名に・交通費の自動承認を修正（本番反映）**
+- 連絡文（4 種＋自由入力・扶養/年末調整のお願い）の名乗りを「入社する店舗名（空白なし）です。」に。②の案内は招待リンクの形に合わせた。`onboarding_alerts.person_notify_enabled=true`（本部がボタンを押すとすぐ届く。Slack 未連携は LINE）。
+- 返信の行き先: 連絡を送ってから 14 日以内の人の LINE の返信（`line-webhook`）と、アプリの DM の返信（`slack-events`）を、その人の入社スレッドへ引用で出す（金額は伏せる・`onboarding_events.person.reply` に本文）。**実際の返信での通し確認は未実施**。
+- 交通費の自動承認: `onboarding_commute_decide` がサーバーからの承認（操作者なし）を受け付けるように。0 円は専用の文面。
+- 反映: EF `onboarding-notify`・`line-webhook`（main と同じ）／`slack-events`・`slack-interact` は **本番の中身を元に**今回の行だけ足して配置（`--no-verify-jwt`・配置後に一致を確認・署名なしは 401）。SQL `2026-11-30_onboarding_contact.sql`（巻き戻し付きの試し流し後に適用・戻し `_rollback`）。
+- ⚠️ 本番と main の差が残っている関数: `slack-interact`（`_shared/attendance-alert-notice.ts`・`attendance-fix-notify.ts`・`hqtask-interact.ts`・`hqtask-slack.ts`・`slack-interact/index.ts`。今回より前からの差）と `slack-events`（`_shared/hqtask-slack.ts`）。**main からそのまま配置しない**（本番を取得して必要な行だけ足す）。持ち主の担当は差を main に反映してください。
+
+---
+
 **2026-11-30 23:2x（担当D・社長指示）Slack 未連携一覧の毎朝の通知を停止／交通費 1 件を 0 円で承認／自動承認の不具合を確認**
 - 停止: 定期実行 `slack-link-remind`（毎朝 09:45・本部向けの未連携一覧）を無効化し、監視 `monitor_watch` の同じ行も無効化（止めたことを「停止」と知らせないため）。戻し方: `cron.alter_job(jobid, active := true)` と行の enabled=true。本人への招待の再送（`slack-link-remind-employees`）と 10 分おきの紐づけ（`slack-link-sync`）は動いたまま。
 - 交通費: 自転車の 1 件を社長の承認で 0 円（支給なし）として記録。
