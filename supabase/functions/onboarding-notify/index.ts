@@ -222,6 +222,15 @@ async function personChannels(sb: any, userId: string): Promise<{ slack: boolean
 }
 const jstHour = () => Number(new Date().toLocaleString("en-US", { timeZone: "Asia/Tokyo", hour: "2-digit", hour12: false }).replace(/\D/g, "")) % 24;
 
+// 入社する人の所属店舗を、スマレジの所属事業所へ足す（2026-12-01 社長指示）。外すことはしない。失敗は控えに残し、見回りが 3 回まで試す。
+//   それでも同期の記録が無ければ、本部タスクに「所属店舗」の手入力の工程ができる（onboarding_failed_task_sync）
+async function syncStores(sb: any, wf: WorkflowView, o: { dryRun?: boolean } = {}): Promise<{ ok: boolean; skipped?: string; error?: string; added?: number; in_sync?: boolean }> {
+  if (!wf.user_id || !wf.smaregi_staff_id || !wf.contract_id) return { ok: false, skipped: "スマレジ従業員がまだありません" };
+  const r = await smaregi("store_sync", { user_id: wf.user_id, contract_id: wf.contract_id, direction: "portal_to_smaregi", add_only: true, dry_run: o.dryRun === true });
+  if (!o.dryRun) await event(sb, wf, r?.ok ? "store.synced" : "store.sync_failed", r?.ok ? { added: r.added_to_smaregi ?? 0 } : { error: String(r?.error ?? "不明").slice(0, 200) });
+  return r?.ok ? { ok: true, added: Number(r.added_to_smaregi ?? 0), in_sync: r.in_sync === true } : { ok: false, error: String(r?.error ?? "不明").slice(0, 200) };
+}
+
 // ---- op=open ----
 async function opOpen(sb: any, userId: string, source: string, want?: unknown) {
   const { data, error } = await sb.rpc("onboarding_start", { p_user: userId, p_source: source, p_actor: null });
@@ -231,6 +240,8 @@ async function opOpen(sb: any, userId: string, source: string, want?: unknown) {
   const wf = await loadView(sb, wfId);
   if (!wf) return json({ ok: false, error: "ワークフローを読めません" }, 500);
   const p = await ensureParent(sb, wf, want);
+  // 所属店舗は、手続きが始まったときにすぐ登録する（失敗しても手続きは続ける。Slack の投稿の成否とは関係なく試す）
+  if (data.created) { try { await syncStores(sb, wf); } catch (e) { console.warn("所属店舗の登録:", e); } }
   if (p.error) return json({ ok: false, workflow_id: wfId, created: data.created, error: p.error }, 502);
   // 新しい形: 最初の案内は状況カードに入っているので、スレッドには足さない
   if (p.created && !(await isV2(sb, wfId))) {
@@ -734,6 +745,13 @@ Deno.serve(async (req) => {
         await event(sb, wf, "person.contact", { kind, channel, sent, live, text, error: err }, isUuid(body.actor_id) ? body.actor_id : null, kind === "commute_question" ? "commute_check" : null);
         await thread(sb, wf, sent ? `📨 本人へ送信（${channel}）: ${text.slice(0, 80)}` : `📨 本人への連絡文を作成（${channel ?? "送信先なし"}）`, personContactResultBlocks(wf, { kind, channel, sent, text, error: err, actor: who }), "onboarding_person_contact");
         return json({ ok: true, sent, channel, live, available, text });
+      }
+      // ---- 2026-12-01: 所属店舗の登録（見回り onboarding_store_sync_auto から。dry_run は何も書かず差だけ返す）----
+      case "store_sync": {
+        if (!isUuid(body.workflow_id)) return json({ ok: false, error: "workflow_id が不正です" }, 400);
+        const wf = await loadView(sb, body.workflow_id);
+        if (!wf) return json({ ok: false, error: "見つかりません" }, 404);
+        return json(await syncStores(sb, wf, { dryRun: body.dry_run === true }));
       }
       // ---- 2026-11-30: 本人への連絡の返信を、その人の入社スレッドへ（line-webhook・slack-events から呼ばれる）----
       case "person_reply": {

@@ -744,7 +744,11 @@ Deno.serve(async (req) => {
     //   結果は同期台帳 staff_store_sync（この人×契約の行を作り直す）と スナップショット(smaregi_staff_stores_snapshot)のこの人の行に反映する。
     //   ※スマレジの staff_stores 書き込みAPIは本番で未検証（初回は立会いで dry_run→実行）。認可: CEO/HQ
     if (body.action === "store_sync") {
-      if (!isAdmin) return json({ ok: false, error: "forbidden" }, 403);
+      // 2026-12-01 社長指示: 入社のときは自動で所属を登録する。サーバー（EF onboarding-notify）からは「足すだけ（add_only）・管理システム→スマレジ」に限って呼べる
+      const bearer = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+      const isServiceAdd = body.add_only === true && String(body.direction ?? "portal_to_smaregi") === "portal_to_smaregi" && !!bearer && bearer === Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+      if (!isAdmin && !isServiceAdd) return json({ ok: false, error: "forbidden" }, 403);
+      const addOnly = body.add_only === true;
       const uid = String(body.user_id ?? "");
       if (!uid) return json({ ok: false, error: "user_id required" }, 400);
       const direction = String(body.direction ?? "portal_to_smaregi");
@@ -808,7 +812,7 @@ Deno.serve(async (req) => {
           if (!r.ok) return json({ ok: false, error: `スマレジへの所属追加に失敗(${r.status}): ${r.text}`, added: addedToSmaregi, removed: removedFromSmaregi }, 500);
           addedToSmaregi++;
         }
-        for (const st of onlySmaregi) {
+        for (const st of addOnly ? [] : onlySmaregi) {   // add_only: スマレジにだけある所属は外さない
           const smId = reverse[st];
           const r = await api(C, token, `/staffs/${staffId}/staff_stores/${encodeURIComponent(smId)}`, { method: "DELETE" });
           if (!r.ok) return json({ ok: false, error: `スマレジからの所属解除に失敗(${r.status}): ${(await r.text()).slice(0, 200)}`, added: addedToSmaregi, removed: removedFromSmaregi }, 500);
