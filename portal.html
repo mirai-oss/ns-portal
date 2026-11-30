@@ -1352,6 +1352,7 @@ const GROUPS=[
     {key:"keiei-pl",       sysKey:"keiei", ico:"📑", label:"PL管理",     url:keieiTab("pl")},
     {key:"keiei-deposit",  sysKey:"keiei", ico:"💰", label:"入金管理",   url:keieiTab("deposit")},
     {key:"keiei-store-accounts", sysKey:"keiei", roles:["HQ","CEO"], ico:"🏦", label:"店舗の口座を確認", url:"store-accounts.html?embed=1"},
+    {key:"keiei-transfer", sysKey:"keiei", roles:["HQ","CEO"], ico:"🔁", label:"仕入れ移動の承認", url:"transfer-approval.html?embed=1"},
     {key:"keiei-ads",      sysKey:"keiei", ico:"📣", label:"広告管理",   url:keieiTab("ad")},
     {key:"keiei-review",   sysKey:"keiei", ico:"⭐", label:"口コミ",     url:keieiTab("review")},
     {key:"keiei-weekly",   sysKey:"keiei", ico:"🗒️", label:"週報（経営）", url:keieiTab("weekly")},
@@ -1709,7 +1710,7 @@ function shellHtml(u){
   </div>`;
 }
 
-function openItem(key,u){
+function openItem(key,u,query){
   const found=findItem(key); if(!found) return;
   const {it,grp}=found;
   // 2026-09-07: 開いた項目が属するセクション（GROUPS内はグループ単位・それ以外は項目単位）に
@@ -1771,7 +1772,7 @@ function openItem(key,u){
   area.style.padding="0";
   area.innerHTML=`<div class="framewrap"></div>`;
   const iframeEl=document.createElement("iframe");
-  iframeEl.src=it.url; iframeEl.setAttribute("allow","clipboard-write"); iframeEl.title=it.label;
+  iframeEl.src=query?it.url+(it.url.includes("?")?"&":"?")+query:it.url; iframeEl.setAttribute("allow","clipboard-write"); iframeEl.title=it.label;
   area.querySelector(".framewrap").appendChild(iframeEl);
   CUR_IFRAME=iframeEl; CUR_IFRAME_SYSKEY=it.sysKey||null; CUR_IFRAME_BASE=frameBase(it.url);
   try{ CUR_IFRAME_ORIGIN=new URL(it.url,location.href).origin; }catch(e){ CUR_IFRAME_ORIGIN=null; }
@@ -2130,15 +2131,17 @@ async function main(){
 }
 // 2026-12-01: portal.html?open=<メニューのkey> で、その画面を直接開く（Slackの「詳細確認」ボタンから使う）。
 // 見える権限がある、ポータル内で開く画面だけ。開いたあとはアドレスから消す（再読み込みはホームに戻る）
+// &id=<番号> が付いていれば中の画面へ渡す（申請1件を直接開く）
 function openFromQuery(u){
-  const key=new URLSearchParams(location.search).get("open");
+  const q=new URLSearchParams(location.search);
+  const key=q.get("open"), id=q.get("id");
   if(!key) return;
   history.replaceState(null,"",location.pathname);
   const f=findItem(key);
   if(!f) return;
   const it=f.it;
   if(it.soon||it.sso||it.legacyLink||it.externalPlain||!itemVisible(it,f.grp,u)) return;
-  openItem(key,u);
+  openItem(key,u,/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id||"")?"id="+id:"");
 }
 // 2026-09-25: 売上入金の件数が中の画面（invoices.html）で変わったら、サイドバーのバッジも即座に更新する
 // （従来はホーム表示時にしか数え直さず、入金を削除・仕訳作成しても古い数字が残っていた）

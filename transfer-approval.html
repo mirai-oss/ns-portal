@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>仕入れ移動の承認</title>
+<style>
+:root{--bg:#f5f4f1;--card:#ffffff;--ink:#26221e;--muted:#8a8377;--accent:#c8401f;--line:#e7e3dc;--ok:#2e7d32;--warn:#8a6800;--bad:#c62828}
+@media(prefers-color-scheme:dark){:root{--bg:#1d1b18;--card:#282521;--ink:#f0ece5;--muted:#a29a8c;--line:#3a362f;--ok:#7bc67f;--warn:#e0b84a;--bad:#ef7b72}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--ink);line-height:1.6}
+.wrap{max-width:720px;margin:0 auto;padding:20px 16px 60px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:12px}
+.meta{color:var(--muted);font-size:13px}
+.badge{display:inline-block;font-size:12px;font-weight:700;border-radius:99px;padding:3px 12px;border:1px solid currentColor}
+.badge.pending{color:var(--warn)}.badge.approved{color:var(--ok)}.badge.rejected{color:var(--bad)}
+.route{font-size:19px;font-weight:700;margin:8px 0 2px}
+.total{font-size:30px;font-weight:700}
+.tbl{overflow-x:auto;margin-top:12px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left}
+th{color:var(--muted);font-size:12px;font-weight:600}
+td.n,th.n{text-align:right;white-space:nowrap}
+button{font-family:inherit;font-size:15px;font-weight:700;border-radius:10px;padding:13px 18px;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--ink);touch-action:manipulation}
+button.ok{background:var(--accent);border-color:var(--accent);color:#fff}
+button.ng{color:var(--bad);border-color:var(--bad)}
+button:disabled{opacity:.5;cursor:default}
+button.link{border:none;background:none;color:var(--muted);font-weight:400;font-size:13px;text-decoration:underline;padding:6px 0}
+.actions{display:flex;gap:10px;margin-top:16px}.actions button{flex:1}
+textarea{width:100%;font-family:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.row{cursor:pointer;display:block;width:100%;text-align:left;font-weight:400}
+.msg{margin-top:12px;font-size:14px;font-weight:700}.msg.err{color:var(--bad)}.msg.done{color:var(--ok)}
+a{color:inherit}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><p class="meta">読み込み中…</p></div>
+<script>
+const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
+const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
+const LS_KEY="nsportal_session_v1";
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const yen=n=>"¥"+Math.round(Number(n)||0).toLocaleString("ja-JP");
+const day=d=>d?String(d).slice(5,10).replace("-","/"):"-";
+const STATUS={pending:"承認待ち",approved:"承認済み",rejected:"却下"};
+const sess={get:()=>{try{return JSON.parse(localStorage.getItem(LS_KEY))}catch(e){return null}},set:v=>localStorage.setItem(LS_KEY,JSON.stringify(v))};
+
+async function api(path,opt,token){
+  const r=await fetch(SUPA_URL+path,{...opt,headers:{apikey:SUPA_KEY,"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})}});
+  let body=null; const tx=await r.text(); try{body=tx?JSON.parse(tx):null}catch(e){}
+  return {ok:r.ok,status:r.status,body};
+}
+async function refresh(){
+  const s=sess.get(); if(!s?.rt) return false;
+  const r=await api("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:s.rt})});
+  if(!r.ok) return false;
+  sess.set({at:r.body.access_token,rt:r.body.refresh_token,uid:r.body.user.id});
+  return true;
+}
+async function rpc(name,args){
+  const opt={method:"POST",body:JSON.stringify(args||{})};
+  let s=sess.get(); if(!s) return {ok:false,status:401,body:null};
+  let r=await api("/rest/v1/rpc/"+name,opt,s.at);
+  if(r.status===401&&await refresh()) r=await api("/rest/v1/rpc/"+name,opt,sess.get().at);
+  return r;
+}
+function failText(r){
+  if(r.status===401) return "ログインが必要です。ポータルでログインしてから、もう一度開いてください。";
+  const m=(r.body&&(r.body.message||r.body.error))||"";
+  if(/forbidden/.test(m)) return "この画面は社長・本部だけが使えます。";
+  return m||("読み込めませんでした（"+r.status+"）");
+}
+function show(html){ $("app").innerHTML=html; }
+function showError(text){ show(`<div class="card"><div class="msg err">${esc(text)}</div><button class="link" id="tolist">承認待ちの一覧を見る</button></div>`); $("tolist").onclick=loadList; }
+
+function itemRows(items){
+  return (Array.isArray(items)?items:[]).map(i=>{
+    const amount=(i.unitPrice!=null&&i.qty!=null&&i.unitPrice!==""&&i.qty!=="")?Number(i.unitPrice)*Number(i.qty):Number(i.amount)||0;
+    return `<tr><td>${esc(i.name)}</td><td class="n">${esc(i.qty??"-")}</td><td class="n">${i.unitPrice!=null&&i.unitPrice!==""?yen(i.unitPrice):"-"}</td><td class="n">${yen(amount)}</td></tr>`;
+  }).join("");
+}
+
+async function loadList(){
+  show(`<p class="meta">読み込み中…</p>`);
+  const r=await rpc("cost_transfer_pending_list");
+  if(!r.ok||!r.body||r.body.ok===false) return showError(failText(r));
+  const rows=r.body.rows||[];
+  show(`<p class="meta" style="margin-bottom:10px">承認待ち ${rows.length} 件</p>`+(rows.length?rows.map(x=>
+    `<button class="card row" data-id="${esc(x.id)}"><span class="badge pending">承認待ち</span>
+      <div class="route">${esc(x.fromStore)} → ${esc(x.toStore)}　${yen(x.total)}</div>
+      <div class="meta">移動日 ${day(x.date)}　申請 ${esc(x.requesterName||"-")}</div></button>`).join("")
+    :`<div class="card meta">承認待ちの申請はありません</div>`));
+  document.querySelectorAll("[data-id]").forEach(b=>b.onclick=()=>loadOne(b.dataset.id));
+}
+
+async function loadOne(id,done){
+  show(`<p class="meta">読み込み中…</p>`);
+  const r=await rpc("cost_transfer_request_get",{p_id:id});
+  if(!r.ok) return showError(failText(r));
+  const x=Array.isArray(r.body)?r.body[0]:null;
+  if(!x) return showError("この申請は見つかりません（削除されたか、テストの投稿です。テストの投稿のリンクには中身がありません）。");
+  const pending=x.status==="pending";
+  show(`<div class="card">
+    <span class="badge ${esc(x.status)}">${esc(STATUS[x.status]||x.status)}</span>
+    <div class="route">${esc(x.from_store)} → ${esc(x.to_store)}</div>
+    <div class="total">${yen(x.total)}</div>
+    <div class="meta">移動日 ${day(x.transfer_date)}　申請 ${esc(x.requester_name||"-")}</div>
+    ${x.note?`<div style="margin-top:8px">メモ：${esc(x.note)}</div>`:""}
+    <div class="tbl"><table><thead><tr><th>品目</th><th class="n">数量</th><th class="n">単価</th><th class="n">金額</th></tr></thead><tbody>${itemRows(x.items)}</tbody></table></div>
+    ${pending?`<div class="actions" id="actions"><button class="ok" id="approve">承認する</button><button class="ng" id="reject">却下する</button></div>
+      <div id="rejectbox" style="display:none;margin-top:12px"><label class="meta" for="reason">却下の理由（申請した人に伝わります）</label><textarea id="reason" rows="3" maxlength="200"></textarea>
+      <div class="actions"><button class="ng" id="rejectsend">この理由で却下する</button><button id="rejectcancel">やめる</button></div></div>
+      <p class="meta" style="margin-top:10px">内容を直す場合は、PL管理の「📋現場フォーム管理」で修正してください。</p>`:""}
+    <div class="msg${done?" done":""}" id="msg">${esc(done||"")}</div>
+  </div>
+  <button class="link" id="tolist">承認待ちの一覧を見る</button>`);
+  $("tolist").onclick=loadList;
+  if(!pending) return;
+  $("approve").onclick=()=>{ if(confirm("この申請を承認してPLへ反映しますか？")) decide(id,"approve"); };
+  $("reject").onclick=()=>{ $("rejectbox").style.display="block"; $("actions").style.display="none"; $("reason").focus(); };
+  $("rejectcancel").onclick=()=>{ $("rejectbox").style.display="none"; $("actions").style.display="flex"; };
+  $("rejectsend").onclick=()=>{
+    const reason=$("reason").value.trim();
+    if(!reason){ message("却下の理由を入力してください",true); return; }
+    decide(id,"reject",reason);
+  };
+}
+function message(text,err){ const m=$("msg"); if(m){ m.textContent=text; m.className="msg"+(err?" err":""); } }
+let BUSY=false;
+async function decide(id,action,reason){
+  if(BUSY) return;
+  BUSY=true;
+  document.querySelectorAll(".actions button").forEach(b=>b.disabled=true);
+  message("処理中です。このまま少しお待ちください…");
+  try{
+    const r=action==="approve"
+      ?await rpc("cost_transfer_approve",{p_request:id,p_actor:null})
+      :await rpc("cost_transfer_reject",{p_request:id,p_reason:reason,p_actor:null});
+    if(!r.ok||!r.body||r.body.ok!==true){
+      const why=(r.body&&r.body.error)||failText(r);
+      if(/済み/.test(why)) return await loadOne(id,why);
+      message((action==="approve"?"承認":"却下")+"できませんでした："+why,true);
+      document.querySelectorAll(".actions button").forEach(b=>b.disabled=false);
+      return;
+    }
+    if(action==="approve") refreshPl();
+    await loadOne(id,action==="approve"?"✓ 承認しました（PLへ反映しました）":"✓ 却下しました");
+  }catch(e){
+    message("通信できませんでした。一覧を開き直して、状態を確認してください。",true);
+    document.querySelectorAll(".actions button").forEach(b=>b.disabled=false);
+  }finally{ BUSY=false; }
+}
+// 経営ダッシュボードの数字を早めに更新する（PL管理の画面で承認したときと同じ。失敗しても承認は済んでいる）
+function refreshPl(){
+  const s=sess.get(); if(!s) return;
+  fetch(SUPA_URL+"/functions/v1/keiei-api-pl-refresh",{method:"POST",headers:{apikey:SUPA_KEY,Authorization:"Bearer "+s.at}}).catch(()=>{});
+}
+function main(){
+  const id=new URLSearchParams(location.search).get("id");
+  if(!sess.get()){
+    show(`<div class="card">ログインが必要です。<br><a href="portal.html?open=keiei-transfer${UUID.test(id||"")?"&id="+id:""}" target="_top">ポータルでログインして開く</a></div>`);
+    return;
+  }
+  if(id&&UUID.test(id)) loadOne(id); else loadList();
+}
+main();
+</script>
+</body>
+</html>

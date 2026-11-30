@@ -729,6 +729,22 @@ async function main(){
   const ar=await authed(`/rest/v1/expense_requests?approver_id=eq.${u.id}&status=eq.pending&select=id`);
   APPROVE_COUNT=(ar.ok&&Array.isArray(ar.body))?ar.body.length:0;
   renderWizard(u);
+  await openFromLink(u);
+}
+// 2026-12-01: expenses.html?id=<申請の番号> で、その申請の詳細を直接開く（Slackの「詳細確認」から）。
+// 自分が承認者で承認待ちなら承認画面の上に開く（そのまま承認・差戻しできる）
+async function openFromLink(u){
+  const id=new URLSearchParams(location.search).get("id");
+  if(!id) return;
+  history.replaceState(null,"",location.pathname);
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return;
+  const r=await authed(`/rest/v1/expense_requests?id=eq.${id}&select=id,status,approver_id,applicant_id`);
+  const q=r.ok&&Array.isArray(r.body)?r.body[0]:null;
+  if(!q){ alert("この経費申請は見つかりません（削除されたか、見る権限がありません。テストの投稿のリンクには中身がありません）"); return; }
+  let from="other";
+  if(q.approver_id===ME.id&&q.status==="pending"){ await loadApprove(); renderApprove(u); from="approve"; }
+  else if(q.applicant_id===ME.id){ await loadMine(); renderMine(u); from="mine"; }
+  await openReqDetail(u,id,from);
 }
 main();
 </script>
