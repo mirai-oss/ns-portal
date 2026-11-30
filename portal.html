@@ -2126,6 +2126,19 @@ async function main(){
   await Promise.all([fetchPerms(),fetchPosts(),fetchNotifs(),fetchHomeLayouts()]);
   VIEW="home"; CUR=null;
   renderShellBody(u);
+  openFromQuery(u);
+}
+// 2026-12-01: portal.html?open=<メニューのkey> で、その画面を直接開く（Slackの「詳細確認」ボタンから使う）。
+// 見える権限がある、ポータル内で開く画面だけ。開いたあとはアドレスから消す（再読み込みはホームに戻る）
+function openFromQuery(u){
+  const key=new URLSearchParams(location.search).get("open");
+  if(!key) return;
+  history.replaceState(null,"",location.pathname);
+  const f=findItem(key);
+  if(!f) return;
+  const it=f.it;
+  if(it.soon||it.sso||it.legacyLink||it.externalPlain||!itemVisible(it,f.grp,u)) return;
+  openItem(key,u);
 }
 // 2026-09-25: 売上入金の件数が中の画面（invoices.html）で変わったら、サイドバーのバッジも即座に更新する
 // （従来はホーム表示時にしか数え直さず、入金を削除・仕訳作成しても古い数字が残っていた）
