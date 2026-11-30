@@ -291,6 +291,17 @@ Deno.serve(async (req)=>{
           // （replyTokenは連携確認メッセージで既に使っているのでプッシュ送信を使う）
           if (ur?.linked && ur?.welcome_text) await linePush(token, uid, String(ur.welcome_text));
         }
+        // 2026-11-30: 入社手続きで本部から連絡した人の返信は、その人の入社スレッド（Slack）にも出す。失敗しても上の処理は変えない
+        if (!r?.linked) {
+          try {
+            const { data: wfId } = await sb.rpc("onboarding_reply_target", { p_user: null, p_line: uid });
+            if (wfId) {
+              const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+              await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/onboarding-notify`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}`, apikey: key },
+                body: JSON.stringify({ op: "person_reply", workflow_id: wfId, channel: "LINE", text: String(ev.message.text ?? ""), message_id: String(ev.message.id ?? "") }) });
+            }
+          } catch (e) { console.warn("入社スレッドへの返信の転送:", e); }
+        }
       }
       return json({
         ok: true

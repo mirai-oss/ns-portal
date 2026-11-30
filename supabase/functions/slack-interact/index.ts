@@ -404,16 +404,19 @@ const handlers: Record<string, Handler> = {
     const ru: string | undefined = payload.response_url;
     if (!hrAllowed(actor)) return ephemeral("本人への連絡は本部・社長・マスターのみです", ru);
     const wf = await wfRow(sb, value?.workflow_id); if (!wf?.user_id) return ephemeral("ワークフローが見つかりません", ru);
-    const [{ data: cm }, { data: us }, { data: u }, { data: st }, { data: items }] = await Promise.all([
+    const [{ data: cm }, { data: us }, { data: u }, { data: st }, { data: items }, { data: ust }] = await Promise.all([
       sb.from("employee_commute").select("claimed_oneway_fare,computed_oneway_fare,route_text,judgement").eq("user_id", wf.user_id).maybeSingle(),
       sb.from("user_slack").select("slack_user_id").eq("user_id", wf.user_id).maybeSingle(),
       sb.from("users").select("line_user_id").eq("id", wf.user_id).maybeSingle(),
       sb.from("app_settings").select("value").eq("key", "onboarding_alerts").maybeSingle(),
       sb.from("onboarding_items").select("item_key,state").eq("workflow_id", wf.id),
+      sb.from("user_stores").select("is_primary,stores(name,sort_order)").eq("user_id", wf.user_id),
     ]);
+    // 2026-11-30: 名乗りは入社する店舗名（主所属。無ければ並び順の先頭）
+    const storeName = ((ust ?? []) as any[]).filter((r) => r.stores?.name).sort((a, b) => Number(!!b.is_primary) - Number(!!a.is_primary) || (a.stores.sort_order ?? 0) - (b.stores.sort_order ?? 0))[0]?.stores?.name ?? null;
     const kind = cm?.judgement === "person_review" ? "commute_question" : (items ?? []).some((i: any) => ["slack_link", "smaregi_account"].includes(i.item_key) && i.state !== "completed") ? "welcome" : "custom";
     const channels = [us?.slack_user_id ? "Slack" : null, u?.line_user_id ? "LINE" : null].filter(Boolean) as string[];
-    const textBody = personContactTemplate(kind, { name: wf.user_name ?? "", claimed: cm?.claimed_oneway_fare ?? null, computed: cm?.computed_oneway_fare ?? null, route_text: cm?.route_text ?? null });
+    const textBody = personContactTemplate(kind, { name: wf.user_name ?? "", claimed: cm?.claimed_oneway_fare ?? null, computed: cm?.computed_oneway_fare ?? null, route_text: cm?.route_text ?? null, store_name: storeName });
     return await openModal(payload.trigger_id, personContactModal({ workflow_id: wf.id, notification_id: notificationId }, { name: wf.user_name ?? "", kind, text: textBody, channels, live: st?.value?.person_notify_enabled === true }));
   },
   "hr.onboarding.contact.modal": async ({ actor, payload }) => {

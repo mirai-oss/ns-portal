@@ -319,6 +319,7 @@ export function commuteCheckBlocks(wf: WorkflowView, notificationId: string | nu
 export function autoApprovedBlocks(wf: WorkflowView, notificationId: string | null, a: { fare: number; reasons: string[]; from: string; to: string; computed_fare: number | null }) {
   const value = JSON.stringify({ workflow_id: wf.id, notification_id: notificationId });
   return [
+    a.fare === 0 ? { type: "section", text: { type: "mrkdwn", text: `🤖 *交通費は支給なし（0 円）で自動承認しました*（${nowJst()}）\nスマレジへの交通費の設定は不要です。` } } :
     HIDE_AMOUNTS ? { type: "section", text: { type: "mrkdwn", text: `🤖 *交通費を自動承認しました*（${nowJst()}）\n金額と理由は、管理画面（従業員ページ）で確認してください。\n▶ 次: 親メッセージの「🚌 交通費を設定」` } } :
     { type: "section", text: { type: "mrkdwn", text: `🤖 *交通費を自動承認しました*（片道 *${yen(a.fare)}*・${nowJst()}）\n${a.from} → ${a.to}／API 算出額 ${a.computed_fare != null ? yen(a.computed_fare) : "—"}\n${a.reasons.map((r) => "・" + r).join("\n")}\n▶ 次: 親メッセージの「🚌 交通費を設定」` } },
     { type: "actions", block_id: "onboarding_commute_auto", elements: [
@@ -330,29 +331,34 @@ export function autoApprovedBlocks(wf: WorkflowView, notificationId: string | nu
 // ---- 本人への連絡（Phase 2 後半・2026-11-09）。既定 person_notify_enabled=false＝文面をスレッドに出すだけ（人がコピーして送る） ----
 export const CONTACT_KIND_LABEL: Record<string, string> = { commute_question: "交通費の経路確認", welcome: "入社手続きの案内（Slack/スマレジ登録のお願い）", stale_nudge: "手続きが止まっている人へのお願い", post_join_form: "扶養・年末調整フォームのお願い", custom: "自由入力" };
 export const POST_JOIN_FORM_URL = "https://mirai-oss.github.io/nippo/?page=settings#postjoin";
+/** 名乗り（2026-11-30 社長指示）: 入社する店舗名を空白なしで。掛け持ちは先頭の 1 店。分からないときは「本部」 */
+export function storeCallName(stores: string | null | undefined): string {
+  return String(stores ?? "").split(/[・、,／/]/)[0].replace(/[\s　]/g, "") || "本部";
+}
 /** 連絡文のひな型（個人情報は入れない。金額・経路メモ・氏名だけ） */
 export function personContactTemplate(kind: string, ctx: { name: string; claimed?: number | null; computed?: number | null; route_text?: string | null; store_name?: string | null; stale_items?: string[]; nippo_url?: string; deadline?: string | null }): string {
   const n = ctx.name || "";
   const nippo = ctx.nippo_url ?? NIPPO_URL;
+  const from = storeCallName(ctx.store_name);
   switch (kind) {
     case "commute_question":
-      return `${n}さん、お疲れさまです。N-Style 本部です。\n入社手続きの交通費について確認させてください。\n` +
+      return `${n}さん、お疲れさまです。${from}です。\n入社手続きの交通費について確認させてください。\n` +
         `ご申請の片道 ${ctx.claimed != null ? yen(ctx.claimed) : "（未記入）"}${ctx.route_text ? `（経路: ${ctx.route_text.slice(0, 80)}）` : ""} に対し、経路検索では片道 ${ctx.computed != null ? yen(ctx.computed) : "—"} の経路が見つかりました。\n` +
         `いつも使う経路（最寄り駅・乗る路線・乗換駅）と片道の金額を、この返信で教えてください。定期を使う場合はその旨もお願いします。`;
     case "welcome":
-      return `${n}さん、入社手続きのご登録ありがとうございます。N-Style 本部です。\n次の 2 つをお願いします。\n` +
-        `① Slack の登録: 届いている招待メールから参加してください（届いていなければ返信で教えてください）。\n` +
+      return `${n}さん、入社手続きのご登録ありがとうございます。${from}です。\n次の 2 つをお願いします。\n` +
+        `① Slack の登録: お送りした招待リンクから参加してください（届いていなければ返信で教えてください）。\n` +
         `② スマレジ・タイムカードの登録: スマレジから届くメールの案内に沿って本人登録を済ませてください。\n` +
         `分からないことがあれば、このまま返信してください。`;
     case "post_join_form":
-      return `${n}さん、お疲れさまです。N-Style 本部です。\n${ctx.stale_items && ctx.stale_items.length ? `${ctx.stale_items.join("・")}の情報の登録をお願いします` : "年末調整と扶養家族の情報の登録をお願いします"}（扶養家族がいない場合も「いない」で送ってください）。${ctx.deadline ? `社内の期限は ${ctx.deadline} です。` : ""}\n` +
+      return `${n}さん、お疲れさまです。${from}です。\n${ctx.stale_items && ctx.stale_items.length ? `${ctx.stale_items.join("・")}の情報の登録をお願いします` : "年末調整と扶養家族の情報の登録をお願いします"}（扶養家族がいない場合も「いない」で送ってください）。${ctx.deadline ? `社内の期限は ${ctx.deadline} です。` : ""}\n` +
         `▶ ${nippo.replace(/\/$/, "")}/?page=settings#postjoin（ログイン後の「設定」ページ）\n` +
         `スマレジ・タイムカードの画面と同じ項目です。5 分ほどで終わります。分からない項目はそのまま送って、返信で教えてください。`;
     case "stale_nudge":
-      return `${n}さん、お疲れさまです。N-Style 本部です。\n入社手続きで止まっている項目があります: ${(ctx.stale_items ?? []).join("・") || "—"}\n` +
+      return `${n}さん、お疲れさまです。${from}です。\n入社手続きで止まっている項目があります: ${(ctx.stale_items ?? []).join("・") || "—"}\n` +
         `お手数ですが対応をお願いします。やり方が分からなければ返信で教えてください。`;
     default:
-      return `${n}さん、お疲れさまです。N-Style 本部です。\n`;
+      return `${n}さん、お疲れさまです。${from}です。\n`;
   }
 }
 /** 本人連絡モーダル（種類・文面。送信先は本人の Slack（紐づけ済みなら）→ LINE（連携済みなら）の順） */
@@ -376,6 +382,12 @@ export function personContactResultBlocks(wf: WorkflowView, a: { kind: string; c
     { type: "section", text: { type: "mrkdwn", text: `${head}\n種類: ${CONTACT_KIND_LABEL[a.kind] ?? a.kind}${a.error ? `\n⚠️ ${a.error}` : ""}` } },
     { type: "section", text: { type: "mrkdwn", text: "```" + a.text.slice(0, 1800) + "```" } },
   ];
+}
+
+/** 本人からの返信（スレッド）。引用の形。Slack の書式として働く文字は無効にする */
+export function personReplyText(a: { channel: string; text: string }): string {
+  const body = String(a.text ?? "").slice(0, 1500).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return `💬 *本人から返信がありました*（${a.channel}・${nowJst()}）\n${body.split("\n").map((l) => `> ${l}`).join("\n")}`;
 }
 
 // ---- 停滞アラート（Phase 5・2026-11-09）。onboarding_alerts.enabled=false のあいだは送らず、結果だけ返す ----

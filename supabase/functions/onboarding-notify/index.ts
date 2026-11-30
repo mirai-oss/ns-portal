@@ -36,8 +36,8 @@
 //   デプロイ: supabase functions deploy onboarding-notify --no-verify-jwt --project-ref uuvsxzhpxtghojoubjcc --yes（関数内で認証するため）
 // =============================================================
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { shouldMaskChannel } from "../_shared/amount-mask.ts";
-import { setHideAmounts, hideAmounts, AMOUNT_HIDDEN, changeEffectBlocks, changeEffectText, payChangeBlocks, payChangeText, transferHoldBlocks, transferHoldText, parentMessage, wageFailedBlocks, wageDateAdjustedBlocks, wageApprovalBlocks, wageApprovalText, WAGE_DIV_LABEL, wageLine, nowJst, commuteCheckBlocks, uiJobResultBlocks, autoApprovedBlocks, personContactTemplate, personContactResultBlocks, staleAlertThreadText, staleAlertSummaryBlocks, postJoinSubmittedBlocks, yearEndCompareText, POST_JOIN_TRACK_LABEL, POST_JOIN_STATUS_LABEL, RELATIONSHIP_LABEL, ITEM_ORDER, PAY_TYPE_LABEL, JUDGEMENT_LABEL, yen, jpDate, type WorkflowView } from "../_shared/onboarding-blocks.ts";
+import { maskAmountsText, shouldMaskChannel } from "../_shared/amount-mask.ts";
+import { storeCallName, personReplyText, setHideAmounts, hideAmounts, AMOUNT_HIDDEN, changeEffectBlocks, changeEffectText, payChangeBlocks, payChangeText, transferHoldBlocks, transferHoldText, parentMessage, wageFailedBlocks, wageDateAdjustedBlocks, wageApprovalBlocks, wageApprovalText, WAGE_DIV_LABEL, wageLine, nowJst, commuteCheckBlocks, uiJobResultBlocks, autoApprovedBlocks, personContactTemplate, personContactResultBlocks, staleAlertThreadText, staleAlertSummaryBlocks, postJoinSubmittedBlocks, yearEndCompareText, POST_JOIN_TRACK_LABEL, POST_JOIN_STATUS_LABEL, RELATIONSHIP_LABEL, ITEM_ORDER, PAY_TYPE_LABEL, JUDGEMENT_LABEL, yen, jpDate, type WorkflowView } from "../_shared/onboarding-blocks.ts";
 import { linePush } from "../_shared/line.ts";
 import { pickFormat, rowFormat, parentLine, statusCard, threadWording, wageSyncedNote, commuteDecidedNote, commuteSettingNote, taxSettingNote, accountCheckNote, uiJobNeedsPost, UI_JOB_SUMMARY_V2, type NoticeFormat } from "../_shared/onboarding-notice.ts";
 
@@ -195,6 +195,12 @@ async function smaregi(action: string, body: Record<string, unknown>): Promise<a
   });
   const j = await res.json().catch(() => null);
   return j ?? { ok: false, error: `HTTP ${res.status}` };
+}
+// 入社する店舗（主所属。無ければ並び順の先頭）。本人への連絡の名乗りに使う
+async function joiningStore(sb: any, userId: string, fallback: string | null): Promise<string | null> {
+  const { data } = await sb.from("user_stores").select("is_primary,stores(name,sort_order)").eq("user_id", userId);
+  const rows = (data ?? []).filter((r: any) => r.stores?.name).sort((a: any, b: any) => Number(!!b.is_primary) - Number(!!a.is_primary) || (a.stores.sort_order ?? 0) - (b.stores.sort_order ?? 0));
+  return rows[0]?.stores?.name ?? fallback;
 }
 async function actorName(sb: any, id: string | null): Promise<string> {
   if (!id) return "自動";
@@ -704,7 +710,10 @@ Deno.serve(async (req) => {
         const who = await actorName(sb, isUuid(body.actor_id) ? body.actor_id : null);
         const { data: cm } = await sb.from("employee_commute").select("claimed_oneway_fare,computed_oneway_fare,route_text").eq("user_id", wf.user_id).maybeSingle();
         const stale = Object.entries(wf.items ?? {}).filter(([, v]: any) => ["pending", "manual_required", "failed", "retry_wait"].includes(v?.state)).map(([k]) => ITEM_ORDER.find((o) => o.key === k)?.label ?? k);
-        const text = String(body.text ?? "").trim() || personContactTemplate(kind, { name: wf.user_name ?? "", claimed: cm?.claimed_oneway_fare ?? null, computed: cm?.computed_oneway_fare ?? null, route_text: cm?.route_text ?? null, store_name: wf.store_names, stale_items: stale });
+        const store = await joiningStore(sb, wf.user_id, wf.store_names);
+        // 画面（モーダル）から来た文面に、以前の名乗りが残っていても、送るときは入社する店舗名にする
+        const text = (String(body.text ?? "").trim().replaceAll("N-Style 本部です。", `${storeCallName(store)}です。`))
+          || personContactTemplate(kind, { name: wf.user_name ?? "", claimed: cm?.claimed_oneway_fare ?? null, computed: cm?.computed_oneway_fare ?? null, route_text: cm?.route_text ?? null, store_name: store, stale_items: stale });
         const ch = await personChannels(sb, wf.user_id);
         const order: string[] = Array.isArray(settings.person_channel_order) ? settings.person_channel_order : ["slack", "line"];
         const available = order.filter((c) => (c === "slack" && ch.slack) || (c === "line" && !!ch.line_user_id)).map((c) => (c === "slack" ? "Slack" : "LINE"));
@@ -725,6 +734,20 @@ Deno.serve(async (req) => {
         await event(sb, wf, "person.contact", { kind, channel, sent, live, text, error: err }, isUuid(body.actor_id) ? body.actor_id : null, kind === "commute_question" ? "commute_check" : null);
         await thread(sb, wf, sent ? `📨 本人へ送信（${channel}）: ${text.slice(0, 80)}` : `📨 本人への連絡文を作成（${channel ?? "送信先なし"}）`, personContactResultBlocks(wf, { kind, channel, sent, text, error: err, actor: who }), "onboarding_person_contact");
         return json({ ok: true, sent, channel, live, available, text });
+      }
+      // ---- 2026-11-30: 本人への連絡の返信を、その人の入社スレッドへ（line-webhook・slack-events から呼ばれる）----
+      case "person_reply": {
+        if (!isUuid(body.workflow_id)) return json({ ok: false, error: "workflow_id が不正です" }, 400);
+        const wf = await loadView(sb, body.workflow_id);
+        if (!wf) return json({ ok: false, error: "見つかりません" }, 404);
+        await isV2(sb, wf.id);
+        const channel = body.channel === "LINE" ? "LINE" : "Slack";
+        const text = String(body.text ?? "").trim().slice(0, 1500);
+        if (!text) return json({ ok: false, error: "本文がありません" }, 400);
+        await event(sb, wf, "person.reply", { channel, text, message_id: String(body.message_id ?? "").slice(0, 80) });
+        // 賃金・交通費の金額は、このチャンネルの決まりで伏せる
+        const r = await thread(sb, wf, maskAmountsText(personReplyText({ channel, text })), undefined, "onboarding_person_reply");
+        return json({ ok: !!r?.ok, error: r?.ok ? undefined : r?.error });
       }
       // ---- Phase 5: スマレジ GET で API 非対応項目（メール・源泉・Web 明細・交通費）の登録を照合し、登録済みなら項目を ✓。本人アカウントは UI 読み取りへ ----
       case "account_check": {
@@ -914,7 +937,7 @@ Deno.serve(async (req) => {
           const { data: tx, error: xe } = await sb.rpc("post_join_remind_text", { p_name: u.name ?? "", p_tracks: u.tracks.map((t: any) => ({ track: t.track, target_year: t.target_year, deadline: t.deadline })) });
           if (!xe && typeof tx === "string" && tx) return tx;
           const deadlines = u.tracks.map((t: any) => t.deadline).filter(Boolean).sort();
-          return personContactTemplate("post_join_form", { name: u.name ?? "", stale_items: u.tracks.map(trackLabel), deadline: deadlines[0] ? jpDate(deadlines[0]) : null });
+          return personContactTemplate("post_join_form", { name: u.name ?? "", store_name: await joiningStore(sb, u.user_id, null), stale_items: u.tracks.map(trackLabel), deadline: deadlines[0] ? jpDate(deadlines[0]) : null });
         };
         const summarize = (u: any) => ({ user_id: u.user_id, name: u.name, class: u.class, hire_date: u.hire_date, scope: u.scope ?? null, batch_id: u.batch_id ?? null, tracks: u.tracks.map((t: any) => ({ track: t.track, target_year: t.target_year, deadline: t.deadline, required_source: t.required_source, interval_days: t.interval_days, remind_count: t.remind_count })), has_slack: u.has_slack, has_line: u.has_line });
         if (!live) {

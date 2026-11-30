@@ -1,6 +1,6 @@
 // Slack 表示部品の描画テスト（Phase 6 v2・2026-11-09）。deno test supabase/functions/_shared/onboarding-blocks.test.ts
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { yen, wageLine, AMOUNT_HIDDEN, wageFailedBlocks, wageApprovalMark, wageApprovalText, wageApprovalBlocks, wageModal, setHideAmounts, commuteCheckBlocks, autoApprovedBlocks, parentMessage, taxSettingModal, postJoinSubmittedBlocks, postJoinLines, postJoinPolicyText, personContactTemplate, yearEndCompareText, uiJobResultBlocks, type WorkflowView } from "./onboarding-blocks.ts";
+import { storeCallName, personReplyText, yen, wageLine, AMOUNT_HIDDEN, wageFailedBlocks, wageApprovalMark, wageApprovalText, wageApprovalBlocks, wageModal, setHideAmounts, commuteCheckBlocks, autoApprovedBlocks, parentMessage, taxSettingModal, postJoinSubmittedBlocks, postJoinLines, postJoinPolicyText, personContactTemplate, yearEndCompareText, uiJobResultBlocks, type WorkflowView } from "./onboarding-blocks.ts";
 
 const wf: WorkflowView = { id: "11111111-1111-1111-1111-111111111111", user_id: "22222222-2222-2222-2222-222222222222", status: "registering", hire_date: "2026-11-09", role: "SHAIN", contract_id: "sez093z1", contract_label: "トーホー", smaregi_staff_id: "380", hq_task_id: null, user_name: "テスト 太郎", store_names: "鳥一代 本店", items: { join_form: { state: "completed" } },
   year_end: { status: "submitted", target_year: 2026, required: true, deadline: "2026-11-30", source_of_required: "rule", class: "SHAIN" },
@@ -207,4 +207,21 @@ Deno.test("入社時の賃金の承認: 親メッセージとスレッドの表�
   assertEquals(m0.submit.text, "登録してスマレジに反映"); assert(!JSON.stringify(m0.blocks).includes("社長が管理システムで承認"));
   const m1: any = wageModal({ workflow_id: wf.id, user_id: wf.user_id!, notification_id: null, approval: true }, { name: "テスト 太郎", hire_date: "2026-11-09", contracts: [], approval: true });
   assertEquals(m1.submit.text, "登録する"); assert(JSON.stringify(m1.blocks).includes("社長が管理システムで承認")); assertEquals(JSON.parse(m1.private_metadata).approval, true);
+});
+
+Deno.test("本人への連絡の名乗り（2026-11-30）: 入社する店舗名を空白なしで。4 種類と自由入力のどれにも「N-Style 本部」を出さない", () => {
+  assertEquals(storeCallName("鶏武者 川崎店"), "鶏武者川崎店"); assertEquals(storeCallName("鶏武者　川崎店・黒霧屋 新横浜"), "鶏武者川崎店");
+  assertEquals(storeCallName("芝の鳥一代"), "芝の鳥一代"); assertEquals(storeCallName(null), "本部"); assertEquals(storeCallName(""), "本部");
+  for (const k of ["commute_question", "welcome", "post_join_form", "stale_nudge", "custom"]) {
+    const t = personContactTemplate(k, { name: "テスト", store_name: "鶏武者 川崎店" });
+    assert(t.includes("鶏武者川崎店です。") && !t.includes("N-Style 本部"), k);
+  }
+  assert(!personContactTemplate("welcome", { name: "テスト" }).includes("招待メール"));
+});
+Deno.test("本人からの返信の投稿: 引用の形。Slack のメンションや書式として働かない。金額は伏せる", () => {
+  const t = personReplyText({ channel: "LINE", text: "了解です\n<!channel> 片道 450円 です" });
+  assert(t.startsWith("💬 *本人から返信がありました*（LINE・"));
+  assert(t.includes("> 了解です\n> &lt;!channel&gt;"));
+  assert(!maskAmountsText(t).includes("450"));
+  assert(maskAmountsText(t).includes("了解です"));
 });

@@ -39,6 +39,22 @@ async function notifySlack(body: Record<string, unknown>) {
   } catch { return null; }
 }
 
+// 2026-11-30: 入社手続きで本部から連絡した人がアプリの DM に書いた返信は、その人の入社スレッドへ。該当しなければ false（これまでの処理へ）
+async function forwardOnboardingReply(ev: any): Promise<boolean> {
+  try {
+    const sb = svc();
+    const { data: link } = await sb.from("user_slack").select("user_id").eq("slack_user_id", ev.user).maybeSingle();
+    if (!link?.user_id) return false;
+    const { data: wfId } = await sb.rpc("onboarding_reply_target", { p_user: link.user_id, p_line: null });
+    if (!wfId) return false;
+    const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+    const res = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/onboarding-notify`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}`, apikey: key },
+      body: JSON.stringify({ op: "person_reply", workflow_id: wfId, channel: "Slack", text: String(ev.text ?? ""), message_id: String(ev.ts ?? "") }) });
+    const j = await res.json().catch(() => null);
+    return !!j?.ok;
+  } catch (_e) { return false; }
+}
+
 // メンバー 1 人をメールで紐づける。すでに紐づいていれば何もしない（手動紐づけを壊さない）
 async function linkMember(sb: any, m: any): Promise<{ linked: boolean; user?: any; reason?: string }> {
   if (!m?.id || m.deleted || m.is_bot) return { linked: false, reason: "bot_or_deleted" };
@@ -74,11 +90,18 @@ Deno.serve(async (req) => {
     if (!ev.bot_id && !req.headers.get("x-slack-retry-num")) waitUntil(handleMention(body));
     return new Response("", { status: 200 });
   }
-  // 2026-11-18: DM のスレッド返信だけを、本部タスクのコメントとして取り込む（スイッチ・照合・権限確認は _shared/hqtask-reply.ts と DB 関数側。それ以外のメッセージは読み取らない）
-  if (isDmThreadReply(ev)) { waitUntil(handleDmThreadReply(body)); return new Response("", { status: 200 }); }
-  // 2026-11-19 アプリとの DM に、そのまま（スレッドでなく）タスクの依頼を書いたとき → 下書きを DM に返す（チャンネルに依頼の文章を残さないため）。作ると、表紙の親投稿はチャンネルに出る
-  if (ev.type === "message" && ev.channel_type === "im" && !ev.thread_ts && !ev.bot_id && !ev.subtype && typeof ev.user === "string" && typeof ev.text === "string") {
-    if (!req.headers.get("x-slack-retry-num")) waitUntil(handleMention(body));
+  // 2026-11-18: DM のスレッド返信は本部タスクのコメントとして取り込む（スイッチ・照合・権限確認は _shared/hqtask-reply.ts と DB 関数側）
+  // 2026-11-19: アプリとの DM に、そのまま（スレッドでなく）タスクの依頼を書いたとき → 下書きを DM に返す
+  // 2026-11-30: どちらの場合も、先に「入社手続きで連絡した人の返信か」を確かめ、そうなら入社スレッドへ出して終わり
+  const threadReply = isDmThreadReply(ev);
+  const dm = ev.type === "message" && ev.channel_type === "im" && !ev.bot_id && !ev.subtype && typeof ev.user === "string" && typeof ev.text === "string";
+  if (threadReply || (dm && !ev.thread_ts)) {
+    const retry = !!req.headers.get("x-slack-retry-num");
+    waitUntil((async () => {
+      if (!retry && await forwardOnboardingReply(ev)) return;
+      if (threadReply) await handleDmThreadReply(body);
+      else if (!retry) await handleMention(body);
+    })());
     return new Response("", { status: 200 });
   }
   if (ev.type !== "team_join" && ev.type !== "user_change") {
