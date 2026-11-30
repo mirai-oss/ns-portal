@@ -13,7 +13,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP"
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:12px}
 .meta{color:var(--muted);font-size:13px}
 .badge{display:inline-block;font-size:12px;font-weight:700;border-radius:99px;padding:3px 12px;border:1px solid currentColor}
-.badge.pending{color:var(--warn)}.badge.approved{color:var(--ok)}.badge.rejected{color:var(--bad)}
+.badge.pending{color:var(--warn)}.badge.final{color:#1f5fbf}@media(prefers-color-scheme:dark){.badge.final{color:#8fb8ff}}.badge.approved{color:var(--ok)}.badge.rejected{color:var(--bad)}
 .route{font-size:19px;font-weight:700;margin:8px 0 2px}
 .total{font-size:30px;font-weight:700}
 .tbl{overflow-x:auto;margin-top:12px}
@@ -45,6 +45,10 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const yen=n=>"¥"+Math.round(Number(n)||0).toLocaleString("ja-JP");
 const day=d=>d?String(d).slice(5,10).replace("-","/"):"-";
 const STATUS={pending:"承認待ち",approved:"承認済み",rejected:"却下"};
+// 2段階承認（2026-12-01）: 段階の名前と、ボタンの言葉
+const STAGE={first:"第一承認待ち",final:"最終承認待ち",single:"承認待ち"};
+const STEP={first:"第一承認",final:"最終承認",single:"承認"};
+const when=t=>t?new Date(t).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"}):"";
 const sess={get:()=>{try{return JSON.parse(localStorage.getItem(LS_KEY))}catch(e){return null}},set:v=>localStorage.setItem(LS_KEY,JSON.stringify(v))};
 
 async function api(path,opt,token){
@@ -69,7 +73,7 @@ async function rpc(name,args){
 function failText(r){
   if(r.status===401) return "ログインが必要です。ポータルでログインしてから、もう一度開いてください。";
   const m=(r.body&&(r.body.message||r.body.error))||"";
-  if(/forbidden/.test(m)) return "この画面は社長・本部だけが使えます。";
+  if(/forbidden/.test(m)) return "この画面は、承認する担当者と社長・本部だけが使えます。";
   return m||("読み込めませんでした（"+r.status+"）");
 }
 function show(html){ $("app").innerHTML=html; }
@@ -88,7 +92,7 @@ async function loadList(){
   if(!r.ok||!r.body||r.body.ok===false) return showError(failText(r));
   const rows=r.body.rows||[];
   show(`<p class="meta" style="margin-bottom:10px">承認待ち ${rows.length} 件</p>`+(rows.length?rows.map(x=>
-    `<button class="card row" data-id="${esc(x.id)}"><span class="badge pending">承認待ち</span>
+    `<button class="card row" data-id="${esc(x.id)}"><span class="badge ${x.stage==="final"?"final":"pending"}">${STAGE[x.stage]||"承認待ち"}</span>
       <div class="route">${esc(x.fromStore)} → ${esc(x.toStore)}　${yen(x.total)}</div>
       <div class="meta">移動日 ${day(x.date)}　申請 ${esc(x.requesterName||"-")}</div></button>`).join("")
     :`<div class="card meta">承認待ちの申請はありません</div>`));
@@ -102,14 +106,22 @@ async function loadOne(id,done){
   const x=Array.isArray(r.body)?r.body[0]:null;
   if(!x) return showError("この申請は見つかりません（削除されたか、テストの投稿です。テストの投稿のリンクには中身がありません）。");
   const pending=x.status==="pending";
+  // 段階の情報（取れないときは今まで通り: ボタンを出し、権限はサーバーが判定する）
+  const sr=await rpc("cost_transfer_approval_state",{p_id:id});
+  const st=(sr.ok&&sr.body&&sr.body.stage)?sr.body:{stage:"single",can_act:true};
+  const stage=STEP[st.stage]?st.stage:"single";
+  const canAct=pending&&st.can_act!==false;
+  const step=STEP[stage];
   show(`<div class="card">
-    <span class="badge ${esc(x.status)}">${esc(STATUS[x.status]||x.status)}</span>
+    <span class="badge ${pending?(stage==="final"?"final":"pending"):esc(x.status)}">${esc(pending?STAGE[stage]:(STATUS[x.status]||x.status))}</span>
     <div class="route">${esc(x.from_store)} → ${esc(x.to_store)}</div>
     <div class="total">${yen(x.total)}</div>
     <div class="meta">移動日 ${day(x.transfer_date)}　申請 ${esc(x.requester_name||"-")}</div>
+    ${st.first_at?`<div class="meta">第一承認：${esc(st.first_by||"-")}　${esc(when(st.first_at))}</div>`:""}
     ${x.note?`<div style="margin-top:8px">メモ：${esc(x.note)}</div>`:""}
     <div class="tbl"><table><thead><tr><th>品目</th><th class="n">数量</th><th class="n">単価</th><th class="n">金額</th></tr></thead><tbody>${itemRows(x.items)}</tbody></table></div>
-    ${pending?`<div class="actions" id="actions"><button class="ok" id="approve">承認する</button><button class="ng" id="reject">却下する</button></div>
+    ${pending&&!canAct?`<p style="margin-top:14px;font-weight:700">${esc(st.waiting||"担当者")}さんの${step}待ちです。</p>`:""}
+    ${canAct?`<div class="actions" id="actions"><button class="ok" id="approve">${step}する</button><button class="ng" id="reject">却下する</button></div>
       <div id="rejectbox" style="display:none;margin-top:12px"><label class="meta" for="reason">却下の理由（申請した人に伝わります）</label><textarea id="reason" rows="3" maxlength="200"></textarea>
       <div class="actions"><button class="ng" id="rejectsend">この理由で却下する</button><button id="rejectcancel">やめる</button></div></div>
       <p class="meta" style="margin-top:10px">内容を直す場合は、PL管理の「📋現場フォーム管理」で修正してください。</p>`:""}
@@ -117,8 +129,8 @@ async function loadOne(id,done){
   </div>
   <button class="link" id="tolist">承認待ちの一覧を見る</button>`);
   $("tolist").onclick=loadList;
-  if(!pending) return;
-  $("approve").onclick=()=>{ if(confirm("この申請を承認してPLへ反映しますか？")) decide(id,"approve"); };
+  if(!canAct) return;
+  $("approve").onclick=()=>{ if(confirm(stage==="first"?"この申請を第一承認しますか？（PLへの反映は最終承認のあとです）":"この申請を"+step+"してPLへ反映しますか？")) decide(id,"approve"); };
   $("reject").onclick=()=>{ $("rejectbox").style.display="block"; $("actions").style.display="none"; $("reason").focus(); };
   $("rejectcancel").onclick=()=>{ $("rejectbox").style.display="none"; $("actions").style.display="flex"; };
   $("rejectsend").onclick=()=>{
@@ -145,8 +157,9 @@ async function decide(id,action,reason){
       document.querySelectorAll(".actions button").forEach(b=>b.disabled=false);
       return;
     }
-    if(action==="approve") refreshPl();
-    await loadOne(id,action==="approve"?"✓ 承認しました（PLへ反映しました）":"✓ 却下しました");
+    const first=action==="approve"&&r.body.stage==="first";
+    if(action==="approve"&&!first) refreshPl();
+    await loadOne(id,first?"✓ 第一承認しました（このあと最終承認です）":action==="approve"?"✓ 承認しました（PLへ反映しました）":"✓ 却下しました");
   }catch(e){
     message("通信できませんでした。一覧を開き直して、状態を確認してください。",true);
     document.querySelectorAll(".actions button").forEach(b=>b.disabled=false);
