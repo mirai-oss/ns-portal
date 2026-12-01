@@ -632,7 +632,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-01-v203";
+const BUILD_TAG="2026-12-01-v204";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -3821,7 +3821,7 @@ let RECEIVABLE_STATE={yearMonth:"",storeFilter:"",corpFilter:"",sourceFilter:"",
 async function renderReceivableTab(u){
   $("tabbody").innerHTML=`<section class="invoice-list active"><div class="card" style="padding:16px"><div class="spin" style="padding:20px 0">読み込み中…</div></div></section>`;
   if(!RECEIVABLE_STATE.yearMonth) RECEIVABLE_STATE.yearMonth=receivableYmDefault();
-  await Promise.all([ensureCorpStoreCache(),receivableLoad(),mlsLoad_(),dupLoad_(true)]);
+  await Promise.all([ensureCorpStoreCache(),receivableLoad(),mlsLoad_(),dupLoad_(true),salesUnpaidLoad_()]);
   receivableRender(u);
 }
 async function receivableLoad(){
@@ -4258,6 +4258,80 @@ async function rnCorrectRow_(u,id){
   receivableRender(u);
   if(hasMf){ openReceivableJournalModal(u,id); }
 }
+/* ---- 入金の確認（2026-12-01）: 仕訳は登録済みで、入金がまだ確認できていないものを、照合か手作業で「入金済み」にする ---- */
+const salesCanPay_=r=>!!r.mf_journal_id&&!String(r.mf_journal_id).startsWith("pending:")&&r.source_name!=="現金売上"&&Number(r.expected_amount)>0&&!(RECEIVABLE_STATE.deposits||[]).some(d=>d.receivable_id===r.id);
+async function salesUnpaidLoad_(){
+  try{
+    const d0=new Date(); d0.setDate(1); d0.setMonth(d0.getMonth()-3); const ym0=`${d0.getFullYear()}-${String(d0.getMonth()+1).padStart(2,"0")}`;
+    const r=await authed(`/rest/v1/ar_receivables?mf_journal_id=not.is.null&expected_amount=gt.0&source_name=neq.${encodeURIComponent("現金売上")}&year_month=gte.${ym0}&select=id,year_month,mf_journal_id&limit=1000`);
+    const rows=((r.ok&&Array.isArray(r.body))?r.body:[]).filter(x=>!String(x.mf_journal_id).startsWith("pending:"));
+    const paid=new Set();
+    for(let i=0;i<rows.length;i+=100){ const d=await authed(`/rest/v1/ar_deposits?receivable_id=in.(${rows.slice(i,i+100).map(x=>x.id).join(",")})&select=receivable_id`); if(!d.ok||!Array.isArray(d.body)) throw new Error("入金の記録を読めません"); d.body.forEach(x=>paid.add(x.receivable_id)); }
+    const by={}; rows.filter(x=>!paid.has(x.id)).forEach(x=>{ by[x.year_month]=(by[x.year_month]||0)+1; });
+    RECEIVABLE_STATE.unpaidByMonth=by;
+  }catch(e){ console.warn("入金未確認の件数を取得できません",e); RECEIVABLE_STATE.unpaidByMonth={}; }
+}
+function salesPayBarHtml_(rows){
+  const can=rows.filter(salesCanPay_); const cash=rows.some(r=>r.source_name==="現金売上");
+  return `<div style="border:1px solid var(--m-line);border-radius:10px;padding:10px 12px;margin-bottom:10px">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b>入金の確認がまだ ${can.length}件</b>
+      <button class="hq-btn primary" id="receivable-paymatch-btn" title="MFの預金への入金仕訳と、金額・入金元・日付で照合します（MFには何も書き込みません）">🔎 MFの入金と照合する</button>
+      <button class="hq-btn" id="rcv-pay-all" ${can.length?"":"disabled"}>全部選ぶ／解除</button>
+      <button class="hq-btn" id="rcv-pay-mark" ${can.length?"":"disabled"}>💰 選んだものを入金済みにする</button></div>
+    <div style="font-size:12px;color:var(--muted);margin-top:4px">まず「照合する」を押してください。見つからないものは、通帳で入金を確認してから、左の欄にチェックを付けて「入金済みにする」を押します。${cash?"現金売上は照合の対象外です（「現金売上照合」で確認します）。":""}</div></div>`;
+}
+function salesPayWire_(u){
+  const M=RECEIVABLE_STATE.pay||(RECEIVABLE_STATE.pay=new Set());
+  document.querySelectorAll(".rcv-pay-chk").forEach(el=>el.onchange=()=>{ if(el.checked) M.add(el.dataset.id); else M.delete(el.dataset.id); });
+  if($("rcv-pay-all")) $("rcv-pay-all").onclick=()=>{ const bx=[...document.querySelectorAll(".rcv-pay-chk")]; const all=bx.length&&bx.every(b=>b.checked); bx.forEach(b=>{ b.checked=!all; b.onchange(); }); };
+  document.querySelectorAll("[data-rcv-unpay]").forEach(el=>el.onclick=async()=>{
+    const id=el.dataset.rcvUnpay; const r=(RECEIVABLE_STATE.receivables||[]).find(x=>x.id===id); const ds=(RECEIVABLE_STATE.deposits||[]).filter(d=>d.receivable_id===id);
+    if(!r||!ds.length) return;
+    if(!confirm(`${r.source_name||""}（${receivableStoreName(r.store_id)}）の入金済みを取り消します。\n\n${ds.map(d=>`${d.deposit_date||""}　${yen(d.amount)}　${d.bank_source||""}`).join("\n")}\n\nよろしいですか？`)) return;
+    el.disabled=true; el.textContent="処理中…";
+    const x=await authed(`/rest/v1/ar_deposits?receivable_id=eq.${id}`,{method:"DELETE",headers:{Prefer:"return=representation"}});
+    if(!x.ok||!Array.isArray(x.body)||!x.body.length){ alert("できませんでした（取り消せませんでした）"); el.disabled=false; el.textContent="↩ 取消"; return; }
+    OVERDUE_CACHE={at:0,data:null}; alert("完了：入金済みを取り消しました"); await renderReceivableTab(u);
+  });
+  if($("rcv-pay-mark")) $("rcv-pay-mark").onclick=()=>{
+    // 画面に出ていてチェックが付いているものだけを対象にする（別の月で付けたチェックは含めない）
+    const ids=new Set([...document.querySelectorAll(".rcv-pay-chk:checked")].map(b=>b.dataset.id));
+    const rows=(RECEIVABLE_STATE.receivables||[]).filter(r=>ids.has(r.id)&&salesCanPay_(r));
+    if(!rows.length){ alert("入金済みにする行に、左の欄でチェックを付けてください"); return; }
+    salesPayDialog_(u,rows);
+  };
+}
+function salesPayDialog_(u,rows){
+  const modal=document.createElement("div"); modal.className="modal-bg mail-shell";
+  const sum=rows.reduce((t,r)=>t+Number(r.expected_amount),0);
+  const today=new Date(Date.now()+9*3600e3).toISOString().slice(0,10);
+  modal.innerHTML=`<div class="modal" style="max-width:560px"><div class="mhead"><h2>💰 入金済みにする（${rows.length}件）</h2><button class="linkbtn" id="sp-close" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:13px">閉じる ×</button></div>
+    <div style="max-height:240px;overflow:auto;font-size:13px">${rows.map(r=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-top:1px solid var(--m-line)"><span>${esc(r.source_name||"")}　${esc(receivableStoreName(r.store_id))}</span><b>${yen(r.expected_amount)}</b></div>`).join("")}</div>
+    <div style="margin:8px 0;font-weight:700;text-align:right">合計 ${yen(sum)}</div>
+    <div class="ai-field"><small>入金日（通帳の日付）</small><input type="date" id="sp-date" value="${today}"></div>
+    <div style="font-size:12px;color:var(--muted);margin:6px 0">入金予定額のとおりに入金された、として記録します。金額が違う場合は、その行の「仕訳登録済み」を開いて、実際の金額を登録してください。MFには何も書き込みません。</div>
+    <button class="hq-btn primary" id="sp-ok" style="width:100%">✅ 入金済みにする</button><div class="err" id="sp-msg" style="margin-top:6px"></div></div>`;
+  document.body.appendChild(modal); pushNav({modal:true});
+  modal.querySelector("#sp-close").onclick=()=>history.back();
+  modal.querySelector("#sp-ok").onclick=async()=>{
+    const msg=modal.querySelector("#sp-msg"), btn=modal.querySelector("#sp-ok"), date=modal.querySelector("#sp-date").value;
+    msg.className="err";
+    if(!date){ msg.textContent="入金日を入れてください"; return; }
+    if(date>today){ msg.textContent="入金日が先の日付になっています"; return; }
+    btn.disabled=true; msg.textContent="処理中…";
+    // 二重登録を防ぐ: 直前に、すでに入金が記録されていないか確かめる
+    const ex=await authed(`/rest/v1/ar_deposits?receivable_id=in.(${rows.map(r=>r.id).join(",")})&select=receivable_id`);
+    if(!ex.ok||!Array.isArray(ex.body)){ btn.disabled=false; msg.textContent="できませんでした（確認に失敗）。もう一度お試しください"; return; }
+    const done=new Set(ex.body.map(x=>x.receivable_id)); const add=rows.filter(r=>!done.has(r.id));
+    if(add.length){
+      const r=await authed("/rest/v1/ar_deposits",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify(add.map(x=>({receivable_id:x.id,amount:Number(x.expected_amount),deposit_date:date,bank_source:"手動登録（売上入金の一覧）"})))});
+      if(!r.ok){ btn.disabled=false; msg.textContent="できませんでした: "+((r.body&&r.body.message)||r.status); return; }
+    }
+    RECEIVABLE_STATE.pay=new Set(); OVERDUE_CACHE={at:0,data:null};
+    msg.className="err msg-ok"; msg.textContent=`完了：${add.length}件を入金済みにしました${done.size?`（${done.size}件は記録済みでした）`:""}`;
+    setTimeout(async()=>{ history.back(); await renderReceivableTab(u); },900);
+  };
+}
 /* ---- 売上入金の画面（2026-12-01・入口の整理）: 「やること」「一覧」「現金売上照合」の3つ。追加は「＋ 追加する」1つ ---- */
 function salesTodo_(){
   const mls=RECEIVABLE_STATE.mailSales||[];
@@ -4266,7 +4340,8 @@ function salesTodo_(){
   const byMonth=(typeof AC_BADGE_COUNTS!=="undefined"&&AC_BADGE_COUNTS.byMonth)||{};
   const unj=Object.values(byMonth).reduce((s,n)=>s+n,0);
   const dup=(DUP.pairs||[]).filter(p=>p.kind!=="invoice").length;
-  return {review,late,byMonth,unj,dup,total:review.length+late.length+unj+dup};
+  const unpaid=RECEIVABLE_STATE.unpaidByMonth||{}; const unp=Object.values(unpaid).reduce((s,n)=>s+n,0);
+  return {review,late,byMonth,unj,dup,unpaid,unp,total:review.length+late.length+unj+dup+unp};
 }
 function salesTodoHtml_(){
   const T=salesTodo_();
@@ -4282,6 +4357,8 @@ function salesTodoHtml_(){
     T.late.map(x=>line(x,'<span class="invoice-status err">期限超過</span>',`<button class="hq-btn primary" data-mls-paygo="${esc(mlsMonthOf_(x))}">入金を確認する →</button>`)).join("")));
   if(T.unj) parts.push(box(`🧾 仕訳がまだの入金　${T.unj}件`,"月を押すと、その月の一覧が開きます。",
     `<div class="mail-chips" style="margin-top:4px">${Object.keys(T.byMonth).sort().map(ym=>`<button class="mail-chip" data-rcv-jump-ym="${esc(ym)}">${esc(ym)}（${T.byMonth[ym]}件）</button>`).join("")}</div>`));
+  if(T.unp) parts.push(box(`🔎 入金の確認がまだ　${T.unp}件`,"仕訳は登録済みです。月を押して、MFの入金と照合してください。",
+    `<div class="mail-chips" style="margin-top:4px">${Object.keys(T.unpaid).sort().map(ym=>`<button class="mail-chip" data-rcv-unpaid-ym="${esc(ym)}">${esc(ym)}（${T.unpaid[ym]}件）</button>`).join("")}</div>`));
   return rnLossPanelHtml_()+(parts.join("")||'<div style="padding:24px;text-align:center;color:var(--muted)">✅ いま必要な作業はありません</div>');
 }
 function salesListHtml_(){
@@ -4299,9 +4376,10 @@ function salesListHtml_(){
     <div class="mail-chips" style="margin-bottom:10px">${chip("all","すべての入金予定",base.length)}${RECEIVABLE_SUBTABS.map(([k,l])=>chip(k,l,base.filter(r=>receivableRowState(r)===k).length)).join("")}${chip("mailSales","📧 メール・アップロード",(S.mailSales||[]).filter(mlsInMonth_).length)}</div>
     ${isMls?mlsPanelHtml_():`<div style="font-size:12px;color:var(--muted);margin-bottom:8px">入金予定 ${kpi.pending.n}件 ${yen(kpi.pending.amt)}　／　未入金 ${kpi.overdue.n}件 ${yen(kpi.overdue.amt)}　／　差異あり ${kpi.diff.n}件　／　消込完了 ${kpi.matched.n}件</div>
     ${receivableSourceChipsHtml()}
+    ${salesPayBarHtml_(filtered)}
     <div class="hq-tablewrap"><table class="invoice-table">
-      <thead><tr><th>入金元</th><th>法人</th><th>店舗</th><th>売上決済額</th><th>手数料</th><th>入金予定額</th><th>実入金額</th><th>差異</th><th>入金予定日</th><th>状態</th><th>備考</th><th>MF仕訳</th><th></th></tr></thead>
-      <tbody>${filtered.length?filtered.map(receivableRowHtml).join(""):'<tr><td colspan="13">この条件のデータはありません</td></tr>'}</tbody>
+      <thead><tr><th></th><th>入金元</th><th>法人</th><th>店舗</th><th>売上決済額</th><th>手数料</th><th>入金予定額</th><th>実入金額</th><th>差異</th><th>入金予定日</th><th>状態</th><th>備考</th><th>MF仕訳</th><th></th></tr></thead>
+      <tbody>${filtered.length?filtered.map(r=>receivableRowHtml(r).replace("<tr>",`<tr><td>${salesCanPay_(r)?`<input type="checkbox" class="rcv-pay-chk" data-id="${esc(r.id)}" ${S.pay&&S.pay.has(r.id)?"checked":""}>`:receivableRowState(r)==="deposited"?`<button class="hq-btn" data-rcv-unpay="${esc(r.id)}" style="font-size:11px;padding:2px 6px;white-space:nowrap" title="入金済みを取り消して、入金の確認がまだの状態に戻します">↩ 取消</button>`:""}</td>`)).join(""):'<tr><td colspan="14">この条件のデータはありません</td></tr>'}</tbody>
     </table></div>`}`;
 }
 // 追加の入口は1つ。書類があるか無いかで分ける
@@ -4333,15 +4411,16 @@ function receivableRender(u){
           <button class="hq-btn primary" id="receivable-add">＋ 追加する</button>
         </div>
         ${view==="todo"?salesTodoHtml_():view==="cash"?`<div style="margin-bottom:10px"><label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px">対象月</label><input type="month" id="receivable-ym" value="${esc(S.yearMonth)}"></div>${cashReconPanelHtml()}`:salesListHtml_()}
-        ${view==="list"?`<details style="margin-top:12px"><summary style="cursor:pointer;font-size:12px;color:var(--muted);font-weight:700">その他の操作（照合・PL反映・一括確認）</summary>
+        ${view==="list"?`<details style="margin-top:12px"><summary style="cursor:pointer;font-size:12px;color:var(--muted);font-weight:700">その他の操作（PL反映・一括確認）</summary>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
-            ${tool("receivable-paymatch-btn","🔎 入金を照合","入金待ちの売上入金を、MFの預金への入金仕訳と照合します（MFには何も書き込みません）")}
             ${tool("receivable-plreplace-btn","🧾 手数料PLを税抜に入れ替え","すでに税込でPLへ反映した手数料を、税抜に入れ替えます（確認画面あり）")}
             ${tool("receivable-plcatch-btn","📊 手数料をPLへ反映","MF仕訳が登録済みの手数料を、店舗のPLへ反映します")}
             ${tool("receivable-dry-btn","🔬 自動仕訳を一括確認","未登録の入金の自動仕訳を、登録せずに確認します")}
           </div></details>`:""}
       </div>
     </section>`;
+  salesPayWire_(u);
+  document.querySelectorAll("[data-rcv-unpaid-ym]").forEach(el=>el.onclick=()=>{ Object.assign(S,{subTab:"all",jState:"",sourceFilter:"",storeFilter:"",corpFilter:"",overdueOnly:false,yearMonth:el.dataset.rcvUnpaidYm}); renderReceivableTab(u); });
   document.querySelectorAll("[data-rcv-view]").forEach(el=>el.onclick=()=>{ const v=el.dataset.rcvView; S.subTab=v==="todo"?"todo":v==="cash"?"cashRecon":"all"; S.overdueOnly=false; receivableRender(u); });
   if($("receivable-ym")) $("receivable-ym").onchange=()=>{ RECEIVABLE_STATE.yearMonth=$("receivable-ym").value||receivableYmDefault(); renderReceivableTab(u); };
   document.querySelectorAll("[data-rcv-jump-ym]").forEach(el=>el.onclick=()=>{
