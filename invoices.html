@@ -632,7 +632,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-01-v196";
+const BUILD_TAG="2026-12-01-v197";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -803,10 +803,35 @@ function adcostGuessMedia(fromAddress,subject){
 // マネーフォワード連携Edge Function（mf-journal）への共通呼び出し。仕訳作成モーダル（openMailDetail内）と
 // 設定タブの仕訳辞書管理の両方から使うため、トップレベルに置く（2026-08-31）
 async function mfCall(action,extra={}){
-  const s=sess.get();
+  // 2026-12-01: 宛先の法人と違うMF事業者への登録は、どの画面からでもここで止める
+  if(action==="create"&&extra.invoice_id){
+    const bad=await mfTenantMismatch_(extra.invoice_id,extra.tenant_id);
+    if(bad) return {ok:false,body:{error:bad}};
+  }
   const r=await fetch(SUPA_URL+"/functions/v1/mf-journal",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(await freshToken())},body:JSON.stringify({action,...extra})});
   const j=await r.json().catch(()=>({}));
   return {ok:r.ok,body:j};
+}
+// 請求書の宛先法人に対応するMF事業者。法人が未設定なら null、対応表に無い法人（未連携）なら ""
+async function mfTenantForCorp_(corporationId){
+  if(!corporationId) return null;
+  await ensureCorpStoreCache();
+  const c=((CORP_STORE_CACHE&&CORP_STORE_CACHE.corporations)||[]).find(x=>x.id===corporationId);
+  if(!c||!c.corp_code) return null;
+  return MF_TENANT_BY_CORP_CODE[c.corp_code]||"";
+}
+function mfCorpName_(corporationId){
+  const c=((CORP_STORE_CACHE&&CORP_STORE_CACHE.corporations)||[]).find(x=>x.id===corporationId);
+  return c?c.name:"";
+}
+async function mfTenantMismatch_(invoiceId,tenantId){
+  const r=await authed(`/rest/v1/invoices?id=eq.${invoiceId}&select=corporation_id`);
+  if(!r.ok||!Array.isArray(r.body)||!r.body[0]) return "請求書の宛先法人を確認できないため、登録を止めました。もう一度お試しください。";
+  const need=await mfTenantForCorp_(r.body[0].corporation_id);
+  if(need===null) return "";
+  if(need==="") return `「${mfCorpName_(r.body[0].corporation_id)}」はマネーフォワードに未連携のため、登録できません。`;
+  if((tenantId||"default")!==need) return `宛先法人「${mfCorpName_(r.body[0].corporation_id)}」と違うMF事業者に登録しようとしたため、止めました。画面を閉じて開き直してください。`;
+  return "";
 }
 // マネーフォワードの仕訳を削除（2026-10-08・mf-journalのdelete_journal）。
 // サーバー側で「このシステムが登録した仕訳か」「決算期間を過ぎていないか」を必ず確認する。
@@ -984,8 +1009,16 @@ async function openApprovalModal(u,invoiceId,opt){
   const r=await authed(`/rest/v1/invoices?id=eq.${invoiceId}&select=*,corp:corporations(name),vendor:vendors(name)`);
   const inv=(r.ok&&Array.isArray(r.body)&&r.body[0])||null;
   if(!inv){ alert("請求書が見つかりませんでした"); return; }
-  const d=(opt&&opt.draft)||inv.journal_draft;
+  let d=(opt&&opt.draft)||inv.journal_draft;
   if(!d){ alert("仕訳の下書きがまだありません。詳細画面で下書きを作ってください。"); openInvoiceDetail(u,invoiceId); return; }
+  // 2026-12-01: 下書きを作った後に宛先法人を変えると、前の法人のMF（科目・部門）が残っていた
+  const needTenant=await mfTenantForCorp_(inv.corporation_id);
+  if(!inv.mf_journal_id&&needTenant!==null&&!(d.credit_lines||[]).length&&(d.tenant_id||"default")!==needTenant){
+    if(needTenant===""){ alert(`「${mfCorpName_(inv.corporation_id)}」はマネーフォワードに未連携のため、仕訳を作れません。`); return; }
+    d=await invdraftSkeleton_(inv,{transaction_date:d.transaction_date});
+    d.warnings=[`宛先法人が「${mfCorpName_(inv.corporation_id)}」のため、そのMF用に下書きを作り直しました。科目・部門・貸方・金額を確認してください。`];
+    opt=Object.assign({},opt,{draft:d,edit:true});
+  }
   if(d.credit&&!d._credit0) d._credit0={account:d.credit.account||"",sub_account:d.credit.sub_account||""}; // 貸方を直したかの判定用（ルール保存に使う）
   const [attR,logR]=await Promise.all([
     inv.source_attachment_id?authed(`/rest/v1/invoice_attachments?id=eq.${inv.source_attachment_id}&select=*`):Promise.resolve({ok:true,body:[]}),
@@ -1254,6 +1287,7 @@ async function apvRun_(inv,d,lines,o){
   try{
     // 直前の再確認（二重登録防止・人がロックしていないか）
     const cur=await authed(`/rest/v1/invoices?id=eq.${inv.id}&select=mf_journal_id,auto_mode,current_stage`);
+    const bad=await mfTenantMismatch_(inv.id,d.tenant_id); if(bad) return fail(esc(bad));
     const c0=(cur.ok&&Array.isArray(cur.body)&&cur.body[0])||{};
     if(c0.mf_journal_id) return fail("この請求書は既にMFへ登録済みです（二重登録防止）。画面を閉じて一覧を更新してください。");
     if(c0.auto_mode==="manual") return fail("この請求書は手動に切り替えられています。詳細画面から処理してください。");
@@ -1611,18 +1645,19 @@ let INVD_CAND=null;
 // 開く画面は承認画面（修正モード）。登録すると apvRun_ が、修正した内容を行ルールとして保存する。
 async function invdraftSkeleton_(inv,old){
   await ensureCorpStoreCache();
-  const stores=(CORP_STORE_CACHE&&CORP_STORE_CACHE.stores)||[]; const corps=(CORP_STORE_CACHE&&CORP_STORE_CACHE.corporations)||[];
+  const stores=(CORP_STORE_CACHE&&CORP_STORE_CACHE.stores)||[];
   const lr=await authed(`/rest/v1/invoice_lines?invoice_id=eq.${inv.id}&select=*&order=line_no`);
   const ls=(lr.ok&&Array.isArray(lr.body))?lr.body:[];
   let acc="",sub="";
+  const corpTenant=await mfTenantForCorp_(inv.corporation_id);
+  const tenant=corpTenant||(old&&old.tenant_id)||"default";
   if(inv.vendor_id){
-    const pr=await authed(`/rest/v1/invoices?vendor_id=eq.${inv.vendor_id}&mf_journal_id=not.is.null&mf_debit_accounts=not.is.null&select=mf_debit_accounts&order=mf_journal_created_at.desc&limit=3`);
+    const tq=tenant==="default"?"&or=(mf_tenant_id.is.null,mf_tenant_id.eq.default)":`&mf_tenant_id=eq.${encodeURIComponent(tenant)}`;
+    const pr=await authed(`/rest/v1/invoices?vendor_id=eq.${inv.vendor_id}&mf_journal_id=not.is.null&mf_debit_accounts=not.is.null${tq}&select=mf_debit_accounts&order=mf_journal_created_at.desc&limit=3`);
     const lab=((pr.ok&&Array.isArray(pr.body))?pr.body:[]).map(x=>Array.isArray(x.mf_debit_accounts)?x.mf_debit_accounts[0]:null).find(x=>typeof x==="string"&&x);
     if(lab){ const i=lab.indexOf("/"); acc=i<0?lab:lab.slice(0,i); sub=i<0?"":lab.slice(i+1); }
   }
   const vname=(inv.vendor&&inv.vendor.name)||inv.vendor_name||"";
-  const corp=corps.find(c=>c.id===inv.corporation_id);
-  const tenant=(old&&old.tenant_id)||(corp&&MF_TENANT_BY_CORP_CODE[corp.corp_code])||"default";
   const total=inv.amount!=null?Number(inv.amount):0;
   const lc=inv.lines_check||{}; const incl=lc.line_amounts_include_tax===true;
   let dl=[];
@@ -1631,7 +1666,7 @@ async function invdraftSkeleton_(inv,old){
       const gross=incl?a:(l.tax_amount!=null?a+Math.round(Number(l.tax_amount)):a+Math.floor(a*rate/100));
       const st=stores.find(s=>s.id===l.resolved_store_id);
       return {line_no:i+1,store_id:l.resolved_store_id||null,store_name:st?st.name:(l.store_text||null),remark:[inv.target_year_month?`${Number(String(inv.target_year_month).slice(5,7))}月分`:"",vname].filter(Boolean).join("　"),
-        debit:{account:acc,sub_account:sub,department:(st&&st.mf_department_name)||"",tax:{kind:"purchase",rate},amount:gross,net_amount:a},rule:{source:"proposed",version:0}}; });
+        debit:{account:acc,sub_account:sub,department:(tenant==="default"&&st&&st.mf_department_name)||"",tax:{kind:"purchase",rate},amount:gross,net_amount:a},rule:{source:"proposed",version:0}}; });
     const sum=dl.reduce((t,x)=>t+x.debit.amount,0);
     if(total&&sum!==total){ const diff=total-sum; if(Math.abs(diff)<=3){ const big=dl.reduce((a,b)=>b.debit.amount>a.debit.amount?b:a); big.debit.amount+=diff; } }
   } else {
@@ -7565,6 +7600,17 @@ function wireDetailActions(u){
       const sr=await authed("/rest/v1/rpc/invoice_set_stores",{method:"POST",body:JSON.stringify({p_invoice_id:savedInvoiceId,p_store_ids:[...STORE_MS_STATE.selected]})});
       if(!sr.ok) console.error("[invoice_set_stores失敗]",{invoice_id:savedInvoiceId,status:sr.status,body:sr.body});
     }
+    // 2026-12-01: 宛先法人と下書きのMF事業者が合わなければ、下書きと判定を作り直す
+    if(!isNew&&!isSales&&savedInvoiceId){
+      const cur=await authed(`/rest/v1/invoices?id=eq.${savedInvoiceId}&select=corporation_id,mf_journal_id,journal_draft`);
+      const c1=(cur.ok&&Array.isArray(cur.body)&&cur.body[0])||null;
+      const need=c1?await mfTenantForCorp_(c1.corporation_id):null;
+      if(c1&&!c1.mf_journal_id&&c1.journal_draft&&need&&(c1.journal_draft.tenant_id||"default")!==need){
+        msg.textContent="宛先法人に合わせて仕訳の下書きを作り直しています…";
+        const dr=await invdraftCall_("invoice-journal-draft",savedInvoiceId);
+        if(dr.ok) await invdraftCall_("invoice-check",savedInvoiceId);
+      }
+    }
     await reloadDetail();
     const freshMsg=$("iv-msg");
     if(freshMsg){
@@ -7677,6 +7723,11 @@ function wireDetailActions(u){
     body.innerHTML="読み込み中…（連携先の事業者を確認しています）";
     const tRes=await mfjCall("list_tenants");
     const tenants=(tRes.ok&&tRes.body.tenants)||[];
+    // 2026-12-01: 宛先法人が決まっていれば、その法人のMFを選ぶ（AIの読み取りより優先）
+    const invCorpId=SELECTED.invoice&&SELECTED.invoice.corporation_id;
+    const need=await mfTenantForCorp_(invCorpId);
+    if(need===""){ body.innerHTML=`<div class="err">「${esc(mfCorpName_(invCorpId))}」はマネーフォワードに未連携のため、仕訳を作れません。</div>`; return; }
+    if(need&&tenants.some(x=>x.id===need)){ mfjLoadForTenant(need,tenants,mfCorpName_(invCorpId)); return; }
     if(tenants.length>1){
       // AI自動入力で宛先会社名が読み取れていれば、事業者ラベルと突き合わせて自動選択を試みる
       // （読み取り違いのリスクがあるため、選んだ後も画面に「自動選択」の旨と変更ボタンを必ず出す）
