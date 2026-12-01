@@ -632,7 +632,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-01-v202";
+const BUILD_TAG="2026-12-01-v203";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -1934,7 +1934,7 @@ async function salesUploadOpen_(u){
     }
     msg.className="err"+(done.length===total&&done.every(x=>x.ok)?" msg-ok":""); msg.innerHTML=out.join("<br>");
     files=[]; draw(); q("su-run").disabled=false;
-    await mlsLoad_(); if($("mls-upload")) receivableRender(u);
+    await mlsLoad_(); if($("receivable-add")) receivableRender(u);
     if(total===1&&done.length===1&&modal.isConnected){
       document.querySelectorAll(".modal-bg").forEach(x=>x.remove());
       if(done[0].ready) await openApprovalModal(u,done[0].id); else await salesConvertOpen_(u,done[0].id);
@@ -3817,7 +3817,7 @@ function receivableYmDefault(){
   const d=new Date();
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;
 }
-let RECEIVABLE_STATE={yearMonth:"",storeFilter:"",corpFilter:"",sourceFilter:"",jState:"",overdueOnly:false,subTab:"pending",receivables:[],deposits:[],matches:[]};
+let RECEIVABLE_STATE={yearMonth:"",storeFilter:"",corpFilter:"",sourceFilter:"",jState:"",overdueOnly:false,subTab:"todo",receivables:[],deposits:[],matches:[]};
 async function renderReceivableTab(u){
   $("tabbody").innerHTML=`<section class="invoice-list active"><div class="card" style="padding:16px"><div class="spin" style="padding:20px 0">読み込み中…</div></div></section>`;
   if(!RECEIVABLE_STATE.yearMonth) RECEIVABLE_STATE.yearMonth=receivableYmDefault();
@@ -3875,7 +3875,7 @@ function receivableFilteredRows(){
     const monthEnd=ym=>{ const [y,m]=ym.split("-").map(Number); return new Date(Date.UTC(y,m,0)).toISOString().slice(0,10); };
     rows=rows.filter(r=>r.mf_journal_id&&r.source_name!=="現金売上"&&Number(r.expected_amount)>0&&!paid.has(r.id)&&(r.expected_date||new Date(Date.parse(monthEnd(r.year_month))+14*86400e3).toISOString().slice(0,10))<today);
   }
-  return rows.filter(r=>receivableRowState(r)===RECEIVABLE_STATE.subTab);
+  return RECEIVABLE_STATE.subTab==="all"?rows:rows.filter(r=>receivableRowState(r)===RECEIVABLE_STATE.subTab);
 }
 // 2026-09-15新規：ユーザー要望「店舗はあるんだけど、法人がないから法人も追加してほしい」に
 // 対応。ar_receivables.corporation_idは共通費行（店舗が無い行）のために直接持たせているが、
@@ -4083,27 +4083,13 @@ function wireCashRecon(u){
 // いる」に対応。loadAcBadgeCounts()が集計済みのAC_BADGE_COUNTS.byMonth（年月→MF未仕訳件数）を
 // そのまま使い、件数のある月をチップで一覧表示する（0件の月は出さない）。クリックで対象月を
 // その月に切り替えて再読み込みする（現在表示中の月は強調表示・クリック不要）。
-function receivableUnjournaledByMonthHtml(){
-  const byMonth=AC_BADGE_COUNTS.byMonth||{};
-  const months=Object.keys(byMonth).sort();
-  if(!months.length) return "";
-  const chips=months.map(ym=>{
-    const isCurrent=ym===RECEIVABLE_STATE.yearMonth;
-    return `<button class="mail-chip ${isCurrent?'active':''}" ${isCurrent?'disabled':''} data-rcv-jump-ym="${esc(ym)}" style="font-size:11px">${esc(ym)}（${byMonth[ym]}件）</button>`;
-  }).join("");
-  const total=months.reduce((s,ym)=>s+byMonth[ym],0);
-  return `<div class="card" style="padding:10px 12px;margin-bottom:10px;background:var(--bg-soft,#f7f7f5)">
-    <div style="font-size:11px;color:var(--muted);margin-bottom:6px">MF仕訳がまだ作られていない売上入金（全期間合計${total}件）の内訳。クリックでその月を表示します</div>
-    <div class="mail-chips">${chips}</div>
-  </div>`;
-}
 // 2026-10-13追加：入金元（PayPay・カード・ロケットナウ・Uber Eats等）ごとの「MF仕訳 未登録」件数をチップで表示。クリックで絞り込み。
 function receivableSourceChipsHtml(){
   const rows=RECEIVABLE_STATE.receivables;
   const by=new Map();
   rows.forEach(r=>{ const k=r.source_name||"（不明）"; const o=by.get(k)||{todo:0,all:0}; o.all++; if(!r.mf_journal_id) o.todo++; by.set(k,o); });
   if(!by.size) return "";
-  const chip=(k,label,o)=>`<button class="mail-chip ${RECEIVABLE_STATE.sourceFilter===k?"active":""}" data-rcv-source="${esc(k)}" style="font-size:12px">${esc(label)} <b style="color:${o.todo?"#b45309":"#1a7f37"}">${o.todo?`未登録${o.todo}`:"✅完了"}</b><span style="color:var(--muted)">／${o.all}</span></button>`;
+  const chip=(k,label,o)=>`<button class="mail-chip ${RECEIVABLE_STATE.sourceFilter===k?"active":""}" data-rcv-source="${esc(k)}" style="font-size:12px">${esc(label)} <b style="color:${RECEIVABLE_STATE.sourceFilter===k?"inherit":o.todo?"#b45309":"#1a7f37"}">${o.todo?`未登録${o.todo}`:"✅完了"}</b><span style="color:var(--muted)">／${o.all}</span></button>`;
   const total={todo:[...by.values()].reduce((t,o)=>t+o.todo,0),all:rows.length};
   return `<div style="margin-bottom:10px"><div style="font-size:11px;color:var(--muted);margin-bottom:4px">入金元ごとのMF仕訳の残り（${esc(RECEIVABLE_STATE.yearMonth)}・クリックで絞り込み）</div><div class="mail-chips">${chip("","すべて",total)}${[...by.entries()].sort((a,b)=>b[1].todo-a[1].todo).map(([k,o])=>chip(k,k,o)).join("")}</div></div>`;
 }
@@ -4135,35 +4121,6 @@ function mlsOtherMonthsHtml_(){
   const ks=Object.keys(by).sort(); if(!ks.length) return "";
   return `<div style="font-size:12px;color:var(--muted);margin:6px 0">${esc(ym)} の分だけ表示中。ほかの月にも未処理があります：${ks.map(k=>`<button class="hq-btn" style="padding:2px 8px;font-size:12px" data-rcv-jump-ym="${esc(k)}">${esc(k)}（${by[k]}件）</button>`).join(" ")}</div>`;
 }
-// 入金待ちのまま期限を過ぎた行のアラート（月の絞り込みに関係なく全月を出す。見落とし防止）
-function mlsAlertHtml_(){
-  const items=(RECEIVABLE_STATE.mailSales||[]).filter(mlsIsOverdue_).sort((a,b)=>mlsDate_(a).localeCompare(mlsDate_(b)));
-  if(!items.length) return "";
-  const row=x=>`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--line)">
-      <b style="min-width:70px">${esc(mlsMonthOf_(x))}</b>
-      <span style="flex:1;min-width:200px">${esc(x.vendor_name||"")}<span style="color:var(--muted);font-size:12px">　計上日 ${esc(mlsDate_(x))}</span></span>
-      <b>${yen(x.amount)}</b>
-      <button class="hq-btn primary" data-mls-paygo="${esc(mlsMonthOf_(x))}">入金を確認する →</button></div>`;
-  return `<div class="card" style="padding:10px 14px;margin-bottom:10px;background:var(--red-soft);border:1px solid var(--red)">
-    <div style="font-weight:700;margin-bottom:2px">⚠️ メールの売上入金で、入金待ちのまま期限を過ぎているものが ${items.length}件あります</div>
-    <div style="font-size:12px;color:var(--muted)">計上日から7日たっても「入金済み」になっていません。通帳（MF）で入金を確認して、入金済みにしてください。</div>
-    ${items.map(row).join("")}</div>`;
-}
-// 2026-10-19: メールで届いた売上入金（承認待ち・要確認）を、売上入金タブの一番上に「何月の何が来ているか」付きで並べ、押すとその承認画面へ飛ぶ
-function mlsBannerHtml_(){
-  const items=(RECEIVABLE_STATE.mailSales||[]).filter(x=>!x.mf_journal_id&&mlsInMonth_(x)).sort((a,b)=>String(a.target_year_month||"").localeCompare(String(b.target_year_month||"")));
-  if(!items.length) return "";
-  const row=x=>{ const d=x.journal_draft||{}; const pend=x.current_stage==="ready_for_approval";
-    return `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--line)">
-      <b style="min-width:70px">${esc((x.target_year_month||"").slice(0,7))}</b>
-      <span style="flex:1;min-width:200px">${esc(d.remark||x.vendor_name||"")}<span style="color:var(--muted);font-size:12px">　${esc(x.vendor_name||"")}　MF: ${esc(d.tenant_id||"")}</span></span>
-      <b>${yen(x.amount)}</b>
-      <span class="invoice-status ${pend?"wait":"err"}">${pend?"🟡 承認待ち":"⚠️ 要確認"}</span>
-      <button class="hq-btn primary" data-mls-jump="${esc(x.id)}">確認して承認 →</button></div>`; };
-  return `<div class="card" style="padding:10px 14px;margin-bottom:10px;background:var(--amber-soft);border:1px solid var(--amber)">
-    <div style="font-weight:700;margin-bottom:2px">📧 メールで届いた売上入金が ${items.length}件、承認待ちです</div>
-    ${items.map(row).join("")}</div>`;
-}
 function mlsPendingCount_(){ return (RECEIVABLE_STATE.mailSales||[]).filter(x=>!x.mf_journal_id&&x.current_stage==="ready_for_approval"&&mlsInMonth_(x)).length; }
 function mlsPanelHtml_(){
   const S=RECEIVABLE_STATE, M=S.mls||(S.mls={sel:new Set(),ok:new Set(),pay:new Set(),res:{},log:""});
@@ -4180,8 +4137,7 @@ function mlsPanelHtml_(){
       <td>${stateOf(x)}${res}</td>
       <td><button class="hq-btn" data-mls-open="${esc(x.id)}">${pend?"内容を確認して承認":(!x.mf_journal_id&&d.manual_sales?"内容を確認する":"開く")}</button>${x.mf_journal_id&&x.payment_verified_at?` <button class="hq-btn" style="color:var(--m-red)" data-mls-unpaid="${esc(x.id)}" title="入金済みを取り消して入金待ちに戻す">↩ 取り消し</button>`:""}</td></tr>`; }).join("");
   const pendN=mlsPendingCount_();
-  return `<div style="margin-bottom:8px"><button class="hq-btn primary" id="mls-upload">📤 売上の書類をアップロード（自動で仕訳）</button></div>
-    <div style="margin-bottom:8px;font-size:13px">メールで届いた売上入金と、アップロードした書類です。<b>内容（金額・科目・部門）を確認して、承認するとMFに登録されます</b>（売上のPL反映は不要です）。</div>
+  return `<div style="margin-bottom:8px;font-size:13px">メールで届いた売上入金と、アップロードした書類です。<b>内容（金額・科目・部門）を確認して、承認するとMFに登録されます</b>（売上のPL反映は不要です）。</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
       <button class="hq-btn" id="mls-all">全部選ぶ／解除</button>
       <button class="hq-btn" id="mls-paid-all" ${mlsWaitingCount_()?"":"disabled"}>入金待ちを全部選ぶ／解除</button>
@@ -4197,7 +4153,6 @@ function mlsPanelHtml_(){
     <tbody>${body||'<tr><td colspan="8">この月のメール・アップロードの売上入金はありません（ゼン・ランドの送金明細・Thumzの精算書などが届くと、ここに並びます。上の「対象月」を変えると別の月が見られます）</td></tr>'}</tbody></table></div>`;
 }
 function mlsWire_(u){
-  if($("mls-upload")) $("mls-upload").onclick=()=>salesUploadOpen_(u);
   const S=RECEIVABLE_STATE; const M=S.mls; if(!M||!$("mls-dry")) { document.querySelectorAll("[data-mls-open]").forEach(el=>el.onclick=()=>openApprovalModal(u,el.dataset.mlsOpen)); return; }
   const upd=()=>{ const c=$("mls-count"); if(c) c.textContent=`承認の選択 ${M.sel.size}件／チェックOK ${[...M.sel].filter(i=>M.ok.has(i)).length}件／入金済みにする選択 ${M.pay.size}件`; };
   const log=x=>{ M.log=x; if($("mls-log")) $("mls-log").innerHTML=x; };
@@ -4303,74 +4258,104 @@ async function rnCorrectRow_(u,id){
   receivableRender(u);
   if(hasMf){ openReceivableJournalModal(u,id); }
 }
+/* ---- 売上入金の画面（2026-12-01・入口の整理）: 「やること」「一覧」「現金売上照合」の3つ。追加は「＋ 追加する」1つ ---- */
+function salesTodo_(){
+  const mls=RECEIVABLE_STATE.mailSales||[];
+  const review=mls.filter(x=>!x.mf_journal_id).sort((a,b)=>mlsMonthOf_(a).localeCompare(mlsMonthOf_(b)));
+  const late=mls.filter(mlsIsOverdue_).sort((a,b)=>mlsDate_(a).localeCompare(mlsDate_(b)));
+  const byMonth=(typeof AC_BADGE_COUNTS!=="undefined"&&AC_BADGE_COUNTS.byMonth)||{};
+  const unj=Object.values(byMonth).reduce((s,n)=>s+n,0);
+  const dup=(DUP.pairs||[]).filter(p=>p.kind!=="invoice").length;
+  return {review,late,byMonth,unj,dup,total:review.length+late.length+unj+dup};
+}
+function salesTodoHtml_(){
+  const T=salesTodo_();
+  const box=(title,note,inner)=>`<div style="border:1px solid var(--m-line);border-radius:10px;padding:10px 14px;margin-bottom:10px"><div style="font-weight:700">${title}</div>${note?`<div style="font-size:12px;color:var(--muted);margin-bottom:2px">${note}</div>`:""}${inner}</div>`;
+  const line=(x,state,btn)=>`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--m-line)">
+      <b style="min-width:70px">${esc(mlsMonthOf_(x))}</b>
+      <span style="flex:1;min-width:200px">${esc(x.vendor_name||"")}<span style="color:var(--muted);font-size:12px">　${esc((x.journal_draft&&x.journal_draft.remark)||"")}${mlsDate_(x)?`　計上日 ${esc(mlsDate_(x))}`:""}</span></span>
+      <b>${yen(x.amount)}</b>${state}${btn}</div>`;
+  const parts=[];
+  if(T.review.length) parts.push(box(`📝 内容の確認・承認が必要　${T.review.length}件`,"メール・アップロードで届いた売上です。内容を確認して承認すると、マネーフォワードに登録されます。",
+    T.review.map(x=>{ const ok=x.current_stage==="ready_for_approval"; return line(x,`<span class="invoice-status ${ok?"wait":"err"}">${ok?"🟡 承認待ち":"⚠️ 要確認"}</span>`,`<button class="hq-btn primary" data-mls-open="${esc(x.id)}">${ok?"確認して承認 →":"内容を確認する →"}</button>`); }).join("")));
+  if(T.late.length) parts.push(box(`💰 入金の確認が必要　${T.late.length}件`,"計上日から7日たっても「入金済み」になっていません。通帳で確認してください。",
+    T.late.map(x=>line(x,'<span class="invoice-status err">期限超過</span>',`<button class="hq-btn primary" data-mls-paygo="${esc(mlsMonthOf_(x))}">入金を確認する →</button>`)).join("")));
+  if(T.unj) parts.push(box(`🧾 仕訳がまだの入金　${T.unj}件`,"月を押すと、その月の一覧が開きます。",
+    `<div class="mail-chips" style="margin-top:4px">${Object.keys(T.byMonth).sort().map(ym=>`<button class="mail-chip" data-rcv-jump-ym="${esc(ym)}">${esc(ym)}（${T.byMonth[ym]}件）</button>`).join("")}</div>`));
+  return rnLossPanelHtml_()+(parts.join("")||'<div style="padding:24px;text-align:center;color:var(--muted)">✅ いま必要な作業はありません</div>');
+}
+function salesListHtml_(){
+  const S=RECEIVABLE_STATE, stores=(CORP_STORE_CACHE&&CORP_STORE_CACHE.stores)||[], corps=(CORP_STORE_CACHE&&CORP_STORE_CACHE.corporations)||[];
+  const kpi=receivableKpis(), isMls=S.subTab==="mailSales", filtered=isMls?[]:receivableFilteredRows();
+  const base=S.receivables.filter(r=>(!S.storeFilter||r.store_id===S.storeFilter)&&(!S.corpFilter||receivableCorpId(r)===S.corpFilter));
+  const chip=(k,l,n)=>`<button class="mail-chip ${S.subTab===k?"active":""}" data-receivable-subtab="${k}">${l}（${n}）</button>`;
+  const sel=(label,inner)=>`<div><label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px">${label}</label>${inner}</div>`;
+  return `<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px">
+      ${sel("対象月",`<input type="month" id="receivable-ym" value="${esc(S.yearMonth)}">`)}
+      ${isMls?"":sel("法人",`<select id="receivable-corp-filter" style="max-width:200px"><option value="">すべて</option>${corps.map(c=>`<option value="${esc(c.id)}" ${S.corpFilter===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select>`)}
+      ${isMls?"":sel("店舗",`<select id="receivable-store-filter" style="max-width:200px"><option value="">すべて</option>${stores.map(s=>`<option value="${esc(s.id)}" ${S.storeFilter===s.id?"selected":""}>${esc(s.name)}</option>`).join("")}</select>`)}
+      ${isMls?"":sel("仕訳の状態",`<select id="receivable-jstate-filter"><option value="">すべて</option><option value="todo" ${S.jState==="todo"?"selected":""}>未登録</option><option value="done" ${S.jState==="done"?"selected":""}>登録済み</option></select>`)}
+    </div>
+    <div class="mail-chips" style="margin-bottom:10px">${chip("all","すべての入金予定",base.length)}${RECEIVABLE_SUBTABS.map(([k,l])=>chip(k,l,base.filter(r=>receivableRowState(r)===k).length)).join("")}${chip("mailSales","📧 メール・アップロード",(S.mailSales||[]).filter(mlsInMonth_).length)}</div>
+    ${isMls?mlsPanelHtml_():`<div style="font-size:12px;color:var(--muted);margin-bottom:8px">入金予定 ${kpi.pending.n}件 ${yen(kpi.pending.amt)}　／　未入金 ${kpi.overdue.n}件 ${yen(kpi.overdue.amt)}　／　差異あり ${kpi.diff.n}件　／　消込完了 ${kpi.matched.n}件</div>
+    ${receivableSourceChipsHtml()}
+    <div class="hq-tablewrap"><table class="invoice-table">
+      <thead><tr><th>入金元</th><th>法人</th><th>店舗</th><th>売上決済額</th><th>手数料</th><th>入金予定額</th><th>実入金額</th><th>差異</th><th>入金予定日</th><th>状態</th><th>備考</th><th>MF仕訳</th><th></th></tr></thead>
+      <tbody>${filtered.length?filtered.map(receivableRowHtml).join(""):'<tr><td colspan="13">この条件のデータはありません</td></tr>'}</tbody>
+    </table></div>`}`;
+}
+// 追加の入口は1つ。書類があるか無いかで分ける
+function salesAddOpen_(u){
+  const modal=document.createElement("div"); modal.className="modal-bg mail-shell";
+  const card=(id,title,note)=>`<button type="button" class="hq-btn" id="${id}" style="display:block;width:100%;text-align:left;padding:14px;margin-top:10px;white-space:normal"><b style="font-size:14px">${title}</b><div style="font-size:12px;color:var(--muted);margin-top:4px;font-weight:400">${note}</div></button>`;
+  modal.innerHTML=`<div class="modal" style="max-width:520px"><div class="mhead"><h2>＋ 入金を追加する</h2><button class="linkbtn" id="sa-close" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:13px">閉じる ×</button></div>
+    ${card("sa-doc","📤 書類から自動で仕訳を作る","入金確認票・送金明細書など。ファイルを入れると読み取って、仕訳の下書きを作ります（不動産などの売上）。")}
+    ${card("sa-manual","✏️ 店舗の入金を手入力する","食べログ・カード・デリバリーなど。店舗を選んで追加し、一覧から仕訳を作ります（ファイルも付けられます）。")}</div>`;
+  document.body.appendChild(modal); pushNav({modal:true});
+  modal.querySelector("#sa-close").onclick=()=>history.back();
+  const go=fn=>()=>{ history.back(); setTimeout(()=>fn(u),50); };
+  modal.querySelector("#sa-doc").onclick=go(salesUploadOpen_);
+  modal.querySelector("#sa-manual").onclick=go(openReceivableUploadModal);
+}
 function receivableRender(u){
-  const kpi=receivableKpis();
-  const filtered=receivableFilteredRows();
-  const stores=(CORP_STORE_CACHE&&CORP_STORE_CACHE.stores)||[];
-  const corps=(CORP_STORE_CACHE&&CORP_STORE_CACHE.corporations)||[];
+  const S=RECEIVABLE_STATE;
+  const view=S.subTab==="todo"?"todo":S.subTab==="cashRecon"?"cash":"list";
+  const T=salesTodo_();
+  const tab=(k,label)=>`<button class="mail-tab ${view===k?"active":""}" data-rcv-view="${k}">${label}</button>`;
+  const tool=(id,label,title)=>`<button class="hq-btn" id="${id}" title="${title}">${label}</button>`;
   $("tabbody").innerHTML=`
     <section class="invoice-list active">
       <div id="overdue-alert"></div>
-      ${mlsAlertHtml_()}
-      ${mlsBannerHtml_()}
       ${dupBannerHtml_("sales")}
-      <div class="kpis kpis6">
-        <div class="card kpi" style="padding:14px"><small style="color:var(--muted);font-size:9px;display:block">今月入金予定</small><b style="font-size:20px;display:block;margin-top:5px">${kpi.pending.n}件</b><small style="color:var(--muted)">${yen(kpi.pending.amt)}</small></div>
-        <div class="card kpi bad" style="padding:14px"><small style="color:var(--muted);font-size:9px;display:block">未入金</small><b style="font-size:20px;display:block;margin-top:5px">${kpi.overdue.n}件</b><small style="color:var(--muted)">${yen(kpi.overdue.amt)}</small></div>
-        <div class="card kpi warn" style="padding:14px"><small style="color:var(--muted);font-size:9px;display:block">差異あり</small><b style="font-size:20px;display:block;margin-top:5px">${kpi.diff.n}件</b><small style="color:var(--muted)">${yen(kpi.diff.amt)}</small></div>
-        <div class="card kpi good" style="padding:14px"><small style="color:var(--muted);font-size:9px;display:block">自動消込</small><b style="font-size:20px;display:block;margin-top:5px">${kpi.autoMatched.n}件</b></div>
-        <div class="card kpi" style="padding:14px"><small style="color:var(--muted);font-size:9px;display:block">消込完了</small><b style="font-size:20px;display:block;margin-top:5px">${kpi.matched.n}件</b><small style="color:var(--muted)">${yen(kpi.matched.amt)}</small></div>
-        <div class="card kpi" style="padding:14px"><small style="color:var(--muted);font-size:9px;display:block">自動消込率</small><b style="font-size:20px;display:block;margin-top:5px">${kpi.rate}%</b></div>
-      </div>
       <div class="card" style="padding:16px">
-        <div class="meta" style="color:var(--muted);font-size:12px;margin-bottom:10px">PayPay等の決済入金を「売上発生→入金予定→実入金→照合→消込」のフローで管理します（指示書§9-8/9-9）。データは自動取込タブ経由で登録された入金予定（<code>ar_receivables</code>）を表示しています。</div>
-        ${rnLossPanelHtml_()}
-        ${receivableUnjournaledByMonthHtml()}
-        ${receivableSourceChipsHtml()}
-        <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;margin-bottom:10px">
-          <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">
-            <div><label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px">対象月</label>
-              <input type="month" id="receivable-ym" value="${esc(RECEIVABLE_STATE.yearMonth)}"></div>
-            <div><label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px">法人で絞り込み</label>
-              <select id="receivable-corp-filter" style="max-width:220px">
-                <option value="" ${!RECEIVABLE_STATE.corpFilter?"selected":""}>すべての法人</option>
-                ${corps.map(c=>`<option value="${esc(c.id)}" ${RECEIVABLE_STATE.corpFilter===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}
-              </select></div>
-            <div><label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px">仕訳の状態</label>
-              <select id="receivable-jstate-filter"><option value="">すべて</option><option value="todo" ${RECEIVABLE_STATE.jState==="todo"?"selected":""}>MF仕訳 未登録</option><option value="done" ${RECEIVABLE_STATE.jState==="done"?"selected":""}>MF仕訳 登録済み</option></select></div>
-            <div><label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px">店舗で絞り込み</label>
-              <select id="receivable-store-filter" style="max-width:220px">
-                <option value="" ${!RECEIVABLE_STATE.storeFilter?"selected":""}>すべての店舗</option>
-                ${stores.map(s=>`<option value="${esc(s.id)}" ${RECEIVABLE_STATE.storeFilter===s.id?"selected":""}>${esc(s.name)}</option>`).join("")}
-              </select></div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="hq-btn" id="receivable-paymatch-btn" title="入金待ちの売上入金を、MFの預金への入金仕訳と照合します（MFには何も書き込みません）">🔎 入金を照合</button><button class="hq-btn" id="receivable-plreplace-btn" title="すでに税込でPLへ反映した手数料を、税抜に入れ替えます（確認画面が出ます）">🧾 手数料PLを税抜に入れ替え</button><button class="hq-btn" id="receivable-plcatch-btn" title="MF仕訳が登録済みの入金の手数料を、その店舗のPLへ反映します（反映済みはスキップ）">📊 手数料をPLへ反映</button><button class="hq-btn" id="receivable-dry-btn" title="SMBC・PayPayの未登録分を、登録はせずに一括で仕訳案を組んで確認します">🔬 自動仕訳を一括確認</button><button class="hq-btn primary" id="receivable-add">＋ 入金を追加</button></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+          <div class="mail-tabs segmented" style="margin-bottom:0">${tab("todo",`やること（${T.total}）`)}${tab("list","一覧")}${tab("cash",`💴 現金売上照合${cashReconChipBadge()}`)}</div>
+          <button class="hq-btn primary" id="receivable-add">＋ 追加する</button>
         </div>
-        <div class="mail-chips" style="margin-bottom:10px">
-          ${RECEIVABLE_SUBTABS.map(([k,l])=>{
-            const n=RECEIVABLE_STATE.receivables.filter(r=>(!RECEIVABLE_STATE.storeFilter||r.store_id===RECEIVABLE_STATE.storeFilter)&&(!RECEIVABLE_STATE.corpFilter||receivableCorpId(r)===RECEIVABLE_STATE.corpFilter)&&receivableRowState(r)===k).length;
-            return `<button class="mail-chip ${RECEIVABLE_STATE.subTab===k?'active':''}" data-receivable-subtab="${k}">${l}（${n}）</button>`;
-          }).join("")}
-          <button class="mail-chip ${RECEIVABLE_STATE.subTab==='cashRecon'?'active':''}" data-receivable-subtab="cashRecon">💴 現金売上照合${cashReconChipBadge()}</button>
-          <button class="mail-chip ${RECEIVABLE_STATE.subTab==='mailSales'?'active':''}" data-receivable-subtab="mailSales">📧 メール・アップロードの売上入金（${mlsPendingCount_()}件 承認待ち${mlsWaitingCount_()?`／${mlsWaitingCount_()}件 入金待ち`:""}）</button>
-        </div>
-        ${RECEIVABLE_STATE.subTab==="mailSales"?mlsPanelHtml_():RECEIVABLE_STATE.subTab==="cashRecon"?cashReconPanelHtml():`<div class="hq-tablewrap"><table class="invoice-table">
-          <thead><tr><th>入金元</th><th>法人</th><th>店舗</th><th>売上決済額</th><th>手数料</th><th>入金予定額</th><th>実入金額</th><th>差異</th><th>入金予定日</th><th>状態</th><th>備考</th><th>MF仕訳</th><th></th></tr></thead>
-          <tbody>${filtered.length?filtered.map(receivableRowHtml).join(""):'<tr><td colspan="13">該当するデータはありません（自動取込がまだ稼働していないため、現状は表示されるデータがありません）</td></tr>'}</tbody>
-        </table></div>`}
+        ${view==="todo"?salesTodoHtml_():view==="cash"?`<div style="margin-bottom:10px"><label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px">対象月</label><input type="month" id="receivable-ym" value="${esc(S.yearMonth)}"></div>${cashReconPanelHtml()}`:salesListHtml_()}
+        ${view==="list"?`<details style="margin-top:12px"><summary style="cursor:pointer;font-size:12px;color:var(--muted);font-weight:700">その他の操作（照合・PL反映・一括確認）</summary>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+            ${tool("receivable-paymatch-btn","🔎 入金を照合","入金待ちの売上入金を、MFの預金への入金仕訳と照合します（MFには何も書き込みません）")}
+            ${tool("receivable-plreplace-btn","🧾 手数料PLを税抜に入れ替え","すでに税込でPLへ反映した手数料を、税抜に入れ替えます（確認画面あり）")}
+            ${tool("receivable-plcatch-btn","📊 手数料をPLへ反映","MF仕訳が登録済みの手数料を、店舗のPLへ反映します")}
+            ${tool("receivable-dry-btn","🔬 自動仕訳を一括確認","未登録の入金の自動仕訳を、登録せずに確認します")}
+          </div></details>`:""}
       </div>
     </section>`;
-  $("receivable-ym").onchange=()=>{ RECEIVABLE_STATE.yearMonth=$("receivable-ym").value||receivableYmDefault(); renderReceivableTab(u); };
+  document.querySelectorAll("[data-rcv-view]").forEach(el=>el.onclick=()=>{ const v=el.dataset.rcvView; S.subTab=v==="todo"?"todo":v==="cash"?"cashRecon":"all"; S.overdueOnly=false; receivableRender(u); });
+  if($("receivable-ym")) $("receivable-ym").onchange=()=>{ RECEIVABLE_STATE.yearMonth=$("receivable-ym").value||receivableYmDefault(); renderReceivableTab(u); };
   document.querySelectorAll("[data-rcv-jump-ym]").forEach(el=>el.onclick=()=>{
     // subTab（入金予定/未入金/差異あり等）はそのまま維持する。MF未仕訳の行は予定日の前後で
     // 「入金予定」「未入金」どちらにもなり得るため、ここで特定のsubTabに固定すると逆に見えなく
     // なることがある（実機確認）。
+    // 「やること」から来たときは、その月の仕訳がまだの入金を一覧で見せる（一覧の中で月を変えるときは、絞り込みを保つ）
+    if(RECEIVABLE_STATE.subTab==="todo"){ RECEIVABLE_STATE.subTab="all"; RECEIVABLE_STATE.jState="todo"; RECEIVABLE_STATE.sourceFilter=""; RECEIVABLE_STATE.storeFilter=""; RECEIVABLE_STATE.corpFilter=""; }
     RECEIVABLE_STATE.yearMonth=el.dataset.rcvJumpYm; renderReceivableTab(u);
   });
-  $("receivable-store-filter").onchange=()=>{ RECEIVABLE_STATE.storeFilter=$("receivable-store-filter").value; receivableRender(u); };
-  $("receivable-jstate-filter").onchange=()=>{ RECEIVABLE_STATE.jState=$("receivable-jstate-filter").value; receivableRender(u); };
+  if($("receivable-store-filter")) $("receivable-store-filter").onchange=()=>{ RECEIVABLE_STATE.storeFilter=$("receivable-store-filter").value; receivableRender(u); };
+  if($("receivable-jstate-filter")) $("receivable-jstate-filter").onchange=()=>{ RECEIVABLE_STATE.jState=$("receivable-jstate-filter").value; receivableRender(u); };
   document.querySelectorAll("[data-rcv-source]").forEach(el=>el.onclick=()=>{ RECEIVABLE_STATE.sourceFilter=el.dataset.rcvSource; receivableRender(u); });
-  $("receivable-corp-filter").onchange=()=>{ RECEIVABLE_STATE.corpFilter=$("receivable-corp-filter").value; receivableRender(u); };
+  if($("receivable-corp-filter")) $("receivable-corp-filter").onchange=()=>{ RECEIVABLE_STATE.corpFilter=$("receivable-corp-filter").value; receivableRender(u); };
   document.querySelectorAll("[data-receivable-subtab]").forEach(el=>el.onclick=()=>{
     RECEIVABLE_STATE.subTab=el.dataset.receivableSubtab; receivableRender(u);
   });
@@ -4416,7 +4401,7 @@ function receivableRender(u){
     await receivableLoad();
     receivableRender(u);
   });
-  $("receivable-add").onclick=()=>openReceivableUploadModal(u);
+  $("receivable-add").onclick=()=>salesAddOpen_(u);
   dupWireBanner_(u);
 }
 // 2026-09-24新規：ユーザー要望「売上入金のデータも間違えたものがあるから削除できるように
@@ -4578,7 +4563,7 @@ async function openReceivableUploadModal(u){
       msg.textContent=attachErrors.length?`入金を取り込みましたが、一部のファイルの保存に失敗しました：${attachErrors.join("、")}`:"取り込みました。画面を更新します…";
       setTimeout(async()=>{
         history.back();
-        RECEIVABLE_STATE.yearMonth=ym;
+        RECEIVABLE_STATE.yearMonth=ym; RECEIVABLE_STATE.subTab="all"; RECEIVABLE_STATE.jState=""; RECEIVABLE_STATE.sourceFilter=""; RECEIVABLE_STATE.storeFilter=""; RECEIVABLE_STATE.corpFilter=""; RECEIVABLE_STATE.overdueOnly=false;
         await Promise.all([receivableLoad(),loadAcBadgeCounts()]);
         receivableRender(u);
       },attachErrors.length?1800:700);
