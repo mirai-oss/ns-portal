@@ -632,7 +632,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-01-v205";
+const BUILD_TAG="2026-12-01-v206";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -9856,9 +9856,11 @@ async function receivablePaymentScan(u){
   if(RECEIVABLE_STATE.sourceFilter) rows=rows.filter(r=>(r.source_name||"")===RECEIVABLE_STATE.sourceFilter);
   // 2026-11-24: メールで届いた売上入金（ゼン・ランド・Thumz・トーホー側の精算書など）で、MF登録済み・入金未確認のものも照合の対象にする（月は問わない）。
   // 入金が見つかって確認したら、その請求書を「入金確認済み」にする（ar_depositsは使わない）。絞り込み（店舗・法人・入金元）をかけているときは含めない
-  if(!(RECEIVABLE_STATE.storeFilter||RECEIVABLE_STATE.corpFilter||RECEIVABLE_STATE.sourceFilter)){
+  // 2026-12-01: 入金元で絞っているときも、名前にその入金元を含むメールの売上入金は対象にする（例: 食べログ）
+  if(!(RECEIVABLE_STATE.storeFilter||RECEIVABLE_STATE.corpFilter)){
     try{ await mlsLoad_(); }catch(e){}
     const mailRows=(RECEIVABLE_STATE.mailSales||[]).filter(x=>x.mf_journal_id&&!x.payment_verified_at&&Number(x.amount)>0&&x.journal_draft&&x.journal_draft.tenant_id)
+      .filter(x=>!RECEIVABLE_STATE.sourceFilter||String(x.vendor_name||"").includes(RECEIVABLE_STATE.sourceFilter))
       .map(x=>({id:x.id,source_name:x.vendor_name,year_month:(x.target_year_month||"").slice(0,7),expected_amount:Number(x.amount),expected_date:(x.journal_draft&&x.journal_draft.transaction_date)||x.due_date,store_id:null,_mail:true,_tenant:x.journal_draft.tenant_id}));
     rows=rows.concat(mailRows);
   }

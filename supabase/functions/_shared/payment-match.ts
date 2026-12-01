@@ -109,11 +109,18 @@ export function matchPayments(items: PayItem[], outflows: Outflow[], rules: Rule
     for (const c of named) { byJ.set(c.journal_id, (byJ.get(c.journal_id) ?? 0) + 1); byI.set(c.invoice_ids[0], (byI.get(c.invoice_ids[0]) ?? 0) + 1); }
     for (const c of named) if (byJ.get(c.journal_id) === 1 && byI.get(c.invoice_ids[0]) === 1) settled.add(c.invoice_ids[0]);
   }
+  // 2026-12-01: 売上入金は、名前の書き方が違っても同じ入金元にまとめる（例:「Kakaku.com（食べログ）」は「食べログ」と同じ）。
+  // 別の入金元の名前を含む長い名前は、短い方の入金元とみなす
+  const names = [...new Set(items.map((i) => norm(i.vendor_name)).filter((n) => n.length >= 3))].sort((a, b) => a.length - b.length);
+  const payerOf = (it: PayItem) => { const n = norm(it.vendor_name); return names.find((k) => n.includes(k)) ?? n; };
   // ② まとめ払い・③ 金額違い: 請求先が結びついた出金だけ対象
   for (const o of outflows) {
     if (singleUsed.has(o.journal_id)) continue;
     const byVendor = new Map<string, { it: PayItem; pts: number; why: string }[]>();
-    for (const it of items) { if (settled.has(it.invoice_id)) continue; const ev = vendorEvidence(o, it, rules); if (!ev || !dateOk(o, it).ok) continue; const k = it.vendor_id ?? norm(it.vendor_name); const l = byVendor.get(k) ?? []; l.push({ it, pts: ev.pts, why: ev.why }); byVendor.set(k, l); }
+    // 売上入金: 同じ入金元の誰か1件が結びつけば、その入金元の分をまとめて組み合わせの対象にする
+    const groupEv = new Map<string, { pts: number; why: string }>();
+    if (isIn) for (const it of items) { const ev = vendorEvidence(o, it, rules); const k = payerOf(it); if (ev && (groupEv.get(k)?.pts ?? 0) < ev.pts) groupEv.set(k, ev); }
+    for (const it of items) { if (settled.has(it.invoice_id)) continue; const ev = vendorEvidence(o, it, rules) ?? (isIn ? groupEv.get(payerOf(it)) ?? null : null); if (!ev || !dateOk(o, it).ok) continue; const k = isIn ? payerOf(it) : it.vendor_id ?? norm(it.vendor_name); const l = byVendor.get(k) ?? []; l.push({ it, pts: ev.pts, why: ev.why }); byVendor.set(k, l); }
     for (const [, list] of byVendor) {
       if (list.some((x) => x.it.amount === o.amount)) continue;
       // 合計が出金額に一致する組み合わせ（12件まで）
@@ -145,7 +152,7 @@ export function matchPayments(items: PayItem[], outflows: Outflow[], rules: Rule
   // ④ 合計金額での検索: 名前で結びつかなくても、同じ入金元・請求先の未処理分の合計が出金額と一致する組み合わせがあれば候補にする（点数は低め）
   const covered = new Set(out.map((c) => c.journal_id));
   const groups = new Map<string, PayItem[]>();
-  for (const it of items) { if (settled.has(it.invoice_id)) continue; const k = norm(it.vendor_name); if (!k) continue; const l = groups.get(k) ?? []; l.push(it); groups.set(k, l); }
+  for (const it of items) { if (settled.has(it.invoice_id)) continue; const k = isIn ? payerOf(it) : norm(it.vendor_name); if (!k) continue; const l = groups.get(k) ?? []; l.push(it); groups.set(k, l); }
   for (const o of outflows) {
     if (covered.has(o.journal_id) || o.amount < 100000) continue;
     if (isIn && !/売掛金|未収/.test(o.account)) continue;   // 名前の一致が無い合計だけの候補は、売掛金の回収の仕訳に限る
