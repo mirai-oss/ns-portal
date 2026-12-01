@@ -11,9 +11,11 @@
 //
 // 認証: invoice-intake と同じ共有シークレット（app_secrets.invoice_intake_secret）。
 // 入力(JSON): { secret, email_id } … 1通を処理（invoice-intakeが分類直後に呼ぶ）
+//             { action:"process_upload", invoice_id } … 画面からアップロードした売上の書類（ログインユーザー。upload.ts）
 //             { secret, action:"scan", since?:ISO, limit?:number } … sales_deposit かつ未処理のメールをまとめて処理（既定=直近7日）
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { extractZipAttachment } from "../_shared/zip-extract.ts";
+import { processSalesUpload } from "./upload.ts";
 
 const cors: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -507,6 +509,17 @@ Deno.serve(async (req: Request) => {
     if (!okAuth && body?.secret) { const { data: sr0 } = await db.from("app_secrets").select("value").eq("key", "invoice_intake_secret").maybeSingle(); okAuth = !!sr0?.value && body.secret === sr0.value; }   // サーバー間の共有シークレットでも可（動作確認用）
     if (!okAuth) return json({ error: "認証エラー" }, 401);
     try { return json({ success: true, result: await seisanIssued(db, body) }); }
+    catch (e) { return json({ error: "処理中にエラー: " + String((e as Error)?.message ?? e) }, 500); }
+  }
+  // 2026-12-01: 画面の「売上の書類をアップロード」「売上入金にする」。ログインユーザー（invoice_can_access）で呼ぶ
+  if (body?.action === "process_upload") {
+    const uc = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } } });
+    const { data: ok } = await uc.rpc("invoice_can_access");
+    if (ok !== true) return json({ error: "権限がありません" }, 403);
+    if (!body?.invoice_id) return json({ error: "invoice_id が必要です" }, 400);
+    const { data: vis } = await uc.from("invoices").select("id").eq("id", body.invoice_id).maybeSingle();
+    if (!vis) return json({ error: "対象が見つからないか権限がありません" }, 403);
+    try { return json({ success: true, result: await processSalesUpload(db, body.invoice_id, Deno.env.get("ANTHROPIC_API_KEY")) }); }
     catch (e) { return json({ error: "処理中にエラー: " + String((e as Error)?.message ?? e) }, 500); }
   }
   const { data: sr, error: se } = await db.from("app_secrets").select("value").eq("key", "invoice_intake_secret").maybeSingle();
