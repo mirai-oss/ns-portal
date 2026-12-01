@@ -51,6 +51,8 @@ Deno.serve(async (req: Request) => {
   const { data: inv } = await db.from("invoices").select("*").eq("id", body.invoice_id).maybeSingle();
   if (!inv) return json({ error: "請求書が見つかりません" }, 404);
   if (inv.mf_journal_id) return json({ success: true, skipped: true, reason: "既にMF仕訳が登録済みです" });
+  // 2026-12-01: 売上入金の下書き（支払いではない）は、支払い用の作り直し・判定で上書きしない
+  if (inv.journal_draft?.kind === "sales_deposit") return json({ success: true, skipped: true, reason: "売上入金の下書きのため、作り直しません" });
 
   const problems: string[] = []; const warnings: string[] = [];
   const { data: lines } = await db.from("invoice_lines").select("*").eq("invoice_id", inv.id).order("line_no");
