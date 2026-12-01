@@ -86,6 +86,9 @@ export function matchPayments(items: PayItem[], outflows: Outflow[], rules: Rule
     if (it.method === "in") return { ok: diff >= -before && diff <= after, near: diff >= -3 && diff <= 21 };
     return { ok: diff >= -before && diff <= after, near: Math.abs(diff) <= 3 };
   };
+  // 2026-12-01: 売上入金（method="in"）では、現金の入金（相手科目が現金・売上現金）は売掛金の回収ではないので照合に使わない
+  const isIn = items.length > 0 && items.every((i) => i.method === "in");
+  if (isIn) outflows = outflows.filter((o) => !/現金/.test(o.account));
   const singleUsed = new Set<string>();   // 1件の請求書にぴったり合った出金
   // ① 単独一致
   for (const it of items) for (const o of outflows) {
@@ -98,11 +101,19 @@ export function matchPayments(items: PayItem[], outflows: Outflow[], rules: Rule
     out.push({ kind: "single", invoice_ids: [it.invoice_id], journal_id: o.journal_id, transaction_date: o.transaction_date, outflow_amount: o.amount, invoice_total: it.amount, diff: 0, score, reasons, summary: o.summary, remark: o.remark });
     if (ev) singleUsed.add(o.journal_id);
   }
+  // 2026-12-01: 売上入金で、名前も金額も合う相手が1対1に決まったものは、まとめ入金の組み合わせに入れない（同じ入金を二重に当てないため）
+  const settled = new Set<string>();
+  if (isIn) {
+    const named = out.filter((c) => c.kind === "single" && singleUsed.has(c.journal_id));
+    const byJ = new Map<string, number>(), byI = new Map<string, number>();
+    for (const c of named) { byJ.set(c.journal_id, (byJ.get(c.journal_id) ?? 0) + 1); byI.set(c.invoice_ids[0], (byI.get(c.invoice_ids[0]) ?? 0) + 1); }
+    for (const c of named) if (byJ.get(c.journal_id) === 1 && byI.get(c.invoice_ids[0]) === 1) settled.add(c.invoice_ids[0]);
+  }
   // ② まとめ払い・③ 金額違い: 請求先が結びついた出金だけ対象
   for (const o of outflows) {
     if (singleUsed.has(o.journal_id)) continue;
     const byVendor = new Map<string, { it: PayItem; pts: number; why: string }[]>();
-    for (const it of items) { const ev = vendorEvidence(o, it, rules); if (!ev || !dateOk(o, it).ok) continue; const k = it.vendor_id ?? norm(it.vendor_name); const l = byVendor.get(k) ?? []; l.push({ it, pts: ev.pts, why: ev.why }); byVendor.set(k, l); }
+    for (const it of items) { if (settled.has(it.invoice_id)) continue; const ev = vendorEvidence(o, it, rules); if (!ev || !dateOk(o, it).ok) continue; const k = it.vendor_id ?? norm(it.vendor_name); const l = byVendor.get(k) ?? []; l.push({ it, pts: ev.pts, why: ev.why }); byVendor.set(k, l); }
     for (const [, list] of byVendor) {
       if (list.some((x) => x.it.amount === o.amount)) continue;
       // 合計が出金額に一致する組み合わせ（12件まで）
@@ -134,9 +145,10 @@ export function matchPayments(items: PayItem[], outflows: Outflow[], rules: Rule
   // ④ 合計金額での検索: 名前で結びつかなくても、同じ入金元・請求先の未処理分の合計が出金額と一致する組み合わせがあれば候補にする（点数は低め）
   const covered = new Set(out.map((c) => c.journal_id));
   const groups = new Map<string, PayItem[]>();
-  for (const it of items) { const k = norm(it.vendor_name); if (!k) continue; const l = groups.get(k) ?? []; l.push(it); groups.set(k, l); }
+  for (const it of items) { if (settled.has(it.invoice_id)) continue; const k = norm(it.vendor_name); if (!k) continue; const l = groups.get(k) ?? []; l.push(it); groups.set(k, l); }
   for (const o of outflows) {
     if (covered.has(o.journal_id) || o.amount < 100000) continue;
+    if (isIn && !/売掛金|未収/.test(o.account)) continue;   // 名前の一致が無い合計だけの候補は、売掛金の回収の仕訳に限る
     for (const [, list0] of groups) {
       const list = list0.filter((it) => dateOk(o, it).ok).slice(0, 12);
       if (list.length < 2 || list.some((it) => it.amount === o.amount)) continue;

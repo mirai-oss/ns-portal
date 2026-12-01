@@ -632,7 +632,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-01-v204";
+const BUILD_TAG="2026-12-01-v205";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -1814,7 +1814,7 @@ async function salesConvertOpen_(u,invoiceId){
       <div class="ai-field"><small>入金元（相手の名前）</small><input id="sc-payer" value="${esc(payer0)}"></div>
       <div class="ai-field"><small>会計計上日（振込期日・入金日）</small><input type="date" id="sc-date" value="${esc((old&&old.transaction_date)||inv.due_date||"")}"></div>
     </div>
-    <div style="overflow-x:auto;margin-top:8px"><table class="invoice-table" style="font-size:12px"><thead><tr><th>区分</th><th>内容</th><th>勘定科目</th><th>補助科目</th><th>部門</th><th>税区分</th><th style="text-align:right">金額（税込）</th><th></th></tr></thead><tbody id="sc-rows"></tbody></table></div>
+    <div style="overflow-x:auto;margin-top:8px"><table class="invoice-table" data-ns-search-all style="font-size:12px"><thead><tr><th>区分</th><th>内容</th><th>勘定科目</th><th>補助科目</th><th>部門</th><th>税区分</th><th style="text-align:right">金額（税込）</th><th></th></tr></thead><tbody id="sc-rows"></tbody></table></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px"><button type="button" class="hq-btn" id="sc-add-fee">＋ 差し引かれた費用の行</button><button type="button" class="hq-btn" id="sc-add-inc">＋ 売上の行</button><span id="sc-bal" style="font-size:12px"></span></div>
     <div class="mail-actions" style="margin-top:8px"><button class="primary" id="sc-save">💾 この内容で保存して、承認の確認へ進む</button></div>
     <div class="err" id="sc-msg" style="margin-top:6px"></div>`;
@@ -4538,7 +4538,6 @@ async function openReceivableUploadModal(u){
   modal.innerHTML=`<div class="modal" style="max-width:560px">
     <div class="mhead"><h2>📤 入金を追加（手動）</h2><button class="linkbtn" id="rcvUploadModalClose" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:13px">閉じる ×</button></div>
     <div class="meta" style="color:var(--muted);font-size:12px;margin-bottom:10px">自動取込が失敗した月の分を埋めたいときや、自動取込の対象外の入金元を単発で登録したいときに使います（自動取込のジョブ自体には影響しません）。</div>
-    <div style="margin-bottom:10px;padding:8px 10px;border:1px solid var(--m-line);border-radius:8px;font-size:12px">入金確認票・送金明細書から<b>仕訳まで自動で作る</b>場合は <button type="button" class="hq-btn primary" id="rcv-to-sales">📤 売上の書類をアップロード</button></div>
     <div class="ai-grid">
       <div class="ai-field"><small>入金元</small><input id="rcv-source" placeholder="例: ロケットナウ"></div>
       <div class="ai-field"><small>対象年月（仕訳を作ると、会計計上日の月に合わせます）</small><input id="rcv-ym" type="month" value="${esc(RECEIVABLE_STATE.yearMonth||receivableYmDefault())}"></div>
@@ -4551,7 +4550,7 @@ async function openReceivableUploadModal(u){
     </div>
     <div id="rcv-filelist" style="margin-top:8px;font-size:12px"></div>
     <details style="margin-top:12px">
-      <summary style="cursor:pointer;font-size:12px;color:var(--muted);font-weight:700">▶ 金額・その他の項目（空のままなら、仕訳を作ったときに自動で入ります）</summary>
+      <summary style="cursor:pointer;font-size:12px;color:var(--muted);font-weight:700">金額・その他の項目（空のままなら、仕訳を作ったときに自動で入ります）</summary>
       <div class="ai-grid" style="margin-top:8px">
         <div class="ai-field"><small>定期請求・入金マスタ（任意・紐付けると仕訳作成時の初期値等に使われます）</small><select id="rcv-recurring"><option value="">（指定なし）</option>${recurringMasters.map(m=>`<option value="${esc(m.id)}">${esc(m.name)}</option>`).join("")}</select></div>
         <div class="ai-field"><small>売上決済額</small><input id="rcv-gross" type="number"></div>
@@ -4568,7 +4567,6 @@ async function openReceivableUploadModal(u){
   pushNav({modal:true});
   modal.onclick=e=>{ if(e.target===modal) history.back(); };
   $("rcvUploadModalClose").onclick=()=>history.back();
-  $("rcv-to-sales").onclick=()=>{ history.back(); setTimeout(()=>salesUploadOpen_(u),50); };
   // 定期請求・入金マスタを選んだら入金元名を自動で埋める（上書きはユーザーの自由）
   $("rcv-recurring").onchange=()=>{
     const m=recurringMasters.find(x=>x.id===$("rcv-recurring").value);
@@ -9884,12 +9882,15 @@ async function receivablePaymentScan(u){
     const rowById=new Map(rows.map(r=>[r.id,r]));
     const nm=id=>{ const r=rowById.get(id); return r?`${esc(r.source_name||"—")}（${esc(r.year_month)}${r.store_id?` ${esc(((CORP_STORE_CACHE&&CORP_STORE_CACHE.stores)||[]).find(x=>x.id===r.store_id)?.name||"")}`:""}） 予定 ${yen(Number(r.expected_amount)||0)}`:"（不明）"; };
     // 同じ入金元・同じ月の入金予定が複数あるときは「名前 ×件数」にまとめて表示する
-    const grp=ids=>{ if(ids.length===1) return nm(ids[0]); const m=new Map(); ids.forEach(id=>{ const r=rowById.get(id); const k=r?`${r.source_name||"—"}（${r.year_month}）`:"（不明）"; const v=m.get(k)||{n:0,sum:0}; v.n++; v.sum+=Number(r&&r.expected_amount)||0; m.set(k,v); }); return [...m].map(([k,v])=>`${esc(k)}${v.n>1?` ×${v.n}件`:""} 予定 ${yen(v.sum)}`).join(" ＋ "); };
+    const grp=ids=>{ if(ids.length===1) return nm(ids[0]);
+      if(ids.length<=12) return `${ids.length}件の合計 ${yen(ids.reduce((t,id)=>t+Number((rowById.get(id)||{}).expected_amount||0),0))}<div style="font-weight:400;font-size:12px;line-height:1.7">${ids.map(nm).join("<br>")}</div>`; const m=new Map(); ids.forEach(id=>{ const r=rowById.get(id); const k=r?`${r.source_name||"—"}（${r.year_month}）`:"（不明）"; const v=m.get(k)||{n:0,sum:0}; v.n++; v.sum+=Number(r&&r.expected_amount)||0; m.set(k,v); }); return [...m].map(([k,v])=>`${esc(k)}${v.n>1?` ×${v.n}件`:""} 予定 ${yen(v.sum)}`).join(" ＋ "); };
     const jUse=new Map(); cands.filter(c=>c.kind!=="mismatch").forEach(c=>jUse.set(c.journal_id,(jUse.get(c.journal_id)||0)+1));
     const okC=cands.filter(c=>c.kind!=="mismatch").sort((x,y)=>y.score-x.score);
     const badC=cands.filter(c=>c.kind==="mismatch");
     const seen=new Set([...okC,...badC].flatMap(c=>c.invoice_ids)); const none=rows.filter(r=>!seen.has(r.id));
-    const okHtml=okC.map(c=>`<tr><td style="width:28px;padding:8px 4px;border-top:1px solid var(--line);vertical-align:top"><input type="checkbox" class="rps-check" data-ci="${cands.indexOf(c)}" ${c.score>=75&&jUse.get(c.journal_id)===1?"checked":""}></td>
+    const pre=new Set(), usedJ=new Set(), usedI=new Set();
+    for(const c of okC){ if(c.score>=75&&!usedJ.has(c.journal_id)&&jUse.get(c.journal_id)===1&&!c.invoice_ids.some(i=>usedI.has(i))){ pre.add(c); usedJ.add(c.journal_id); c.invoice_ids.forEach(i=>usedI.add(i)); } }
+    const okHtml=okC.map(c=>`<tr><td style="width:28px;padding:8px 4px;border-top:1px solid var(--line);vertical-align:top"><input type="checkbox" class="rps-check" data-ci="${cands.indexOf(c)}" ${pre.has(c)?"checked":""}></td>
       <td style="padding:8px 4px;border-top:1px solid var(--line)"><b>${c.kind==="bundle"?"📦 まとめ入金：":""}</b>${grp(c.invoice_ids)}
         <div class="meta" style="font-size:12px;color:var(--muted)">MF ${esc(c.transaction_date)}　入金 ${yen(c.outflow_amount)}　${esc(c.summary)}${c.remark?`　摘要：${esc(c.remark)}`:""}</div>
         <div class="meta" style="font-size:11px;color:var(--muted)">点数 ${c.score}：${esc(c.reasons.join("・"))}${jUse.get(c.journal_id)>1?' <span style="color:var(--m-red,#c33)">⚠️同じ仕訳が複数の入金予定に当たっています</span>':""}</div></td></tr>`).join("");
@@ -9914,6 +9915,8 @@ async function receivablePaymentScan(u){
       const chosen=[...modal.querySelectorAll(".rps-check:checked")].map(x=>cands[Number(x.dataset.ci)]).filter(Boolean);
       const ids=[...new Set(chosen.flatMap(c=>c.invoice_ids))];
       if(!ids.length){ $("rps-msg").textContent="入金済みにするものにチェックを付けてください"; return; }
+      if(ids.length!==chosen.reduce((t,c)=>t+c.invoice_ids.length,0)){ $("rps-msg").textContent="同じ入金予定が、チェックした候補の2つ以上に入っています。どちらか片方だけにしてください（二重に記録しないため）"; return; }
+      if(new Set(chosen.map(c=>c.tenant+"|"+c.journal_id)).size!==chosen.length){ $("rps-msg").textContent="同じMFの入金が、チェックした候補の2つ以上に使われています。どちらか片方だけにしてください（二重に記録しないため）"; return; }
       if(!confirm(`${ids.length}件の入金予定を入金済みにします。よろしいですか？`)) return;
       const nowIso=new Date().toISOString(); const deps=[];
       const mailIds=ids.filter(id=>{ const r=rowById.get(id); return r&&r._mail; });

@@ -36,7 +36,7 @@ const TOOL = {
       document_title: { type: ["string", "null"] },
       counterparty: { type: ["string", "null"], description: "お金を支払ってくる相手の会社名・氏名（自社ではない側。書類の発行元の管理会社・仲介会社など）" },
       property_name: { type: ["string", "null"], description: "物件名・対象施設（無ければnull）" },
-      payment_date: { type: ["string", "null"], description: "入金日・振込日・送金（予定）日・支払期日 YYYY-MM-DD。書類に無ければnull（作成日を入れない）" },
+      payment_date: { type: ["string", "null"], description: "入金日・振込日・振込期日・送金（予定）日・支払期日 YYYY-MM-DD（「12/4(金)午前中」のように年が無いときは、今日の日付に最も近い年を補う）。書類に月日が無ければnull（作成日を入れない）" },
       total_received: { type: ["number", "null"], description: "実際に自社へ入金される金額（税込・円）。差し引きがあれば差し引き後" },
       income_items: { type: "array", items: item, description: "自社の収入の明細（合計・小計の行は入れない）" },
       deduction_items: { type: "array", items: item, description: "入金額から差し引かれる費用（管理委託料・手数料など。金額は正の数）" },
@@ -89,7 +89,8 @@ export async function processSalesUpload(db: any, invoiceId: string, apiKey: str
   const readable = (atts ?? []).filter((a: any) => (a.mime_type === "application/pdf" || /^image\/(png|jpe?g|webp|gif)$/.test(String(a.mime_type ?? ""))) && (a.size_bytes ?? 0) <= 15 * 1024 * 1024).slice(0, 3);
   if (!readable.length) return { status: "error", reason: "読み取れるPDF・画像がありません" };
 
-  const content: any[] = [{ type: "text", text: `自社は「${corp?.name ?? ""}」です。次の書類は、自社にお金が入ることを示す書類です。読み取ってください。` }];
+  const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  const content: any[] = [{ type: "text", text: `自社は「${corp?.name ?? ""}」です。今日は${today}です。次の書類は、自社にお金が入ることを示す書類です。読み取ってください。` }];
   for (const a of readable) {
     const { data: blob, error } = await db.storage.from("invoice-files").download(a.storage_path);
     if (error || !blob) return { status: "error", reason: "ファイルを取得できませんでした" };
