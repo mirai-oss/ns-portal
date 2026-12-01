@@ -632,7 +632,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-01-v200";
+const BUILD_TAG="2026-12-01-v201";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -4469,7 +4469,7 @@ async function openReceivableUploadModal(u){
     <div style="margin-bottom:10px;padding:8px 10px;border:1px solid var(--m-line);border-radius:8px;font-size:12px">入金確認票・送金明細書から<b>仕訳まで自動で作る</b>場合は <button type="button" class="hq-btn primary" id="rcv-to-sales">📤 売上の書類をアップロード</button></div>
     <div class="ai-grid">
       <div class="ai-field"><small>入金元</small><input id="rcv-source" placeholder="例: ロケットナウ"></div>
-      <div class="ai-field"><small>対象年月</small><input id="rcv-ym" type="month" value="${esc(RECEIVABLE_STATE.yearMonth||receivableYmDefault())}"></div>
+      <div class="ai-field"><small>対象年月（仕訳を作ると、会計計上日の月に合わせます）</small><input id="rcv-ym" type="month" value="${esc(RECEIVABLE_STATE.yearMonth||receivableYmDefault())}"></div>
       <div class="ai-field"><small>対象店舗（共通費の場合は空欄）</small><select id="rcv-store"><option value="">（共通費／未設定）</option>${stores.map(s=>`<option value="${esc(s.id)}" data-corp="${esc(s.corporation_id||"")}">${esc(s.name)}</option>`).join("")}</select></div>
       <div class="ai-field"><small>対象法人（店舗を選ぶと自動で入ります）</small><select id="rcv-corp"><option value="">（未設定）</option>${corps.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select></div>
     </div>
@@ -4479,7 +4479,7 @@ async function openReceivableUploadModal(u){
     </div>
     <div id="rcv-filelist" style="margin-top:8px;font-size:12px"></div>
     <details style="margin-top:12px">
-      <summary style="cursor:pointer;font-size:12px;color:var(--muted);font-weight:700">▶ 金額・その他の項目（分かれば・後からでも入力できます）</summary>
+      <summary style="cursor:pointer;font-size:12px;color:var(--muted);font-weight:700">▶ 金額・その他の項目（空のままなら、仕訳を作ったときに自動で入ります）</summary>
       <div class="ai-grid" style="margin-top:8px">
         <div class="ai-field"><small>定期請求・入金マスタ（任意・紐付けると仕訳作成時の初期値等に使われます）</small><select id="rcv-recurring"><option value="">（指定なし）</option>${recurringMasters.map(m=>`<option value="${esc(m.id)}">${esc(m.name)}</option>`).join("")}</select></div>
         <div class="ai-field"><small>売上決済額</small><input id="rcv-gross" type="number"></div>
@@ -5716,6 +5716,15 @@ async function arjSubmitJournal(){
     linked_invoice_id:j.invoice_id||null, mf_journal_id:j.journal_id||null, mf_journal_number:j.journal_number??null, mf_journal_created_at:new Date().toISOString(),
   })});
 
+  // 2026-12-01: 手入力の入金（「入金を追加」）は、対象月を会計計上日の月に合わせる（開いていた月のままだと別の月に出る）
+  const manualRow=ARJ_STATE.row.source_table==="manual"; let moveNote="", fillNote="";
+  const txnYm=String(date||"").slice(0,7);
+  if(manualRow&&/^\d{4}-\d{2}$/.test(txnYm)&&txnYm!==ARJ_STATE.row.year_month){
+    const mv=await authed(`/rest/v1/ar_receivables?id=eq.${ARJ_STATE.row.id}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({year_month:txnYm,updated_at:new Date().toISOString()})});
+    if(mv.ok){ ARJ_STATE.row={...ARJ_STATE.row,year_month:txnYm}; moveNote=`　この入金は会計計上日に合わせて ${txnYm.slice(0,4)}年${Number(txnYm.slice(5))}月 に表示します`; }
+    else moveNote="　⚠️対象月を会計計上日の月に直せませんでした";
+  }
+
   // 2026-09-26追加：ユーザー要望「N-Styleの業務委託精算店舗のPayPay売上・手数料も業務委託
   // 精算書に反映したい」に対応。MoneyForwardへの仕訳登録（銀行入金の簿付け）はそのまま残し、
   // 対象店舗（stores.seisan_target等）であれば同じタイミングで自動的に業務委託精算書へも
@@ -5732,13 +5741,26 @@ async function arjSubmitJournal(){
     const pr=await arjPlRunBatch_([{r:{...ARJ_STATE.row,linked_invoice_id:j.invoice_id||null,mf_journal_id:j.journal_id||null},tid:ARJ_STATE.tenantId,label:"この入金"}]);
     plNote=pr.lines.length?`⚠️手数料のPL反映: ${pr.lines.join("／")}`:(pr.okCount?"③手数料をPLへ反映しました。":"");
   }catch(e){ plNote="⚠️手数料のPL反映でエラー: "+(e.message||e); }
+  // 2026-12-01: 金額を入れずに追加した手入力の入金は、登録した仕訳の金額を一覧に入れる。
+  // 業務委託精算書の反映（上）はこれまでどおり入力済みの金額だけを使うため、その後で入れる
+  if(manualRow&&![ARJ_STATE.row.gross_amount,ARJ_STATE.row.fee_amount,ARJ_STATE.row.expected_amount].some(x=>Number(x))){
+    const am=arjAmountsFromBranches_(branchesPayload);
+    const fl=await authed(`/rest/v1/ar_receivables?id=eq.${ARJ_STATE.row.id}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({...am,updated_at:new Date().toISOString()})});
+    if(!fl.ok) fillNote="　⚠️一覧の金額を入れられませんでした";
+  }
   msg.className="err msg-ok";
   msg.textContent=`①MoneyForwardへ仕訳登録しました（伝票番号: ${j.journal_number??"-"}）`+(plNote?`　${plNote}`:"")
     +(j.voucher_attached?`。証憑PDFも${j.voucher_attached}件添付しました`:(voucherFiles.length&&j.voucher_error)?`（証憑添付: ${j.voucher_error}）`:"")
-    +(seisanNote?`　${seisanNote}`:"")
+    +(seisanNote?`　${seisanNote}`:"")+moveNote+fillNote
     +"。画面を更新します…";
   const u=ARJ_STATE.u;
-  setTimeout(async()=>{ history.back(); await Promise.all([receivableLoad(),loadAcBadgeCounts()]); receivableRender(u); },900);
+  setTimeout(async()=>{ history.back(); await Promise.all([receivableLoad(),loadAcBadgeCounts()]); receivableRender(u); },moveNote?3500:900);
+}
+// 仕訳の明細から一覧の金額を出す: 売上決済額=仕訳の合計、手数料=借方の「手数料」科目の合計、入金予定額=その差
+function arjAmountsFromBranches_(list){
+  const total=list.reduce((t,b)=>t+(b.debit?Number(b.debitAmount)||0:0),0);
+  const fee=list.reduce((t,b)=>t+(b.debit&&/手数料/.test(mftLabelOf(b.debit))?Number(b.debitAmount)||0:0),0);
+  return {gross_amount:total,fee_amount:fee,expected_amount:total-fee};
 }
 
 /* ============================================================
