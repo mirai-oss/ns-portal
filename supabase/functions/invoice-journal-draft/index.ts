@@ -125,7 +125,10 @@ Deno.serve(async (req: Request) => {
   // 取引先名（補助科目=取引先名のルール用）
   const vendorSub = vendor?.name ?? inv.vendor_name ?? "";
   const lc = inv.lines_check ?? {};
-  const inclTax = lc.line_amounts_include_tax === true;
+  // 2026-12-01: 税抜・税込の記載も税額も無く、明細の合計が請求額と同じなら税込とみなす（税を上乗せすると請求額を超えるため）
+  const inclTax = lc.line_amounts_include_tax === true || (lc.line_amounts_include_tax == null && lc.subtotal == null && !(lc.tax_breakdown ?? []).length
+    && !!lines?.length && lines.every((l: any) => l.tax_amount == null) && inv.amount != null
+    && Math.abs(lines.reduce((t: number, l: any) => t + (Number(l.amount) || 0), 0) - Number(inv.amount)) <= 1);
   const breakdown: any[] = Array.isArray(lc.tax_breakdown) ? lc.tax_breakdown.filter((b: any) => b?.subtotal) : [];
   const stores = new Map<string, any>();
   const storeIds = [...new Set((lines ?? []).map((l: any) => l.resolved_store_id).filter(Boolean))];

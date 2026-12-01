@@ -632,7 +632,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-01-v197";
+const BUILD_TAG="2026-12-01-v198";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -1659,14 +1659,17 @@ async function invdraftSkeleton_(inv,old){
   }
   const vname=(inv.vendor&&inv.vendor.name)||inv.vendor_name||"";
   const total=inv.amount!=null?Number(inv.amount):0;
-  const lc=inv.lines_check||{}; const incl=lc.line_amounts_include_tax===true;
+  const lc=inv.lines_check||{};
+  // 2026-12-01: 税抜・税込の記載も税額も無く、明細の合計が請求額と同じなら税込とみなす（税を上乗せすると請求額を超えるため）
+  const incl=lc.line_amounts_include_tax===true||(lc.line_amounts_include_tax==null&&lc.subtotal==null&&!(lc.tax_breakdown||[]).length
+    &&ls.length>0&&ls.every(l=>l.tax_amount==null)&&inv.amount!=null&&Math.abs(ls.reduce((t,l)=>t+(Number(l.amount)||0),0)-Number(inv.amount))<=1);
   let dl=[];
   if(ls.length){
     dl=ls.map((l,i)=>{ const rate=l.tax_rate!=null?Number(l.tax_rate):10; const a=Number(l.amount)||0;
       const gross=incl?a:(l.tax_amount!=null?a+Math.round(Number(l.tax_amount)):a+Math.floor(a*rate/100));
       const st=stores.find(s=>s.id===l.resolved_store_id);
       return {line_no:i+1,store_id:l.resolved_store_id||null,store_name:st?st.name:(l.store_text||null),remark:[inv.target_year_month?`${Number(String(inv.target_year_month).slice(5,7))}月分`:"",vname].filter(Boolean).join("　"),
-        debit:{account:acc,sub_account:sub,department:(tenant==="default"&&st&&st.mf_department_name)||"",tax:{kind:"purchase",rate},amount:gross,net_amount:a},rule:{source:"proposed",version:0}}; });
+        debit:{account:acc,sub_account:sub,department:(tenant==="default"&&st&&st.mf_department_name)||"",tax:{kind:"purchase",rate},amount:gross,net_amount:incl?gross-Math.floor(gross*rate/(100+rate)):a},rule:{source:"proposed",version:0}}; });
     const sum=dl.reduce((t,x)=>t+x.debit.amount,0);
     if(total&&sum!==total){ const diff=total-sum; if(Math.abs(diff)<=3){ const big=dl.reduce((a,b)=>b.debit.amount>a.debit.amount?b:a); big.debit.amount+=diff; } }
   } else {
