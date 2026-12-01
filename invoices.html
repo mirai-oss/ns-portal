@@ -620,7 +620,9 @@ body.embed-mode .wrap{padding-top:16px}
 @media(max-width:390px){.mail-summary,.mail-detail-grid,.ai-grid{grid-template-columns:1fr}}
 </style>
 </head>
-<body>
+<!-- data-ns-search: 8件以上のプルダウンは表の中も文字で絞り込める。data-ns-plain: 項目名の見た目は変えない（ns-form.js） -->
+<body data-ns-plain data-ns-search>
+<script src="ns-form.js"></script>
 <div class="wrap">
 <div id="app"><div class="spin">読み込み中…</div></div>
 </div>
@@ -630,7 +632,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-11-28-v195";
+const BUILD_TAG="2026-12-01-v196";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -748,6 +750,18 @@ async function refresh(){
   sess.set({at:r.body.access_token,rt:r.body.refresh_token,uid:r.body.user.id});
   return true;
 }
+// 2026-12-01: 画面を開いたまま時間がたつとログインの鍵が切れ、サーバー機能の呼び出しだけが「権限がありません」で失敗していた。
+// 呼び出しの直前に鍵の期限を見て、切れる前に取り直す
+let TOKEN_REFRESHING=null;
+async function freshToken(){
+  let s=sess.get(); if(!s) return "";
+  let exp=0; try{ exp=JSON.parse(atob(s.at.split(".")[1].replace(/-/g,"+").replace(/_/g,"/"))).exp||0; }catch(e){}
+  if(exp&&exp*1000-Date.now()<60000){
+    if(!TOKEN_REFRESHING) TOKEN_REFRESHING=refresh().finally(()=>{TOKEN_REFRESHING=null;});
+    await TOKEN_REFRESHING; s=sess.get();
+  }
+  return s?s.at:"";
+}
 async function fetchMe(){
   const s=sess.get(); if(!s) return null;
   const r=await authed(`/rest/v1/users?id=eq.${s.uid}&select=*`);
@@ -790,7 +804,7 @@ function adcostGuessMedia(fromAddress,subject){
 // 設定タブの仕訳辞書管理の両方から使うため、トップレベルに置く（2026-08-31）
 async function mfCall(action,extra={}){
   const s=sess.get();
-  const r=await fetch(SUPA_URL+"/functions/v1/mf-journal",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(s?s.at:"")},body:JSON.stringify({action,...extra})});
+  const r=await fetch(SUPA_URL+"/functions/v1/mf-journal",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(await freshToken())},body:JSON.stringify({action,...extra})});
   const j=await r.json().catch(()=>({}));
   return {ok:r.ok,body:j};
 }
@@ -819,20 +833,20 @@ async function mfJournalDeleteGuard(journalId,journalNumber,label){
 // MF仕訳→PL自動反映（手数料等・ラウンド5指示書§6.1）。pl-fee-reflect Edge Functionの薄いラッパー
 async function plFeeCall(action,extra={}){
   const s=sess.get();
-  const r=await fetch(SUPA_URL+"/functions/v1/pl-fee-reflect",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(s?s.at:"")},body:JSON.stringify({action,...extra})});
+  const r=await fetch(SUPA_URL+"/functions/v1/pl-fee-reflect",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(await freshToken())},body:JSON.stringify({action,...extra})});
   const j=await r.json().catch(()=>({}));
   return {ok:r.ok,body:j};
 }
 // 取引先マスタ・銀行口座・自動判定（会計・請求書処理の全面刷新・2026-09-03）のEdge Function呼び出し
 async function vendorCall(action,extra={}){
   const s=sess.get();
-  const r=await fetch(SUPA_URL+"/functions/v1/vendor-master",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(s?s.at:"")},body:JSON.stringify({action,...extra})});
+  const r=await fetch(SUPA_URL+"/functions/v1/vendor-master",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(await freshToken())},body:JSON.stringify({action,...extra})});
   const j=await r.json().catch(()=>({}));
   return {ok:r.ok,body:j};
 }
 async function autoMatchCall(extra={}){
   const s=sess.get();
-  const r=await fetch(SUPA_URL+"/functions/v1/invoice-auto-match",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(s?s.at:"")},body:JSON.stringify(extra)});
+  const r=await fetch(SUPA_URL+"/functions/v1/invoice-auto-match",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(await freshToken())},body:JSON.stringify(extra)});
   const j=await r.json().catch(()=>({}));
   return {ok:r.ok,body:j};
 }
@@ -1220,7 +1234,7 @@ async function plReflectInvoice_(inv,d,lines,results,opts){
       if(g.account==="仕入高"){ results.push(`③仕入高（${esc(g.sub||"")}）のPL反映は、月の請求書がすべて承認された後に「PL未反映」タブの「📦 仕入高の置き換え」でまとめて行います`); continue; }
       if(g.account==="広告宣伝費"&&mediaList.includes(g.sub)&&!adDone.has(g.sub)){
         adDone.add(g.sub); const s2=sess.get();
-        const r=await fetch(SUPA_URL+"/functions/v1/ad-cost-reflect",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(s2?s2.at:"")},body:JSON.stringify({action:"confirm",invoice_id:inv.id,media:g.sub,year_month:ym,allocations:allocs})});
+        const r=await fetch(SUPA_URL+"/functions/v1/ad-cost-reflect",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(await freshToken())},body:JSON.stringify({action:"confirm",invoice_id:inv.id,media:g.sub,year_month:ym,allocations:allocs})});
         const jj=await r.json().catch(()=>({}));
         results.push(r.ok?`③広告費へ反映: ${esc(g.sub)}`:`③⚠️広告費への反映に失敗: ${esc(jj.error||"")}`);
       }
@@ -1558,7 +1572,7 @@ async function invlinesInit(invoiceId){
   if($("invl-rerun")) $("invl-rerun").onclick=async()=>{
     msg.className="err"; msg.textContent="店舗を判定中…";
     const s=sess.get();
-    const r=await fetch(SUPA_URL+"/functions/v1/invoice-resolve-lines",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(s?s.at:"")},body:JSON.stringify({invoice_id:invoiceId})});
+    const r=await fetch(SUPA_URL+"/functions/v1/invoice-resolve-lines",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(await freshToken())},body:JSON.stringify({invoice_id:invoiceId})});
     const j=await r.json().catch(()=>({}));
     if(!r.ok){ msg.textContent=j.error||"判定に失敗しました"; return; }
     invlinesInit(invoiceId);
@@ -1587,7 +1601,7 @@ async function invlinesInit(invoiceId){
    ============================================================ */
 async function invdraftCall_(fn,invoiceId){
   const s=sess.get();
-  const r=await fetch(SUPA_URL+"/functions/v1/"+fn,{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(s?s.at:"")},body:JSON.stringify({invoice_id:invoiceId})});
+  const r=await fetch(SUPA_URL+"/functions/v1/"+fn,{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(await freshToken())},body:JSON.stringify({invoice_id:invoiceId})});
   return {ok:r.ok,body:await r.json().catch(()=>({}))};
 }
 let INVD_CAND=null;
@@ -3299,7 +3313,7 @@ async function openComposeModal(u){
     if(!qr.ok){ $("cp-msg").textContent=(qr.body&&qr.body.message)||"送信予約に失敗しました"; $("cp-send-btn").disabled=false; return; }
     const outboxId=qr.body;
     const s=sess.get();
-    const sr=await perfTimed("invoice_send",()=>fetch(SUPA_URL+"/functions/v1/invoice-send",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(s?s.at:"")},body:JSON.stringify({outbox_id:outboxId})}));
+    const sr=await perfTimed("invoice_send",async()=>fetch(SUPA_URL+"/functions/v1/invoice-send",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(await freshToken())},body:JSON.stringify({outbox_id:outboxId})}));
     const sj=await sr.json().catch(()=>({}));
     $("cp-msg").className="err msg-ok";
     $("cp-msg").textContent=(sr.ok&&sj.success)?"送信しました":"送信予約は完了しました。数分以内に自動で再送されます。";
@@ -5348,7 +5362,7 @@ async function arjFetchVoucherFiles(){
   const results=await Promise.all(atts.map(async a=>{
     try{
       const s=sess.get();
-      const r=await fetch(`${SUPA_URL}/storage/v1/object/${BUCKET}/${a.storage_path}`,{headers:{apikey:SUPA_KEY,Authorization:"Bearer "+(s?s.at:"")}});
+      const r=await fetch(`${SUPA_URL}/storage/v1/object/${BUCKET}/${a.storage_path}`,{headers:{apikey:SUPA_KEY,Authorization:"Bearer "+(await freshToken())}});
       if(!r.ok) return null;
       const buf=await r.arrayBuffer();
       return {file_name:a.file_name,file_data:bytesToBase64_(new Uint8Array(buf))};
@@ -5705,6 +5719,10 @@ async function openMailDetail(u,emailId,skipHighlight){
 // またはloadStandaloneIntoSelected（アップロード等・メールに紐付かない請求書）が埋める。
 // 2026-09-04・共通invoice詳細への統合にあたり、外枠の生成だけを共通部品として切り出した
 function createMailDetailModalShell(){
+  // 2026-12-01: 開いている途中にもう一度押すと詳細画面が2枚重なり、上の1枚が「読み込み中」のまま残っていた。
+  // 中身を入れる場所(#mailDetail)は1つだけなので、既に開いていれば同じ画面を使い回す
+  const opened=$("mailDetailModalBg");
+  if(opened){ opened.querySelector("#mailDetail").innerHTML='<div class="spin">読み込み中…</div>'; return; }
   const modal=document.createElement("div");
   // 2026-09-05修正：ユーザー報告「工程カードの丸数字・チェックマークが全く表示されない」の
   // 根本原因を特定。--m-green/--m-red/--m-line/--m-muted等（.step-num/.step-badge等が使う色）は
@@ -6677,7 +6695,7 @@ function wireDetailActions(u){
       t=setTimeout(async()=>{
         $("hqlink-results").innerHTML="検索中…";
         const s=sess.get();
-        const r=await fetch(SUPA_URL+"/functions/v1/mf-journal",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(s?s.at:"")},body:JSON.stringify({action:"search_hq_steps",keyword:kw})});
+        const r=await fetch(SUPA_URL+"/functions/v1/mf-journal",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(await freshToken())},body:JSON.stringify({action:"search_hq_steps",keyword:kw})});
         const j=await r.json().catch(()=>({}));
         const results=(r.ok&&j.results)||[];
         $("hqlink-results").innerHTML=results.length?results.map(res=>`<div class="ai-field" style="margin-bottom:4px;cursor:pointer" data-pick="${esc(res.id)}">${esc((res.task&&res.task.corp)||"")} ${esc((res.task&&res.task.title)||"")} ／ ${esc(res.title)}</div>`).join(""):"該当なし";
@@ -7221,7 +7239,7 @@ function wireDetailActions(u){
     if(total!==invAmt && !confirm(`割り振り合計（${yen(total)}）が請求書合計${ADCOST_STATE.baseAmount!=null?"（税抜）":""}（${yen(invAmt)}）と一致していません。このまま反映しますか？`)) return;
     $("adcost-confirm").disabled=true; msg.textContent="反映中…";
     const s=sess.get();
-    const r=await fetch(SUPA_URL+"/functions/v1/ad-cost-reflect",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(s?s.at:"")},body:JSON.stringify({
+    const r=await fetch(SUPA_URL+"/functions/v1/ad-cost-reflect",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(await freshToken())},body:JSON.stringify({
       action:"confirm", invoice_id:invoice.id, media, year_month:ADCOST_STATE.yearMonth,
       allocations:rows.map(r=>({store_id:r.store_id,store_name:r.store_name,amount:Number(r.amount)})),
     })});
@@ -7399,7 +7417,7 @@ function wireDetailActions(u){
   // 2026-10-21: 請求書が1件も作られていないメールは完了にできない（メールが消えて請求書も無い状態を防ぐ）。画面からAIで請求書を自動作成できる
   const autoCreateInvoices=async()=>{
     const s2=sess.get(); $("act-msg").textContent="請求書をAIで作成中…（30秒ほどかかります）";
-    const rr=await fetch(SUPA_URL+"/functions/v1/invoice-auto-create",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(s2?s2.at:"")},body:JSON.stringify({action:"process_email_manual",email_id:emailId})});
+    const rr=await fetch(SUPA_URL+"/functions/v1/invoice-auto-create",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(await freshToken())},body:JSON.stringify({action:"process_email_manual",email_id:emailId})});
     const jj=await rr.json().catch(()=>({}));
     const res=jj&&jj.result;
     if(!rr.ok||!res||res.status!=="created"){ $("act-msg").textContent="請求書を作成できませんでした: "+((jj&&jj.error)||(res&&(res.reason||res.status))||"原因不明")+"（添付が請求書でない場合は「対象外にする」を使ってください）"; return false; }
@@ -7480,7 +7498,7 @@ function wireDetailActions(u){
     btn.disabled=true; msg.className="err"; msg.textContent="AIが添付を読み取っています…（数十秒かかることがあります）";
     try{
       const s=sess.get();
-      const fr=await perfTimed("invoice_ocr_ai_fill",()=>fetch(SUPA_URL+"/functions/v1/invoice-ocr",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(s?s.at:"")},body:JSON.stringify({email_id:emailId||null,invoice_id:emailId?null:(invoice&&invoice.id),mail_kind:kind})}));
+      const fr=await perfTimed("invoice_ocr_ai_fill",async()=>fetch(SUPA_URL+"/functions/v1/invoice-ocr",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(await freshToken())},body:JSON.stringify({email_id:emailId||null,invoice_id:emailId?null:(invoice&&invoice.id),mail_kind:kind})}));
       const fj=await fr.json().catch(()=>({}));
       if(!fr.ok||!fj.success){ msg.textContent=fj.error||"AI読み取りに失敗しました"; btn.disabled=false; return; }
       // C-8（2026-09-01）: invoice-ocrは1件ずつの配列で返す。1件目は既存の「請求書情報」フォームに
@@ -8106,7 +8124,7 @@ function wireDetailActions(u){
   document.querySelectorAll("[data-zipextract]").forEach(el=>el.onclick=async()=>{
     el.disabled=true; el.textContent="展開中…";
     const s=sess.get();
-    const r=await fetch(SUPA_URL+"/functions/v1/invoice-zip-extract",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(s?s.at:"")},body:JSON.stringify({attachment_id:el.dataset.zipextract})});
+    const r=await fetch(SUPA_URL+"/functions/v1/invoice-zip-extract",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(await freshToken())},body:JSON.stringify({attachment_id:el.dataset.zipextract})});
     const j=await r.json().catch(()=>({}));
     if(!r.ok||!j.success){ alert(j.error||"ZIPの展開に失敗しました"); el.disabled=false; el.textContent="📦 ZIPを展開する"; return; }
     const skippedNote=(j.skipped&&j.skipped.length)?`（${j.skipped.length}件はPDF・画像以外のためスキップしました）`:"";
@@ -8199,7 +8217,7 @@ function wireDetailActions(u){
     if(!qr.ok){ $("reply-msg").textContent=(qr.body&&qr.body.message)||"送信予約に失敗しました"; $("reply-send").disabled=false; return; }
     const outboxId=qr.body;
     const s=sess.get();
-    const sr=await perfTimed("invoice_send",()=>fetch(SUPA_URL+"/functions/v1/invoice-send",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(s?s.at:"")},body:JSON.stringify({outbox_id:outboxId})}));
+    const sr=await perfTimed("invoice_send",async()=>fetch(SUPA_URL+"/functions/v1/invoice-send",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(await freshToken())},body:JSON.stringify({outbox_id:outboxId})}));
     const sj=await sr.json().catch(()=>({}));
     $("reply-msg").className="err msg-ok";
     $("reply-msg").textContent=(sr.ok&&sj.success)?"送信しました":"送信予約は完了しました。数分以内に自動で再送されます。";
@@ -8676,7 +8694,7 @@ function unifiedRowHtml(r){
 // 置き換えた
 async function deleteInvoiceRecord(invoiceId,opts){
   const s=sess.get();
-  const r=await fetch(SUPA_URL+"/functions/v1/invoice-delete",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(s?s.at:"")},body:JSON.stringify({invoice_id:invoiceId})});
+  const r=await fetch(SUPA_URL+"/functions/v1/invoice-delete",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(await freshToken())},body:JSON.stringify({invoice_id:invoiceId})});
   const j=await r.json().catch(()=>({}));
   return {ok:r.ok,body:j};
 }
@@ -10845,7 +10863,7 @@ function wireUploadInvoiceTab(u){
       if(j.invoice_id&&$("up-auto")&&$("up-auto").checked){
         msg.className="err"; msg.textContent="請求書を読み取って、取引先・法人を判定しています…（30秒ほどかかります）";
         const s2=sess.get();
-        const ar=await fetch(SUPA_URL+"/functions/v1/invoice-auto-create",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(s2?s2.at:"")},body:JSON.stringify({action:"process_invoice",invoice_id:j.invoice_id})}).catch(()=>null);
+        const ar=await fetch(SUPA_URL+"/functions/v1/invoice-auto-create",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(await freshToken())},body:JSON.stringify({action:"process_invoice",invoice_id:j.invoice_id})}).catch(()=>null);
         const aj=ar?await ar.json().catch(()=>({})):{};
         const res=aj&&aj.result;
         if(ar&&ar.ok&&res&&res.status==="processed"){
@@ -11178,7 +11196,7 @@ async function payrollListPdfFiles(userId,yearMonth){
   const s=sess.get();
   const r=await fetch(`${SUPA_URL}/storage/v1/object/list/payroll-pdfs`,{
     method:"POST",
-    headers:{apikey:SUPA_KEY,Authorization:"Bearer "+(s?s.at:""),"Content-Type":"application/json"},
+    headers:{apikey:SUPA_KEY,Authorization:"Bearer "+(await freshToken()),"Content-Type":"application/json"},
     body:JSON.stringify({prefix:`${userId}/`,limit:100}),
   });
   if(!r.ok) return [];
@@ -11207,7 +11225,7 @@ function bytesToBase64_(bytes){
 async function payrollFetchPdfBase64(userId,yearMonth,fileName){
   const s=sess.get();
   const r=await fetch(`${SUPA_URL}/storage/v1/object/payroll-pdfs/${userId}/${fileName||`${yearMonth}.pdf`}`,{
-    headers:{apikey:SUPA_KEY,Authorization:"Bearer "+(s?s.at:"")},
+    headers:{apikey:SUPA_KEY,Authorization:"Bearer "+(await freshToken())},
   });
   if(!r.ok) return null;
   const buf=await r.arrayBuffer();
@@ -11252,7 +11270,7 @@ async function payrollExtractPdfSummary(pdfFiles){
   try{
     const s=sess.get();
     const r=await fetch(`${SUPA_URL}/functions/v1/payroll-pdf-ocr`,{
-      method:"POST",headers:{apikey:SUPA_KEY,Authorization:"Bearer "+(s?s.at:""),"Content-Type":"application/json"},
+      method:"POST",headers:{apikey:SUPA_KEY,Authorization:"Bearer "+(await freshToken()),"Content-Type":"application/json"},
       body:JSON.stringify({mode:"summary",pdf_files:pdfFiles.map(f=>({file_name:f.file_name,file_data:f.file_data}))}),
     });
     const j=await r.json().catch(()=>({}));
@@ -11264,7 +11282,7 @@ async function payrollExtractStoreBreakdown(pdfFiles){
   let r;
   try{
     r=await fetch(`${SUPA_URL}/functions/v1/payroll-pdf-ocr`,{
-      method:"POST",headers:{apikey:SUPA_KEY,Authorization:"Bearer "+(s?s.at:""),"Content-Type":"application/json"},
+      method:"POST",headers:{apikey:SUPA_KEY,Authorization:"Bearer "+(await freshToken()),"Content-Type":"application/json"},
       body:JSON.stringify({pdf_files:pdfFiles.map(f=>({file_name:f.file_name,file_data:f.file_data}))}),
     });
   }catch(e){
@@ -11283,7 +11301,7 @@ async function payrollDeletePdf(userId,yearMonth,fileName){
   const s=sess.get();
   const r=await fetch(`${SUPA_URL}/storage/v1/object/payroll-pdfs`,{
     method:"DELETE",
-    headers:{apikey:SUPA_KEY,Authorization:"Bearer "+(s?s.at:""),"Content-Type":"application/json"},
+    headers:{apikey:SUPA_KEY,Authorization:"Bearer "+(await freshToken()),"Content-Type":"application/json"},
     body:JSON.stringify({prefixes:[`${userId}/${fileName||`${yearMonth}.pdf`}`]}),
   });
   return r.ok;
@@ -13610,8 +13628,8 @@ function payrollRender(){
     btn.disabled=true; btn.textContent="取得中…"; msg.className="err"; msg.textContent="";
     try{
       // 2026-11-18: 画面を長く開いたままだとトークンが切れて 401/403 になるため、切れていたら更新してもう一度だけ試す
-      const callSync=()=>{const s=sess.get();return fetch(`${SUPA_URL}/functions/v1/smaregi-payroll-sync`,{
-        method:"POST",headers:{apikey:SUPA_KEY,Authorization:"Bearer "+(s?s.at:""),"Content-Type":"application/json"},
+      const callSync=async()=>{return fetch(`${SUPA_URL}/functions/v1/smaregi-payroll-sync`,{
+        method:"POST",headers:{apikey:SUPA_KEY,Authorization:"Bearer "+(await freshToken()),"Content-Type":"application/json"},
         body:JSON.stringify({year:y,month:m}),
       })};
       let r=await callSync();
@@ -13966,7 +13984,7 @@ async function payrollUploadPdfs(){
     const buf=await m.file.arrayBuffer();
     const r=await fetch(`${SUPA_URL}/storage/v1/object/payroll-pdfs/${path}`,{
       method:"POST",
-      headers:{apikey:SUPA_KEY,Authorization:"Bearer "+(s?s.at:""),"Content-Type":"application/pdf","x-upsert":"true"},
+      headers:{apikey:SUPA_KEY,Authorization:"Bearer "+(await freshToken()),"Content-Type":"application/pdf","x-upsert":"true"},
       body:buf,
     });
     if(r.ok) okCount++; else fail.push(m.file.name);
@@ -15864,7 +15882,7 @@ async function renderSettingsRelearn(){
   $("relearn-run").onclick=async()=>{
     T.busy=true; $("relearn-run").disabled=true; $("relearn-msg").textContent="MFの仕訳を読み込み中…（数十秒かかります）";
     try{
-      const ss=sess.get(); const r=await fetch(SUPA_URL+"/functions/v1/invoice-rules-relearn",{method:"POST",headers:{"Content-Type":"application/json",apikey:SUPA_KEY,Authorization:"Bearer "+(ss?ss.at:"")},body:JSON.stringify({tenant_id:T.tenant,months:T.months})});
+      const ss=sess.get(); const r=await fetch(SUPA_URL+"/functions/v1/invoice-rules-relearn",{method:"POST",headers:{"Content-Type":"application/json",apikey:SUPA_KEY,Authorization:"Bearer "+(await freshToken())},body:JSON.stringify({tenant_id:T.tenant,months:T.months})});
       const j=await r.json().catch(()=>({})); T.res=r.ok?j:{error:j.error||"取得に失敗しました"};
     }catch(e){ T.res={error:"取得に失敗しました: "+(e&&e.message||e)}; }
     T.busy=false; renderSettingsRelearn();

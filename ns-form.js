@@ -98,7 +98,8 @@
   /* ---------- ② 絞り込めるプルダウン ---------- */
   var pop = null;
   function searchable(s) {
-    return s && s.tagName === "SELECT" && !s.multiple && s.size <= 1 && !s.disabled && s.options.length >= MIN_OPTIONS && !s.closest(SKIP);
+    // data-ns-search を付けた場所の中は、表や絞り込み欄の中のプルダウンも検索できる（2026-12-01 担当C・請求書の画面）
+    return s && s.tagName === "SELECT" && !s.multiple && s.size <= 1 && !s.disabled && s.options.length >= MIN_OPTIONS && (!s.closest(SKIP) || !!s.closest("[data-ns-search]"));
   }
   var norm = function (t) {
     return String(t).normalize("NFKC").toLowerCase().replace(/[ァ-ヶ]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 96); }).replace(/\s+/g, "");
