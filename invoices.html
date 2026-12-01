@@ -632,7 +632,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-01-v206";
+const BUILD_TAG="2026-12-01-v207";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -4280,6 +4280,18 @@ function salesPayBarHtml_(rows){
       <button class="hq-btn" id="rcv-pay-mark" ${can.length?"":"disabled"}>💰 選んだものを入金済みにする</button></div>
     <div style="font-size:12px;color:var(--muted);margin-top:4px">まず「照合する」を押してください。見つからないものは、通帳で入金を確認してから、左の欄にチェックを付けて「入金済みにする」を押します。${cash?"現金売上は照合の対象外です（「現金売上照合」で確認します）。":""}</div></div>`;
 }
+// 仕訳の一括確認・登録と、手数料のPL反映（2026-12-01: 一覧の下の「その他の操作」から上へ移動）
+function salesJournalBarHtml_(){
+  const todo=(RECEIVABLE_STATE.receivables||[]).filter(r=>!r.mf_journal_id&&arjRuleFor_(r.source_name)).length;
+  const tool=(id,label,title,cls,off)=>`<button class="hq-btn${cls?" "+cls:""}" id="${id}" title="${title}" ${off?"disabled":""}>${label}</button>`;
+  return `<div style="border:1px solid var(--m-line);border-radius:10px;padding:10px 12px;margin-bottom:10px">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b>仕訳を自動で作れる未登録 ${todo}件</b>
+      ${tool("receivable-dry-btn","🧾 仕訳をまとめて確認・登録","この月の未登録分（現金・カードなど）の仕訳を一覧で確認し、問題のないものをまとめて登録します","primary",!todo)}
+      <span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">
+        ${tool("receivable-plcatch-btn","📊 手数料をPLへ反映","MF仕訳が登録済みの手数料を、店舗のPLへ反映します")}
+        ${tool("receivable-plreplace-btn","🧾 手数料PLを税抜に入れ替え","すでに税込でPLへ反映した手数料を、税抜に入れ替えます（確認画面あり）")}</span></div>
+    <div style="font-size:12px;color:var(--muted);margin-top:4px">対象月の全部（下の絞り込みに関係なく）が対象です。ボタンを押すと確認の表が出て、その中の「まとめてMFに登録する」を押すまで登録しません。</div></div>`;
+}
 function salesPayWire_(u){
   const M=RECEIVABLE_STATE.pay||(RECEIVABLE_STATE.pay=new Set());
   document.querySelectorAll(".rcv-pay-chk").forEach(el=>el.onchange=()=>{ if(el.checked) M.add(el.dataset.id); else M.delete(el.dataset.id); });
@@ -4376,6 +4388,7 @@ function salesListHtml_(){
     <div class="mail-chips" style="margin-bottom:10px">${chip("all","すべての入金予定",base.length)}${RECEIVABLE_SUBTABS.map(([k,l])=>chip(k,l,base.filter(r=>receivableRowState(r)===k).length)).join("")}${chip("mailSales","📧 メール・アップロード",(S.mailSales||[]).filter(mlsInMonth_).length)}</div>
     ${isMls?mlsPanelHtml_():`<div style="font-size:12px;color:var(--muted);margin-bottom:8px">入金予定 ${kpi.pending.n}件 ${yen(kpi.pending.amt)}　／　未入金 ${kpi.overdue.n}件 ${yen(kpi.overdue.amt)}　／　差異あり ${kpi.diff.n}件　／　消込完了 ${kpi.matched.n}件</div>
     ${receivableSourceChipsHtml()}
+    ${salesJournalBarHtml_()}
     ${salesPayBarHtml_(filtered)}
     <div class="hq-tablewrap"><table class="invoice-table">
       <thead><tr><th></th><th>入金元</th><th>法人</th><th>店舗</th><th>売上決済額</th><th>手数料</th><th>入金予定額</th><th>実入金額</th><th>差異</th><th>入金予定日</th><th>状態</th><th>備考</th><th>MF仕訳</th><th></th></tr></thead>
@@ -4400,7 +4413,6 @@ function receivableRender(u){
   const view=S.subTab==="todo"?"todo":S.subTab==="cashRecon"?"cash":"list";
   const T=salesTodo_();
   const tab=(k,label)=>`<button class="mail-tab ${view===k?"active":""}" data-rcv-view="${k}">${label}</button>`;
-  const tool=(id,label,title)=>`<button class="hq-btn" id="${id}" title="${title}">${label}</button>`;
   $("tabbody").innerHTML=`
     <section class="invoice-list active">
       <div id="overdue-alert"></div>
@@ -4411,12 +4423,6 @@ function receivableRender(u){
           <button class="hq-btn primary" id="receivable-add">＋ 追加する</button>
         </div>
         ${view==="todo"?salesTodoHtml_():view==="cash"?`<div style="margin-bottom:10px"><label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px">対象月</label><input type="month" id="receivable-ym" value="${esc(S.yearMonth)}"></div>${cashReconPanelHtml()}`:salesListHtml_()}
-        ${view==="list"?`<details style="margin-top:12px"><summary style="cursor:pointer;font-size:12px;color:var(--muted);font-weight:700">その他の操作（PL反映・一括確認）</summary>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
-            ${tool("receivable-plreplace-btn","🧾 手数料PLを税抜に入れ替え","すでに税込でPLへ反映した手数料を、税抜に入れ替えます（確認画面あり）")}
-            ${tool("receivable-plcatch-btn","📊 手数料をPLへ反映","MF仕訳が登録済みの手数料を、店舗のPLへ反映します")}
-            ${tool("receivable-dry-btn","🔬 自動仕訳を一括確認","未登録の入金の自動仕訳を、登録せずに確認します")}
-          </div></details>`:""}
       </div>
     </section>`;
   salesPayWire_(u);
