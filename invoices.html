@@ -632,7 +632,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-01-v201";
+const BUILD_TAG="2026-12-01-v202";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -1092,6 +1092,7 @@ async function openApprovalModal(u,invoiceId,opt){
       <div id="apv-plsum" style="margin-top:6px;font-size:12px;line-height:1.7"></div>
       <div style="font-size:11px;color:var(--muted)">店舗は自動で候補を入れています。違う場合は、上の表の「店舗」を直してください（部門もあわせて確認してください）。</div>
     </div>
+    <div id="apv-dup"></div>
     <div class="mail-actions" style="margin-top:12px;flex-wrap:wrap">
       <button class="primary" id="apv-approve">${opt&&opt.edit?"✅ この内容でMFに登録（次回から自動）":"✅ 承認してMFに登録"}</button>
       <button class="hq-btn" id="apv-save">💾 修正を保存（承認待ちへ）</button>
@@ -1108,6 +1109,9 @@ async function openApprovalModal(u,invoiceId,opt){
   pushNav({modal:true});
   modal.onclick=e=>{ if(e.target===modal) history.back(); };
   $("apvClose").onclick=()=>history.back();
+  if(!inv.mf_journal_id) dupLoad_().then(()=>{ const box=modal.querySelector("#apv-dup"); const n=dupPairsOf_([inv.id]).length; if(!box||!n) return;
+    box.innerHTML=`<div class="risk-card warn" style="margin-top:10px;padding:10px 12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between"><b>⚠️ 似た請求があります（二重の疑い ${n}組）</b><button type="button" class="hq-btn primary" id="apv-dup-open">照らし合わせる →</button></div>`;
+    box.querySelector("#apv-dup-open").onclick=()=>dupCompare_(u,{ids:[inv.id]}); });
   // PL・広告費・精算書への反映欄
   { const plm=()=>modal.querySelector('input[name="apv-plmode"]:checked').value;
     const upd=()=>{ modal.querySelector("#apv-plno").style.display=plm()==="no"?"inline":"none"; const rs=$("apv-plreason"); $("apv-plreason-txt").style.display=(rs&&rs.value==="other")?"inline":"none"; };
@@ -1423,6 +1427,7 @@ async function apvApprove_(u,inv,d,modal,dry){
   { const routes=((inv.checks&&inv.checks.routes)||[]).slice(); await ensureCorpStoreCache();
     for(const l of lines.filter(x=>x.store_id)){ if(routes.some(r=>r.store_id===l.store_id)) continue; const st=(CORP_STORE_CACHE.stores||[]).find(x=>x.id===l.store_id); routes.push({store_id:l.store_id,store_name:l.store_name,route:(st&&plfeeSeisanRoute(st,inv.corporation_id,inv.target_year_month)==="seisan")?"seisan":"pl"}); }
     inv.checks={...(inv.checks||{}),routes}; }
+  if(!dry&&!(await dupGuard_([inv.id],"MFに登録"))){ btn.disabled=false; msg.textContent="登録していません（二重の疑いを確認してください）"; return; }
   const r=await apvRun_(inv,d,lines,{dry,structureChanged:col.structureChanged,reflect:plMode==="yes",plReason,say:x=>{ msg.textContent=x; },
     confirmFn:c=>confirm(`MFに仕訳を登録します（${c.n}行・${yen(c.total)}・計上日 ${c.date}）。\n${c.reflect?"登録後、PL・広告費・精算書にも反映します（PL・広告費は税抜／精算書は税込）。":"PL・広告費・精算書への反映は行いません。"}\n\n一度登録すると、取り消しはMF側での対応になります。よろしいですか？`)});
   if(r.cancelled){ btn.disabled=false; return; }
@@ -1526,6 +1531,7 @@ async function apbOne_(id,opt){
   const r=await authed(`/rest/v1/invoices?id=eq.${id}&select=*,corp:corporations(name),vendor:vendors(name)`);
   const inv=(r.ok&&Array.isArray(r.body)&&r.body[0])||null; if(!inv) return {ok:false,html:"請求書が見つかりません"};
   const d=inv.journal_draft; if(!d) return {ok:false,html:"仕訳の下書きがありません"};
+  if(!(opt&&opt.dry)){ await dupLoad_(); if(dupPairsOf_([id]).length) return {ok:false,html:"二重の疑いがあるため、一括登録できません（「照らし合わせる」で確認してから、個別に承認してください）"}; }
   await ensureCorpStoreCache();
   const lines=(d.debit_lines||[]).map(l=>({line_no:l.line_no,store_id:l.store_id,store_name:l.store_name,remark:l.remark,amount:l.debit.amount,net:l.debit.net_amount,
     account:l.debit.account||"",sub:l.debit.sub_account||"",dept:l.debit.department||"",rate:l.debit.tax?Number(l.debit.tax.rate):0,
@@ -3815,7 +3821,7 @@ let RECEIVABLE_STATE={yearMonth:"",storeFilter:"",corpFilter:"",sourceFilter:"",
 async function renderReceivableTab(u){
   $("tabbody").innerHTML=`<section class="invoice-list active"><div class="card" style="padding:16px"><div class="spin" style="padding:20px 0">読み込み中…</div></div></section>`;
   if(!RECEIVABLE_STATE.yearMonth) RECEIVABLE_STATE.yearMonth=receivableYmDefault();
-  await Promise.all([ensureCorpStoreCache(),receivableLoad(),mlsLoad_()]);
+  await Promise.all([ensureCorpStoreCache(),receivableLoad(),mlsLoad_(),dupLoad_(true)]);
   receivableRender(u);
 }
 async function receivableLoad(){
@@ -4307,6 +4313,7 @@ function receivableRender(u){
       <div id="overdue-alert"></div>
       ${mlsAlertHtml_()}
       ${mlsBannerHtml_()}
+      ${dupBannerHtml_("sales")}
       <div class="kpis kpis6">
         <div class="card kpi" style="padding:14px"><small style="color:var(--muted);font-size:9px;display:block">今月入金予定</small><b style="font-size:20px;display:block;margin-top:5px">${kpi.pending.n}件</b><small style="color:var(--muted)">${yen(kpi.pending.amt)}</small></div>
         <div class="card kpi bad" style="padding:14px"><small style="color:var(--muted);font-size:9px;display:block">未入金</small><b style="font-size:20px;display:block;margin-top:5px">${kpi.overdue.n}件</b><small style="color:var(--muted)">${yen(kpi.overdue.amt)}</small></div>
@@ -4410,6 +4417,7 @@ function receivableRender(u){
     receivableRender(u);
   });
   $("receivable-add").onclick=()=>openReceivableUploadModal(u);
+  dupWireBanner_(u);
 }
 // 2026-09-24新規：ユーザー要望「売上入金のデータも間違えたものがあるから削除できるように
 // してほしい」に対応。ar_receivables本体に加え、紐づく消込結果（ar_matching）・実入金
@@ -8897,6 +8905,7 @@ async function renderUnifiedInvoiceTab(u){
   const [r,corpCache]=await perfTimed("unified_list_load",()=>Promise.all([
     authed(`/rest/v1/invoices?select=id,created_at,due_date,invoice_status,amount,biz_key,vendor_id,vendor_name,invoice_number,corporation_id,store_id,email_id,intake_source,ai_match_status,mf_journal_id,mf_journal_number,payment_status,payment_verified_at,duplicate_suspected,bank_account_change_detected,mf_registration_error,is_payroll_related,is_receivable_related,pl_fee_reflected_at,pl_fee_excluded_at,ad_cost_reflected_at,pl_fee_seisan_synced_at,target_year_month,current_stage,blocked_reason,auto_mode,corp_transition,rule_unstable,approved_by,approved_at,email:invoice_emails(mail_kind),vendor:vendors(name,vendor_bank_accounts(store_id,payment_method,bank_code,branch_code,account_number,is_current)),corp:corporations(name),store:stores!invoices_store_id_fkey(name),invoice_stores(store:stores(name)),linked_step:hq_task_steps!linked_hq_step_id(title)&order=created_at.desc&limit=500`),
     ensureCorpStoreCache(),
+    dupLoad_(true),
   ]));
   const raw=(r.ok&&Array.isArray(r.body))?r.body:[];
   // メール起点は種類=請求書のみ。アップロード（email無し）は全て対象
@@ -8992,7 +9001,7 @@ function unifiedRowHtml(r){
     <td>${dueBadgeHtml(r)}</td>
     <td><select class="unified-corp" data-id="${r.id}" style="font-size:11px;${r.corporation_id?"":"color:var(--m-amber)"}"><option value="">（未設定）</option>${(UNIFIED_STATE.corporations||[]).map(c=>`<option value="${esc(c.id)}" ${r.corporation_id===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></td>
     <td>${unifiedStoreLabel(r)}</td>
-    <td><b>${esc((r.vendor&&r.vendor.name)||r.vendor_name||"—")}</b>${r.intake_source==="infomart"?` <span class="invoice-status check" style="font-size:10px" title="インフォマートから自動取込（CSV・請求書PDF・店舗別明細で検算済み）。仕入高は、日次取込との差額でPLを置き換える対象です">🏪 Infomart</span>`:""}${unifiedHasCorpTransition_(r)?`<div style="color:#b45309;font-size:10px;font-weight:800">🏢 法人移行期間（宛先法人を確認）</div>`:""}${r.rule_unstable&&!r.mf_journal_id?`<div style="color:#b45309;font-size:10px;font-weight:800" title="直近90日に2回以上修正された取引先×明細です。毎回内容を確認してください">⚠️ ルール不安定（毎回確認）</div>`:""}${r.approved_by?`<div style="color:var(--muted);font-size:10px">承認: ${esc((UNIFIED_STATE.userNames&&UNIFIED_STATE.userNames.get(r.approved_by))||"—")} ${esc(String(r.approved_at||"").slice(5,10).replace("-","/"))}</div>`:""}${riskNote?`<div class="danger-text" style="color:var(--m-red);font-size:10px;font-weight:800">${esc(riskNote)}</div>`:""}</td>
+    <td><b>${esc((r.vendor&&r.vendor.name)||r.vendor_name||"—")}</b>${dupFlag_(r.id)}${r.intake_source==="infomart"?` <span class="invoice-status check" style="font-size:10px" title="インフォマートから自動取込（CSV・請求書PDF・店舗別明細で検算済み）。仕入高は、日次取込との差額でPLを置き換える対象です">🏪 Infomart</span>`:""}${unifiedHasCorpTransition_(r)?`<div style="color:#b45309;font-size:10px;font-weight:800">🏢 法人移行期間（宛先法人を確認）</div>`:""}${r.rule_unstable&&!r.mf_journal_id?`<div style="color:#b45309;font-size:10px;font-weight:800" title="直近90日に2回以上修正された取引先×明細です。毎回内容を確認してください">⚠️ ルール不安定（毎回確認）</div>`:""}${r.approved_by?`<div style="color:var(--muted);font-size:10px">承認: ${esc((UNIFIED_STATE.userNames&&UNIFIED_STATE.userNames.get(r.approved_by))||"—")} ${esc(String(r.approved_at||"").slice(5,10).replace("-","/"))}</div>`:""}${riskNote?`<div class="danger-text" style="color:var(--m-red);font-size:10px;font-weight:800">${esc(riskNote)}</div>`:""}</td>
     <td>${esc(r.invoice_number||"—")}</td>
     <td>${yen(r.amount)}</td>
     <td><span class="invoice-status ${unifiedIsAuto(r)?"check":"gray"}" title="${unifiedIsAuto(r)?"自動取込（自動で下書きまで作られ、承認待ちに並びます）":"人が取り込み・入力した請求書"}">${unifiedIsAuto(r)?"🤖 ":"✋ "}${esc(INTAKE_SOURCE_LABEL[r.intake_source]||(r.email_id?"メール":"手動"))}</span>${r.email&&r.email.mail_kind==="sales"?' <span class="invoice-status done" title="売上入金（入金の仕訳）">💰売上入金</span>':""}</td>
@@ -9094,6 +9103,7 @@ function unifiedRender(u){
   $("tabbody").innerHTML=`
     <section class="invoice-list active">
       <div id="overdue-alert"></div>
+      ${dupBannerHtml_("invoice")}
       <div class="kpis kpis6" style="margin-bottom:14px">
         <div class="card kpi bad" style="padding:14px;cursor:pointer" data-ukpi="review"><small style="color:var(--muted);font-size:9px;display:block">要対応</small><b style="font-size:20px;display:block;margin-top:5px">${unifiedKpi.needsAttn}件</b></div>
         <div class="card kpi warn" style="padding:14px;cursor:pointer" data-ukpi="accounting"><small style="color:var(--muted);font-size:9px;display:block">会計待ち</small><b style="font-size:20px;display:block;margin-top:5px">${unifiedKpi.accountingWaiting}件</b></div>
@@ -9146,6 +9156,7 @@ function unifiedRender(u){
   });
   document.querySelectorAll("[data-usrc]").forEach(b=>b.onclick=()=>{ UNIFIED_STATE.src=b.dataset.usrc; unifiedRender(u); });
   $("unified-add-invoice").onclick=()=>openUploadModal(u);
+  dupWireBanner_(u);
   if(isPlp){
     plpWire_(u);
   }else if(isPayment){
@@ -9192,6 +9203,186 @@ function unifiedWireFilterClear(u){
 }
 // 2026-09-05新規：行のどこをクリックしても詳細が開くようにする（一括選択バー廃止に伴う対応）。
 // 法人プルダウン・削除ボタンをクリックしたときだけは行を開かないよう除外する
+
+/* ===== ⚠️ 二重の疑い（2026-12-01・社長依頼）: 判定の決まり ===== */
+const DUP_RESEND_RE=/再送|再発行|訂正|差し?替|修正版|修正の|差換/;
+function dupVendorKey_(n){ return String(n==null?"":n).normalize("NFKC").replace(/\s+/g,"").toLowerCase().replace(/株式会社|有限会社|合同会社|合資会社|合名会社|\(株\)|\(有\)|\(合\)|\(同\)|㈱|㈲|㈳/g,"").replace(/[()（）・\-ー.,]/g,""); }
+function dupSameVendor_(a,b){
+  if(a.vendor_id&&a.vendor_id===b.vendor_id) return true;
+  const x=dupVendorKey_(a.vendor_name), y=dupVendorKey_(b.vendor_name);
+  if(!x||!y) return false;
+  // 代表者名が後ろに付く表記ゆれ（長い方が短い方で始まる）も同じ相手とみなす
+  return x===y||(Math.min(x.length,y.length)>=6&&(x.startsWith(y)||y.startsWith(x)));
+}
+const dupPairKey_=(a,b)=>[a,b].sort().join("|");
+// 支払いの請求書どうし
+function dupInvoicePairs_(rows){
+  const list=rows.filter(r=>r.invoice_status!=="cancelled"&&!r.is_receivable_related&&!r.is_payroll_related&&Number(r.amount)>0).sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
+  const no=r=>String(r.invoice_number||"").normalize("NFKC").replace(/\s+/g,"").toLowerCase();
+  const manualIn=r=>["upload_auto","manual","paper","pdf"].includes(r.intake_source)||!r.intake_source;
+  const ym=r=>String(r.target_year_month||"").slice(0,7);
+  const out=[];
+  for(let i=0;i<list.length;i++){
+    for(let j=i+1;j<list.length;j++){
+      const a=list[i], b=list[j];
+      const days=(new Date(b.created_at)-new Date(a.created_at))/86400000;
+      if(days>60) break;
+      if(a.corporation_id&&b.corporation_id&&a.corporation_id!==b.corporation_id) continue;
+      if(!dupSameVendor_(a,b)) continue;
+      const sameAmt=Number(a.amount)===Number(b.amount), sameNo=!!no(a)&&no(a)===no(b), diffNo=!!no(a)&&!!no(b)&&no(a)!==no(b);
+      const resend=DUP_RESEND_RE.test(String((b.email&&b.email.subject)||""));
+      const sameDue=!!a.due_date&&a.due_date===b.due_date, ymDiff=!!ym(a)&&!!ym(b)&&ym(a)!==ym(b);
+      let why="";
+      if(sameNo&&sameAmt) why="同じ請求番号・同じ金額";
+      else if(resend&&days<=14) why="再送・訂正の件名で届いた請求書";
+      else if(sameNo&&days<=14) why="同じ請求番号で金額が違う";
+      else if(sameAmt&&!diffNo&&days<=45&&!ymDiff&&(sameDue||manualIn(a)!==manualIn(b)||(ym(a)&&ym(a)===ym(b)))) why=manualIn(a)!==manualIn(b)?"同じ金額（手動の取り込みと自動の取り込み）":"同じ金額の請求書";
+      if(why) out.push({kind:"invoice",key:dupPairKey_(a.id,b.id),a,b,why});
+    }
+  }
+  return out;
+}
+// 売上: 手入力・アップロードの分が、自動取込・メールの分と重なっていないか
+function dupSalesPairs_(receivables,salesInvoices){
+  const amt=r=>Number(r.expected_amount)||Number(r.gross_amount)||0;
+  const out=[];
+  const manual=receivables.filter(r=>r.source_table==="manual"), auto=receivables.filter(r=>r.source_table!=="manual");
+  const seen=new Set();
+  manual.forEach(m=>receivables.forEach(o=>{
+    if(o.id===m.id) return;
+    const key=dupPairKey_(m.id,o.id); if(seen.has(key)) return;
+    if(m.year_month!==o.year_month||(m.corporation_id&&o.corporation_id&&m.corporation_id!==o.corporation_id)||(m.store_id||"")!==(o.store_id||"")) return;
+    const sameAmt=amt(m)>0&&amt(m)===amt(o);
+    const sameSrc=dupVendorKey_(m.source_name)===dupVendorKey_(o.source_name);
+    // 手入力どうしは、金額が違えば別の入金（同じ店で2件ある）
+    let why="";
+    if(sameSrc&&sameAmt) why="同じ入金元・店舗・月・金額";
+    else if(sameSrc&&o.source_table!=="manual") why="手入力と自動取込で、同じ入金元・店舗・月";
+    else if(sameAmt&&o.source_table!=="manual") why="手入力と自動取込で、同じ金額";
+    if(why){ seen.add(key); out.push({kind:"receivable",key,a:o,b:m,why}); }
+  }));
+  const sales=salesInvoices.filter(x=>x.invoice_status!=="cancelled"&&Number(x.amount)>0);
+  const day=x=>new Date(String(x.dtxn||x.due_date||x.created_at).slice(0,10));
+  for(let i=0;i<sales.length;i++){
+    for(let j=i+1;j<sales.length;j++){ const a=sales[i], b=sales[j];
+      if(a.corporation_id===b.corporation_id&&Number(a.amount)===Number(b.amount)&&Math.abs(day(a)-day(b))<=20*86400000)
+        out.push({kind:"sales",key:dupPairKey_(a.id,b.id),a,b,why:"売上入金で同じ金額・近い日付"}); }
+    const s=sales[i], ym=String(s.dtxn||s.target_year_month||"").slice(0,7);
+    receivables.forEach(r=>{ if(r.linked_invoice_id!==s.id&&r.corporation_id===s.corporation_id&&r.year_month===ym&&amt(r)===Number(s.amount))
+      out.push({kind:"sales_ar",key:dupPairKey_(r.id,s.id),a:r,b:s,why:"入金予定の行と、メール・アップロードの売上が同じ金額"}); });
+  }
+  return out;
+}
+const DUP={pairs:[],at:0,tableOk:true,ok:true,loading:null};
+async function dupLoad_(force){
+  if(DUP.loading) return DUP.loading;
+  if(!force&&DUP.at&&Date.now()-DUP.at<60000) return DUP;
+  DUP.loading=(async()=>{
+    try{
+      const since=new Date(Date.now()-75*86400000).toISOString();
+      const d0=new Date(); d0.setMonth(d0.getMonth()-3); const ym0=`${d0.getFullYear()}-${String(d0.getMonth()+1).padStart(2,"0")}`;
+      const [ir,ar,dr]=await Promise.all([
+        authed(`/rest/v1/invoices?select=id,vendor_name,vendor_id,corporation_id,amount,invoice_number,due_date,target_year_month,mf_journal_number,mf_journal_id,payment_status,created_at,intake_source,invoice_status,is_receivable_related,is_payroll_related,dkind:journal_draft->>kind,dtxn:journal_draft->>transaction_date,email:invoice_emails(subject,mail_kind)&created_at=gte.${encodeURIComponent(since)}&order=created_at.desc&limit=1000`),
+        authed(`/rest/v1/ar_receivables?year_month=gte.${ym0}&select=id,source_name,source_table,year_month,store_id,corporation_id,gross_amount,expected_amount,linked_invoice_id,mf_journal_number,status&limit=1000`),
+        authed(`/rest/v1/invoice_duplicate_decisions?select=pair_key&limit=2000`),
+      ]);
+      if(!ir.ok||!Array.isArray(ir.body)){ DUP.ok=false; return DUP; }
+      const inv=ir.body.filter(r=>r.dkind!=="sales_deposit"&&(!r.email||!r.email.mail_kind||r.email.mail_kind==="invoice"));
+      const sales=ir.body.filter(r=>r.dkind==="sales_deposit");
+      const rcv=(ar.ok&&Array.isArray(ar.body))?ar.body:[];
+      DUP.tableOk=!!(dr.ok&&Array.isArray(dr.body));
+      const done=new Set(DUP.tableOk?dr.body.map(x=>x.pair_key):[]);
+      const all=[...dupInvoicePairs_(inv),...dupSalesPairs_(rcv,sales)].filter(p=>!done.has(p.key));
+      // 支払いがまだのものを先に
+      const unpaid=p=>[p.a,p.b].some(x=>p.kind==="invoice"&&x.payment_status!=="paid");
+      DUP.pairs=all.sort((x,y)=>(unpaid(y)?1:0)-(unpaid(x)?1:0)); DUP.ok=true; DUP.at=Date.now();
+    }catch(e){ console.warn("二重の疑いの確認に失敗",e); DUP.ok=false; }
+    return DUP;
+  })();
+  try{ return await DUP.loading; } finally{ DUP.loading=null; }
+}
+const dupPairsOf_=ids=>DUP.pairs.filter(p=>ids.includes(p.a.id)||ids.includes(p.b.id));
+function dupFlag_(id){ return dupPairsOf_([id]).length?' <span class="invoice-status err" style="font-size:10px" title="似た請求があります。上の「照らし合わせる」で確認してください">⚠️二重の疑い</span>':""; }
+function dupBannerHtml_(scope){
+  if(!DUP.ok) return '<div style="margin-bottom:8px;font-size:12px;color:#b45309">⚠️ 二重の疑いを確認できませんでした。画面を再読み込みしてください。</div>';
+  const l=DUP.pairs.filter(p=>scope==="sales"?p.kind!=="invoice":p.kind==="invoice"); if(!l.length) return "";
+  const un=scope==="sales"?0:l.filter(p=>p.a.payment_status!=="paid"||p.b.payment_status!=="paid").length;
+  return `<div class="risk-card warn" style="margin-bottom:12px;padding:10px 12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+    <b>⚠️ 二重の疑いがある${scope==="sales"?"売上入金":"請求書"}が ${l.length}組あります${un?`（支払い前を含む ${un}組）`:""}</b><button class="hq-btn primary" data-dup-open="${scope}">照らし合わせる →</button></div>`;
+}
+function dupWireBanner_(u){ document.querySelectorAll("[data-dup-open]").forEach(b=>b.onclick=()=>dupCompare_(u,{scope:b.dataset.dupOpen})); }
+// 支払い・登録の直前の確認。疑いが残っていれば、人に確かめる
+async function dupGuard_(ids,what){
+  await dupLoad_(true);
+  const hit=dupPairsOf_(ids); if(!hit.length) return true;
+  const line=p=>`・${p.a.vendor_name||p.a.source_name||""} ${yen(Number(p.a.amount??p.a.expected_amount))} と ${yen(Number(p.b.amount??p.b.expected_amount))}（${p.why}）`;
+  return confirm(`⚠️ 二重の疑いが残っているものが含まれます。\n\n${hit.slice(0,5).map(line).join("\n")}${hit.length>5?`\nほか${hit.length-5}組`:""}\n\n「照らし合わせる」で確認してからを、おすすめします。\nそれでも${what}しますか？`);
+}
+async function dupCompare_(u,opt){
+  opt=opt||{};
+  const modal=document.createElement("div"); modal.className="modal-bg mail-shell"; modal.id="dupModal";
+  modal.innerHTML=`<div class="modal" style="max-width:1150px"><div class="mhead"><h2>⚠️ 二重の疑いを照らし合わせる</h2><button class="linkbtn" id="dup-close" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:13px">閉じる ×</button></div><div id="dup-body"><div class="spin">読み込み中…</div></div></div>`;
+  document.body.appendChild(modal); pushNav({modal:true});
+  modal.querySelector("#dup-close").onclick=()=>history.back();
+  await Promise.all([dupLoad_(true),ensureCorpStoreCache()]);
+  if(!modal.isConnected) return;
+  const body=modal.querySelector("#dup-body");
+  const pairs=opt.ids?dupPairsOf_(opt.ids):DUP.pairs.filter(p=>!opt.scope||(opt.scope==="sales"?p.kind!=="invoice":p.kind==="invoice"));
+  if(!DUP.ok){ body.innerHTML='<div class="err">確認できませんでした。もう一度お試しください。</div>'; return; }
+  if(!pairs.length){ body.innerHTML='<div class="meta">二重の疑いはありません。</div>'; return; }
+  const isInv=(p,x)=>!(p.kind==="receivable"||(p.kind==="sales_ar"&&x===p.a));
+  const invIds=[...new Set(pairs.flatMap(p=>[p.a,p.b].filter(x=>isInv(p,x)).map(x=>x.id)))];
+  const rcvIds=[...new Set(pairs.flatMap(p=>[p.a,p.b].filter(x=>!isInv(p,x)).map(x=>x.id)))];
+  const [dr,rr]=await Promise.all([
+    invIds.length?authed(`/rest/v1/invoices?id=in.(${invIds.join(",")})&select=id,vendor_name,amount,invoice_number,due_date,target_year_month,mf_journal_number,payment_status,paid_at,created_at,intake_source,source_attachment_id,corporation_id,email:invoice_emails(subject,from_address,received_at,body_text)`):Promise.resolve({ok:true,body:[]}),
+    rcvIds.length?authed(`/rest/v1/ar_receivable_attachments?receivable_id=in.(${rcvIds.join(",")})&select=id,receivable_id,file_name,storage_path`):Promise.resolve({ok:true,body:[]}),
+  ]);
+  const det=new Map(((dr.ok&&dr.body)||[]).map(x=>[x.id,x]));
+  const aids=[...det.values()].map(x=>x.source_attachment_id).filter(Boolean);
+  const at=aids.length?await authed(`/rest/v1/invoice_attachments?id=in.(${aids.join(",")})&select=*`):{ok:true,body:[]};
+  const atts=new Map(((at.ok&&at.body)||[]).map(x=>[x.id,x]));
+  const rcvAtts=(rr.ok&&rr.body)||[];
+  if(!modal.isConnected) return;
+  const corpName=id=>mfCorpName_(id)||"—";
+  const payLabel=x=>(PAYMENT_STATUS_LABEL[x.payment_status]||PAYMENT_STATUS_LABEL.not_ready)[0];
+  const src=s=>INTAKE_SOURCE_LABEL[s]||s||"手動";
+  const row=(k,v,diff)=>`<div style="display:flex;gap:8px;padding:2px 0;${diff?"background:#fff4d6":""}"><small style="color:var(--muted);width:76px;flex:none">${k}</small><span>${v}</span></div>`;
+  const side=(p,x,o)=>{
+    if(!isInv(p,x)){
+      const f=rcvAtts.filter(a=>a.receivable_id===x.id);
+      return `<div style="border:1px solid var(--m-line);border-radius:10px;padding:10px;font-size:13px">
+        <b>${esc(x.source_name||"")}</b>　<span class="invoice-status gray">${x.source_table==="manual"?"手入力":"自動取込"}</span>
+        ${row("法人",esc(corpName(x.corporation_id)))}${row("店舗",esc(receivableStoreName(x.store_id)))}${row("対象月",esc(x.year_month||"—"))}${row("金額",yen(Number(x.expected_amount)||Number(x.gross_amount)||0))}${row("MF仕訳",x.mf_journal_number?"伝票 "+esc(x.mf_journal_number):"未登録")}
+        ${f.length?`<div style="margin-top:6px;font-size:12px">${f.map(a=>`<a data-attpath="${esc(a.storage_path)}" target="_blank" rel="noopener">📎 ${esc(a.file_name)}</a>`).join("<br>")}</div>`:""}
+        <div class="meta" style="font-size:11px;color:var(--muted);margin-top:6px">取り消すときは、売上入金の一覧のごみ箱から削除します</div></div>`;
+    }
+    const d=det.get(x.id)||x, od=isInv(p,o)?(det.get(o.id)||o):null; const ne=k=>od&&String(d[k]??"")!==String(od[k]??"");
+    const a=atts.get(d.source_attachment_id); const m=d.email;
+    return `<div style="border:1px solid var(--m-line);border-radius:10px;padding:10px;font-size:13px;min-width:0">
+      <b>${esc(d.vendor_name||"")}</b>
+      ${row("法人",esc(corpName(d.corporation_id)),ne("corporation_id"))}${row("金額",`<b>${yen(Number(d.amount))}</b>`,ne("amount"))}${row("請求番号",esc(d.invoice_number||"—"),ne("invoice_number"))}${row("支払期限",esc(d.due_date||"—"),ne("due_date"))}${row("対象月",esc(String(d.target_year_month||"").slice(0,7)||"—"),ne("target_year_month"))}
+      ${row("取り込み",`${esc(src(d.intake_source))}・${fmtDT(d.created_at)}`)}${row("MF仕訳",d.mf_journal_number?"伝票 "+esc(d.mf_journal_number):"未登録")}${row("支払い",`${esc(payLabel(d))}${d.paid_at?"（"+fmtDT(d.paid_at)+"）":""}`)}
+      <button class="hq-btn" data-dup-detail="${esc(d.id)}" style="margin-top:8px">📄 開く（内容確認・取り消し）</button>
+      ${m?`<details style="margin-top:8px" open><summary style="cursor:pointer;font-size:12px">✉️ ${esc(m.subject||"（件名なし）")}</summary><div style="font-size:11px;color:var(--muted)">${fmtDT(m.received_at)}　${esc(m.from_address||"")}</div><div style="font-size:12px;white-space:pre-wrap;max-height:160px;overflow:auto;border-top:1px solid var(--m-line);margin-top:4px;padding-top:4px">${esc(String(m.body_text||"").replace(/\r/g,"").replace(/\n{3,}/g,"\n\n").trim().slice(0,800))}</div></details>`:'<div class="meta" style="font-size:12px;color:var(--muted);margin-top:8px">メールはありません（アップロード・手入力）</div>'}
+      ${a?`<div class="attgrid" style="margin-top:8px">${attCardHtml(a)}</div>`:""}</div>`;
+  };
+  body.innerHTML=`<div class="meta" style="color:var(--muted);font-size:12px;margin-bottom:10px">黄色は2件で違うところです。<b>二重なら</b>、不要な方を開いて取り消してください（支払い済みの場合は、相手先に返金か相殺を依頼してください）。<b>別の請求なら</b>下のボタンを押すと、次から出ません。</div>`
+    +(DUP.tableOk?"":'<div class="err" style="margin-bottom:8px">「別の請求」の保存は、まだ準備中です。</div>')
+    +pairs.map((p,i)=>`<div data-dup-pair="${i}" style="margin-bottom:18px"><div style="font-weight:700;margin-bottom:6px">${i+1}. ${esc(p.why)}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:10px">${side(p,p.a,p.b)}${side(p,p.b,p.a)}</div>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:8px"><button class="hq-btn" data-dup-ok="${i}" ${DUP.tableOk?"":"disabled"}>✅ 別の請求（二重ではない）</button><span class="err" data-dup-msg="${i}"></span></div></div>`).join("");
+  const paths=[...[...atts.values()].map(a=>a.storage_path),...rcvAtts.map(a=>a.storage_path)];
+  if(paths.length) signAttachmentUrls(paths).then(map=>{ modal.querySelectorAll("[data-attpreview]").forEach(el=>{ const url=map[el.dataset.attpreview]; if(url) el.src=url; }); modal.querySelectorAll("[data-attpath]").forEach(el=>{ const url=map[el.dataset.attpath]; if(url) el.href=url; }); });
+  modal.querySelectorAll("[data-dup-detail]").forEach(b=>b.onclick=()=>{ const id=b.dataset.dupDetail; history.back(); setTimeout(()=>openInvoiceDetail(u,id),50); });
+  modal.querySelectorAll("[data-dup-ok]").forEach(b=>b.onclick=async()=>{
+    const i=b.dataset.dupOk, p=pairs[i], msg=modal.querySelector(`[data-dup-msg="${i}"]`);
+    if(!confirm("この2件は別の請求（二重ではない）として記録します。よろしいですか？")) return;
+    b.disabled=true; msg.className="err"; msg.textContent="処理中…";
+    const r=await authed("/rest/v1/invoice_duplicate_decisions",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({pair_key:p.key,kind:p.kind,decided_by_name:(u&&u.name)||null})});
+    if(!r.ok&&r.status!==409){ b.disabled=false; msg.textContent="できませんでした（"+((r.body&&r.body.message)||r.status)+"）"; return; }
+    DUP.pairs=DUP.pairs.filter(x=>x.key!==p.key); msg.className="err msg-ok"; msg.textContent="完了：次から表示しません";
+  });
+}
 
 /* ============================================================
    📊 PL未反映の一覧と一括反映（2026-10-14）
@@ -9526,6 +9717,7 @@ function rows_for_transfer_selection(){
 async function transferExportCsv(u){
   const selected=rows_for_transfer_selection();
   if(!selected.length){ $("transfer-msg").textContent="対象を選択してください"; return; }
+  if(!(await dupGuard_(selected.map(r=>r.id),"振込データを出力"))) return;
   // 2026-09-07修正：CSV出力の対象はあくまで銀行振込（PayPay銀行）のみ。引き落とし・現金払いは
   // 銀行口座を持たないため、選択されていても静かに除外し、その旨を分かりやすく案内する
   const accountOf=r=>transferAccountOf(r);
@@ -9850,6 +10042,7 @@ async function payMarkRows_(list){
 async function transferMarkPaid(u){
   const selected=rows_for_transfer_selection();
   if(!selected.length){ $("transfer-msg").textContent="対象を選択してください"; return; }
+  if(!(await dupGuard_(selected.map(r=>r.id),"振込済みに"))) return;
   const list=await payConfirmDialog_(selected.map(r=>({id:r.id,name:(r.vendor&&r.vendor.name)||r.vendor_name,amount:Number(r.amount)||0,fee:payFeeOf_(r)})),"振込済み");
   if(!list) return;
   const failed=await payMarkRows_(list);
