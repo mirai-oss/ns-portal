@@ -624,7 +624,7 @@ body.embed-mode .wrap{padding-top:16px}
 <body data-ns-plain data-ns-search>
 <script src="ns-form.js"></script>
 <!-- 登録・保存・削除・アップロードの「処理中→完了／できませんでした」を画面の中央に出す共通部品（save-status.js）。MF登録・PL反映・書類の読み取りは、Edge Functionの名前と操作で指定する -->
-<script>window.NS_SAVE_FUNCTIONS={"mf-journal":["create","create_standalone","delete_journal","unlink_journal","add_attachment","intake_upload"],"pl-fee-reflect":["confirm","exclude","unconfirm","unexclude","seisan_confirm","seisan_confirm_receivable","add_target_account","remove_target_account","direct_rebuild","rebuild_pl_rows","zero_orphan","seisan_remove_ext","seisan_reset"],"invoice-auto-sales":["process_upload"]};</script>
+<script>window.NS_SAVE_STICKY_DONE=true; window.NS_SAVE_FUNCTIONS={"mf-journal":["create","create_standalone","delete_journal","unlink_journal","add_attachment","intake_upload"],"pl-fee-reflect":["confirm","exclude","unconfirm","unexclude","seisan_confirm","seisan_confirm_receivable","add_target_account","remove_target_account","direct_rebuild","rebuild_pl_rows","zero_orphan","seisan_remove_ext","seisan_reset"],"invoice-auto-sales":["process_upload"]};</script>
 <script src="save-status.js"></script>
 <div class="wrap">
 <div id="app"><div class="spin">読み込み中…</div></div>
@@ -1293,7 +1293,9 @@ async function plReflectInvoice_(inv,d,lines,results,opts){
       results.push(r.ok?`③PLへ反映（税抜）: ${esc(name)}`:`③⚠️PLへの反映に失敗: ${esc(name)}（${esc((r.body&&r.body.error)||"")}）`);
     }
 }
-async function apvRun_(inv,d,lines,o){
+// 登録（dry でないとき）は、処理中のくるくるを最後まで出し続け、終わったら「保存しました」を「OK」を押すまで出す（save-status.js）
+async function apvRun_(inv,d,lines,o){ if(o&&o.dry) return apvRun0_(inv,d,lines,o); return nsBulk_(()=>apvRun0_(inv,d,lines,o)); }
+async function apvRun0_(inv,d,lines,o){
   o=o||{}; const dry=!!o.dry; const say=o.say||(()=>{}); const fail=t=>({ok:false,html:t});
   try{
     // 直前の再確認（二重登録防止・人がロックしていないか）
@@ -3040,6 +3042,7 @@ function ivxRenderJournalArea(state,existingInvoice,emailId){
     <div class="mail-actions" style="margin-top:10px"><button class="primary" id="ivx-register">🧾 保存して仕訳登録</button></div>
   `;
   if(state.tenants.length>1) $("ivx-tenant").onchange=async e=>{ await ivxLoadForTenant(e.target.value,state); ivxRenderJournalArea(state,existingInvoice,emailId); };
+  setTimeout(()=>nsBulkWrap_(["ivx-register"]),0);
   $("ivx-register").onclick=async()=>{
     const msg=$("ivx-msg"); msg.className="err"; msg.textContent="";
     const vendorName=$("ivx-vendor").value.trim();
@@ -5734,7 +5737,7 @@ function arjRenderForm(){
   arjWireBranchRows();
   $("arj-add-row").onclick=()=>{ arjAddBranchRow(); arjRenderForm(); };
   $("arj-save-template").onclick=arjSaveAsTemplate;
-  $("arj-register").onclick=arjSubmitJournal;
+  $("arj-register").onclick=()=>nsBulk_(arjSubmitJournal);
 }
 // 2026-09-24新規：ユーザー指示「管理システムの添付がzipで中身がその場で確認できないから、
 // PDFも貼り付けて」に対応。自動取込（例: paypay-merchant-deposit.js）がar_receivable_attachments

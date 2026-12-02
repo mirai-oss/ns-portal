@@ -15,6 +15,7 @@
   var rawFetch = window.fetch.bind(window);
   var IGNORE = ["hq_notifications", "report_feedback_seen", "audit_logs"].concat(window.NS_SAVE_IGNORE_TABLES || []);
   var WRITE_RPC = /^(smv2_)?(add|set|update|close|correct|end|register|save|submit|review|create|delete)_|_(submit|review|save)(_|$)/;
+  var STICKY = window.NS_SAVE_STICKY_DONE === true;
   var EXTRA_RPC = window.NS_SAVE_RPCS || [], FUNCTIONS = window.NS_SAVE_FUNCTIONS || {};
   var pending = 0, batch = null, timer = null, hideTimer = null, box = null, held = 0;
 
@@ -51,7 +52,7 @@
     if (!document.body) return;
     style(); hide();
     box = document.createElement("div");
-    box.className = "nsv" + (phase === "done" ? " done" : "");
+    box.className = "nsv" + (phase === "done" && !STICKY ? " done" : "");
     box.setAttribute("role", phase === "done" ? "status" : "alertdialog");
     box.setAttribute("aria-live", "assertive");
     var inner = document.createElement("div"); inner.className = "nsv-box";
@@ -62,7 +63,7 @@
     if (note) add("nsv-n", note);
     if (phase !== "busy") { var b = document.createElement("button"); b.type = "button"; b.textContent = "OK"; b.onclick = hide; inner.appendChild(b); }
     box.appendChild(inner); document.body.appendChild(box);
-    if (phase === "done") hideTimer = setTimeout(hide, 2500);
+    if (phase === "done" && !STICKY) hideTimer = setTimeout(hide, 2500);   // STICKY（NS_SAVE_STICKY_DONE=true）の画面は、「OK」を押すまで残す
   }
 
   function finish() {
@@ -78,7 +79,6 @@
     if (timer) { clearTimeout(timer); timer = null; }
     if (!batch) batch = { total: 0, failed: 0, del: 0, up: 0, rowOps: 0, empty: 0 };
     pending++; batch.total++; if (kind === "delete") batch.del++; if (kind === "upload") batch.up++;
-    if (held) return;
     show("busy", kind === "upload" ? "アップロードしています…" : batch.del === batch.total ? "削除しています…" : "保存しています…");
   }
   /* skip=true: ログインの期限切れ（直後にやり直される）は数えない */
@@ -119,7 +119,7 @@
       held = Math.max(0, held - 1);
       if (held) return;
       if (pending > 0) { if (batch) show("busy", "保存しています…"); return; }   // まだ通信中なら、終わったときに end() が出す
-      if (batch) { if (timer) clearTimeout(timer); finish(); }
+      if (batch) { if (timer) clearTimeout(timer); finish(); } else if (box && !box.classList.contains("done")) hide();   // 通信が1つも無かったときは、処理中の表示だけ消す
     }
   };
 })();
