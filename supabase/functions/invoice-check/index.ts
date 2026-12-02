@@ -176,7 +176,7 @@ Deno.serve(async (req: Request) => {
         const [yy, mm] = ymT.split("-").map(Number); const mEnd = new Date(Date.UTC(yy, mm, 0)).toISOString().slice(0, 10);
         const { data: rel } = await db.from("store_operation_relations").select("store_id, operator_entity_type, operator_entity_id, effective_from, effective_to")
           .in("store_id", hit.map((s: any) => s.id)).lte("effective_from", mEnd).order("effective_from", { ascending: false });
-        const { data: corpsAll } = await db.from("corporations").select("id, name");
+        const { data: corpsAll } = await db.from("corporations").select("id, name, corp_code"); // 2026-12-02: corp_code を取っていなかったため期待法人(infomart_expected_corp_code)が一度も効いていなかった
         const nm = (id: string | null) => (corpsAll ?? []).find((c: any) => c.id === id)?.name ?? (id ? "不明" : "未確定");
         const notes: string[] = []; let mismatch = false;
         // インフォマート経由の仕入は、移行期間中は別の法人が立替払い（2026年内=トーホーのインフォマートで立替・2027年〜=N-Styleのインフォマートで請求→どちらも精算書でLiveGate宛）。
@@ -190,7 +190,11 @@ Deno.serve(async (req: Request) => {
           if (expected !== inv.corporation_id) { mismatch = true; notes.push(`${s.name}: 宛先=${nm(inv.corporation_id)}・期待=${nm(expected)}（${ymT}の運営会社）`); }
           else notes.push(`${s.name}: 宛先=${nm(inv.corporation_id)}・期待=${nm(expected)}（一致）`);
         }
-        checks.push({ key: "corp_transition", label: "法人移行期間（宛先法人を確認）", status: mismatch ? "ng" : "warn",
+        // 2026-12-02: インフォマートの請求書は、宛先法人が「そのインフォマートのログインの法人」で決まる（ユーザー決定: 今のログイン=トーホー。別のログインを増やしたら、そのログインの法人）。
+        // 宛先がそれと一致していれば確認済みとして止めない（精算書ルートの判定はこの後の⑧で運営会社との差から行う）。一致しないときだけ従来どおり必ず人が確認
+        const loginCorpOk = inv.intake_source === "infomart" && !!imCorp && !mismatch && inv.corporation_id === imCorp;
+        if (loginCorpOk) checks.push({ key: "corp_login", label: "宛先法人＝インフォマートのログインの法人", status: "ok", detail: notes.join("／") });
+        else checks.push({ key: "corp_transition", label: "法人移行期間（宛先法人を確認）", status: mismatch ? "ng" : "warn",
           detail: `${notes.join("／")}。移行期間のため、宛先法人を確認して承認してください（仕訳は宛先法人のMF事業者に作ります）`, reason: "corp_transition" });
       }
     }

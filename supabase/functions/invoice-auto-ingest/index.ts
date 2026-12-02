@@ -111,15 +111,21 @@ Deno.serve(async (req: Request) => {
     }
   }
 
+  // 宛先法人: インフォマートのログインごとに法人が決まる（body.login_corp_code。今のログイン=toho・別のログインを増やしたらその法人）。
+  // 指定が無い／見つからない場合は従来どおり取引先の既定法人
+  let loginCorpId: string | null = null;
+  const lcc = String(body.login_corp_code ?? "").trim();
+  if (lcc) { const { data: lc } = await db.from("corporations").select("id").eq("corp_code", lcc).maybeSingle(); loginCorpId = (lc?.id as string) ?? null; }
+
   // ---- 請求書（下書き）の作成 ----
   const subtotal = sumGross - sumTax;
   const { data: ins, error: insErr } = await db.from("invoices").insert({
     vendor_id: vendor?.id ?? null, vendor_name: vendorName, invoice_number: invNo, amount: sumGross,
     subtotal_amount: subtotal, tax_amount: sumTax, target_year_month: `${ym}-01`,
     due_date: /^\d{4}-\d{2}-\d{2}$/.test(String(body.due_date ?? "")) ? body.due_date : null,
-    corporation_id: vendor?.corp ?? null, invoice_status: "draft", intake_source: "infomart",
+    corporation_id: loginCorpId ?? vendor?.corp ?? null, invoice_status: "draft", intake_source: "infomart",
     source_message_id: `infomart:${invNo}`, received_at: new Date().toISOString(),
-    auto_ocr: { source: "infomart_csv", vendor_hint: vendorHint, totals: body.totals ?? null, corporation_hint: body.corporation_hint ?? null },
+    auto_ocr: { source: "infomart_csv", vendor_hint: vendorHint, totals: body.totals ?? null, corporation_hint: body.corporation_hint ?? null, login_corp_code: lcc || null },
     lines_check: { ok: true, source: "infomart_csv", sum_lines: subtotal, subtotal, line_count: lines.length, problems: [], line_amounts_include_tax: false },
     lines_extracted_at: new Date().toISOString(),
   }).select("id").maybeSingle();
