@@ -623,6 +623,9 @@ body.embed-mode .wrap{padding-top:16px}
 <!-- data-ns-search: 8件以上のプルダウンは表の中も文字で絞り込める。data-ns-plain: 項目名の見た目は変えない（ns-form.js） -->
 <body data-ns-plain data-ns-search>
 <script src="ns-form.js"></script>
+<!-- 登録・保存・削除・アップロードの「処理中→完了／できませんでした」を画面の中央に出す共通部品（save-status.js）。MF登録・PL反映・書類の読み取りは、Edge Functionの名前と操作で指定する -->
+<script>window.NS_SAVE_FUNCTIONS={"mf-journal":["create","create_standalone","delete_journal","unlink_journal","add_attachment","intake_upload"],"pl-fee-reflect":["confirm","exclude","unconfirm","unexclude","seisan_confirm","seisan_confirm_receivable","add_target_account","remove_target_account","direct_rebuild","rebuild_pl_rows","zero_orphan","seisan_remove_ext","seisan_reset"],"invoice-auto-sales":["process_upload"]};</script>
+<script src="save-status.js"></script>
 <div class="wrap">
 <div id="app"><div class="spin">読み込み中…</div></div>
 </div>
@@ -632,7 +635,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-01-v207";
+const BUILD_TAG="2026-12-02-v209";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -4450,11 +4453,11 @@ function receivableRender(u){
   document.querySelectorAll("[data-mls-paygo]").forEach(el=>el.onclick=()=>{ RECEIVABLE_STATE.yearMonth=el.dataset.mlsPaygo; RECEIVABLE_STATE.subTab="mailSales"; renderReceivableTab(u); });
   wireCashRecon(u);
   overdueAlertRender_();
-  mlsWire_(u);
+  mlsWire_(u); nsBulkWrap_(["mls-run"]);
   if($("receivable-dry-btn")) $("receivable-dry-btn").onclick=()=>arjDryRunAll(u);
-  if($("receivable-plcatch-btn")) $("receivable-plcatch-btn").onclick=()=>arjPlCatchUp(u);
+  if($("receivable-plcatch-btn")) $("receivable-plcatch-btn").onclick=()=>nsBulk_(()=>arjPlCatchUp(u));
   if($("receivable-paymatch-btn")) $("receivable-paymatch-btn").onclick=()=>receivablePaymentScan(u);
-  if($("receivable-plreplace-btn")) $("receivable-plreplace-btn").onclick=()=>arjPlReplaceTaxExcl(u);
+  if($("receivable-plreplace-btn")) $("receivable-plreplace-btn").onclick=()=>nsBulk_(()=>arjPlReplaceTaxExcl(u));
   document.querySelectorAll("[data-rn-fix]").forEach(el=>el.onclick=()=>rnCorrectRow_(u,el.dataset.rnFix));
   document.querySelectorAll("[data-arj-open]").forEach(el=>el.onclick=()=>openReceivableJournalModal(u,el.dataset.arjOpen));
   // 2026-09-17新規：ユーザー報告「PL反映が出ない」に対応。仕訳登録済みの売上入金行から
@@ -5170,11 +5173,14 @@ async function arjDryRunAll(u){
   ${ok?`<div class="mail-actions" style="margin-top:10px"><button class="primary" id="arj-bulk-reg">🧾 ✅の${ok}件をまとめてMFに登録する</button></div>`:""}
   <div class="err" id="arj-bulk-msg" style="margin-top:6px"></div>
   <div class="meta" style="color:var(--muted);font-size:11px;margin-top:8px">この表は確認だけです（登録ボタンを押すまでMFには何も登録しません）。⚠️の行は登録の対象外で、各行の「MF仕訳」から個別に開いて直せます。</div>`;
-  if($("arj-bulk-reg")) $("arj-bulk-reg").onclick=()=>arjBulkRegister(u,results.filter(x=>!x.problems.length));
+  if($("arj-bulk-reg")) $("arj-bulk-reg").onclick=()=>nsBulk_(()=>arjBulkRegister(u,results.filter(x=>!x.problems.length)));
 }
 // 2026-10-13追加：確認で✅になった行だけを、人が内容を見て承認した上で一括登録する。
 // 二重登録防止：登録前に「mf_journal_idが空の行だけ」を条件付きPATCHで先に確保（0行しか更新されなければ他の人が処理中＝スキップ）。
 // MFへの登録が失敗したら確保を解除。通信が途中で切れて結果不明のときは確保を残し、MFで確認するよう表示する。
+// 一括処理の間は、共通の「処理中・完了」を出さず、終わったときに1回だけ出す（save-status.js）
+async function nsBulk_(fn){ const S=window.NsSaveStatus; if(S) S.hold(); try{ return await fn(); } finally{ if(S) S.release(); } }
+function nsBulkWrap_(ids){ ids.forEach(id=>{ const el=document.getElementById(id); if(!el||el.dataset.nsb||!el.onclick) return; const h=el.onclick; el.dataset.nsb="1"; el.onclick=function(e){ return nsBulk_(()=>h.call(el,e)); }; }); }
 async function arjBulkRegister(u,items){
   const total=items.reduce((t,x)=>t+(Number(x.r.expected_amount)||0),0);
   if(!confirm(`${items.length}件（入金予定額の合計 ${yen(total)}）をマネーフォワードに登録します。\n\n一度登録すると取り消しはMF側での手動対応になります。\n確認表の内容でよければ「OK」を押してください。`)) return;
@@ -5227,6 +5233,8 @@ async function arjBulkRegister(u,items){
   msg.innerHTML=`登録完了 ${okN}/${items.length}件。${fails.length?`<br>⚠️ 要確認：<br>${fails.map(esc).join("<br>")}`:""}`;
   await Promise.all([receivableLoad(),loadAcBadgeCounts()]);
   receivableRender(u);
+  // 2026-12-02: 全件うまくいったら、確認の画面を自動で閉じる（完了の表示は共通部品が出す）。要確認があるときは開いたままにする
+  if(!fails.length&&okN) setTimeout(()=>{ if($("arjDryModal")) history.back(); },1500);
 }
 // 2026-10-13追加：ユーザー要望「SMBC・PayPayの入金も給料と同じ形で全て自動仕訳に。仕訳辞書ではなく勘定科目を
 // 決めておき、部門・補助科目は店舗から自動で付け、行は必要に応じて増減」に対応。
@@ -9226,7 +9234,7 @@ function unifiedRender(u){
   $("unified-add-invoice").onclick=()=>openUploadModal(u);
   dupWireBanner_(u);
   if(isPlp){
-    plpWire_(u);
+    plpWire_(u); nsBulkWrap_(["plp-run"]);
   }else if(isPayment){
     transferWireBody(u);
   }else{
@@ -9252,7 +9260,7 @@ function unifiedRender(u){
     if($("unified-corp")) $("unified-corp").onchange=()=>{ UNIFIED_STATE.corpId=$("unified-corp").value; unifiedRender(u); };
     unifiedWireFilterClear(u);
     unifiedWireRowActions(u);
-    apbWire_(u); ubdWire_(u);
+    apbWire_(u); ubdWire_(u); nsBulkWrap_(["apb-run","ubd-run"]);
   }
 }
 // 2026-09-10新設：unifiedRender()から検索専用の部分描画として切り出した。絞り込み解除ボタンの

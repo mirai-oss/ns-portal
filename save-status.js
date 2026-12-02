@@ -16,7 +16,7 @@
   var IGNORE = ["hq_notifications", "report_feedback_seen", "audit_logs"].concat(window.NS_SAVE_IGNORE_TABLES || []);
   var WRITE_RPC = /^(smv2_)?(add|set|update|close|correct|end|register|save|submit|review|create|delete)_|_(submit|review|save)(_|$)/;
   var EXTRA_RPC = window.NS_SAVE_RPCS || [], FUNCTIONS = window.NS_SAVE_FUNCTIONS || {};
-  var pending = 0, batch = null, timer = null, hideTimer = null, box = null;
+  var pending = 0, batch = null, timer = null, hideTimer = null, box = null, held = 0;
 
   function classify(url, method, body) {
     if (!/^(POST|PUT|PATCH|DELETE)$/.test(method) || url.indexOf(".supabase.co/") < 0) return null;
@@ -66,6 +66,7 @@
   }
 
   function finish() {
+    if (held) { timer = null; return; }   // 一括処理の途中は出さない（hold→release で、最後に1回だけ出す）
     var b = batch; batch = null; timer = null;
     if (!b || !b.total) { hide(); return; }
     var onlyDelete = b.del === b.total, verb = onlyDelete ? "削除" : "保存";
@@ -77,6 +78,7 @@
     if (timer) { clearTimeout(timer); timer = null; }
     if (!batch) batch = { total: 0, failed: 0, del: 0, up: 0, rowOps: 0, empty: 0 };
     pending++; batch.total++; if (kind === "delete") batch.del++; if (kind === "upload") batch.up++;
+    if (held) return;
     show("busy", kind === "upload" ? "アップロードしています…" : batch.del === batch.total ? "削除しています…" : "保存しています…");
   }
   /* skip=true: ログインの期限切れ（直後にやり直される）は数えない */
@@ -108,5 +110,16 @@
       end(kind, res.ok, rowOp, empty, res.status === 401);
       return res;
     }, function (e) { end(kind, false, rowOp, false, false); throw e; });
+  };
+  /* 一括処理（何件もまとめて登録するなど）の間は「処理中」「完了」を出さず、終わったときに1回だけ出す。
+     使い方: NsSaveStatus.hold(); try { …一括処理… } finally { NsSaveStatus.release(); }（2026-12-02 担当C・invoices.html の一括登録用）*/
+  window.NsSaveStatus = {
+    hold: function () { held++; if (box && !box.classList.contains("done")) hide(); },
+    release: function () {
+      held = Math.max(0, held - 1);
+      if (held) return;
+      if (pending > 0) { if (batch) show("busy", "保存しています…"); return; }   // まだ通信中なら、終わったときに end() が出す
+      if (batch) { if (timer) clearTimeout(timer); finish(); }
+    }
   };
 })();
