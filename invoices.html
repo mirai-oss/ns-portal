@@ -635,7 +635,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-02-v209";
+const BUILD_TAG="2026-12-02-v210";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -9530,6 +9530,21 @@ function siireAdjHtml_(){
     </div>
     <div id="siire-msg" style="margin-top:6px;font-size:12px;line-height:1.7">${S.msg||""}</div>${body}</div>`;
 }
+// 2026-12-02: 仕入高の置き換えを実行（取り消し）したら、その月の「仕入高だけ」のインフォマート請求書に「PL反映済み」の印を付ける（外す）。
+// 仕入高は請求書ごとにPLへ入れず、月の置き換えで反映するため。印が無いと、置き換えの後も「PL未反映」に残り続け、本当に未反映のものと見分けがつかなくなる。
+// 対象: インフォマート・MF登録済み・取消でない・対象月が一致・借方がすべて仕入高・精算書ルートの店舗なし。成功した後にだけ呼ぶ
+async function siireMark_(ym,on){
+  const r=await authed(`/rest/v1/invoices?intake_source=eq.infomart&invoice_status=neq.cancelled&mf_journal_id=not.is.null&target_year_month=eq.${ym}-01&select=id,journal_draft,checks,pl_fee_reflected_at,pl_fee_seisan_synced_at,ad_cost_reflected_at,pl_fee_excluded_at`);
+  if(!r.ok||!Array.isArray(r.body)) return {ok:false,n:0};
+  const routes=x=>((x.checks&&x.checks.routes)||[]);
+  const ids=r.body.filter(x=>{ const ls=(x.journal_draft&&x.journal_draft.debit_lines)||[];
+    if(!ls.length||!ls.every(l=>l.debit&&l.debit.account==="仕入高")) return false;
+    if(routes(x).some(v=>v.route==="seisan")||x.pl_fee_seisan_synced_at||x.ad_cost_reflected_at||x.pl_fee_excluded_at) return false;
+    return on?!x.pl_fee_reflected_at:!!x.pl_fee_reflected_at; }).map(x=>x.id);
+  if(!ids.length) return {ok:true,n:0};
+  const pr=await authed(`/rest/v1/invoices?id=in.(${ids.join(",")})`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({pl_fee_reflected_at:on?new Date().toISOString():null})});
+  return {ok:pr.ok,n:pr.ok?ids.length:0};
+}
 function siireAdjWire_(u){
   const S=UNIFIED_STATE.siire; if(!S||!$("siire-preview")) return;
   const rpc=(fn,args)=>authed("/rest/v1/rpc/"+fn,{method:"POST",body:JSON.stringify(args)});
@@ -9539,13 +9554,15 @@ function siireAdjWire_(u){
     if(!S.pv) return;
     if(!confirm(`${S.ym} の仕入高を、インフォマート請求書の確定額に置き換えます（PLに調整行を入れます・取り消し可）。よろしいですか？`)) return;
     const r=await rpc("siire_adjust_apply",{p_ym:S.ym,p_mode:"apply"});
-    S.msg=r.ok?`<span style="color:#15803d">✅ 反映しました（${r.body.rows}店舗）。PLは次の自動更新（または再読み込み）で変わります。</span>`:`<span style="color:#b91c1c">反映に失敗しました: ${esc((r.body&&(r.body.message||r.body.error))||"")}</span>`;
+    const mk=r.ok?await siireMark_(S.ym,true):{n:0};
+    S.msg=r.ok?`<span style="color:#15803d">✅ 反映しました（${r.body.rows}店舗）。PLは次の自動更新（または再読み込み）で変わります。${mk.n?`仕入高だけの請求書 ${mk.n}件を「PL反映済み」にしました。`:""}</span>`:`<span style="color:#b91c1c">反映に失敗しました: ${esc((r.body&&(r.body.message||r.body.error))||"")}</span>`;
     await refresh(); unifiedRender(u);
   };
   $("siire-remove").onclick=async()=>{
     if(!confirm(`${S.ym} の置き換え（調整行）をすべて取り消し、日次取込のままに戻します。よろしいですか？`)) return;
     const r=await rpc("siire_adjust_apply",{p_ym:S.ym,p_mode:"remove"});
-    S.msg=r.ok?`<span style="color:#15803d">↩ 取り消しました。</span>`:`<span style="color:#b91c1c">取り消しに失敗しました: ${esc((r.body&&(r.body.message||r.body.error))||"")}</span>`;
+    const mk=r.ok?await siireMark_(S.ym,false):{n:0};
+    S.msg=r.ok?`<span style="color:#15803d">↩ 取り消しました。${mk.n?`仕入高だけの請求書 ${mk.n}件を「PL未反映」に戻しました。`:""}</span>`:`<span style="color:#b91c1c">取り消しに失敗しました: ${esc((r.body&&(r.body.message||r.body.error))||"")}</span>`;
     await refresh(); unifiedRender(u);
   };
 }
