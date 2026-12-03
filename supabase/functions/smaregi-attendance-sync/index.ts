@@ -182,6 +182,30 @@ Deno.serve(async (req) => {
       }
     }
 
+    // 2026-12-03 調査用（読み取りだけ・サーバー鍵／合言葉の呼び出しのみ）: スマレジの「日別の勤務実績」の生の返事を、指定した日だけ返す。
+    //   何も書き込まない。{ probe: { contract_id, staff_id, year, month, dates?: ["YYYY-MM-DD"] } }
+    if (body.probe) {
+      if (!isServiceRole) return json({ ok: false, error: "権限がありません" }, 403);
+      const pr = body.probe;
+      const tk = await getContractToken(String(pr.contract_id), SCOPES);
+      const url = `${API_BASE}/${pr.contract_id}/timecard/shifts/staffs/${pr.staff_id}/daily${pr.division === "none" ? "?" : `?division=${String(pr.division ?? "result")}&`}year=${Number(pr.year)}&month=${String(Number(pr.month)).padStart(2, "0")}`;
+      if (pr.results) { // 打刻を1件ずつ返す取得口（/shifts/results）。from_date〜to_date（最大3か月）
+        const ru = `${API_BASE}/${pr.contract_id}/timecard/shifts/results?from_date=${pr.results.from}&to_date=${pr.results.to}&staff_id=${pr.staff_id}&limit=500`;
+        const rr = await fetch(ru, { headers: { Authorization: `Bearer ${tk}` } });
+        const rb = await rr.json().catch(() => null);
+        const list = Array.isArray(rb) ? rb : (rb?.results ?? rb?.data ?? rb);
+        const slim = Array.isArray(list) ? list.map((x: any) => ({ id: x.shiftResultId ?? x.id, date: x.shiftDateYm ?? x.date, store: x.storeId, att: x.attendanceAt ?? x.attendance, lv: x.leavingAt ?? x.leaving, calc: x.calculated })) : list;
+        return json({ ok: rr.ok, status: rr.status, count: Array.isArray(list) ? list.length : null, results: pr.raw && Array.isArray(list) ? list.filter((x: any) => JSON.stringify(x).includes(String(pr.raw))) : slim });
+      }
+      const r = await fetch(url, { headers: { Authorization: `Bearer ${tk}` } });
+      const b = await r.json().catch(() => null);
+      const daily = b?.shiftDaily ?? {};
+      const want: string[] | null = Array.isArray(pr.dates) && pr.dates.length ? pr.dates.map(String) : null;
+      const out: Record<string, unknown> = {};
+      for (const [d, v] of Object.entries<any>(daily)) if (!want || want.includes(d)) out[d] = v;
+      return json({ ok: r.ok, status: r.status, topKeys: Object.keys(b ?? {}), days: Object.keys(daily).length, shiftDaily: out });
+    }
+
     // 対象期間: デフォルトは「昨日」（日次バッチ想定）
     // 2026-08-24修正: 旧実装には2つのバグが複合していた（D-3実装中に8/22・8/23の欠落で発覚）。
     //   ①new Date()がUTC基準のため、08:00 JST（=前日23:00 UTC）に実行されるcronでは
