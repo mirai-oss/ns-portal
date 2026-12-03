@@ -19,6 +19,7 @@
 //   実データ検証済み: 社員A totalAllowance(293984)-transportation(13480)-交通費allowance(504)
 //   =280,000円=regularWage(220,000)+fixedOvertimeWage(60,000)と完全一致
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { isServiceRoleRequest, safeEqual, verifiedUid } from "../_shared/auth-verify.ts";
 import { loadContracts, getContractToken, loadLinks, API_BASE } from "../_shared/smaregi-contracts.ts";
 
 // 2026-10-17 担当D: 複数契約対応。契約ごと（smaregi_contracts）にループし、従業員×契約リンク（employee_smaregi_links）の
@@ -34,16 +35,15 @@ const json = (o: unknown, status = 200) =>
 
 const svc = () => createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
-function jwtUid(req: Request): string {
-  try {
-    const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
-    return JSON.parse(atob(jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub ?? "";
-  } catch (_) { return ""; }
-}
+// 2026-11-15（セキュリティ修正）: これまでは jwtUid で、Authorization のトークンの「中身（sub）」を読むだけで、署名・期限を確かめていなかった
+//   （この関数は verify_jwt=false で配置している）。→ _shared/auth-verify.ts の verifiedUid（Supabase Auth にトークンを渡して検証）に置きかえた。
+//   サービス用の鍵の判定も、includes（部分一致）から完全一致（isServiceRoleRequest）へ。
+// 2026-12-03 担当D: 毎時の取り込み（DB の pg_cron → x-notify-secret）が、上の修正を戻した版に差し替わった時期があり、
+//   本番（修正済み）では「権限なし」で毎時失敗していた。→ 修正を保ったまま、合言葉の経路（safeEqual で完全一致）を足した。
 
 // store_id=0 = 「総合給与」（全店舗合算）。店舗別の振り分けはsf_payroll_allocations（マスター手動入力）で行う
-async function fetchMonthlyBudget(token: string, contract: string, staffId: string, year: number, month: number) {
-  const url = `${API_BASE}/${contract}/timecard/budgets/monthly/0/${staffId}?year=${year}&month=${String(month).padStart(2, "0")}`;
+async function fetchMonthlyBudget(token: string, contract: string, staffId: string, year: number, month: number, storeId = "0") {
+  const url = `${API_BASE}/${contract}/timecard/budgets/monthly/${storeId}/${staffId}?year=${year}&month=${String(month).padStart(2, "0")}`;
   const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
   if (res.status === 404) return null; // その月の給与明細が無い（未確定 or 対象外）
   if (!res.ok) {
@@ -89,13 +89,12 @@ Deno.serve(async (req) => {
     let body: any = {};
     try { body = await req.json(); } catch { /* GET等ボディなし */ }
 
-    const authHeader = req.headers.get("Authorization") ?? "";
-    // 2026-11-15追加: DB（pg_cron）からの毎時呼び出し用。内部の合言葉(x-notify-secret＝NOTIFY_SLACK_SECRET)が一致すれば service_role と同じ扱い
+    // DB（pg_cron）からの毎時呼び出し用。内部の合言葉(x-notify-secret＝NOTIFY_SLACK_SECRET)が一致すれば service_role と同じ扱い
     const nsec = (Deno.env.get("NOTIFY_SLACK_SECRET") ?? "").trim(), gsec = (req.headers.get("x-notify-secret") ?? "").trim();
-    const secretOk = nsec.length >= 16 && gsec.length === nsec.length && gsec === nsec;
-    const isServiceRole = secretOk || authHeader.includes(Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? " ");
+    const secretOk = nsec.length >= 16 && safeEqual(gsec, nsec);
+    const isServiceRole = secretOk || isServiceRoleRequest(req);
     if (!isServiceRole) {
-      const uid = jwtUid(req);
+      const uid = await verifiedUid(req, sb);
       const { data: u } = await sb.from("users").select("role,is_master,is_active").eq("id", uid).maybeSingle();
       if (!u?.is_active || !(u.is_master || ["CEO", "HQ"].includes(u.role))) {
         return json({ ok: false, error: "権限がありません（CEO/HQ/マスターのみ）" }, 403);
@@ -134,7 +133,17 @@ Deno.serve(async (req) => {
         const name = p.users?.name ?? `smaregi_staff_id=${staffId}`;
         if (!p.users?.is_active) { skipped.push({ name, contract: tag, reason: "非アクティブ" }); sum.skipped++; continue; }
         try {
-          const budget = await fetchMonthlyBudget(token, c.contract_id, staffId, year, month);
+          let budget = await fetchMonthlyBudget(token, c.contract_id, staffId, year, month);
+          // 2026-12-03 担当D: 「全店合算(店0)」が404でも、所属が1店舗だけの人は、その店で明細が出ることがある
+          //   （社員の明細が1店舗の勤務だけのとき等）。1店舗だけの人に限って、その店で取り直す（複数店舗の人は一部の金額になるため行わない）。
+          if (!budget) {
+            const { data: st } = await sb.from("smaregi_staff_stores_snapshot").select("smaregi_store_id").eq("contract_id", c.contract_id).eq("smaregi_staff_id", staffId);
+            const ids = [...new Set((st ?? []).map((r: any) => String(r.smaregi_store_id)))];
+            if (ids.length === 1) {
+              budget = await fetchMonthlyBudget(token, c.contract_id, staffId, year, month, ids[0]);
+              if (budget) (budget.raw as any)._fallback_store_id = ids[0];
+            }
+          }
           if (!budget) { skipped.push({ name, contract: tag, reason: "その月の給与明細なし（404）" }); sum.skipped++; continue; }
           const { error } = await sb.from("sf_payroll_sync").upsert({
             user_id: p.user_id,
