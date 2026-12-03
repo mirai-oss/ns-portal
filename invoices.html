@@ -635,7 +635,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-02-v212";
+const BUILD_TAG="2026-12-03-v213";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -9524,7 +9524,7 @@ function siireAdjHtml_(){
     const rows=(pv.stores||[]).map(s=>`<tr><td>${esc(s.store_name)}</td><td style="text-align:right">${s.siire_missing?"（データなし）":yen(s.siire)}</td><td style="text-align:right">${yen(s.invoice_total)}</td><td style="text-align:right;font-weight:600">${(s.adjust>0?"+":"")+yen(s.adjust)}</td><td style="text-align:right">${s.applied?yen(s.applied):"—"}</td><td>${s.invoice_count}件</td></tr>`).join("");
     body=`<div style="font-size:12px;margin:8px 0">対象のインフォマート請求書 ${g.invoice_total_count||0}件（MF登録済み ${g.registered_count||0}件）${pend.length?`／<b style="color:#b45309">未承認 ${pend.length}件: ${esc(pend.map(x=>x.vendor).join("、"))}</b>`:""}</div>
       <div class="hq-tablewrap"><table class="invoice-table"><thead><tr><th>店舗</th><th>日次取込（今のPL）</th><th>請求書の仕入高（税抜）</th><th>調整額</th><th>反映済みの調整</th><th>請求書</th></tr></thead><tbody>${rows||'<tr><td colspan="6">置き換え対象の仕入高（MF登録済み）がありません</td></tr>'}</tbody></table></div>
-      <div style="font-size:11px;color:var(--muted);margin-top:4px">調整後のPLの仕入高 ＝ 日次取込 ＋ 調整額 ＝ 請求書の金額。請求書が無い店舗・現金仕入れなど請求書以外・精算書の店舗は変わりません。</div>`;
+      <div style="font-size:11px;color:var(--muted);margin-top:4px">調整後のPLの仕入高 ＝ 日次取込 ＋ 調整額 ＝ 請求書の金額。請求書が無い店舗・現金仕入れなど請求書以外・日次取込の仕入が無い精算書の店舗は変わりません。</div>`;
   }
   return `<div class="card" style="padding:12px;margin-bottom:10px">
     <div style="font-weight:700;margin-bottom:6px">📦 仕入高をインフォマート請求書の確定額に置き換える</div>

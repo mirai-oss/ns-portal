@@ -785,6 +785,26 @@ async function seisanDirectSync(sb: any, dry = false, fromOverride?: string): Pr
     if (cnt.error) throw new Error("実行回数の読み取りに失敗: " + cnt.error.message);
     const months = seisanPickMonths([...all].sort(), recentFrom, stores.length, cnt.count ?? 0);
     if (!months.length || months.length * stores.length > SEISAN_MAX_READS) throw new Error(`対象が多すぎます（店舗${stores.length}）。呼び出し上限の見直しが必要です`);
+    // 2026-12-03: 日次取込の仕入(cost_auto)がある店舗×月（黒霧屋 新横浜）は、精算書にあるインフォマート請求書の仕入高をPLへ取り込まない。
+    // PLの原価＝日次取込＋明細なので、取り込むと二重になる（請求書との差は「仕入高の置き換え」の調整行で反映する）。
+    // 判定はインフォマート請求書のその店舗の仕入高の補助科目（取引先）との一致。インフォマート以外の仕入や、日次取込が無い店舗は従来どおり取り込む。
+    const daily = new Set<string>(); const imSubs = new Map<string, Set<string>>(); let skippedInfomart = 0;
+    {
+      const ids = stores.map((x) => x.store_id);
+      const dm = await sb.from("kd_pl_monthly_summary").select("store_id,year_month,cost_auto").in("store_id", ids).in("year_month", months).gt("cost_auto", 0);
+      if (dm.error) throw new Error("日次の仕入の読み取りに失敗: " + dm.error.message);   // 読めないまま進めると二重になり得る
+      for (const x of dm.data ?? []) daily.add(`${x.year_month}|${x.store_id}`);
+      const iv = await sb.from("invoices").select("target_year_month,journal_draft").eq("intake_source", "infomart").neq("invoice_status", "cancelled").in("target_year_month", months.map((m) => `${m}-01`)).limit(2000);
+      if (iv.error) throw new Error("インフォマート請求書の読み取りに失敗: " + iv.error.message);
+      for (const x of (iv.data ?? []) as any[]) {
+        for (const l of x.journal_draft?.debit_lines ?? []) {
+          const sub = String(l?.debit?.sub_account ?? "").trim();
+          if (l?.debit?.account !== "仕入高" || !l.store_id || !sub) continue;
+          const k = `${String(x.target_year_month).slice(0, 7)}|${l.store_id}`;
+          (imSubs.get(k) ?? imSubs.set(k, new Set()).get(k)!).add(sub.normalize("NFKC"));
+        }
+      }
+    }
     const fresh: Row[] = []; const replaced = new Set<string>(); const status: { month: string; store: string; status: string; rows?: number }[] = [];
     for (const ym of months) {
       const results = await Promise.all(stores.map(async (s) => {
@@ -803,6 +823,8 @@ async function seisanDirectSync(sb: any, dry = false, fromOverride?: string): Pr
           const amount = Number(line.amountEx);
           if (!nz.item || !Number.isFinite(amount)) throw new Error(`窓口の行が不正です（${s.label} ${ym}）`);
           if (plIsBalanceSheet(nz.item)) continue;   // BS科目はPLに入れない
+          const dk = `${ym}|${s.store_id}`;
+          if (nz.item === "仕入高" && daily.has(dk) && [...(imSubs.get(dk) ?? [])].some((n) => String(nz.sub).normalize("NFKC").includes(n))) { skippedInfomart++; continue; }
           fresh.push({ year_month: ym, store_id: s.store_id, item: nz.item, category: plCatByItem(plSeisanGuessCat(String(line.account).trim()), nz.item, nz.sub), amount, memo: PL_SEISAN_CAT_MEMO, sub_item: nz.sub, source: PL_SEISAN_CAT_MEMO });
         }
         status.push({ month: ym, store: s.label, status: "精算書から取込", rows: r.lines.length });
@@ -841,13 +863,13 @@ async function seisanDirectSync(sb: any, dry = false, fromOverride?: string): Pr
       if (!data?.ok) throw new Error("精算書の取込を検証が拒否: " + JSON.stringify(data?.errors ?? data?.error).slice(0, 300));
       result = data;
     }
-    if (dry) return { ok: true, dry: true, from, read_months: months, changed_months: changed, blocked_months: blocked, errors, status, diff };
+    if (dry) return { ok: true, dry: true, from, read_months: months, changed_months: changed, blocked_months: blocked, errors, skipped_infomart_siire: skippedInfomart, status, diff };
     for (const m of marks) if (m.ok && blocked.includes(m.ym)) { m.ok = false; m.error = "PLの行が大きく減るため反映を止めました（担当Aが確認）"; }
     await mark();
     const note = [errors ? `取得失敗${errors}件` : "", blocked.length ? `行が大きく減るため止めた月: ${blocked.join("、")}` : "", markFailed ? `反映記録の失敗${markFailed}件: ${markError}` : "", markDeferred ? `反映記録を次の回へ${markDeferred}件` : ""].filter(Boolean).join(" / ");
     const ok = !errors && !blocked.length;
     await finishRun(sb, runId, ok, next.length, note || undefined, "kd_pl_seisan_direct");
-    return { ok, from, read_months: months, calls, changed_months: changed, blocked_months: blocked, errors, mark_failed: markFailed, mark_deferred: markDeferred, ...result };
+    return { ok, from, read_months: months, calls, changed_months: changed, blocked_months: blocked, errors, skipped_infomart_siire: skippedInfomart, mark_failed: markFailed, mark_deferred: markDeferred, ...result };
   } catch (e) {
     if (!dry) {
       for (const m of marks) if (m.ok) { m.ok = false; m.error = String(e).slice(0, 200); }
