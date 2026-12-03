@@ -21,6 +21,7 @@
 //     人が確認のため叩く場合は認証済みCEO/HQ/マスターのJWTを必須にする。
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { isServiceRoleRequest, safeEqual, verifiedUid } from "../_shared/auth-verify.ts";
+import { flattenDaily, judge, mergeResults, resultsToRecs, type Rec } from "../_shared/attendance-merge.ts";
 import { loadContracts, getContractToken, loadLinks, loadStoreMap, API_BASE } from "../_shared/smaregi-contracts.ts";
 
 // 2026-11-07: 休憩（breakStartTime1〜breakEndTime2）を labor_cost_daily の break_* 列へ。取込・判定ロジックは無変更（列の追加のみ）。
@@ -54,30 +55,19 @@ async function fetchMonthResults(token: string, contract: string, staffId: strin
     throw new Error(`smaregi API error (staff ${staffId} ${year}-${month}): ${res.status} ${t}`);
   }
   const body = await res.json();
-  // shiftDaily: { "YYYY-MM-DD": { [storeId]: { "0": {...record}, personnelExpenses: "..." } } }
-  const daily = body?.shiftDaily ?? {};
-  const out: any[] = [];
-  for (const [dateStr, byStore] of Object.entries<any>(daily)) {
-    for (const [storeId, entry] of Object.entries<any>(byStore ?? {})) {
-      const rec = entry?.["0"];
-      if (!rec) continue;
-      out.push({
-        date: dateStr,
-        storeIdSmaregi: storeId,
-        shiftResultId: String(rec.shiftResultId ?? ""),
-        attendance: rec.attendance || null,
-        leaving: rec.leaving || null,
-        tardy: rec.tardyFlag === "1",
-        earlyLeaving: rec.earlyLeavingFlag === "1",
-        dutyMinute: rec.dutyMinute ?? null,
-        personnelExpenses: entry?.personnelExpenses ? Number(entry.personnelExpenses) : null,
-        // 2026-11-07 休憩（ユーザー指示「休憩時間も取得」。Slack 勤怠確認の表示・修正・書き戻しに使う）
-        breakStart1: rec.breakStartTime1 || null, breakEnd1: rec.breakEndTime1 || null,
-        breakStart2: rec.breakStartTime2 || null, breakEnd2: rec.breakEndTime2 || null,
-      });
-    }
-  }
-  return out;
+  // shiftDaily: { "YYYY-MM-DD": { [storeId]: { "0": {...record}, "1": {...同じ店・同じ日の2件目}, personnelExpenses: "..." } } }
+  // 2026-12-03: これまで "0" だけ読んでいて、同じ店・同じ日の2件目以降が落ちていた → 全部ひらく（_shared/attendance-merge.ts）
+  return flattenDaily(body?.shiftDaily ?? {});
+}
+
+// 2026-12-03: 打刻を1件ずつ返す取得口。日別の取得口が一部の日を返さないことがあるため、足りない打刻を補うのに使う（最大3か月・1人×1か月で呼ぶ）
+async function fetchStaffResults(token: string, contract: string, staffId: string, from: string, to: string): Promise<Rec[]> {
+  const url = `${API_BASE}/${contract}/timecard/shifts/results?from_date=${from}&to_date=${to}&staff_id=${staffId}&limit=2000`;
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  if (res.status === 404) return [];
+  if (!res.ok) throw new Error(`results API ${res.status}`);
+  const j = await res.json().catch(() => null);
+  return resultsToRecs(Array.isArray(j) ? j : (j?.results ?? j?.data ?? []));
 }
 
 // ---- 2026-11-07 スマレジ側の直接修正の検知 ----
@@ -251,20 +241,33 @@ Deno.serve(async (req) => {
     // 2026-11-07: 直接修正の検知用に、対象期間の取込済み行を先に読む（smaregi_shift_result_id → 行）
 
     const existing = new Map<string, any>();
+    const byClock = new Map<string, any>();
 
     {
-
-      const { data: ex } = await sb.from("labor_cost_daily")
-
-        .select("id,smaregi_shift_result_id,user_id,store_id,work_date,clock_in,clock_out,break_start_1,break_end_1,break_start_2,break_end_2,break_minutes,manual_fixed_at")
-
-        .gte("work_date", dateFrom.toISOString().slice(0, 10)).lte("work_date", dateTo.toISOString().slice(0, 10));
-
-      for (const e of ex ?? []) if (e.smaregi_shift_result_id) existing.set(e.smaregi_shift_result_id, e);
-
+      // 2026-12-03: 1回の読み込みは最大1000行で切れる（11月分だけで1000行を超える）ため、ページを分けて全部読む。
+      //   切れたままだと「取り込み済み」を見落とし、補いの打刻が二重に入ってしまう。
+      const ex: any[] = [];
+      for (let from = 0; ; from += 1000) {
+        const { data: page, error: exErr } = await sb.from("labor_cost_daily")
+          .select("id,smaregi_shift_result_id,user_id,store_id,work_date,clock_in,clock_out,break_start_1,break_end_1,break_start_2,break_end_2,break_minutes,manual_fixed_at")
+          .gte("work_date", dateFrom.toISOString().slice(0, 10)).lte("work_date", dateTo.toISOString().slice(0, 10))
+          .order("id").range(from, from + 999);
+        if (exErr) return json({ ok: false, error: `取り込み済みの一覧を読めません: ${exErr.message}` }, 500);
+        ex.push(...(page ?? []));
+        if (!page || page.length < 1000) break;
+      }
+      for (const e of ex) if (e.smaregi_shift_result_id) existing.set(e.smaregi_shift_result_id, e);
+      // 2026-12-03: 同じ人・同じ店・同じ日・同じ出勤時刻の行（補いの重複を防ぐ／補いの合成IDを本物のIDに付け替えるため）
+      for (const e of ex) if (e.clock_in) byClock.set(`${e.user_id}|${e.store_id}|${e.work_date}|${new Date(e.clock_in).getTime()}`, e);
     }
 
     const smaregiChanges: any[] = [];
+    // 2026-12-03: 試し実行（dry_run:true は何も書かない。取り直しの前に「何が増えるか」の一覧を出すため）／取り込まなかった勤務／補った勤務
+    const dryRun = body.dry_run === true;
+    const rejectedAll: { contract: string; name: string; staffId: string; storeIdSmaregi: string; storeId: string | null; rec: Rec; reason: string }[] = [];
+    const wouldInsert: { name: string; date: string; storeIdSmaregi: string; from: string; origin: string; att: string | null; lv: string | null }[] = [];
+    let supplemented = 0, supplementErrors = 0, supplementFirstError = "";
+    const t0 = Date.now();
 
 
     for (const c of contracts) {
@@ -281,13 +284,41 @@ Deno.serve(async (req) => {
     for (const p of links) {
       for (const { y, m } of months) {
         try {
-          const recs = await fetchMonthResults(token, c.contract_id, p.smaregi_staff_id, y, m);
-          for (const r of recs) {
-            const d = new Date(r.date);
-            if (d < dateFrom || d > dateTo) continue; // 月単位取得なので範囲外は捨てる
+          // 日別の取得口（同じ店・同じ日の2件目以降も読む）＋ 打刻を1件ずつ返す取得口（日別に出ない日を補う）を同時に取る
+          const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+          const mm = String(m).padStart(2, "0");
+          const [dailyRecs, extra] = await Promise.all([
+            fetchMonthResults(token, c.contract_id, p.smaregi_staff_id, y, m),
+            fetchStaffResults(token, c.contract_id, p.smaregi_staff_id, `${y}-${mm}-01`, `${y}-${mm}-${String(lastDay).padStart(2, "0")}`)
+              .catch((e) => { supplementErrors++; if (!supplementFirstError) supplementFirstError = `staff ${p.smaregi_staff_id} ${y}-${m}: ${String(e).slice(0, 120)}`; return [] as Rec[]; }),
+          ]);
+          const inRange = (r: Rec) => { const d = new Date(r.date); return !(d < dateFrom || d > dateTo); }; // 月単位取得なので範囲外は捨てる
+          const recs = mergeResults(dailyRecs, extra).filter(inRange);
+          const keyOf = (r: Rec) => (c.is_default ? r.shiftResultId : `${c.contract_id}:${r.shiftResultId}`);
+          const clockKey = (r: Rec) => `${p.user_id}|${storeMap[r.storeIdSmaregi]}|${r.date}|${r.attendance ? new Date(r.attendance).getTime() : ""}`;
+          const isKnown = (r: Rec) => existing.has(keyOf(r)) || byClock.has(clockKey(r));
+          // 社長決定（2026-12-03）: 明らかにおかしい勤務（16時間超・退勤が出勤より前）と、同じ日の別の勤務と時間が重なるものは、取り込まないで知らせる
+          const { accepted, rejected } = judge(recs, isKnown);
+          for (const x of rejected) rejectedAll.push({ contract: tag, name: p.users?.name ?? `staff ${p.smaregi_staff_id}`, staffId: p.smaregi_staff_id, storeIdSmaregi: x.rec.storeIdSmaregi, storeId: storeMap[x.rec.storeIdSmaregi] ?? null, rec: x.rec, reason: x.reason });
+          for (const r of accepted) {
             const storeId = storeMap[r.storeIdSmaregi];
             if (!storeId) { errors.push(`store未対応: 契約${tag} smaregi_store_id=${r.storeIdSmaregi}`); sum.errors++; continue; }
             if (!r.shiftResultId) { skipped++; continue; }
+
+            // スマレジのシフト結果IDは契約ごとの採番（別契約で同じ番号がありうる）。既定の契約は従来どおり素のID、それ以外は契約IDを前置して衝突を防ぐ
+            const shiftKey = keyOf(r);
+            let prev = existing.get(shiftKey);
+            const sameClock = byClock.get(clockKey(r));
+            if (!prev && sameClock) {
+              if (r.origin === "results") continue; // 同じ打刻がすでに取り込まれている
+              // 日別の取得口に本物のIDで出てきた打刻: 補いの行（合成ID）なら、本物のIDに付け替える
+              if (/(^|:)R\d+_\d{14}$/.test(String(sameClock.smaregi_shift_result_id))) {
+                if (!dryRun) await sb.from("labor_cost_daily").update({ smaregi_shift_result_id: shiftKey }).eq("id", sameClock.id);
+                existing.delete(sameClock.smaregi_shift_result_id); existing.set(shiftKey, sameClock); prev = sameClock;
+              }
+            }
+            if (!prev && dryRun) wouldInsert.push({ name: p.users?.name ?? `staff ${p.smaregi_staff_id}`, date: r.date, storeIdSmaregi: r.storeIdSmaregi, from: `契約${tag}`, origin: r.origin === "results" ? "補い" : "日別", att: r.attendance, lv: r.leaving });
+            if (r.origin === "results" && !prev) supplemented++;
 
             // attendance_records用に日別でまとめる（実際のupsertはループの外で1日1回だけ行う）
             const dayKey = `${p.user_id}|${r.date}`;
@@ -299,11 +330,9 @@ Deno.serve(async (req) => {
               if (r.leaving && (!cur.clock_out || r.leaving > cur.clock_out)) cur.clock_out = r.leaving;
             }
 
-            // スマレジのシフト結果IDは契約ごとの採番（別契約で同じ番号がありうる）。既定の契約は従来どおり素のID、それ以外は契約IDを前置して衝突を防ぐ
-            const shiftKey = c.is_default ? r.shiftResultId : `${c.contract_id}:${r.shiftResultId}`;
-            const prev = existing.get(shiftKey);
             const chg = detectChange(prev, r, r.date);
             if (chg) smaregiChanges.push({ labor_cost_daily_id: prev.id, user_id: p.user_id, store_id: storeId, work_date: r.date, ...chg });
+            if (dryRun) { inserted++; sum.inserted++; continue; }
             // labor_cost_daily（集計・見積もり。computed_costの自前計算は次フェーズ）
             const { error: lcErr } = await sb.from("labor_cost_daily").upsert({
               user_id: p.user_id,
@@ -345,7 +374,7 @@ Deno.serve(async (req) => {
 
     // 2026-11-07: スマレジ側の直接修正を通知（同じ行の未確認の通知が既にあれば出さない）
     const changeResults: any[] = [];
-    for (const ch of smaregiChanges) {
+    for (const ch of dryRun ? [] : smaregiChanges) {
       try {
         const { data: dup } = await sb.from("sf_attendance_smaregi_changes").select("id").eq("labor_cost_daily_id", ch.labor_cost_daily_id).eq("status", "open").limit(1);
         if (dup?.length) { changeResults.push({ labor_cost_daily_id: ch.labor_cost_daily_id, skipped: "open" }); continue; }
@@ -354,7 +383,7 @@ Deno.serve(async (req) => {
     }
 
     // attendance_records（生ログ）は1日1行にまとめてから書き込む
-    for (const rec of attendanceByDay.values()) {
+    for (const rec of dryRun ? [] : attendanceByDay.values()) {
       const { error: arErr } = await sb.from("attendance_records").upsert({
         user_id: rec.user_id,
         store_id: rec.store_id,
@@ -366,8 +395,46 @@ Deno.serve(async (req) => {
       if (arErr) { errors.push(`attendance_records upsert失敗 (${rec.user_id} ${rec.work_date}): ${arErr.message}`); }
     }
 
+    // 社長決定（2026-12-03）: 取り込まなかった勤務は、勤怠確認チャンネルに知らせる（同じ打刻の知らせは1回だけ＝dedupe_key）。試し実行では送らない
+    const rejectedAlerts: any[] = [];
+    if (!dryRun && rejectedAll.length) {
+      const storeIds = [...new Set(rejectedAll.map((x) => x.storeId).filter(Boolean))] as string[];
+      const { data: sts } = storeIds.length ? await sb.from("stores").select("id,name").in("id", storeIds) : { data: [] as any[] };
+      const stName = new Map((sts ?? []).map((x: any) => [x.id, x.name]));
+      let sent = 0;
+      for (const x of rejectedAll) {
+        if (sent >= 25) break;
+        const [y, m, d] = x.rec.date.split("-").map(Number);
+        const title = `${m}/${d}（${WD[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]}）　${(x.storeId && stName.get(x.storeId)) || `スマレジの事業所${x.storeIdSmaregi}`}`;
+        const times = `出勤 ${hmJst(x.rec.attendance, x.rec.date)} → 退勤 ${x.rec.leaving ? hmJst(x.rec.leaving, x.rec.date) : "なし"}`;
+        const digits = String(x.rec.attendance ?? "").slice(0, 19).replace(/[-:T]/g, "");
+        try {
+          const r = await notifySlack({
+            action: "send", notification_id: crypto.randomUUID(), channel_key: "kintai.check", event: "attendance_import_skipped", source: "ef:smaregi-attendance-sync",
+            text: `⚠️ 勤怠を取り込みませんでした ${title} ${x.name} ${x.reason}`,
+            blocks: [
+              { type: "section", text: { type: "mrkdwn", text: `⚠️ *この勤務は、おかしいので管理システムに取り込んでいません*\n${title}\n*${x.name}*\n${times}\n理由：${x.reason}\nスマレジ・タイムカードで打刻に誤りがないか確認してください。スマレジで直すと、次の取り込みで反映されます。` } },
+            ],
+            dedupe_key: `attendance_skipped:${x.contract}:${x.staffId}:${digits}`, username: "勤怠確認", icon_emoji: ":warning:",
+          });
+          rejectedAlerts.push({ ok: !!r?.ok, error: r?.error });
+          sent++;
+        } catch (e) { rejectedAlerts.push({ ok: false, error: String(e).slice(0, 120) }); }
+      }
+    }
+
     return json({
       ok: contractsFailed < contracts.length,
+      dry_run: dryRun,
+      elapsed_ms: Date.now() - t0,
+      supplemented,
+      supplementErrors,
+      supplementFirstError: supplementFirstError || undefined,
+      rejectedCount: rejectedAll.length,
+      rejected: rejectedAll.slice(0, 40).map((x) => ({ name: x.name, date: x.rec.date, store: x.storeIdSmaregi, att: x.rec.attendance, lv: x.rec.leaving, reason: x.reason })),
+      rejectedAlertsSent: rejectedAlerts.filter((a) => a.ok).length,
+      wouldInsertCount: wouldInsert.length,
+      wouldInsert: dryRun ? wouldInsert.slice(0, 400) : undefined,
       contracts: byContract,
       dateFrom: dateFrom.toISOString().slice(0, 10),
       dateTo: dateTo.toISOString().slice(0, 10),
