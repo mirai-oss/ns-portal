@@ -43,10 +43,13 @@ export async function getValidAccessToken(tenantId = "default"): Promise<{ acces
     // リフレッシュを試みると片方は「既に使われたrefresh_token」として失敗する。
     // その場合は少し待ってDBを再読み込みし、もう一方が更新した最新トークンがあればそれを使う
     // （自分では再リフレッシュしない＝refresh_tokenをさらに消費して悪化させない）
-    await new Promise((r) => setTimeout(r, 400));
-    const { data: freshRow } = await db.from("mf_oauth_tokens").select("*").eq("id", tenantId).maybeSingle();
-    if (freshRow && new Date(freshRow.updated_at).getTime() > new Date(row.updated_at).getTime()) {
-      return { accessToken: freshRow.access_token, officeId: freshRow.office_id };
+    // 2026-12-03: 0.4秒だけ待つ作りだと、勝った側のDB書き込みが間に合わず失敗した（承認画面は科目・部門・税区分の3通信を同時に出すため起きやすい）。最大約6秒、0.5秒ごとに見に行く
+    for (let i = 0; i < 12; i++) {
+      await new Promise((r) => setTimeout(r, i === 0 ? 400 : 500));
+      const { data: freshRow } = await db.from("mf_oauth_tokens").select("*").eq("id", tenantId).maybeSingle();
+      if (freshRow && new Date(freshRow.updated_at).getTime() > new Date(row.updated_at).getTime()) {
+        return { accessToken: freshRow.access_token, officeId: freshRow.office_id };
+      }
     }
     const text = await res.text();
     throw new Error(`トークン更新に失敗しました(${res.status}): ${text}`);
