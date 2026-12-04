@@ -798,7 +798,8 @@ Deno.serve(async (req: Request) => {
       const salesTax = /ロケット|uber/i.test(rcv.source_name || "") ? "8%" : "10%";
       const lines = [
         { key: "sales", item: salesItem, account: "売上高", kubun: "売上", amount: Number(rcv.gross_amount) || 0, tax: salesTax },
-        { key: "fee", item: feeItem, account: "支払手数料", kubun: "変動費", amount: Number(rcv.fee_amount) || 0, tax: "10%" },
+        // 2026-12-04: カード決済・現金売上の手数料は、MFの自動仕訳（invoices.html の ARJ_AUTO_RULES）と同じ「カード手数料」にする。PayPay・ロケットナウ・Uber Eats等は従来どおり「支払手数料」
+        { key: "fee", item: feeItem, account: /SMBC|カード|現金売上/.test(rcv.source_name || "") ? "カード手数料" : "支払手数料", kubun: "変動費", amount: Number(rcv.fee_amount) || 0, tax: "10%" },
       ].filter((l) => l.amount > 0);
       if (!lines.length) return json({ success: true, skipped: true, reason: "売上・手数料とも0円のため登録対象がありません" });
 
