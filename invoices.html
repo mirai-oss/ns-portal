@@ -13182,6 +13182,9 @@ function payrollStoreIdsFromBranches_(branches){
 function payrollUserHasStoreAlloc(userId,storeId){
   if(!storeId) return true;
   if((PAYROLL_STATE.allocations||[]).some(a=>a.user_id===userId&&a.store_id===storeId&&(Number(a.amount)||0)>0)) return true;
+  // 2026-12-04追加：ユーザー報告「店舗で絞り込むと1人しか出ない」。按分(sf_payroll_allocations)は月給など約14名分しかなく、仕訳もまだ固めていない月は
+  // 時給の人の大半が出てこなかった。従業員の所属店舗（user_stores）にその店舗があれば、仕訳・下書きが無くても表示する
+  if((PAYROLL_STATE.userStores||[]).some(us=>us.user_id===userId&&us.store_id===storeId)) return true;
   const draft=payrollDraftFor(userId);
   if(draft&&payrollStoreIdsFromBranches_(draft.branches).has(storeId)) return true;
   const ar=PAYROLL_STATE.autoResults&&PAYROLL_STATE.autoResults.get(userId);
