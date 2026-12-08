@@ -5,7 +5,8 @@
 //   body: { dry_run?: boolean, invoice_id?: string（試し実行だけ: 条件に関係なくこの請求書の分け方を返す） }
 // 対象: 設定した取引先の請求書で、対象月が from_month 以降・MF 未登録・取り消しでない・人が明細や下書きを直していない・受け取りから10分以上。
 // やること: DB 関数 recruit_invoice_apply_split で明細を入れ替え → 既存の invoice-journal-draft を呼ぶ（MF には何も登録しない。承認は今までどおり人）。
-//   請求額がシートと合わないときは分けず、要確認の理由を付ける。シートに対象月がまだ無いときは、次の回にもう一度見る。
+//   請求額とシートの差が小さいとき（3%以内）は請求書の金額を正として割合で分ける。大きいときは分けず、要確認の理由を付ける。
+//   分けられないとき・差を調整して分けたときは、Slack #本部-経理監視 へ知らせる（社長 2026-12-08）。シートに対象月がまだ無いときは、次の回にもう一度見る。
 // 設定: app_settings.recruit_invoice_split = { enabled, from_month, vendors: { <vendor_id>: "ad"|"fee" }, area_stores: { <エリア>: <store_id> },
 //         rules: [{ area, form_key, shares: [[<store_id>, <重み>], …] }]（会計上の按分。応募管理の求人費用には使わない） }
 //       シートと固定費は recruit-cost-sync と同じ（app_secrets.recruit_cost_sheet_id / app_settings.recruit_cost_sheet）。
@@ -13,6 +14,7 @@
 // デプロイ: supabase functions deploy recruit-invoice-split --no-verify-jwt --project-ref uuvsxzhpxtghojoubjcc --yes
 // =============================================================
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { slackPost } from "../_shared/slack.ts";
 import { allocate, type CostRow, parseSheet } from "../_shared/recruit-cost-sheet.ts";
 import { loadMonth } from "../_shared/recruit-cost-load.ts";
 import { invoiceMonth, type Kind, type ShareRule, splitInvoice, type StoreRef } from "../_shared/recruit-invoice-split.ts";
@@ -68,7 +70,12 @@ Deno.serve(async (req) => {
       }),
     }));
 
-    const sel = "id, vendor_id, amount, target_year_month, created_at, mf_journal_id, invoice_status, current_stage, lines_check, journal_draft";
+    // 経理の通知（同じ内容は1回だけ）。失敗しても分割の処理は続ける
+    const tellKeiri = async (inv: any, month: string, head: string, detail: string) => {
+      const text = `${head}\n${inv.vendor_name ?? "求人広告の請求書"}　${month.replace("-", "年")}月分　税込 ${Number(inv.amount).toLocaleString("ja-JP")}円\n${detail}\nhttps://mirai-oss.github.io/ns-portal/invoices.html`;
+      try { await slackPost(sb, "hq.keiri_kanshi", text, { source: "edge", event: "keiri", dedupe_key: `recruit-split:${inv.id}:${detail}` }); } catch (e) { console.error("recruit-invoice-split slack", e); }
+    };
+    const sel = "id, vendor_name, vendor_id, amount, target_year_month, created_at, mf_journal_id, invoice_status, current_stage, lines_check, journal_draft";
     const one = dry && typeof body.invoice_id === "string";
     let q = sb.from("invoices").select(sel).in("vendor_id", vendorIds);
     q = one ? q.eq("id", body.invoice_id) : q.is("mf_journal_id", null).neq("invoice_status", "cancelled").lt("created_at", new Date(Date.now() - 10 * 60e3).toISOString());
@@ -103,11 +110,16 @@ Deno.serve(async (req) => {
           if (done?.status === "mismatch" && done?.note === s.reason) continue;
           const { error: e } = await sb.rpc("recruit_invoice_mark_mismatch", { p_invoice: inv.id, p_month: `${month}-01`, p_note: s.reason });
           if (e) throw new Error(e.message);
+          await tellKeiri(inv, month, "⚠️ 求人広告の請求書を店舗に分けられませんでした（このままでは登録できません）", s.reason);
           results.push({ id: inv.id, month, result: "mismatch" }); continue;
         }
         const { data: applied, error: e } = await sb.rpc("recruit_invoice_apply_split", { p_invoice: inv.id, p_month: `${month}-01`, p_lines: s.lines });
         if (e) throw new Error(e.message);
         if (applied !== "split") { results.push({ id: inv.id, month, result: applied }); continue; }
+        if (s.note) {
+          await sb.from("invoice_audit_logs").insert({ entity_type: "invoice", entity_id: inv.id, action: "recruit_invoice_split_adjusted", actor_type: "ai", note: s.note });
+          await tellKeiri(inv, month, "ℹ️ 求人広告の請求書を店舗に分けました（差額を調整しています。承認の前に確認してください）", s.note);
+        }
         const { data: secret } = await sb.from("app_secrets").select("value").eq("key", "invoice_intake_secret").maybeSingle();
         const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/invoice-journal-draft`, {
           method: "POST",

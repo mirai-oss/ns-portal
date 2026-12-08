@@ -6,7 +6,9 @@ export type StoreRef = { id: string; name: string };
 export type SplitLine = { store_id: string; store_name: string; amount: number; tax_amount: number };
 /** 会計上の按分ルール: この エリア×区分 の金額は、1店舗に入れず、重みの割合で複数の店舗に分ける。 */
 export type ShareRule = { area: string; form_key: "al" | "shain"; shares: { store: StoreRef; weight: number }[] };
-export type Split = { ok: true; lines: SplitLine[]; subtotal: number; tax: number } | { ok: false; reason: string };
+export type Split = { ok: true; lines: SplitLine[]; subtotal: number; tax: number; note?: string } | { ok: false; reason: string };
+/** シートとの差がこの割合以内なら、請求書の金額を正として、シートの店舗の割合で分ける（社長 2026-12-08「請求書が正しい」）。超えたら分けずに人が確認する。 */
+export const ADJUST_RATIO = 0.03;
 
 /** 端数は余りの大きい順に 1 円ずつ配り、合計を必ず total にする。 */
 function prorate(weights: number[], total: number): number[] {
@@ -20,7 +22,7 @@ function prorate(weights: number[], total: number): number[] {
   return base;
 }
 
-/** rows は allocate(シート, 固定費) の結果。invoiceAmount は請求書の税込金額。合わなければ分けない。
+/** rows は allocate(シート, 固定費) の結果。invoiceAmount は請求書の税込金額。差が ADJUST_RATIO を超えたら分けない。
  *  rules に当たる行は重みで分け（端数は余りの大きい順。同じなら先に書いた店舗）、当たらない行はエリアの店舗へ。 */
 export function splitInvoice(kind: Kind, rows: CostRow[], invoiceAmount: number, areaStores: Record<string, StoreRef>, rules: ShareRule[] = []): Split {
   const byStore = new Map<string, { store: StoreRef; amount: number }>();
@@ -44,12 +46,22 @@ export function splitInvoice(kind: Kind, rows: CostRow[], invoiceAmount: number,
   const list = [...byStore.values()].filter((v) => v.amount > 0).sort((a, b) => b.amount - a.amount || a.store.name.localeCompare(b.store.name));
   const subtotal = list.reduce((s, v) => s + v.amount, 0);
   const expected = Math.round(subtotal * 1.1);
-  if (!list.length || Math.abs(invoiceAmount - expected) > 2) {
-    return { ok: false, reason: `請求額（税込 ${invoiceAmount.toLocaleString("ja-JP")}円）が、内訳シートの税込（${expected.toLocaleString("ja-JP")}円）と合いません` };
+  const diff = invoiceAmount - expected;
+  const yen = (n: number) => n.toLocaleString("ja-JP");
+  if (!list.length || Math.abs(diff) > Math.max(2, Math.round(expected * ADJUST_RATIO))) {
+    return { ok: false, reason: `請求額（税込 ${yen(invoiceAmount)}円）が、内訳シートの税込（${yen(expected)}円）と合いません` };
   }
-  const tax = invoiceAmount - subtotal;
-  const taxes = prorate(list.map((v) => v.amount), tax);
-  return { ok: true, subtotal, tax, lines: list.map((v, i) => ({ store_id: v.store.id, store_name: v.store.name, amount: v.amount, tax_amount: taxes[i] })) };
+  // 1〜2円の端数は税で吸収。それより大きい差は、請求書の金額を正として税抜をシートの割合で分け直す
+  const adjust = Math.abs(diff) > 2;
+  const sub = adjust ? Math.round(invoiceAmount / 1.1) : subtotal;
+  const amounts = adjust ? prorate(list.map((v) => v.amount), sub) : list.map((v) => v.amount);
+  const tax = invoiceAmount - sub;
+  const taxes = prorate(amounts, tax);
+  return {
+    ok: true, subtotal: sub, tax,
+    ...(adjust ? { note: `請求額（税込 ${yen(invoiceAmount)}円）と内訳シートの税込（${yen(expected)}円）の差 ${yen(diff)}円は、シートの店舗の割合で調整しました` } : {}),
+    lines: list.map((v, i) => ({ store_id: v.store.id, store_name: v.store.name, amount: amounts[i], tax_amount: taxes[i] })),
+  };
 }
 
 /** 請求の対象月（YYYY-MM）。読み取れていなければ、受け取った日（日本時間）の前の月。 */

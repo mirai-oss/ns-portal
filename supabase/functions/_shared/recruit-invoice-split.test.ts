@@ -46,3 +46,16 @@ Deno.test("按分ルール: 当たる区分だけを重みで分け、ほかは�
   assertEquals(odd.lines.reduce((t, l) => t + l.amount, 0), 101);
   assert(!splitInvoice("ad", r, 4400, stores, [{ ...rules[0], shares: [] }]).ok);
 });
+
+Deno.test("小さい差は請求書の金額を正として割合で分ける。大きい差は分けない", () => {
+  const base = splitInvoice("ad", rows, 3315, stores);
+  assert(base.ok && !base.note);
+  const r = splitInvoice("ad", rows, 3340, stores); // 差は3%以内
+  assert(r.ok && !!r.note);
+  if (r.ok) {
+    assert(r.lines.reduce((t, l) => t + l.amount + l.tax_amount, 0) === 3340);
+    assert(r.subtotal === Math.round(3340 / 1.1));
+    assert(r.lines.reduce((t, l) => t + l.amount, 0) === r.subtotal);
+  }
+  assert(!splitInvoice("ad", rows, 3500, stores).ok);
+});
