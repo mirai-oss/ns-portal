@@ -625,6 +625,7 @@ body.embed-mode .wrap{padding-top:16px}
 <script src="ns-form.js"></script>
 <!-- 登録・保存・削除・アップロードの「処理中→完了／できませんでした」を画面の中央に出す共通部品（save-status.js）。MF登録・PL反映・書類の読み取りは、Edge Functionの名前と操作で指定する -->
 <script>window.NS_SAVE_STICKY_DONE=true; window.NS_SAVE_FUNCTIONS={"mf-journal":["create","create_standalone","delete_journal","unlink_journal","add_attachment","intake_upload"],"pl-fee-reflect":["confirm","exclude","unconfirm","unexclude","seisan_confirm","seisan_confirm_receivable","add_target_account","remove_target_account","direct_rebuild","rebuild_pl_rows","zero_orphan","seisan_remove_ext","seisan_reset"],"invoice-auto-sales":["process_upload"]};</script>
+<script>window.__nsRawFetch=window.fetch.bind(window); /* 画面の裏で行う書き込み用（完了表示を出さない） */</script>
 <script src="save-status.js"></script>
 <div class="wrap">
 <div id="app"><div class="spin">読み込み中…</div></div>
@@ -635,7 +636,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-08-v214";
+const BUILD_TAG="2026-12-08-v215";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -1958,11 +1959,59 @@ async function salesRevert_(u,invoiceId){
   await renderTabBody(u);
   await openInvoiceDetail(u,invoiceId);
 }
+// 手で作った請求書の書類を読み取り、いつもの仕訳の下書きまで作る（自動取込と同じ4つの処理を順に呼ぶ）
+const INVDRAFT_AUTO_DONE=new Set(), INVDRAFT_AUTO_RUNNING=new Set();
+async function invdraftAutoFiles_(invoiceId){
+  const r=await authed(`/rest/v1/invoices?id=eq.${invoiceId}&select=id,email_id,attachment_id,source_attachment_id,intake_source,is_receivable_related,is_payroll_related,invoice_status,auto_mode`);
+  const x=(r.ok&&Array.isArray(r.body)&&r.body[0])||null;
+  if(!x||x.is_receivable_related||x.is_payroll_related||x.invoice_status==="cancelled"||x.auto_mode==="manual"||["api","infomart"].includes(x.intake_source)) return null;
+  const ok=a=>a.mime_type==="application/pdf"||String(a.mime_type||"").startsWith("image/");
+  const sel="id,mime_type,file_name";
+  const own=await authed(`/rest/v1/invoice_attachments?invoice_id=eq.${invoiceId}&select=${sel}`);
+  let files=((own.ok&&own.body)||[]).filter(ok);
+  if(!files.length&&x.email_id){
+    const [m,n]=await Promise.all([authed(`/rest/v1/invoice_attachments?email_id=eq.${x.email_id}&select=${sel}`),authed(`/rest/v1/invoices?email_id=eq.${x.email_id}&select=id`)]);
+    // 1通のメールに請求書が複数あるときは、どの添付がどれか分からないので自動では作らない
+    if(n.ok&&Array.isArray(n.body)&&n.body.length===1) files=((m.ok&&m.body)||[]).filter(ok);
+  }
+  const chosen=x.attachment_id||x.source_attachment_id;
+  if(chosen&&files.some(f=>f.id===chosen)) files=files.filter(f=>f.id===chosen);
+  return {inv:x,files};
+}
+async function invdraftAuto_(inv,force){
+  const id=inv.id;
+  if(INVDRAFT_AUTO_RUNNING.has(id)||(!force&&INVDRAFT_AUTO_DONE.has(id))) return;
+  const f=await invdraftAutoFiles_(id);
+  const box=()=>$("invdraftbox");
+  if(!f||!f.files.length||!box()) return;
+  const card=(html)=>{ if(box()) box().innerHTML=`<div class="adcost-box" style="margin-bottom:10px;font-size:12px;line-height:1.7">${html}</div>`; };
+  if(!inv.vendor_id||!inv.corporation_id){ card("📝 上の「請求情報」で<b>取引先</b>と<b>対象法人</b>を入れて保存すると、いつもの仕訳の下書きを自動で作ります。"); return; }
+  if(f.files.length>1&&!force){ card('📝 書類が複数あるため、自動では作っていません。<button type="button" class="hq-btn" id="invd-auto-run">いつもの仕訳の下書きを作る</button>'); $("invd-auto-run").onclick=()=>invdraftAuto_(inv,true); return; }
+  INVDRAFT_AUTO_RUNNING.add(id); INVDRAFT_AUTO_DONE.add(id);
+  const fail=msg=>{ card(`<span style="color:#b91c1c">いつもの仕訳の下書きを作れませんでした（${esc(msg)}）</span><br><button type="button" class="hq-btn" id="invd-auto-run">もう一度試す</button>`); if($("invd-auto-run")) $("invd-auto-run").onclick=()=>invdraftAuto_(inv,true); };
+  try{
+    card('<div class="spin">🤖 書類を読み取って、いつもの仕訳の下書きを作っています…（30秒ほど）</div>');
+    // 承認してMFに登録するとき、証憑として添付する書類を決めておく
+    if(!f.inv.source_attachment_id){
+      const aid=f.files[0].id;
+      const pr=await (window.__nsRawFetch||fetch)(`${SUPA_URL}/rest/v1/invoices?id=eq.${id}`,{method:"PATCH",headers:{"Content-Type":"application/json",apikey:SUPA_KEY,Authorization:"Bearer "+(await freshToken()),Prefer:"return=minimal"},body:JSON.stringify({attachment_id:f.inv.attachment_id||aid,source_attachment_id:f.inv.attachment_id||aid})});
+      if(!pr.ok){ fail("書類の指定に失敗"); return; }
+    }
+    for(const [fn,label] of [["invoice-lines-ocr","明細の読み取り"],["invoice-resolve-lines","店舗の確認"],["invoice-journal-draft","仕訳の下書き"],["invoice-check","検算"]]){
+      const r=await invdraftCall_(fn,id);
+      if(!r.ok){ fail(`${label}: ${(r.body&&r.body.error)||"失敗"}`); return; }
+    }
+    if(box()) await invdraftInit(id);
+  }catch(e){ fail((e&&e.message)||String(e)); }
+  finally{ INVDRAFT_AUTO_RUNNING.delete(id); }
+}
 async function invdraftInit(invoiceId){
   const box=$("invdraftbox"); if(!box) return;
   const ir=await authed(`/rest/v1/invoices?id=eq.${invoiceId}&select=id,vendor_id,vendor_name,corporation_id,mf_journal_id,journal_draft,journal_draft_at,lines_extracted_at,current_stage,blocked_reason,checks,auto_mode,manual_reason,intake_source`);
   const inv=(ir.ok&&Array.isArray(ir.body)&&ir.body[0])||null;
-  if(!inv||inv.mf_journal_id||(!inv.journal_draft&&!inv.lines_extracted_at)){ box.innerHTML=""; return; }
+  if(!inv||inv.mf_journal_id){ box.innerHTML=""; return; }
+  // 2026-12-08: メールから手で作った請求書などは、明細の読み取りも下書きも走らず「いつもの仕訳」が出なかった。書類があれば自動で作る
+  if(!inv.journal_draft&&!inv.lines_extracted_at){ box.innerHTML=""; invdraftAuto_(inv); return; }
   const d=inv.journal_draft;
   const acc=x=>x?`${esc(x.account||"")}${x.sub_account?"／"+esc(x.sub_account):""}`:"—";
   const taxLbl=t=>t?`課税仕入 ${t.rate}%`:"—";
@@ -1979,7 +2028,8 @@ async function invdraftInit(invoiceId){
     ${autoLocked?'<span class="invoice-status wait" style="margin-left:6px">🤖 自動処理中</span>':""}
     ${inv.auto_mode==="manual"?`<span class="invoice-status gray" style="margin-left:6px">✋ 手動に切り替え済み</span><span style="color:var(--muted)">（${esc(inv.manual_reason||"")}）</span>`:""}
     ${inv.blocked_reason?`<div style="color:#b45309;margin-top:2px">止まっている理由: ${esc(inv.blocked_reason)}</div>`:""}</div>`:"";
-  box.innerHTML=`<details class="adcost-box" style="margin-bottom:10px" ${d&&(d.status!=="ok")?"open":""}>
+  // 手で作った請求書は、下書き（いつもの仕訳の候補）を開いた状態で見せる
+  box.innerHTML=`<details class="adcost-box" style="margin-bottom:10px" ${d&&(d.status!=="ok"||!["email_auto","infomart","upload_auto","api"].includes(inv.intake_source))?"open":""}>
     <summary style="cursor:pointer;font-size:13px;font-weight:600">📝 仕訳の下書き（自動）
       ${d?(d.status==="ok"?'<span style="color:#1a7f37;font-size:11px">要確認なし</span>':'<span style="color:#b45309;font-size:11px">要確認</span>'):'<span style="color:var(--muted);font-size:11px">未作成</span>'}</summary>
     ${stageHtml}${checksHtml}
