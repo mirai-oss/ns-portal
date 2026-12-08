@@ -94,16 +94,22 @@ Deno.serve(async (req: Request) => {
   try {
     // 対象の請求書
     const { data: invs, error: ie } = await db.from("invoices")
-      .select("id, vendor_id, store_id, amount, due_date, journal_draft, vendor:vendors(name)")
+      .select("id, vendor_id, store_id, corporation_id, pay_override, amount, due_date, journal_draft, vendor:vendors(name)")
       .not("mf_journal_id", "is", null).in("payment_status", ["wait", "csv", "processing"]).limit(500);
     if (ie) throw new Error("請求書の取得に失敗: " + ie.message);
     const vendorIds = [...new Set((invs ?? []).map((i: any) => i.vendor_id).filter(Boolean))];
     const accByVendor = new Map<string, any[]>();
     if (vendorIds.length) {
-      const { data: accs } = await db.from("vendor_bank_accounts").select("vendor_id, store_id, payment_method").in("vendor_id", vendorIds).eq("is_current", true);
+      const { data: accs } = await db.from("vendor_bank_accounts").select("vendor_id, store_id, corporation_id, payment_method, mf_debit_tenant").in("vendor_id", vendorIds).eq("is_current", true);
       for (const a of accs ?? []) { const l = accByVendor.get(a.vendor_id) ?? []; l.push(a); accByVendor.set(a.vendor_id, l); }
     }
-    const methodOf = (r: any) => { const cur = accByVendor.get(r.vendor_id) ?? []; const a = cur.find((x) => r.store_id && x.store_id === r.store_id) || cur.find((x) => !x.store_id) || (cur.length === 1 ? cur[0] : null); return a ? (a.payment_method === "bank_transfer" || !a.payment_method ? "other_bank_transfer" : a.payment_method) : null; };   // 2026-10-21: 旧bank_transferは銀行振込(other_bank_transfer)として照合する
+    // 2026-12-08: 支払方法は「この請求書だけの設定」→「法人×取引先」→「全法人共通」の順。別の法人の引き落とし口座は使わない（invoices.html の payPick_ と同じ決まり）
+    const methodOf = (r: any) => {
+      const tenant = r.journal_draft?.tenant_id || "default";
+      const cur = (accByVendor.get(r.vendor_id) ?? []).filter((x) => (!x.corporation_id || x.corporation_id === r.corporation_id) && !(x.payment_method === "direct_debit" && x.mf_debit_tenant && x.mf_debit_tenant !== tenant));
+      const base = cur.find((x) => r.store_id && x.store_id === r.store_id && x.corporation_id) || cur.find((x) => !x.store_id && x.corporation_id) || cur.find((x) => r.store_id && x.store_id === r.store_id) || cur.find((x) => !x.store_id) || (cur.length === 1 ? cur[0] : null);
+      const a = r.pay_override?.payment_method ? { ...(base ?? {}), ...r.pay_override } : base;
+      return a ? (a.payment_method === "bank_transfer" || !a.payment_method ? "other_bank_transfer" : a.payment_method) : null; };   // 2026-10-21: 旧bank_transferは銀行振込(other_bank_transfer)として照合する
     const targets = body?.only_source ? [] : (invs ?? []).filter((r: any) => ["direct_debit", "other_bank_transfer"].includes(methodOf(r) ?? ""));
     const byTenant = new Map<string, any[]>();
     for (const r of targets) { const t = r.journal_draft?.tenant_id || "default"; const l = byTenant.get(t) ?? []; l.push(r); byTenant.set(t, l); }

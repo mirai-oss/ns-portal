@@ -156,7 +156,9 @@ Deno.serve(async (req: Request) => {
     };
     if (vendorId && (bankFields.account_number || bankFields.bank_name)) {
       // 2026-10-13: 店舗ごとに口座が違う取引先に対応。請求書の店舗の口座→店舗なしの口座→（1件だけなら）その口座、の順に選ぶ
-      const { data: curAccts } = await uc.from("vendor_bank_accounts").select("*").eq("vendor_id", vendorId).eq("is_current", true);
+      const { data: allAccts } = await uc.from("vendor_bank_accounts").select("*").eq("vendor_id", vendorId).eq("is_current", true);
+      // 2026-12-08: 別の法人だけの設定は比べない
+      const curAccts = (allAccts ?? []).filter((x: any) => !x.corporation_id || x.corporation_id === inv.corporation_id);
       const currentAccount = (curAccts ?? []).find((x: any) => inv.store_id && x.store_id === inv.store_id)
         ?? (curAccts ?? []).find((x: any) => !x.store_id)
         ?? ((curAccts ?? []).length === 1 ? curAccts![0] : null);

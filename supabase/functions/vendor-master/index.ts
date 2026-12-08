@@ -253,6 +253,8 @@ Deno.serve(async (req: Request) => {
       };
       // 2026-10-13: 店舗ごとの口座（任意）。store_idが送られたときだけ設定／変更する（送られなければ従来どおり変更しない）
       if (Object.prototype.hasOwnProperty.call(a, "store_id")) row.store_id = a.store_id || null;
+      // 2026-12-08: 法人ごとの支払方法・口座（null=全法人共通）。送られてきたときだけ設定／変更する
+      if (Object.prototype.hasOwnProperty.call(a, "corporation_id")) row.corporation_id = a.corporation_id || null;
       // 2026-10-21: 引き落とし元口座（MFの預金口座）。送られてきたときだけ設定／変更する（支払方法が引き落とし以外に変わったら空にする）
       if (Object.prototype.hasOwnProperty.call(a, "mf_debit_account")) {
         const on = paymentMethod === "direct_debit";
@@ -270,8 +272,9 @@ Deno.serve(async (req: Request) => {
       // 2026-10-13: 現在有効は(取引先×店舗)ごとに1件。同じ店舗（店舗なし同士）の現在有効だけを無効化する
       let deact = db.from("vendor_bank_accounts").update({ is_current: false, valid_to: new Date().toISOString().slice(0, 10) }).eq("vendor_id", vendorId).eq("is_current", true);
       deact = a.store_id ? deact.eq("store_id", a.store_id) : deact.is("store_id", null);
+      deact = a.corporation_id ? deact.eq("corporation_id", a.corporation_id) : deact.is("corporation_id", null);   // 2026-12-08: 他の法人の設定は残す
       await deact;
-      const { data, error } = await db.from("vendor_bank_accounts").insert({ ...row, store_id: a.store_id || null, is_current: true, source: a.source || "manual" }).select("id").maybeSingle();
+      const { data, error } = await db.from("vendor_bank_accounts").insert({ ...row, store_id: a.store_id || null, corporation_id: a.corporation_id || null, is_current: true, source: a.source || "manual" }).select("id").maybeSingle();
       if (error) return json({ error: error.message }, 500);
       return json({ success: true, id: data?.id });
     }
@@ -322,7 +325,7 @@ Deno.serve(async (req: Request) => {
       if (reqRow.status !== "pending") return json({ error: "この申請は既に処理済みです" }, 409);
 
       if (action === "approve_change_request") {
-        await db.from("vendor_bank_accounts").update({ is_current: false, valid_to: new Date().toISOString().slice(0, 10) }).eq("vendor_id", reqRow.vendor_id).eq("is_current", true);
+        await db.from("vendor_bank_accounts").update({ is_current: false, valid_to: new Date().toISOString().slice(0, 10) }).eq("vendor_id", reqRow.vendor_id).eq("is_current", true).is("store_id", null).is("corporation_id", null);   // 2026-12-08: 入れ替えるのは共通の口座だけ
         const { error: insErr } = await db.from("vendor_bank_accounts").insert({
           vendor_id: reqRow.vendor_id,
           bank_name: reqRow.proposed_bank_name,

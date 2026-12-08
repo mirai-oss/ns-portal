@@ -636,7 +636,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-08-v216";
+const BUILD_TAG="2026-12-08-v217";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -1426,13 +1426,12 @@ async function apvRun0_(inv,d,lines,o){
 }
 async function autoQueuePayment_(inv){
   if(!inv||!inv.vendor_id) return "";
-  const fr=await authed(`/rest/v1/invoices?id=eq.${inv.id}&select=payment_status,duplicate_suspected,bank_account_change_detected,store_id`);
+  const fr=await authed(`/rest/v1/invoices?id=eq.${inv.id}&select=payment_status,duplicate_suspected,bank_account_change_detected,store_id,corporation_id,pay_override`);
   const f=(fr.ok&&Array.isArray(fr.body)&&fr.body[0])||null;
   if(!f||f.payment_status!=="not_ready"||f.duplicate_suspected||f.bank_account_change_detected) return "";
-  const ar=await authed(`/rest/v1/vendor_bank_accounts?vendor_id=eq.${inv.vendor_id}&is_current=eq.true&select=store_id,payment_method`);
-  const cur=(ar.ok&&Array.isArray(ar.body))?ar.body:[];
-  const a=cur.find(x=>f.store_id&&x.store_id===f.store_id)||cur.find(x=>!x.store_id)||(cur.length===1?cur[0]:null);
-  if(!a||!a.payment_method) return "③支払方法が未設定のため、振込待ちには入れていません（取引先に支払方法を設定すると入ります）";
+  const [ar]=await Promise.all([authed(`/rest/v1/vendor_bank_accounts?vendor_id=eq.${inv.vendor_id}&is_current=eq.true&select=store_id,corporation_id,payment_method,mf_debit_tenant`),ensureCorpStoreCache()]);
+  const a=payPick_((ar.ok&&Array.isArray(ar.body))?ar.body:[],f);
+  if(!a||!a.payment_method) return "③この法人の支払方法が未設定のため、振込待ちには入れていません（支払方法を設定すると入ります）";
   await authed(`/rest/v1/invoices?id=eq.${inv.id}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({payment_status:"wait",updated_at:new Date().toISOString()})});
   fireInvoiceEvent(inv.id,"payment_ready").catch(()=>{});
   return "③支払方法が設定済みのため、自動で振込待ちに入れました";
@@ -6151,7 +6150,7 @@ async function openMailDetail(u,emailId,skipHighlight){
     authed(`/rest/v1/invoice_attachments?email_id=eq.${emailId}&select=*&order=created_at`),
     authed(`/rest/v1/invoice_email_reads?email_id=eq.${emailId}&select=opened_at,reader:users(name)&order=opened_at.asc&limit=1`),
     authed(`/rest/v1/invoice_audit_logs?entity_id=eq.${emailId}&select=*,actor:users(name)&order=created_at.asc&limit=50`),
-    authed(`/rest/v1/invoices?email_id=eq.${emailId}&select=*,vendor:vendors(name,vendor_bank_accounts(id,store_id,payment_method,bank_code,bank_name,branch_code,branch_name,account_type,account_number,account_holder_kana,is_current)),linked_step:hq_task_steps!linked_hq_step_id(id,title,task:hq_tasks(title,corp)),linked_step_payment:hq_task_steps!linked_hq_step_id_payment(id,title,task:hq_tasks(title,corp)),invoice_stores(store_id)&order=created_at`),
+    authed(`/rest/v1/invoices?email_id=eq.${emailId}&select=*,vendor:vendors(name,vendor_bank_accounts(id,store_id,corporation_id,payment_method,bank_code,bank_name,branch_code,branch_name,account_type,account_number,account_holder_kana,is_current,mf_debit_tenant,mf_debit_account,mf_debit_sub_account)),linked_step:hq_task_steps!linked_hq_step_id(id,title,task:hq_tasks(title,corp)),linked_step_payment:hq_task_steps!linked_hq_step_id_payment(id,title,task:hq_tasks(title,corp)),invoice_stores(store_id)&order=created_at`),
     authed(`/rest/v1/invoice_comments?email_id=eq.${emailId}&select=*,author:users(name)&order=created_at.asc`),
     ensureCorpStoreCache(),
     ensureVendorCache(),
@@ -6246,7 +6245,7 @@ async function openInvoiceDetail(u,invoiceId){
   const [,,ivr]=await perfTimed("invoice_detail_open",()=>Promise.all([
     ensureCorpStoreCache(),
     ensureVendorCache(),
-    authed(`/rest/v1/invoices?id=eq.${invoiceId}&select=*,vendor:vendors(name,vendor_bank_accounts(id,store_id,payment_method,bank_code,bank_name,branch_code,branch_name,account_type,account_number,account_holder_kana,is_current)),linked_step:hq_task_steps!linked_hq_step_id(id,title,task:hq_tasks(title,corp)),linked_step_payment:hq_task_steps!linked_hq_step_id_payment(id,title,task:hq_tasks(title,corp)),invoice_stores(store_id)`),
+    authed(`/rest/v1/invoices?id=eq.${invoiceId}&select=*,vendor:vendors(name,vendor_bank_accounts(id,store_id,corporation_id,payment_method,bank_code,bank_name,branch_code,branch_name,account_type,account_number,account_holder_kana,is_current,mf_debit_tenant,mf_debit_account,mf_debit_sub_account)),linked_step:hq_task_steps!linked_hq_step_id(id,title,task:hq_tasks(title,corp)),linked_step_payment:hq_task_steps!linked_hq_step_id_payment(id,title,task:hq_tasks(title,corp)),invoice_stores(store_id)`),
   ]));
   const inv=(ivr.ok&&Array.isArray(ivr.body)&&ivr.body[0])||null;
   if(!inv){ alert("請求書が見つかりませんでした（削除された可能性があります）"); return; }
@@ -6435,13 +6434,30 @@ function invoiceAiTabHtml(invoice){
   }
   return html;
 }
-// 2026-09-05新規：invoice.vendor.vendor_bank_accountsの埋め込み結果から「現在有効な口座」を
-// 1件だけ取り出す共通ヘルパー（1取引先につきis_current=trueは常に高々1件のDB制約がある）
+/* 支払方法・口座の選び方（2026-12-08・社長依頼「法人×業者・請求書ごと」）。invoice-payment-scan の methodOf と同じ決まり。
+   順: この請求書だけの設定(pay_override) → 請求書の法人の設定（店舗指定→指定なし） → 全法人共通（店舗指定→指定なし）。
+   別の法人だけの設定と、別の法人の口座からの引き落としは使わない。 */
+function corpTenantSync_(corpId){
+  const c=((CORP_STORE_CACHE&&CORP_STORE_CACHE.corporations)||[]).find(x=>x.id===corpId);
+  return c?({toho:"default",nstyle:"nstyle",livegate:"livegate",sk:"sk"})[c.corp_code]||"":"";
+}
+function payBase_(accounts,inv){
+  const corp=inv.corporation_id||null, tenant=corpTenantSync_(corp);
+  const cur=(accounts||[]).filter(a=>a.is_current!==false&&(!a.corporation_id||a.corporation_id===corp)
+    &&!(a.payment_method==="direct_debit"&&a.mf_debit_tenant&&tenant&&a.mf_debit_tenant!==tenant));
+  const st=inv.store_id;
+  return cur.find(a=>a.corporation_id&&st&&a.store_id===st)||cur.find(a=>a.corporation_id&&!a.store_id)
+    ||cur.find(a=>st&&a.store_id===st)||cur.find(a=>!a.store_id)||(cur.length===1?cur[0]:null);
+}
+function payPick_(accounts,inv){
+  const base=payBase_(accounts,inv);
+  const o=inv.pay_override;
+  return o&&o.payment_method?{...(base||{}),...o,_override:true}:base;
+}
+// 2026-09-05新規：invoice.vendor.vendor_bank_accountsの埋め込み結果から、この請求書で使う支払方法・口座を1件取り出す
 function currentVendorAccount(invoice){
   const accs=(invoice&&invoice.vendor&&Array.isArray(invoice.vendor.vendor_bank_accounts))?invoice.vendor.vendor_bank_accounts:[];
-  // 店舗ごとに口座が違う取引先（例: 野村不動産コマース）: 請求書の店舗の口座→店舗なしの口座→（現在有効が1件だけなら）その口座
-  const cur=accs.filter(a=>a.is_current);
-  return cur.find(a=>invoice.store_id&&a.store_id===invoice.store_id)||cur.find(a=>!a.store_id)||(cur.length===1?cur[0]:null);
+  return payPick_(accs,invoice||{});
 }
 // 2026-11-24: 銀行・支店の自動入力（ユーザー要望「銀行名・支店名を入れたら番号を自動で出してほしい」）。
 // 公開データ（bank.teraren.com の銀行・支店一覧）を使う。3か所の入力欄（請求書の口座編集・設定の取引先口座・給与の口座）で共通。
@@ -6520,10 +6536,15 @@ function paymentMethodHasBankInfo(method){ return method==="bank_transfer"||meth
 // ようにしてほしい」に対応。支払方法の選択（銀行振込／引き落とし／現金払い）を追加し、
 // 銀行振込以外を選んだ場合は口座情報の入力欄を隠す（給与の振込先口座登録
 // ＝payrollOpenBankModalの「現金手渡し」パターンと同じ考え方）
-function bankAccountEditFormHtml(acc){
+function bankAccountEditFormHtml(acc,inv){
   const method0=(acc&&acc.payment_method)||"other_bank_transfer"; const method=method0==="bank_transfer"?"other_bank_transfer":method0;   // 旧「PayPay銀行CSV」の銀行振込は、新しい「銀行振込」として扱う
+  const corpName=mfCorpName_(inv&&inv.corporation_id);
+  const scope0=acc&&acc._override?"invoice":corpName?"corp":"all";
+  const scopeOpt=(v,l)=>`<option value="${v}" ${scope0===v?"selected":""}>${esc(l)}</option>`;
+  const scopeHtml=`<div class="ai-field" style="margin-bottom:10px"><small>この設定を使う範囲</small><select id="pbe-scope">${corpName?scopeOpt("corp",`この取引先の「${corpName}」の請求書（次回から自動）`):""}${scopeOpt("invoice","この請求書だけ")}${scopeOpt("all","この取引先の全部の法人（共通）")}</select></div>`;
   const storeOpts=`<option value="">（指定なし＝この取引先全体の口座）</option>`+((CORP_STORE_CACHE&&CORP_STORE_CACHE.stores)||[]).map(x=>`<option value="${esc(x.id)}" ${acc&&acc.store_id===x.id?"selected":""}>${esc(x.name)}</option>`).join("");
   return `<div class="card" style="padding:10px;border-color:var(--m-blue)">
+    ${scopeHtml}
     <div class="ai-field" style="margin-bottom:10px"><small>この口座を使う店舗（店舗ごとに口座が違う取引先だけ指定。通常は指定なし）</small><select id="pbe-store">${storeOpts}</select></div>
     <div class="ai-field" style="margin-bottom:10px"><small>支払方法</small>
       <select id="pbe-method">
@@ -6552,7 +6573,7 @@ function bankAccountEditFormHtml(acc){
         <div class="ai-field full"><small>名義（半角カナ）</small><input id="pbe-holder" value="${esc((acc&&acc.account_holder_kana)||"")}"></div>
       </div>
     </div>
-    <div class="mail-actions" style="margin-top:8px"><button class="primary" id="pbe-save">💾 保存</button><button id="pbe-cancel">キャンセル</button></div>
+    <div class="mail-actions" style="margin-top:8px"><button class="primary" id="pbe-save">💾 保存</button><button id="pbe-cancel">キャンセル</button>${inv&&inv.pay_override?'<button type="button" id="pbe-clear-override">この請求書だけの設定を解除</button>':""}</div>
     <div class="err" id="pbe-msg" style="margin-top:6px"></div>
   </div>`;
 }
@@ -7783,7 +7804,7 @@ function wireDetailActions(u){
     if(emailId){ await openMailDetail(u,emailId,true); return; }
     const freshId=invoice&&invoice.id;
     if(!freshId) return;
-    const ivr2=await authed(`/rest/v1/invoices?id=eq.${freshId}&select=*,vendor:vendors(name,vendor_bank_accounts(id,store_id,payment_method,bank_code,bank_name,branch_code,branch_name,account_type,account_number,account_holder_kana,is_current)),linked_step:hq_task_steps!linked_hq_step_id(id,title,task:hq_tasks(title,corp)),linked_step_payment:hq_task_steps!linked_hq_step_id_payment(id,title,task:hq_tasks(title,corp)),invoice_stores(store_id)`);
+    const ivr2=await authed(`/rest/v1/invoices?id=eq.${freshId}&select=*,vendor:vendors(name,vendor_bank_accounts(id,store_id,corporation_id,payment_method,bank_code,bank_name,branch_code,branch_name,account_type,account_number,account_holder_kana,is_current,mf_debit_tenant,mf_debit_account,mf_debit_sub_account)),linked_step:hq_task_steps!linked_hq_step_id(id,title,task:hq_tasks(title,corp)),linked_step_payment:hq_task_steps!linked_hq_step_id_payment(id,title,task:hq_tasks(title,corp)),invoice_stores(store_id)`);
     const freshInv=(ivr2.ok&&Array.isArray(ivr2.body)&&ivr2.body[0])||null;
     if(!freshInv){ $("mailDetail").innerHTML='<div class="empty">この請求書は削除されました</div>'; return; }
     await loadStandaloneIntoSelected(u,freshInv);
@@ -7835,8 +7856,15 @@ function wireDetailActions(u){
   if($("pay-bank-edit")) $("pay-bank-edit").onclick=()=>{
     const box=$("pay-bank-editor"); if(!box) return;
     const acc=currentVendorAccount(invoice);
-    box.innerHTML=bankAccountEditFormHtml(acc);
+    box.innerHTML=bankAccountEditFormHtml(acc,invoice);
     $("pbe-cancel").onclick=()=>{ box.innerHTML=""; };
+    // 引き落とし元は、まず請求書の法人のMFを選んでおく
+    { const tn=corpTenantSync_(invoice.corporation_id); if(tn&&$("pbe-dtenant")&&!(acc&&acc.mf_debit_tenant)) $("pbe-dtenant").value=tn; }
+    if($("pbe-clear-override")) $("pbe-clear-override").onclick=async()=>{
+      const r=await authed(`/rest/v1/invoices?id=eq.${invoice.id}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({pay_override:null,updated_at:new Date().toISOString()})});
+      if(!r.ok){ $("pbe-msg").textContent="解除できませんでした"; return; }
+      await reloadDetail();
+    };
     // 2026-09-07追加：支払方法（銀行振込／引き落とし／現金払い）に応じて口座入力欄の表示を切り替える。
     // 2026-09-08修正：他行口座から振込（other_bank_transfer）を追加し、銀行振込と同じく
     // 口座情報の入力欄が必要な支払方法として扱う（paymentMethodHasBankInfo参照）
@@ -7882,12 +7910,26 @@ function wireDetailActions(u){
       }
       msg.textContent="保存中…";
       $("pbe-save").disabled=true;
-      if(acc) account.id=acc.id;
       account.store_id=($("pbe-store")&&$("pbe-store").value)||null;
       { const dv=method==="direct_debit"?String($("pbe-dacct").value||""):""; const [da,ds]=dv?dv.split("\t"):["",""];
         account.mf_debit_tenant=dv?$("pbe-dtenant").value:null; account.mf_debit_account=da||null; account.mf_debit_sub_account=ds||null; }
+      const scope=$("pbe-scope").value;
+      const tn=corpTenantSync_(invoice.corporation_id);
+      if(method==="direct_debit"&&scope==="corp"&&account.mf_debit_tenant&&tn&&account.mf_debit_tenant!==tn){ msg.textContent="引き落とし元の口座が、この請求書の法人と違います。別の法人の口座から落ちる場合は「この請求書だけ」を選んでください"; $("pbe-save").disabled=false; return; }
+      if(scope==="invoice"){
+        const {vendor_id,store_id,...o}=account;
+        const pr=await authed(`/rest/v1/invoices?id=eq.${invoice.id}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({pay_override:{...o,set_at:new Date().toISOString()},updated_at:new Date().toISOString()})});
+        if(!pr.ok){ msg.textContent="保存に失敗しました"; $("pbe-save").disabled=false; return; }
+        if(invoice.mf_journal_id) await autoQueuePayment_(invoice).catch(()=>{});
+        await reloadDetail(); return;
+      }
+      account.corporation_id=scope==="corp"?invoice.corporation_id:null;
+      // 同じ範囲（法人×店舗）の設定を直すときだけ上書きする。範囲が違えば新しく作る（他の法人の設定は残る）
+      { const raw=((invoice.vendor&&invoice.vendor.vendor_bank_accounts)||[]).find(x=>x.is_current&&(x.corporation_id||null)===account.corporation_id&&(x.store_id||null)===account.store_id); if(raw) account.id=raw.id; }
+      if(invoice.pay_override) await authed(`/rest/v1/invoices?id=eq.${invoice.id}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({pay_override:null})});
       const r=await vendorCall("upsert_bank_account",{account});
       if(!r.ok){ msg.textContent=r.body.error||"保存に失敗しました"; $("pbe-save").disabled=false; return; }
+      if(invoice.mf_journal_id){ invoice.pay_override=null; await autoQueuePayment_(invoice).catch(()=>{}); }
       await reloadDetail();
     };
   };
@@ -8983,8 +9025,7 @@ function unifiedNoPaymentInfo(r){
   if(r.email&&r.email.mail_kind==="sales") return false;
   if(r.is_payroll_related||r.is_receivable_related) return false;
   if(!r.vendor_id) return true;
-  const accs=(r.vendor&&Array.isArray(r.vendor.vendor_bank_accounts))?r.vendor.vendor_bank_accounts.filter(a=>a.is_current):[];
-  const a=accs.find(x=>r.store_id&&x.store_id===r.store_id)||accs.find(x=>!x.store_id)||(accs.length===1?accs[0]:null);
+  const a=payPick_((r.vendor&&r.vendor.vendor_bank_accounts)||[],r);
   if(!a) return true;
   const m=a.payment_method||"bank_transfer";
   if(m==="bank_transfer"||m==="other_bank_transfer") return !(a.bank_code&&a.branch_code&&a.account_number);
@@ -9059,7 +9100,7 @@ async function renderUnifiedInvoiceTab(u){
   // 使っている列だけに絞った（請求書詳細モーダルは常に別途id指定でselect=*を取り直す設計の
   // ため、ここを絞っても詳細画面には一切影響しないことを調査済み）
   const [r,corpCache]=await perfTimed("unified_list_load",()=>Promise.all([
-    authed(`/rest/v1/invoices?select=id,created_at,due_date,invoice_status,amount,biz_key,vendor_id,vendor_name,invoice_number,corporation_id,store_id,email_id,intake_source,ai_match_status,mf_journal_id,mf_journal_number,payment_status,payment_verified_at,duplicate_suspected,bank_account_change_detected,mf_registration_error,is_payroll_related,is_receivable_related,pl_fee_reflected_at,pl_fee_excluded_at,ad_cost_reflected_at,pl_fee_seisan_synced_at,target_year_month,current_stage,blocked_reason,auto_mode,corp_transition,rule_unstable,approved_by,approved_at,email:invoice_emails(mail_kind),vendor:vendors(name,vendor_bank_accounts(store_id,payment_method,bank_code,branch_code,account_number,is_current)),corp:corporations(name),store:stores!invoices_store_id_fkey(name),invoice_stores(store:stores(name)),linked_step:hq_task_steps!linked_hq_step_id(title)&order=created_at.desc&limit=500`),
+    authed(`/rest/v1/invoices?select=id,pay_override,created_at,due_date,invoice_status,amount,biz_key,vendor_id,vendor_name,invoice_number,corporation_id,store_id,email_id,intake_source,ai_match_status,mf_journal_id,mf_journal_number,payment_status,payment_verified_at,duplicate_suspected,bank_account_change_detected,mf_registration_error,is_payroll_related,is_receivable_related,pl_fee_reflected_at,pl_fee_excluded_at,ad_cost_reflected_at,pl_fee_seisan_synced_at,target_year_month,current_stage,blocked_reason,auto_mode,corp_transition,rule_unstable,approved_by,approved_at,email:invoice_emails(mail_kind),vendor:vendors(name,vendor_bank_accounts(store_id,corporation_id,payment_method,bank_code,branch_code,account_number,is_current,mf_debit_tenant)),corp:corporations(name),store:stores!invoices_store_id_fkey(name),invoice_stores(store:stores(name)),linked_step:hq_task_steps!linked_hq_step_id(title)&order=created_at.desc&limit=500`),
     ensureCorpStoreCache(),
     dupLoad_(true),
   ]));
@@ -9735,8 +9776,7 @@ async function renderTransfersTab(u){
 let TRANSFERS_STATE={rows:[],accountsByVendor:new Map(),selected:new Set(),scheduleFilter:"",corpFilter:"",methodFilter:"",loaded:false};
 // 振込の口座選び: 請求書の店舗の口座→店舗なしの口座→（現在有効が1件だけなら）その口座（店舗ごとに口座が違う取引先に対応）
 function transferAccountOf(r){
-  const cur=TRANSFERS_STATE.accountsByVendor.get(r.vendor_id)||[];
-  return cur.find(a=>r.store_id&&a.store_id===r.store_id)||cur.find(a=>!a.store_id)||(cur.length===1?cur[0]:null);
+  return payPick_(TRANSFERS_STATE.accountsByVendor.get(r.vendor_id)||[],r);
 }
 // 引き落とし元のMF口座の表示名（例: トーホー／普通預金／【代表】PAYPAY銀行/300）。未選択なら空
 function debitAcctLabel_(acc){
@@ -10057,15 +10097,15 @@ async function overdueFetch_(force){
   const today=new Date(Date.now()+9*3600e3).toISOString().slice(0,10);
   const since=new Date(Date.now()-130*86400e3).toISOString().slice(0,7);
   const [pr,ar]=await Promise.all([
-    authed(`/rest/v1/invoices?mf_journal_id=not.is.null&payment_status=in.(wait,csv,processing)&due_date=lt.${today}&select=id,vendor_id,amount,due_date,vendor:vendors(name)&order=due_date.asc&limit=300`),
+    authed(`/rest/v1/invoices?mf_journal_id=not.is.null&payment_status=in.(wait,csv,processing)&due_date=lt.${today}&select=id,vendor_id,corporation_id,store_id,pay_override,amount,due_date,vendor:vendors(name)&order=due_date.asc&limit=300`),
     authed(`/rest/v1/ar_receivables?mf_journal_id=not.is.null&source_name=neq.${encodeURIComponent("現金売上")}&expected_amount=gt.0&year_month=gte.${since}&select=id,source_name,year_month,expected_amount,expected_date&limit=500`),
   ]);
   const pay=(pr.ok&&Array.isArray(pr.body))?pr.body:[];
   // 2026-10-21: 引き落としの請求書には、引き落とし元のMF口座を付ける（どの口座のMF入力が止まっているかの判断用）
   const vids=[...new Set(pay.map(r=>r.vendor_id).filter(Boolean))];
-  if(vids.length){ const br=await authed(`/rest/v1/vendor_bank_accounts?vendor_id=in.(${vids.join(",")})&is_current=eq.true&payment_method=eq.direct_debit&select=vendor_id,mf_debit_tenant,mf_debit_account,mf_debit_sub_account`);
-    const m=new Map(); if(br.ok&&Array.isArray(br.body)) br.body.forEach(a=>{ if(!m.has(a.vendor_id)) m.set(a.vendor_id,a); });
-    pay.forEach(r=>{ const a=m.get(r.vendor_id); if(a){ r.debit=true; r.debit_label=debitAcctLabel_(a); } }); }
+  if(vids.length){ const [br]=await Promise.all([authed(`/rest/v1/vendor_bank_accounts?vendor_id=in.(${vids.join(",")})&is_current=eq.true&select=vendor_id,store_id,corporation_id,payment_method,mf_debit_tenant,mf_debit_account,mf_debit_sub_account`),ensureCorpStoreCache()]);
+    const m=new Map(); if(br.ok&&Array.isArray(br.body)) br.body.forEach(a=>{ const l=m.get(a.vendor_id)||[]; l.push(a); m.set(a.vendor_id,l); });
+    pay.forEach(r=>{ const a=payPick_(m.get(r.vendor_id)||[],r); if(a&&a.payment_method==="direct_debit"){ r.debit=true; r.debit_label=debitAcctLabel_(a); } }); }
   const monthEnd=ym=>{ const [y,m]=ym.split("-").map(Number); return new Date(Date.UTC(y,m,0)).toISOString().slice(0,10); };
   let rec=(ar.ok&&Array.isArray(ar.body))?ar.body.map(r=>({...r,due:r.expected_date||new Date(Date.parse(monthEnd(r.year_month))+14*86400e3).toISOString().slice(0,10)})).filter(r=>r.due<today):[];
   if(rec.length){ const paid=new Set(); for(let i=0;i<rec.length;i+=100){ const d=await authed(`/rest/v1/ar_deposits?receivable_id=in.(${rec.slice(i,i+100).map(r=>r.id).join(",")})&select=receivable_id`); if(d.ok&&Array.isArray(d.body)) d.body.forEach(x=>paid.add(x.receivable_id)); } rec=rec.filter(r=>!paid.has(r.id)); }
@@ -16999,6 +17039,7 @@ async function vbLoadAccountsForVendor(vendorId){
   const box=$("vb-accounts-box");
   if(!box) return;
   box.innerHTML="読み込み中…";
+  await ensureCorpStoreCache();
   const r=await vendorCall("list_bank_accounts",{vendor_id:vendorId});
   const accounts=(r.ok&&r.body.accounts)||[];
   VB_STATE.vendorId=vendorId; VB_STATE.accounts=accounts;
@@ -17007,18 +17048,19 @@ async function vbLoadAccountsForVendor(vendorId){
   // 2026-09-08追加：ユーザー報告「銀行口座が削除も編集もできない」に対応。行ごとに
   // ✏️編集／🗑削除ボタンを追加した
   box.innerHTML=`<div class="hq-tablewrap"><table class="invoice-table">
-    <thead><tr><th>支払方法</th><th>銀行コード</th><th>銀行</th><th>支店コード</th><th>支店</th><th>種別</th><th>口座番号</th><th>名義</th><th>状態</th><th>最終確認日</th><th></th></tr></thead>
+    <thead><tr><th>法人</th><th>支払方法</th><th>銀行コード</th><th>銀行</th><th>支店コード</th><th>支店</th><th>種別</th><th>口座番号</th><th>名義</th><th>状態</th><th>最終確認日</th><th></th></tr></thead>
     <tbody>${accounts.length?accounts.map(a=>{
       const method=a.payment_method||"bank_transfer";
       const actionsHtml=`<button class="hq-btn" style="font-size:11px;padding:4px 7px" data-vb-edit="${esc(a.id)}">✏️編集</button> <button class="hq-btn" style="font-size:11px;padding:4px 7px;color:var(--m-red)" data-vb-delete="${esc(a.id)}">🗑削除</button>`;
       // 2026-09-08修正：他行口座から振込（other_bank_transfer）は銀行口座情報を持つため、
       // bank_transferと同じ口座欄の表示にする（paymentMethodHasBankInfo参照）
       if(!paymentMethodHasBankInfo(method)){
-        return `<tr><td><span class="invoice-status check">${esc(PAYMENT_METHOD_LABEL[method]||method)}</span></td><td colspan="7" style="color:var(--muted)">口座登録不要</td>
+        return `<tr><td>${a.corporation_id?esc(mfCorpName_(a.corporation_id)):"全法人共通"}</td><td><span class="invoice-status check">${esc(PAYMENT_METHOD_LABEL[method]||method)}</span></td><td colspan="7" style="color:var(--muted)">${method==="direct_debit"&&a.mf_debit_account?"引き落とし元: "+esc(debitAcctLabel_(a)):"口座登録不要"}</td>
           <td>${a.is_current?'<span class="invoice-status done">現在有効</span>':'<span class="invoice-status gray">過去口座</span>'}</td>
           <td>${a.confirmed_at?fmtD(a.confirmed_at):"—"}</td><td>${actionsHtml}</td></tr>`;
       }
       return `<tr>
+      <td>${a.corporation_id?esc(mfCorpName_(a.corporation_id)):"全法人共通"}</td>
       <td><span class="invoice-status gray">${esc(PAYMENT_METHOD_LABEL[method]||method)}</span></td>
       <td>${a.bank_code?esc(a.bank_code):'<span class="invoice-status err">未登録</span>'}</td><td>${esc(a.bank_name||"—")}</td>
       <td>${a.branch_code?esc(a.branch_code):'<span class="invoice-status err">未登録</span>'}</td><td>${esc(a.branch_name||"—")}</td>
@@ -17028,7 +17070,7 @@ async function vbLoadAccountsForVendor(vendorId){
       <td>${a.confirmed_at?fmtD(a.confirmed_at):"—"}</td>
       <td>${actionsHtml}</td>
     </tr>`;
-    }).join(""):'<tr><td colspan="11">登録済みの口座はありません</td></tr>'}</tbody>
+    }).join(""):'<tr><td colspan="12">登録済みの口座はありません</td></tr>'}</tbody>
   </table></div>
   <div class="meta" style="color:var(--muted);font-size:11px;margin-top:6px">💡 新しく「支払方法・口座を追加」すると、以前の口座は「過去口座」として履歴に残ったまま、新しい方が自動的に「現在有効」になります（削除しなくても最新の口座として使われます）。内容を直したいだけの場合は、削除せずに該当行の「✏️編集」をお使いください。</div>
   <div class="mail-actions" style="margin-top:10px"><button class="hq-btn primary" id="vb-add">＋ 支払方法・口座を追加（現在有効なものとして登録）</button></div>
@@ -17061,6 +17103,8 @@ function vbShowAccountEditor(vendorId,existingAccount){
   const method0=(()=>{ const m=(existingAccount&&existingAccount.payment_method)||"other_bank_transfer"; return m==="bank_transfer"?"other_bank_transfer":m; })();
   $("vb-editor").innerHTML=`<div class="card" style="padding:12px;border-color:var(--m-blue)">
     ${existingAccount?`<div class="meta" style="color:var(--muted);font-size:11px;margin-bottom:8px">✏️ 既存の${existingAccount.is_current?"現在有効な":"過去の"}口座を編集します（内容を直すだけで、履歴（現在有効／過去口座の区別）は変わりません）</div>`:""}
+    <div class="ai-field" style="margin-bottom:10px"><small>どの法人の支払いに使うか</small>
+      <select id="vb-corp"><option value="">全法人共通</option>${((CORP_STORE_CACHE&&CORP_STORE_CACHE.corporations)||[]).map(c=>`<option value="${esc(c.id)}" ${existingAccount&&existingAccount.corporation_id===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></div>
     <div class="ai-field" style="margin-bottom:10px"><small>支払方法</small>
       <select id="vb-method">
         <option value="other_bank_transfer" ${method0==="other_bank_transfer"?"selected":""}>銀行振込（口座情報を登録して、手動で振込）</option>
@@ -17110,6 +17154,7 @@ function vbShowAccountEditor(vendorId,existingAccount){
       };
     }
     if(existingAccount) account.id=existingAccount.id;
+    account.corporation_id=$("vb-corp").value||null;
     msg.textContent="保存中…";
     const r=await vendorCall("upsert_bank_account",{account});
     if(!r.ok){ msg.textContent=r.body.error||"保存に失敗しました"; return; }
