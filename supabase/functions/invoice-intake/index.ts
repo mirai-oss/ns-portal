@@ -230,7 +230,8 @@ Deno.serve(async (req: Request) => {
 
   // 2026-10-16: パスワード付きURLでダウンロードする請求書（k-mac）のメール、またはそのパスワード通知メールなら、自動取得を依頼する
   // （URLメールとパスワードメールの2通が揃った時点で取得される。揃っていなければ待機し、後から届いたほうのメールで再度動く）
-  if (/smtp01\.k-mac\.jp\/get\//.test(String(body.body_text ?? "")) || (/【パスワード/.test(String(body.body_text ?? "")) && /件名/.test(String(body.body_text ?? "")))) {
+  // 2026-12-08: マネーフォワードの請求書の受け取りリンクがあるメールも、自動ダウンロードを依頼する
+  if (/smtp01\.k-mac\.jp\/get\/|invoice\.moneyforward\.com\/billings\/received\//.test(String(body.body_text ?? "")) || (/【パスワード/.test(String(body.body_text ?? "")) && /件名/.test(String(body.body_text ?? "")))) {
     const kickD = fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/invoice-download-fetch`, {
       method: "POST",
       headers: { "Content-Type": "application/json", apikey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, Authorization: `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}` },

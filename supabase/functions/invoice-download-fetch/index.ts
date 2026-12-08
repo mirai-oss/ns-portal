@@ -7,6 +7,10 @@
 // 安全策: 開くのは「許可リスト（ALLOW）」に載せたダウンロードサービスのURLだけ。パスワードは取得の処理中にだけ使い、ログ・履歴には残さない。
 //   取得は、人が手作業でやっているのと同じ操作（URLを開く→パスワードを入力→ダウンロード）だけ。ログイン・送信・購入などはしない。
 // 対応済み: k-mac（ガーデンのファイル転送。https://smtp01.k-mac.jp/get/<トークン>）
+//           mfiv（マネーフォワード クラウド請求書の受け取りリンク・2026-12-08）
+//             受け取りページは「利用規約・個人情報の取り扱いに同意してダウンロード」の作り。自動で同意してダウンロードすることは社長の指示（2026-12-08）。
+//             することはPDFのダウンロードだけ（アカウント登録・ログイン・クラウドBox保存・カード払いの申し込みはしない）。
+//             自社が発行した請求書の通知（件名の発行元が自社の法人）は取り込まない。
 //
 // 認証: invoice-intake と同じ共有シークレット（app_secrets.invoice_intake_secret）。
 // 入力(JSON): { secret, email_id } … このメール（URL側でもパスワード側でも可）に関係する組み合わせを解決する
@@ -18,7 +22,11 @@ const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { sta
 const svc = () => createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
 // 許可リスト: ダウンロードサービスのURLの形
-const ALLOW = [{ kind: "kmac", re: /https:\/\/smtp01\.k-mac\.jp\/get\/[A-Za-z0-9_-]+/ }];
+const ALLOW = [
+  { kind: "kmac", re: /https:\/\/smtp01\.k-mac\.jp\/get\/[A-Za-z0-9_-]+/ },
+  { kind: "mfiv", re: /https:\/\/invoice\.moneyforward\.com\/billings\/received\/[A-Za-z0-9_-]+\/acceptance\/new/ },
+];
+const URL_LIKE = "body_text.like.*smtp01.k-mac.jp/get/*,body_text.like.*invoice.moneyforward.com/billings/received/*";
 const urlOf = (body: string): { kind: string; url: string } | null => { for (const a of ALLOW) { const m = String(body ?? "").match(a.re); if (m) return { kind: a.kind, url: m[0] }; } return null; };
 const passwordOf = (body: string): string | null => { const m = String(body ?? "").match(/【パスワード[^】]*】\s*([!-~]{4,64})/); return m ? m[1] : null; };
 const targetSubjectOf = (body: string): string | null => { const m = String(body ?? "").match(/件名\s*\(subject\)[^：:\n]*[：:]\s*([^\n\r]+)/) || String(body ?? "").match(/件名[^：:\n]*[：:]\s*([^\n\r]+)/); return m ? m[1].trim() : null; };
@@ -71,6 +79,55 @@ async function fetchKmac(url: string, password: string): Promise<{ ok: true; fil
   return { ok: true, files };
 }
 
+// マネーフォワード クラウド請求書の受け取りリンク: ①受け取りページを開く（確認用の値を受け取る）②同じページの「請求書」ボタンと同じ送信をする→PDF
+async function fetchMfInvoice(url: string): Promise<{ ok: true; files: { name: string; bytes: Uint8Array; mime: string }[] } | { ok: false; error: string }> {
+  const http = makeClient();
+  const page = await http(url); const html = await page.text();
+  if (!page.ok || new URL(page.url).host !== "invoice.moneyforward.com") return { ok: false, error: `受け取りページを開けませんでした（${page.status}）` };
+  const token = (html.match(/<meta[^>]*name=["']csrf-token["'][^>]*content=["']([^"']+)["']/) || [])[1];
+  if (!token) return { ok: false, error: "受け取りページの形が想定と違います" };
+  const res = await http(url.replace(/\/new$/, ""), {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: "https://invoice.moneyforward.com", Referer: url },
+    body: new URLSearchParams({ _method: "POST", authenticity_token: decodeHtml(token) }).toString(),
+  });
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (!res.ok || bytes.length < 500 || String.fromCharCode(...bytes.subarray(0, 4)) !== "%PDF") return { ok: false, error: `PDFを取得できませんでした（${res.status}・アクセスキーが必要な請求書などは手で保存してください）` };
+  const cd = res.headers.get("content-disposition") ?? "";
+  let name = "";
+  const u8 = cd.match(/filename\*=UTF-8''([^;]+)/i); const plain = cd.match(/filename="?([^";]+)"?/i);
+  try { name = u8 ? decodeURIComponent(u8[1]) : plain ? decodeURIComponent(plain[1]) : ""; } catch { name = plain?.[1] ?? ""; }
+  return { ok: true, files: [{ name: name || "invoice.pdf", bytes, mime: "application/pdf" }] };
+}
+
+// 取り込まない理由があれば返す（受け取りリンク型だけの確認）
+async function mfivSkipReason(db: any, mail: any, url: string): Promise<string | null> {
+  if (/^\s*(re|ｒｅ)\s*[:：]/i.test(String(mail.subject ?? ""))) return "返信メールのため対象外";
+  if (mail.mail_kind && mail.mail_kind !== "invoice") return "請求書ではないと分類されています";
+  const issuer = (String(mail.subject ?? "").match(/（(.+?)\s*から）/) || [])[1];
+  if (issuer) {
+    const co = (x: unknown) => norm(x).replace(/株式会社|有限会社|合同会社|㈱|㈲/g, "").replace(/[()・\-ー]/g, "");
+    const { data: corps } = await db.from("corporations").select("name");
+    if ((corps ?? []).some((c: any) => co(c.name) === co(issuer))) return "自社が発行した請求書の通知のため対象外";
+  }
+  const { count: inv } = await db.from("invoices").select("id", { count: "exact", head: true }).eq("email_id", mail.id);
+  if (inv) return "このメールには既に請求書があります";
+  const { count: pdf } = await db.from("invoice_attachments").select("id", { count: "exact", head: true }).eq("email_id", mail.id).eq("mime_type", "application/pdf");
+  if (pdf) return "このメールには既にPDFがあります";
+  // 同じ受け取りリンクを持つ別のメール（転送など）で、すでに取り込んでいれば取らない
+  const key = url.split("/received/")[1].split("/")[0];
+  const { data: others } = await db.from("invoice_emails").select("id").like("body_text", `%${key}%`).neq("id", mail.id).limit(10);
+  const ids = (others ?? []).map((o: any) => o.id);
+  if (ids.length) {
+    const [{ count: a }, { count: b }] = await Promise.all([
+      db.from("invoice_attachments").select("id", { count: "exact", head: true }).in("email_id", ids).eq("mime_type", "application/pdf"),
+      db.from("invoices").select("id", { count: "exact", head: true }).in("email_id", ids),
+    ]);
+    if (a || b) return "同じ請求書が別のメールで取り込み済みです";
+  }
+  return null;
+}
+
 async function logAudit(db: any, emailId: string, action: string, note: string) {
   await db.from("invoice_audit_logs").insert({ entity_type: "invoice_email", entity_id: emailId, action, actor_type: "ai", note });
 }
@@ -80,6 +137,12 @@ async function resolveUrlMail(db: any, urlMail: any, secret: string): Promise<{ 
   const found = urlOf(urlMail.body_text); if (!found) return { email_id: urlMail.id, status: "skipped", note: "許可リストのURLがありません" };
   const { data: done } = await db.from("invoice_audit_logs").select("id").eq("entity_id", urlMail.id).eq("action", "download_fetched").limit(1);
   if (done?.length) return { email_id: urlMail.id, status: "skipped", note: "取得済みです" };
+  let r: Awaited<ReturnType<typeof fetchKmac>> = { ok: false, error: "未対応のサービスです" };
+  if (found.kind === "mfiv") {
+    const why = await mfivSkipReason(db, urlMail, found.url);
+    if (why) return { email_id: urlMail.id, status: "skipped", note: why };
+    r = await fetchMfInvoice(found.url);
+  } else {
   // パスワードのメール: 受信から3日以内・本文の「対象メール件名」がURLメールの件名と同じ
   const since = new Date(new Date(urlMail.received_at ?? Date.now()).getTime() - 3600e3).toISOString();
   const { data: cands } = await db.from("invoice_emails").select("id, subject, body_text, received_at").gte("received_at", since).like("body_text", "%パスワード%").order("received_at", { ascending: true }).limit(40);
@@ -87,12 +150,12 @@ async function resolveUrlMail(db: any, urlMail: any, secret: string): Promise<{ 
   const pms = (cands ?? []).filter((c: any) => c.id !== urlMail.id && passwordOf(c.body_text) && norm(targetSubjectOf(c.body_text)) === subj);
   if (!pms.length) return { email_id: urlMail.id, status: "waiting", note: "パスワードのメールがまだ届いていません" };
   // 同じ件名のURL・パスワードが複数組ある場合があるため、認証が通るパスワードが見つかるまで順に試す（同じパスワードは1回だけ）
-  let r: Awaited<ReturnType<typeof fetchKmac>> = { ok: false, error: "未対応のサービスです" };
   const tried = new Set<string>();
   for (const pm of pms.slice(0, 4)) {
     const password = passwordOf(pm.body_text)!; if (tried.has(password)) continue; tried.add(password);
     r = found.kind === "kmac" ? await fetchKmac(found.url, password) : { ok: false as const, error: "未対応のサービスです" };
     if (r.ok || !/認証に失敗/.test(r.error)) break;
+  }
   }
   if (!r.ok) { await logAudit(db, urlMail.id, "download_failed", "請求書の自動ダウンロードに失敗: " + r.error); return { email_id: urlMail.id, status: "error", note: r.error }; }
   let saved = 0;
@@ -110,10 +173,10 @@ async function resolveUrlMail(db: any, urlMail: any, secret: string): Promise<{ 
     const { error: insErr } = await db.from("invoice_attachments").insert({ email_id: urlMail.id, file_name: f.name.slice(0, 200), mime_type: f.mime, storage_path: path, file_hash: hash, size_bytes: f.bytes.length });
     if (!insErr) saved++;
   }
-  await logAudit(db, urlMail.id, "download_fetched", `パスワード付きの請求書を自動ダウンロードしました（${r.files.length}件取得・${saved}件保存）`);
+  await logAudit(db, urlMail.id, "download_fetched", `${found.kind === "mfiv" ? "マネーフォワードの受け取りリンクから、利用規約に同意して" : "パスワード付きの"}請求書を自動ダウンロードしました（${r.files.length}件取得・${saved}件保存）`);
   if (saved > 0) {
     // 通常の請求書（添付あり）として自動処理へ
-    await db.from("invoice_emails").update({ auto_category: "invoice_attachment", auto_category_by: "rule", auto_confidence: 1, auto_category_reason: "パスワード付きURLから自動ダウンロードした請求書", auto_invoice_at: null, auto_invoice_note: null, ...(urlMail.mail_kind ? {} : { mail_kind: "invoice" }) }).eq("id", urlMail.id);
+    await db.from("invoice_emails").update({ auto_category: "invoice_attachment", auto_category_by: "rule", auto_confidence: 1, auto_category_reason: found.kind === "mfiv" ? "マネーフォワードの受け取りリンクから自動ダウンロードした請求書" : "パスワード付きURLから自動ダウンロードした請求書", auto_invoice_at: null, auto_invoice_note: null, ...(urlMail.mail_kind ? {} : { mail_kind: "invoice" }) }).eq("id", urlMail.id);
     const kick = fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/invoice-auto-create`, { method: "POST", headers: { "Content-Type": "application/json", apikey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, Authorization: `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}` }, body: JSON.stringify({ secret, email_id: urlMail.id }) }).catch((e) => console.error("自動生成の依頼に失敗: " + e));
     const er = (globalThis as any).EdgeRuntime; if (er?.waitUntil) er.waitUntil(kick);
   }
@@ -132,7 +195,7 @@ Deno.serve(async (req: Request) => {
     const results: any[] = [];
     if (body?.action === "scan") {
       const since = body.since ? new Date(body.since).toISOString() : new Date(Date.now() - 7 * 86400e3).toISOString();
-      const { data: mails } = await db.from("invoice_emails").select("id, subject, body_text, received_at, mail_kind").gte("received_at", since).like("body_text", "%smtp01.k-mac.jp/get/%").order("received_at", { ascending: true }).limit(30);
+      const { data: mails } = await db.from("invoice_emails").select("id, subject, body_text, received_at, mail_kind").gte("received_at", since).or(URL_LIKE).order("received_at", { ascending: true }).limit(30);
       for (const m of mails ?? []) results.push(await resolveUrlMail(db, m, body.secret));
       return json({ success: true, processed: results.length, results });
     }
