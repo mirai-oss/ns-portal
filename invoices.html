@@ -635,7 +635,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-03-v213";
+const BUILD_TAG="2026-12-08-v214";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -11841,7 +11841,20 @@ async function payrollLoad(){
 // 1枚目の固定パスしか見ておらず、2枚目以降の存在確認・取得・添付・削除ができなかった。
 // storage.list(prefix:'{userId}/')でその従業員の全ファイルを取得し、正規表現で対象月の
 // ファイル（本体＋連番）だけを絞り込む共通ヘルパーに一本化した
+// 2026-12-08：ユーザー報告「両法人で働く人に明細が2つ添付されて仕訳でエラー」。置き場所に法人の区別が無かったため、
+// この画面からのアップロードは連番の範囲で法人を分ける（トーホー=_101〜／LiveGate=_201〜。名前の形は従来の _n のままなので他の画面もそのまま読める）。
+// 表示・添付・AI読み取りは「選択中の法人の目印が付いたファイル」だけ。目印が1枚も無いときだけ、目印なし（従来の保存分・nippoからの手動添付）を使う
+const PAYROLL_PDF_CORP_BASE={toho:100,livegate:200};
+function payrollPdfNo_(name){ const m=String(name).match(/_(\d+)\.pdf$/); return m?Number(m[1]):1; }
+function payrollPickCorpPdfs_(names,corpKey){
+  const base=PAYROLL_PDF_CORP_BASE[corpKey];
+  const tagged=names.filter(n=>{ const no=payrollPdfNo_(n); return no>base&&no<base+100; });
+  return tagged.length?tagged:names.filter(n=>payrollPdfNo_(n)<=100);
+}
 async function payrollListPdfFiles(userId,yearMonth){
+  return payrollPickCorpPdfs_(await payrollListAllPdfFiles_(userId,yearMonth),payrollCorpDef_().key);
+}
+async function payrollListAllPdfFiles_(userId,yearMonth){
   const s=sess.get();
   const r=await fetch(`${SUPA_URL}/storage/v1/object/list/payroll-pdfs`,{
     method:"POST",
@@ -14186,7 +14199,7 @@ function payrollRender(){
       </div>
 
       <div class="card" style="padding:16px;margin-bottom:14px">
-        <h3 style="font-size:14px;margin-bottom:6px">📎 給与明細PDFをまとめてアップロード（${esc(PAYROLL_STATE.yearMonth)}分）</h3>
+        <h3 style="font-size:14px;margin-bottom:6px">📎 給与明細PDFをまとめてアップロード（${esc(payrollCorpDef_().label)}・${esc(PAYROLL_STATE.yearMonth)}分）</h3>
         <div style="font-size:12px;color:var(--muted);margin-bottom:10px">スマレジの給与明細一括ダウンロード（ZIP）を解凍して、複数のPDFを一度に選んでください。ファイル名から従業員を自動で推定します（間違っていたら選び直せます）。アップロードした明細は、下の一覧の📎マークで確認できます。仕訳を登録するときに自動でマネーフォワードの証憑として添付されます。</div>
         <input id="payroll-pdf-files" type="file" accept="application/pdf" multiple>
         <div class="mail-actions" style="margin-top:8px"><button id="payroll-pdf-match">従業員を推定する</button></div>
@@ -14602,7 +14615,7 @@ function payrollRenderPdfMatchArea(){
       <thead><tr><th>ファイル名</th><th>従業員（自動推定・名前を入力して修正可）</th></tr></thead>
       <tbody>${matches.map((m,i)=>`<tr><td>${esc(m.file.name)}</td><td><input list="payroll-employee-datalist" data-pdfmatch="${i}" value="${esc(payrollNameOf(m.userId))}" placeholder="従業員名で検索（対応者なしならスキップ）"></td></tr>`).join("")}</tbody>
     </table>
-    <div class="mail-actions" style="margin-top:8px"><button class="primary" id="payroll-pdf-upload">この内容でアップロード</button></div>
+    <div class="mail-actions" style="margin-top:8px"><button class="primary" id="payroll-pdf-upload">${esc(payrollCorpDef_().label)}の明細としてアップロード</button></div>
     <div class="err" id="payroll-pdf-msg" style="margin-top:6px"></div>
   `;
   document.querySelectorAll("[data-pdfmatch]").forEach(elx=>elx.onchange=()=>{
@@ -14624,14 +14637,15 @@ async function payrollUploadPdfs(){
   // {userId}/{yearMonth}.pdfへx-upsert:trueで上書きしていたため、最後にアップロードした
   // ファイルだけが残り、それ以前のファイルは静かに消えていた。既にStorageにある枚数を
   // 起点に、同一userIdの2件目以降は{yearMonth}_2.pdf・_3.pdf...という連番パスへ割り当てる
-  const nextIndex={}; // userId -> 次に使う連番（1始まり）。既存ファイルは上書きしない
+  // 2026-12-08：選択中の法人の範囲の空き番号に保存する（法人は上の「法人」ボタンで決まる）。既存ファイルは上書きしない
+  const corpKey=payrollCorpDef_().key, ym=PAYROLL_STATE.yearMonth;
+  const used={}; // userId -> 使用済みのファイル名
   for(const m of matches){
-    if(!(m.userId in nextIndex)){
-      const existing=await payrollListPdfFiles(m.userId,PAYROLL_STATE.yearMonth);
-      nextIndex[m.userId]=existing.length+1;
-    }
-    const idx=nextIndex[m.userId]++;
-    const fileName=idx===1?`${PAYROLL_STATE.yearMonth}.pdf`:`${PAYROLL_STATE.yearMonth}_${idx}.pdf`;
+    if(!(m.userId in used)) used[m.userId]=new Set(await payrollListAllPdfFiles_(m.userId,ym));
+    let no=PAYROLL_PDF_CORP_BASE[corpKey]+1;
+    while(used[m.userId].has(`${ym}_${no}.pdf`)) no++;
+    const fileName=`${ym}_${no}.pdf`;
+    used[m.userId].add(fileName);
     const path=`${m.userId}/${fileName}`;
     const buf=await m.file.arrayBuffer();
     const r=await fetch(`${SUPA_URL}/storage/v1/object/payroll-pdfs/${path}`,{
