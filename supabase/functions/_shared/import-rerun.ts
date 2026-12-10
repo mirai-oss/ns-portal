@@ -28,7 +28,10 @@ export function canRerun(actor: Actor, belongsToStore: boolean): boolean {
 
 type Deps = {
   text: (s: string) => Response;
-  ephemeral: (msg: string, responseUrl?: string) => Response;
+  /** 本人だけに見える返事を、返せるまで待って送る（waitUntil の中で使う。Slack の 3 秒の外） */
+  ephemeralLater: (msg: string, responseUrl?: string) => Promise<void>;
+  /** 返事のあとも処理を続ける（Slack は 3 秒以内の応答が必要なため、確認・依頼の登録・スレッドへの返信はここで行う） */
+  waitUntil: (p: Promise<unknown>) => void;
   sendSlack: (b: Record<string, unknown>) => Promise<unknown>;
 };
 // deno-lint-ignore no-explicit-any
@@ -36,34 +39,39 @@ type Ctx = { sb: any; payload: any; actor: Actor; value: unknown };
 
 export function importRerunHandlers(d: Deps) {
   return {
-    [RERUN_ACTION]: async ({ sb, payload, actor, value }: Ctx): Promise<Response> => {
-      const ru: string | undefined = payload.response_url;
-      const v = parseRerunValue(value);
-      if (!v) return d.ephemeral("このボタンは使えません（内容を読めません）。本部に連絡してください。", ru);
-      if (v.test) return d.ephemeral("これはテスト投稿のボタンです。何も実行しません。", ru);
-      // 所属の確認（本部・社長・マスターは確認不要）
-      let belongs = false;
-      if (!(actor.is_master || ["CEO", "HQ"].includes(actor.role))) {
-        const { data } = await sb.from("user_stores").select("store_id").eq("user_id", actor.user_id).eq("store_id", v.storeId).maybeSingle();
-        belongs = !!data;
-      }
-      if (!canRerun(actor, belongs)) return d.ephemeral("この店舗の社員・店長だけが押せます。", ru);
-      const threadTs: string = String(payload.message?.thread_ts ?? payload.message?.ts ?? "");
-      if (!threadTs) return d.ephemeral("スレッドを特定できませんでした。本部に連絡してください。", ru);
-      const { error } = await sb.from("import_run_requests").insert({
-        job: v.job, status: "pending", requested_by: actor.user_id,
-        notify_ref: { channel_key: v.channelKey, thread_ts: threadTs, store: v.store, store_id: v.storeId, date: v.date, by: actor.user_id },
-      });
-      if (error) {
-        if (String(error.code) === "23505") return d.ephemeral("すでに取り込みの依頼中です。数分待つと、このスレッドに結果をお知らせします。", ru);
-        return d.ephemeral("依頼を出せませんでした。本部に連絡してください。", ru);
-      }
-      // 受け付けたことをスレッドへ（Slack の 3 秒制限があるので、返事は先に空で返し、投稿は並行して行う）
-      d.sendSlack({
-        action: "send", channel_key: v.channelKey, thread_ts: threadTs, source: "slack-interact", event: "import_rerun_requested",
-        text: `🔄 ${actor.name.replace(/[\s　]+/g, "")}さんがレジ締め完了を確認しました。もう一度取り込みます（数分かかります）。結果はこのスレッドにお知らせします。`,
-      }).catch(() => {});
-      return d.text("");
+    // 先に空の返事を返し（3 秒の制限）、確認・依頼の登録・案内はあとから行う。結果はスレッドと本人だけの返事で知らせる
+    [RERUN_ACTION]: ({ sb, payload, actor, value }: Ctx): Promise<Response> => {
+      d.waitUntil(handle(d, { sb, payload, actor, value }).catch((e) => d.ephemeralLater("処理に失敗しました。本部に連絡してください。" + String(e).slice(0, 80), payload.response_url)));
+      return Promise.resolve(d.text(""));
     },
   };
+}
+
+async function handle(d: Deps, { sb, payload, actor, value }: Ctx): Promise<void> {
+  const ru: string | undefined = payload.response_url;
+  const v = parseRerunValue(value);
+  if (!v) return d.ephemeralLater("このボタンは使えません（内容を読めません）。本部に連絡してください。", ru);
+  if (v.test) return d.ephemeralLater("これはテスト投稿のボタンです。何も実行しません。", ru);
+  // 所属の確認（本部・社長・マスターは確認不要）
+  let belongs = false;
+  if (!(actor.is_master || ["CEO", "HQ"].includes(actor.role))) {
+    const { data } = await sb.from("user_stores").select("store_id").eq("user_id", actor.user_id).eq("store_id", v.storeId).maybeSingle();
+    belongs = !!data;
+  }
+  if (!canRerun(actor, belongs)) return d.ephemeralLater("この店舗の社員・店長だけが押せます。", ru);
+  const threadTs: string = String(payload.message?.thread_ts ?? payload.message?.ts ?? "");
+  if (!threadTs) return d.ephemeralLater("スレッドを特定できませんでした。本部に連絡してください。", ru);
+  const { error } = await sb.from("import_run_requests").insert({
+    job: v.job, status: "pending", requested_by: actor.user_id,
+    notify_ref: { channel_key: v.channelKey, thread_ts: threadTs, store: v.store, store_id: v.storeId, date: v.date, by: actor.user_id },
+  });
+  if (error) {
+    if (String(error.code) === "23505") return d.ephemeralLater("すでに取り込みの依頼中です。数分待つと、このスレッドに結果をお知らせします。", ru);
+    return d.ephemeralLater("依頼を出せませんでした。本部に連絡してください。", ru);
+  }
+  // 受け付けたことをスレッドへ
+  await d.sendSlack({
+    action: "send", channel_key: v.channelKey, thread_ts: threadTs, source: "slack-interact", event: "import_rerun_requested",
+    text: `🔄 ${actor.name.replace(/[\s　]+/g, "")}さんがレジ締め完了を確認しました。もう一度取り込みます（数分かかります）。結果はこのスレッドにお知らせします。`,
+  }).catch(() => {});
 }

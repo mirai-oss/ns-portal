@@ -7,6 +7,8 @@
 
 ---
 
+**2026-12-10（担当D）［レジ締め完了］ボタンが Slack で「3 秒でタイムアウト」→ 修正・本番デプロイ済み**: 原因＝ボタンの処理（所属の確認・依頼の登録）を終えてから返事をしていたため 3 秒を超えた（依頼自体は登録され実行されていた）。修正＝`_shared/import-rerun.ts` は先に空の返事を返し、確認・登録・スレッドへの案内は `waitUntil` の中で行う（断る理由は本人だけの返事で通知。単体テスト 7 件 OK）。`slack-interact` を本番の中身（直前の自分のデプロイと同一を確認）に 1 行だけ足して配置（`--no-verify-jwt`・配置後に取得して一致を確認・署名なしは 401）。※本番は main と不一致のまま（前の記録の注意どおり）。
+
 **2026-12-10（担当D）店舗の取り込み失敗通知を本番 ON（社長承認）＋メンション先にチーム長を追加**: Mac mini `.env` `STORE_IMPORT_NOTICE=on`（ns-daily-import 側 WORKLOG 参照）。メンション先は社長指示で「店舗の社員・店長＋担当チーム長」に変更（本番の `notice_mention_rules` `import_failure/open` を直接更新・SQL ファイルも合わせた。各店 +1 人・未連携は従来どおり広げない）。
 
 **2026-12-10（担当D）店舗の取り込み失敗通知＝SQL 適用・`slack-interact` デプロイ済み・恵比寿へ実送信（社長 反映OK）**: SQL `2026-12-10_import_store_notice.sql` を社長が SQL Editor で実行 → 本番で確認（通知の種類・メンション先・`notify_ref` 列。8 店舗のメンション人数は所属表と一致）。`slack-interact` を **本番の中身を元に** 今回の 2 行（`import-rerun` の import と登録）だけ足して配置（`--no-verify-jwt`・配置後に本番を取り直して一致を確認・署名なしは 401）。⚠️ **本番の `slack-interact` は origin/main と一致していない**（別セッションの未コミット分が本番に入っている: `approval-slack` の登録・`openModal` の失敗通知・`hqtask-interact`/`hqtask-slack`/`attendance-*`/`commute-judge` の差）。次にデプロイする人は main から出さず、必ず本番を取得して差を確かめること（`line-webhook` と同じ注意）。恵比寿のチャンネルへ実際の通知（メンション 1 人）を送信済み。`.env` の `STORE_IMPORT_NOTICE` は未設定（＝実際の失敗では出ない）。on にするのは別途の承認。

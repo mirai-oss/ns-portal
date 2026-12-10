@@ -19,14 +19,22 @@ Deno.test("押せる人: 本部・社長・マスター／所属店舗の社員�
 
 // ---- ハンドラ（DB と Slack は差し替え）----
 function run(role: string, belongs: boolean, insertError: { code: string } | null = null, value: unknown = ok) {
-  const inserts: unknown[] = []; const sent: Record<string, unknown>[] = []; const msgs: string[] = [];
+  const inserts: unknown[] = []; const sent: Record<string, unknown>[] = []; const msgs: string[] = []; const tasks: Promise<unknown>[] = [];
   const sb = { from: (t: string) => t === "user_stores"
     ? { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: belongs ? { store_id: SID } : null }) }) }) }) }
     : { insert: async (r: unknown) => { inserts.push(r); return { error: insertError }; } } };
-  const h = importRerunHandlers({ text: (s) => new Response(s), ephemeral: (m) => { msgs.push(m); return new Response(""); }, sendSlack: async (b) => { sent.push(b); return {}; } })[RERUN_ACTION];
+  const h = importRerunHandlers({
+    text: (s) => new Response(s), ephemeralLater: async (m) => { msgs.push(m); },
+    waitUntil: (p) => { tasks.push(p); }, sendSlack: async (b) => { sent.push(b); return {}; },
+  })[RERUN_ACTION];
   const payload = { response_url: "https://x", message: { ts: "1.1", thread_ts: "1.0" } };
-  return { go: () => h({ sb, payload, actor: { user_id: "u1", role, is_master: false, name: "山田 太郎" }, value }), inserts, sent, msgs };
+  // 返事は処理より先に返る（Slack の 3 秒）。処理は waitUntil の中
+  return { go: async () => { const res = await h({ sb, payload, actor: { user_id: "u1", role, is_master: false, name: "山田 太郎" }, value }); const queued = tasks.length; await Promise.all(tasks); return { res, queued }; }, inserts, sent, msgs };
 }
+Deno.test("返事は先に空で返り、処理は waitUntil の中で行われる", async () => {
+  const r = run("SHAIN", true); const { res, queued } = await r.go();
+  assertEquals(res.status, 200); assertEquals(await res.text(), ""); assertEquals(queued, 1); assertEquals(r.inserts.length, 1);
+});
 Deno.test("店舗の社員が押す → 再実行の依頼を 1 行積み、スレッドへ受付を出す", async () => {
   const r = run("SHAIN", true); await r.go();
   assertEquals(r.inserts.length, 1);
