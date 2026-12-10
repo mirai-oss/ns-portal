@@ -981,7 +981,34 @@ Deno.serve(async (req: Request) => {
       }
       await db.from("mf_sync_logs").insert({ action: "invoice_intake_upload", actor_type: "human", detail: { invoice_id: newInv.id, files_attached: attached, attach_errors: attachErrors } });
 
-      return json({ success: true, invoice_id: newInv.id, files_attached: attached, attach_errors: attachErrors });
+      // 2026-12-10: ダウンロードリンク式の請求書メール（添付なし）は、PDFをダウンロードして請求書タブからアップロードしても、メールが「未処理」のまま残っていた。
+      // メール本文にPDFのファイル名が書かれているので、ファイル名が本文にある未処理メールが「ちょうど1通」のときだけ、そのメールに請求書をひも付けて「自動処理済み」にする
+      let linkedMailId: string | null = null;
+      try {
+        if (attached > 0) {
+          const since = new Date(Date.now() - 45 * 86400e3).toISOString();
+          for (const f of inlineFiles) {
+            const stem = String(f.file_name || "").replace(/\.[A-Za-z0-9]{1,5}$/, "");
+            if (stem.length < 16) continue;   // 短い名前（image.pdf等）は他のメールと間違えやすいので使わない
+            const pat = "%" + stem.replace(/[\\%_]/g, (c) => "\\" + c) + "%";
+            const { data: ms } = await db.from("invoice_emails").select("id").gte("received_at", since).in("mail_status", ["unread", "read"]).ilike("body_text", pat).limit(2);
+            if (ms?.length === 1) { linkedMailId = ms[0].id as string; break; }
+          }
+          if (linkedMailId) {
+            const nowIso = new Date().toISOString();
+            const { error: linkErr } = await db.from("invoices").update({ email_id: linkedMailId, updated_at: nowIso }).eq("id", newInv.id).is("email_id", null);
+            if (linkErr) { linkedMailId = null; throw new Error(linkErr.message); }   // ひも付けできなければメールは触らない
+            await db.from("invoice_emails").update({
+              auto_invoice_at: nowIso, auto_invoice_note: "アップロードした請求書をメールにひも付け（本文のファイル名が一致）",
+              mail_status: "completed", completed_at: nowIso, completion_note: "自動処理: ダウンロードしたPDFのアップロードで請求書を作成（続きは「請求書」タブで対応）",
+            }).eq("id", linkedMailId).in("mail_status", ["unread", "read"]);
+            await db.from("invoice_audit_logs").insert({ entity_type: "invoice_email", entity_id: linkedMailId, action: "auto_invoice_created", actor_type: "ai",
+              note: "アップロードされたPDFのファイル名がこのメールの本文と一致したため、請求書をひも付けて自動処理済みにしました", new_value: { invoice_id: newInv.id } }).then(() => {}, () => {});
+          }
+        }
+      } catch (e) { console.error("メールへのひも付けに失敗: " + String((e as Error)?.message ?? e)); }
+
+      return json({ success: true, invoice_id: newInv.id, files_attached: attached, attach_errors: attachErrors, linked_email_id: linkedMailId });
     }
 
     // 2026-10-17（TK-216④）: 既存の請求書に証憑ファイルを追加する。例: プレコフーズは本請求書がインボイスではなく納品書がインボイスのため、納品書を証憑に付ける

@@ -101,13 +101,25 @@ Deno.serve(async (req: Request) => {
     const ids = (vs ?? []).filter((x: any) => nn(x.name) === nn(vendor.name)).map((x: any) => x.id);
     const { data: past } = await db.from("invoices").select("mf_debit_accounts, mf_journal_created_at").in("vendor_id", ids.length ? ids : [vendor.id])
       .not("mf_journal_id", "is", null).not("mf_debit_accounts", "is", null).order("mf_journal_created_at", { ascending: false }).limit(5);
-    const label = (past ?? []).map((r: any) => (Array.isArray(r.mf_debit_accounts) ? r.mf_debit_accounts[0] : null)).find((x: any) => typeof x === "string" && x.length);
-    if (label) {
-      const i = String(label).indexOf("/"); const acc = i < 0 ? String(label) : String(label).slice(0, i); const sub = i < 0 ? "" : String(label).slice(i + 1);
-      const vn = nn(vendor.name);
-      rules = [{ id: null, version: 0, source: "proposed", line_pattern: "*", account_name: acc,
+    // 2026-12-10: 過去の仕訳に科目が複数あるとき（例: 電気料金・水道料金・前払費用）、先頭の1つを全部の明細に当てていた（野村不動産コマースで、賃料・看板掲出料・水道まで電気料金になった）。
+    // 明細の名前に科目の名前（電気・水道など）が入っているものはその科目、どれにも当たらない明細は「明細に当たらなかった科目」が1つならそれ、無ければ先頭の科目にする。
+    const labels: string[] = [];
+    for (const r of past ?? []) for (const x of (Array.isArray(r.mf_debit_accounts) ? r.mf_debit_accounts : [])) if (typeof x === "string" && x.length && !labels.includes(x)) labels.push(x);
+    const vn = nn(vendor.name);
+    const mkRule = (label: string, pattern: string) => {
+      const i = label.indexOf("/"); const acc = i < 0 ? label : label.slice(0, i); let sub = i < 0 ? "" : label.slice(i + 1);
+      if (/@\d/.test(sub)) sub = "";   // 「川）野村不動産@853,105」のように金額が入った補助科目は、毎回変わるので使わない
+      return { id: null, version: 0, source: "proposed", line_pattern: pattern, account_name: acc,
         sub_account_mode: sub ? (nn(sub) === vn || vn.includes(nn(sub)) || nn(sub).includes(vn) ? "vendor" : "fixed") : "none", sub_account_name: sub || null,
-        tax_mode: "by_line", expected_tax_rates: null, credit_account: acc === "仕入高" ? "買掛金" : "未払金", credit_sub_mode: "vendor", credit_sub_name: null, dept_mode: "line_store", unstable: false }];
+        tax_mode: "by_line", expected_tax_rates: null, credit_account: acc === "仕入高" ? "買掛金" : "未払金", credit_sub_mode: "vendor", credit_sub_name: null, dept_mode: "line_store", unstable: false };
+    };
+    if (labels.length) {
+      const keyOf = (label: string) => { const i = label.indexOf("/"); const nm = i < 0 ? "" : label.slice(i + 1); return nm.replace(/(使用)?料金?$|代$|費$/g, ""); };
+      const texts = (lines ?? []).map((l: any) => `${l.description ?? ""} ${l.item ?? ""}`);
+      const keyed = labels.map((lb) => ({ lb, key: keyOf(lb) })).filter((x) => x.key.length >= 2 && texts.some((t: string) => t.includes(x.key)));
+      const leftover = labels.filter((lb) => !keyed.some((k) => k.lb === lb));
+      const base = leftover.length >= 1 ? leftover[0] : labels[0];
+      rules = [...keyed.map((k) => mkRule(k.lb, k.key)), mkRule(base, "*")];
       proposed = true; proposedKind = "history";
     }
   }
