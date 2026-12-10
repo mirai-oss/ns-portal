@@ -5,7 +5,7 @@
 --   ボタンの受け口: slack-interact の import.rerun.register_closed（_shared/import-rerun.ts）→ import_run_requests に積む → Mac mini が実行
 -- 足すもの（既存の表・関数・行は変えない）:
 --   ① 通知の種類 'import_failure'（メンション先の設定が通知の種類を参照するため）
---   ② メンション先: その店舗の社員（SHAIN）と店長（TENCHO）。チーム長・本部は付けない（「店長を含む店舗の社員を全員」）
+--   ② メンション先: その店舗の社員（SHAIN）と店長（TENCHO）。＋その店舗の担当チーム長（2026-12-10 社長指示で追加。本番は直接更新済み・本部は付けない）
 --   ③ import_run_requests に notify_ref（Slack のスレッドの控え。ボタンからの依頼だけに入る。nullable）
 -- 【rollback】2026-12-10_import_store_notice_rollback.sql
 
@@ -14,7 +14,7 @@ values ('import_failure', '取り込み失敗', '❌', 'hq.keiri_kanshi', null, 
 on conflict (type_key) do nothing;
 
 insert into notice_mention_rules(type_key, scene, targets, note)
-values ('import_failure', 'open', '[{"kind":"store_role","roles":["SHAIN","TENCHO"]}]', '対象店舗の社員全員（店長を含む）。チーム長・本部は付けない')
+values ('import_failure', 'open', '[{"kind":"store_role","roles":["SHAIN","TENCHO"]},{"kind":"store_team_leader"}]', '対象店舗の社員全員（店長を含む）＋その店舗の担当チーム長')
 on conflict (type_key, scene) do nothing;
 
 alter table public.import_run_requests add column if not exists notify_ref jsonb;
