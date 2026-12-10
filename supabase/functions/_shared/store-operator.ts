@@ -2,6 +2,19 @@
 // 「使い分け」店舗(seisan_pl_categories_target)の経路判定（請求書の宛先法人＝運営法人ならPL直接・違えば精算書）は、
 // これまで店舗マスタの stores.corporation_id（現在の1つの値）を使っていた。運営会社が時期で変わる店舗は、その月の運営会社で判定する。
 // 安全のため、運営法人が時期で変わる店舗（運営関係の行に法人が2つ以上ある店舗）だけを対象にし、それ以外は従来どおり stores.corporation_id を使う。
+// 2026-12-10: 運営会社が時期で変わる店舗（運営関係の行に法人が2つ以上）の「運営法人すべて」。この中の法人が払う請求書は、グループ内の委託元・委託先の関係なので、
+// 精算書には入れずPL直接反映にする（社長指示: 黒霧屋 新横浜をLiveGateが払う場合）。それ以外の店舗は空（従来どおり）
+export async function operatorCorpSets(db: any, storeIds: string[]): Promise<Map<string, Set<string>>> {
+  const out = new Map<string, Set<string>>();
+  if (!storeIds.length) return out;
+  const { data: rels } = await db.from("store_operation_relations").select("store_id, operator_entity_id")
+    .in("store_id", storeIds).eq("operator_entity_type", "corporation");
+  for (const sid of storeIds) {
+    const set = new Set((rels ?? []).filter((r: any) => r.store_id === sid).map((r: any) => r.operator_entity_id as string));
+    if (set.size >= 2) out.set(sid, set);
+  }
+  return out;
+}
 export async function operatorCorpMap(db: any, storeIds: string[], ym: string | null | undefined): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (!storeIds.length) return out;

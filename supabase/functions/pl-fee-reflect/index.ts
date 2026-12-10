@@ -37,7 +37,7 @@
 //     今後はここに登録した科目＝実際にPLへ反映できる科目そのもの（上記①）
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { zeroPlSheet } from "../_shared/pl-sheet.ts";
-import { operatorCorpMap } from "../_shared/store-operator.ts";
+import { operatorCorpMap, operatorCorpSets } from "../_shared/store-operator.ts";
 import { type Debit, pickSubAccount } from "../_shared/seisan-sub.ts";
 import { plIsBalanceSheet } from "../_shared/pl-guard.ts";
 const PL_BS_MSG = "前払費用などの貸借の科目（BS科目）はPLに反映しません";
@@ -120,10 +120,11 @@ const SEISAN_API_URL = "https://uuvsxzhpxtghojoubjcc.supabase.co/functions/v1/se
 function plSeisanRoute(
   store: { seisan_target?: boolean; seisan_pl_categories_target?: boolean; corporation_id?: string | null },
   invoiceCorpId: string | null | undefined,
+  allOperators?: Set<string>,   // 2026-12-10: 運営会社が変わる店舗の運営法人すべて。この中の法人が払うならグループ内なので直接反映
 ): "seisan" | "direct" | "normal" {
   if (!store) return "normal";
   if (store.seisan_target) return "seisan";
-  if (store.seisan_pl_categories_target) return (invoiceCorpId && invoiceCorpId === store.corporation_id) ? "direct" : "seisan";
+  if (store.seisan_pl_categories_target) return (invoiceCorpId && (invoiceCorpId === store.corporation_id || allOperators?.has(invoiceCorpId))) ? "direct" : "seisan";
   return "normal";
 }
 
@@ -408,7 +409,8 @@ Deno.serve(async (req: Request) => {
           .select("id, name, corporation_id, seisan_target, seisan_pl_categories_target").in("id", storeIds);
         if (seisanErr) return json({ error: "店舗の確認に失敗しました: " + seisanErr.message }, 500);
         const opMap = await operatorCorpMap(svc(), storeIds, body?.year_month);   // 運営会社が時期で変わる店舗（黒霧屋 新横浜）は、その月の運営会社で判定
-        const blockedStores = (candStores ?? []).filter((s: any) => plSeisanRoute({ ...s, corporation_id: opMap.get(s.id) ?? s.corporation_id }, inv.corporation_id) === "seisan");
+        const opSets = await operatorCorpSets(svc(), storeIds);
+        const blockedStores = (candStores ?? []).filter((s: any) => plSeisanRoute({ ...s, corporation_id: opMap.get(s.id) ?? s.corporation_id }, inv.corporation_id, opSets.get(s.id)) === "seisan");
         if (blockedStores.length) {
           const names = blockedStores.map((s: any) => s.name).join("・");
           return json({ error: `${names}は精算対象店舗のため、ここではPLに反映できません（精算書に入力すると自動でPLにも反映されるため、二重計上になってしまいます）。精算書側で入力してください` }, 400);
@@ -524,11 +526,12 @@ Deno.serve(async (req: Request) => {
         .select("id, name, corporation_id, seisan_target, seisan_pl_categories_target, seisan_store_name").in("id", storeIds);
       if (storeErr) return json({ error: "店舗の確認に失敗しました: " + storeErr.message }, 500);
       const opMap2 = await operatorCorpMap(svc(), storeIds, yearMonth);   // 運営会社が時期で変わる店舗（黒霧屋 新横浜）は、その月の運営会社で判定
+      const opSets2 = await operatorCorpSets(svc(), storeIds);
       const storeMap = new Map((storeRows ?? []).map((s: any) => [s.id, { ...s, corporation_id: opMap2.get(s.id) ?? s.corporation_id }]));
       for (const a of allocations) {
         const s = storeMap.get(a.store_id);
         if (!s) return json({ error: `店舗が見つかりません（${a.store_name}）` }, 400);
-        const route = plSeisanRoute(s, inv.corporation_id);
+        const route = plSeisanRoute(s, inv.corporation_id, opSets2.get(a.store_id));
         if (route === "normal") {
           return json({ error: `${s.name}は精算対象店舗ではありません。この店舗は「PLへ反映」（直接反映）から登録してください` }, 400);
         }

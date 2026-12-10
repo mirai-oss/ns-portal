@@ -636,7 +636,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-10-v218";
+const BUILD_TAG="2026-12-10-v219";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -921,7 +921,13 @@ function plfeeOperatorCorpAt_(store,ym){
 function plfeeSeisanRoute(store,invoiceCorpId,ym){
   if(!store) return "normal";
   if(store.seisan_target) return "seisan";
-  if(store.seisan_pl_categories_target) return (invoiceCorpId&&invoiceCorpId===plfeeOperatorCorpAt_(store,ym))?"direct":"seisan";
+  if(store.seisan_pl_categories_target){
+    if(!invoiceCorpId) return "seisan";
+    if(invoiceCorpId===plfeeOperatorCorpAt_(store,ym)) return "direct";
+    // 2026-12-10: 運営会社が変わる店舗は、運営法人のどれかが払う請求書ならグループ内の支払いなので直接反映（精算書には入れない）
+    const ops=new Set(((CORP_STORE_CACHE&&CORP_STORE_CACHE.relations)||[]).filter(x=>x.store_id===store.id&&x.operator_entity_type==="corporation").map(x=>x.operator_entity_id));
+    return (ops.size>=2&&ops.has(invoiceCorpId))?"direct":"seisan";
+  }
   return "normal";
 }
 function plfeeFindStoreByName(stores,name){
@@ -1037,7 +1043,9 @@ async function openApprovalModal(u,invoiceId,opt){
   const ck=inv.checks&&Array.isArray(inv.checks.checks)?inv.checks.checks:[];
   const icon={ok:"✅",warn:"⚠️",ng:"❌",na:"—"};
   const routes=(inv.checks&&inv.checks.routes)||[];
-  const routeOf=sid=>{ const x=routes.find(v=>v.store_id===sid); return x?(x.route==="seisan"?"精算書へ":"PLへ"):"—"; };
+  const routeOf=sid=>{ const st=((CORP_STORE_CACHE&&CORP_STORE_CACHE.stores)||[]).find(v=>v.id===sid); const m=String(d.transaction_date||inv.target_year_month||"").slice(0,7);
+    if(st&&m) return plfeeSeisanRoute(st,inv.corporation_id,m+"-01")==="seisan"?"精算書へ":"PLへ";   // 計上日の月の運営会社で判定（2026-12-10）
+    const x=routes.find(v=>v.store_id===sid); return x?(x.route==="seisan"?"精算書へ":"PLへ"):"—"; };
   const modal=document.createElement("div");
   modal.className="modal-bg mail-shell"; modal.id="apvModal";
   const ym=(inv.target_year_month||"").slice(0,7);
@@ -1458,8 +1466,11 @@ async function apvApprove_(u,inv,d,modal,dry){
     if(!plReason){ btn.disabled=false; msg.className="err"; msg.textContent="「反映しない」を選んだときは、理由を選ぶ（その他なら入力する）必要があります"; return; }
   }
   // 追加した行の店舗が、PLか精算書かを、請求書の宛先法人と対象月の運営会社から決める（invoice-checkと同じ判定）
-  { const routes=((inv.checks&&inv.checks.routes)||[]).slice(); await ensureCorpStoreCache();
-    for(const l of lines.filter(x=>x.store_id)){ if(routes.some(r=>r.store_id===l.store_id)) continue; const st=(CORP_STORE_CACHE.stores||[]).find(x=>x.id===l.store_id); routes.push({store_id:l.store_id,store_name:l.store_name,route:(st&&plfeeSeisanRoute(st,inv.corporation_id,inv.target_year_month)==="seisan")?"seisan":"pl"}); }
+  // 2026-12-10: 計上日を変えたときは、変えたあとの月の運営会社で決め直す（黒霧屋 新横浜は11月から運営会社が変わる。保存済みの判定は元の月のままで、精算書に入れようとして失敗していた）
+  { await ensureCorpStoreCache();
+    const routeYm=(d._date_changed&&d.transaction_date)?String(d.transaction_date).slice(0,7)+"-01":(inv.target_year_month||String(d.transaction_date||"").slice(0,7)+"-01");
+    const routes=((inv.checks&&inv.checks.routes)||[]).filter(r=>!lines.some(l=>l.store_id===r.store_id));
+    for(const sid of [...new Set(lines.filter(x=>x.store_id).map(x=>x.store_id))]){ const l=lines.find(x=>x.store_id===sid); const st=(CORP_STORE_CACHE.stores||[]).find(x=>x.id===sid); routes.push({store_id:sid,store_name:l.store_name,route:(st&&plfeeSeisanRoute(st,inv.corporation_id,routeYm)==="seisan")?"seisan":"pl"}); }
     inv.checks={...(inv.checks||{}),routes}; }
   if(!dry&&!(await dupGuard_([inv.id],"MFに登録"))){ btn.disabled=false; msg.textContent="登録していません（二重の疑いを確認してください）"; return; }
   const r=await apvRun_(inv,d,lines,{dry,structureChanged:col.structureChanged,reflect:plMode==="yes",plReason,say:x=>{ msg.textContent=x; },

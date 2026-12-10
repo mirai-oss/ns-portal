@@ -10,7 +10,7 @@
 // 例外タスク: automation_rule_settings.invoice_exception_tasks が ON のときだけ、止まった理由を hq_create_exception_task（べき等）で発行／解消で自動完了。
 // 認証: 共有シークレットまたはユーザーJWT（invoice_can_access）。入力: { secret?, invoice_id }
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { operatorCorpMap } from "../_shared/store-operator.ts";
+import { operatorCorpMap, operatorCorpSets } from "../_shared/store-operator.ts";
 
 const cors: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -206,10 +206,11 @@ Deno.serve(async (req: Request) => {
   if (sids.length) {
     const { data: ss } = await db.from("stores").select("id, name, corporation_id, seisan_target, seisan_pl_categories_target").in("id", sids);
     const opMap = await operatorCorpMap(db, sids, inv.target_year_month);   // 運営会社が時期で変わる店舗（黒霧屋 新横浜）は、その月の運営会社で判定
+    const opSets = await operatorCorpSets(db, sids);
     for (const s of ss ?? []) {
       let route = "pl";
       if (s.seisan_target) route = "seisan";
-      else if (s.seisan_pl_categories_target) route = inv.corporation_id && inv.corporation_id === (opMap.get(s.id) ?? s.corporation_id) ? "pl" : "seisan";
+      else if (s.seisan_pl_categories_target) route = inv.corporation_id && (inv.corporation_id === (opMap.get(s.id) ?? s.corporation_id) || opSets.get(s.id)?.has(inv.corporation_id)) ? "pl" : "seisan";
       routes.push({ store_id: s.id, store_name: s.name, route });
     }
   }
