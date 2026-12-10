@@ -106,7 +106,7 @@ type Ctx = { sb: any; payload: any; actor: Actor; notificationId: string | null;
 
 const handlers: Record<string, Handler> = {
   ...hqtaskHandlers({ text, json, ephemeral, openModal, waitUntil, sendSlack }),   // 2026-11-17: hqtask.*（本部タスク）
-  ...importRerunHandlers({ text, ephemeral, sendSlack }),   // 2026-12-10: import.rerun.*（取り込み失敗の通知のボタン）
+  ...importRerunHandlers({ text, ephemeralLater, waitUntil, sendSlack }),   // 2026-12-10: import.rerun.*（取り込み失敗の通知のボタン）
   // 勤怠確認「○ 合っている」。権限・状態は RPC 側。結果を店長向けメッセージ（複数可）に反映する。
   "attendance.alert.confirm": async ({ sb, actor, payload, value }) => {
     const ru: string | undefined = payload.response_url;
@@ -1020,6 +1020,16 @@ Deno.serve(async (req) => {
   // Slack は application/x-www-form-urlencoded の payload=<JSON> で送る
   const payload = JSON.parse(new URLSearchParams(raw).get("payload") ?? "{}");
   const sb = svc();
+  // 2026-12-10: 取り込み失敗通知の［レジ締め完了］は、Slack の 3 秒の制限を確実に守るため、ここで先に空の返事を返し、操作者の確認以降はすべて後ろで行う
+  if (payload.type === "block_actions" && payload.actions?.[0]?.action_id === "import.rerun.register_closed") {
+    waitUntil((async () => {
+      const who = await resolveActor(sb, payload.user?.id ?? "");
+      if (!who) { await ephemeralLater("あなたの Slack アカウントは管理システムに紐付いていません。本部に連絡してください。", payload.response_url); return; }
+      let v: any = null; try { v = JSON.parse(payload.actions[0].value ?? "null"); } catch { /* 検査で弾く */ }
+      await handlers["import.rerun.register_closed"]({ sb, payload, actor: who, notificationId: null, value: v });
+    })().catch(async (e) => { await ephemeralLater("処理に失敗しました。本部に連絡してください。" + String(e).slice(0, 80), payload.response_url); }));
+    return text("");
+  }
   const actor = await resolveActor(sb, payload.user?.id ?? "");
   if (!actor) return ephemeral("あなたの Slack アカウントは管理システムに紐付いていません。本部に連絡してください。", payload.response_url);
 
