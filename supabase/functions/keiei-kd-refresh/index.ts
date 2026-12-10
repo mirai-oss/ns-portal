@@ -1519,11 +1519,45 @@ async function bqGetDepositRows(sb: any): Promise<any[][]> {
   if (!res.ok) throw new Error("bqGetDeposit取得に失敗: " + (res.error ?? ""));
   return (res.sheets?.deposit ?? []) as any[][];
 }
+// 2026-12-10: 入金の元データの切替。kd_source_flags の deposit_source が 'ledger' のときだけ銀行台帳（bank_deposit_daily）から作る。
+//   行が無い・読めない・'legacy' のときは、従来どおり旧入金DB（BigQuery）。切り戻しは値を 'legacy' に戻すだけ。
+async function depositSource(sb: any): Promise<"legacy" | "ledger"> {
+  try {
+    const { data, error } = await sb.from("kd_source_flags").select("value").eq("key", "deposit_source").maybeSingle();
+    if (!error && data && String(data.value) === "ledger") return "ledger";
+  } catch (_) { /* 読めないときは従来の元データ */ }
+  return "legacy";
+}
+const LEDGER_DEPOSIT_FROM = "2024-01-01";   // 旧入金DBの最古の日付に合わせる（それより前の入金は無い）
+// 台帳の日次集計を、旧入金DBと同じ形の行 [店舗名, 日付, 金額, 摘要, 店舗ID] にして返す（先頭は見出し行）。
+//   bank_deposit_daily は件数が多いと打ち切られるため、月ごとに呼ぶ。1日分の明細(entries)を1行ずつに戻す。
+async function ledgerDepositRows(sb: any): Promise<any[][]> {
+  const out: any[][] = [["店舗", "日付", "金額", "摘要", "店舗ID"]];
+  const now = new Date(Date.now() + 9 * 3600e3);
+  let y = Number(LEDGER_DEPOSIT_FROM.slice(0, 4)), m = Number(LEDGER_DEPOSIT_FROM.slice(5, 7));
+  const endY = now.getUTCFullYear(), endM = now.getUTCMonth() + 1;
+  while (y < endY || (y === endY && m <= endM)) {
+    const from = `${y}-${String(m).padStart(2, "0")}-01`;
+    const ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1;
+    const to = addDays(`${ny}-${String(nm).padStart(2, "0")}-01`, -1);
+    const { data, error } = await sb.rpc("bank_deposit_daily", { p_from: from, p_to: to });
+    if (error) throw new Error("bank_deposit_daily取得に失敗: " + error.message);
+    if ((data ?? []).length >= 1000) throw new Error(`bank_deposit_daily が ${from} の月で上限に達しました（打ち切りの疑い）`);
+    for (const r of data ?? []) {
+      const es = Array.isArray(r.entries) && r.entries.length ? r.entries : [{ a: Number(r.amount) || 0, m: "" }];
+      for (const e of es) out.push(["", String(r.deposit_date).slice(0, 10), Number(e.a) || 0, String(e.m ?? ""), r.store_id]);
+    }
+    y = ny; m = nm;
+  }
+  if (out.length < 500) throw new Error(`銀行台帳から取れた入金が少なすぎます（${out.length - 1}件）。切替は中止しました`);
+  return out;
+}
 async function refreshDepositMonthly(sb: any) {
   const runId = await startRun(sb, "kd_deposit_monthly_summary");
   try {
     const { idByName, corpByStoreId } = await loadStoreMaps(sb);
-    const rawRows = await bqGetDepositRows(sb);
+    const depSrc = await depositSource(sb);
+    const rawRows = depSrc === "ledger" ? await ledgerDepositRows(sb) : await bqGetDepositRows(sb);
     const unmatched = new Set<string>();
     type Bucket = { store_id: string; year_month: string; total: number; count: number };
     const byKey = new Map<string, Bucket>();
@@ -1534,8 +1568,9 @@ async function refreshDepositMonthly(sb: any) {
       const row = rawRows[r];
       const storeName = String(row[0] ?? "").trim();
       const dateStr = toDateStr(row[1]);
-      if (!storeName || !dateStr) continue;
-      const storeId = idByName.get(storeName);
+      const ledgerStoreId = depSrc === "ledger" ? String(row[4] ?? "") : "";   // 台帳の行は店舗IDを持っている（店舗名では引かない）
+      if ((!storeName && !ledgerStoreId) || !dateStr) continue;
+      const storeId = ledgerStoreId || idByName.get(storeName);
       if (!storeId) { unmatched.add(storeName); continue; }
       const ym = dateStr.slice(0, 7);
       const key = `${storeId}|${ym}`;
@@ -1594,9 +1629,9 @@ async function refreshDepositMonthly(sb: any) {
       try { await sb.rpc("kd_report_unresolved_name", { p_source_table: "kd_deposit_monthly_summary", p_kind: "store", p_raw_name: nm }); }
       catch (_) { /* noop */ }
     }
-    const note = [unmatched.size ? `店舗名未対応: ${[...unmatched].join("、")}` : "", sweepM.deleted || sweepD.deleted ? `古い行を洗い替え削除(月次${sweepM.deleted}/日次${sweepD.deleted})` : "", sweepM.skipped ? `月次洗い替え見送り: ${sweepM.skipped}` : "", sweepD.skipped ? `日次洗い替え見送り: ${sweepD.skipped}` : ""].filter(Boolean).join(" / ");
+    const note = [depSrc === "ledger" ? "元データ: 銀行台帳" : "", unmatched.size ? `店舗名未対応: ${[...unmatched].join("、")}` : "", sweepM.deleted || sweepD.deleted ? `古い行を洗い替え削除(月次${sweepM.deleted}/日次${sweepD.deleted})` : "", sweepM.skipped ? `月次洗い替え見送り: ${sweepM.skipped}` : "", sweepD.skipped ? `日次洗い替え見送り: ${sweepD.skipped}` : ""].filter(Boolean).join(" / ");
     await finishRun(sb, runId, true, upserts.length, note || undefined);
-    return { ok: true, job: "deposit_monthly", rows: upserts.length, daily_rows: dayUpserts.length, unmatched: [...unmatched], swept: { monthly: sweepM, daily: sweepD }, sync_run_id: runId };
+    return { ok: true, job: "deposit_monthly", source: depSrc, rows: upserts.length, daily_rows: dayUpserts.length, unmatched: [...unmatched], swept: { monthly: sweepM, daily: sweepD }, sync_run_id: runId };
   } catch (e) {
     await finishRun(sb, runId, false, 0, String(e), "kd_deposit_monthly_summary");
     return { ok: false, error: String(e) };
