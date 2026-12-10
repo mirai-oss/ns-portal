@@ -636,7 +636,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-08-v217";
+const BUILD_TAG="2026-12-10-v218";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -1017,6 +1017,8 @@ async function openApprovalModal(u,invoiceId,opt){
   if(!d){ alert("仕訳の下書きがまだありません。詳細画面で下書きを作ってください。"); openInvoiceDetail(u,invoiceId); return; }
   // 2026-12-01: 確認がまだの売上入金（アップロード）は、先に仕訳を直す画面を開く
   if(d.manual_sales&&!inv.mf_journal_id&&(inv.current_stage==="journal_draft"||!(d.debit_lines||[]).length)) return salesConvertOpen_(u,invoiceId);
+  // 2026-12-10: 登録済みの売上入金は、日付（会計計上日・入金予定日）と仕訳を直せる画面を開く
+  if(inv.mf_journal_id&&d.kind==="sales_deposit"&&!(opt&&opt.draft)) return salesRegisteredOpen_(u,invoiceId);
   // 2026-12-01: 下書きを作った後に宛先法人を変えると、前の法人のMF（科目・部門）が残っていた
   const needTenant=await mfTenantForCorp_(inv.corporation_id);
   if(!inv.mf_journal_id&&needTenant!==null&&!(d.credit_lines||[]).length&&(d.tenant_id||"default")!==needTenant){
@@ -1062,7 +1064,7 @@ async function openApprovalModal(u,invoiceId,opt){
           <div><small style="color:var(--muted)">宛先法人</small><br><b>${esc((inv.corp&&inv.corp.name)||"—")}</b></div>
           <div><small style="color:var(--muted)">対象月</small><br><b>${esc(ym||"—")}</b></div>
           <div><small style="color:var(--muted)">請求額（税込）</small><br><b>${inv.amount!=null?yen(inv.amount):"—"}</b></div>
-          <div><small style="color:var(--muted)">支払期限</small><br><b>${esc(inv.due_date||"—")}</b></div>
+          ${d.kind==="sales_deposit"&&!inv.mf_journal_id?`<div><small style="color:var(--muted)">入金予定日</small><br><input type="date" id="apv-due" value="${esc(inv.due_date||"")}" style="width:auto"></div>`:`<div><small style="color:var(--muted)">支払期限</small><br><b>${esc(inv.due_date||"—")}</b></div>`}
         </div>
         <div style="margin:6px 0;font-size:12px;line-height:1.7"><b>判定結果</b>${ck.map(c=>`<div>${icon[c.status]||""} ${esc(c.label)}${c.detail?`<span style="color:var(--muted)">　${esc(c.detail)}</span>`:""}</div>`).join("")}${ck.some(c=>c.key==="evidence")?`<div style="margin-top:6px"><button class="hq-btn" id="apv-add-dn">📎 納品書を追加（証憑としてMFに添付）</button><input type="file" id="apv-dn-file" accept=".pdf,.png,.jpg,.jpeg" style="display:none"> <span id="apv-dn-msg" style="font-size:11px;color:var(--muted)"></span></div>`:""}</div>
         ${(d.warnings||[]).length?`<div style="margin:6px 0;font-size:12px;color:#b45309">ℹ️ ${d.warnings.map(esc).join("<br>ℹ️ ")}</div>`:""}
@@ -1113,6 +1115,7 @@ async function openApprovalModal(u,invoiceId,opt){
   pushNav({modal:true});
   modal.onclick=e=>{ if(e.target===modal) history.back(); };
   $("apvClose").onclick=()=>history.back();
+  if($("apv-due")) $("apv-due").onchange=async()=>{ const v=$("apv-due").value||null; const r=await authed(`/rest/v1/invoices?id=eq.${inv.id}&mf_journal_id=is.null`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({due_date:v,updated_at:new Date().toISOString()})}); if(r.ok) inv.due_date=v; else alert("入金予定日を保存できませんでした"); };
   recruitSplitWhy_(inv).then(why=>{ const box=modal.querySelector("#apv-dup"); if(box&&why) box.insertAdjacentHTML("beforebegin",`<div class="err" style="margin-top:10px;padding:10px 12px;border:2px solid var(--red,#c33);border-radius:10px;font-size:13px">⚠️ <b>${esc(why)}</b><br>下の下書きは店舗分けの前のものです。このままでは登録できません。</div>`); });
   if(!inv.mf_journal_id) dupLoad_().then(()=>{ const box=modal.querySelector("#apv-dup"); const n=dupPairsOf_([inv.id]).length; if(!box||!n) return;
     box.innerHTML=`<div class="risk-card warn" style="margin-top:10px;padding:10px 12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between"><b>⚠️ 似た請求があります（二重の疑い ${n}組）</b><button type="button" class="hq-btn primary" id="apv-dup-open">照らし合わせる →</button></div>`;
@@ -1843,13 +1846,17 @@ async function salesConvertOpen_(u,invoiceId){
     ${att?`<details style="margin-bottom:8px" open><summary style="cursor:pointer;font-size:12px">📎 書類を見る</summary><div class="attgrid">${attCardHtml(att)}</div></details>`:""}
     <div class="ai-grid">
       <div class="ai-field"><small>入金元（相手の名前）</small><input id="sc-payer" value="${esc(payer0)}"></div>
-      <div class="ai-field"><small>会計計上日（振込期日・入金日）</small><input type="date" id="sc-date" value="${esc((old&&old.transaction_date)||inv.due_date||"")}"></div>
+      <div class="ai-field"><small>会計計上日（売上にする日・この月のPLに入ります）</small><input type="date" id="sc-date" value="${esc((old&&old.transaction_date)||inv.due_date||"")}"></div>
+      <div class="ai-field"><small>入金予定日（入金を待つ日・入金の照合に使います）</small><input type="date" id="sc-due" value="${esc(inv.due_date||(old&&old.transaction_date)||"")}"></div>
     </div>
     <div style="overflow-x:auto;margin-top:8px"><table class="invoice-table" data-ns-search-all style="font-size:12px"><thead><tr><th>区分</th><th>内容</th><th>勘定科目</th><th>補助科目</th><th>部門</th><th>税区分</th><th style="text-align:right">金額（税込）</th><th></th></tr></thead><tbody id="sc-rows"></tbody></table></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px"><button type="button" class="hq-btn" id="sc-add-fee">＋ 差し引かれた費用の行</button><button type="button" class="hq-btn" id="sc-add-inc">＋ 売上の行</button><span id="sc-bal" style="font-size:12px"></span></div>
     <div class="mail-actions" style="margin-top:8px"><button class="primary" id="sc-save">💾 この内容で保存して、承認の確認へ進む</button></div>
     <div class="err" id="sc-msg" style="margin-top:6px"></div>`;
   const q=id=>modal.querySelector("#"+id);
+  { let dueTouched=!!(inv.due_date&&old&&old.transaction_date&&inv.due_date!==old.transaction_date);
+    q("sc-due").addEventListener("input",()=>{ dueTouched=true; });
+    q("sc-date").addEventListener("change",()=>{ if(!dueTouched) q("sc-due").value=q("sc-date").value; }); }
   const rowsEl=q("sc-rows");
   const bal=()=>{ const d=rows.filter(r=>r.role!=="income").reduce((t,r)=>t+r.amount,0), c=rows.filter(r=>r.role==="income").reduce((t,r)=>t+r.amount,0);
     q("sc-bal").innerHTML=`借方 ${yen(d)}／貸方 ${yen(c)} ${d===c?'<span style="color:#15803d">✅ 一致</span>':`<span style="color:#b91c1c">❌ 差 ${yen(d-c)}</span>`}`; };
@@ -1883,7 +1890,7 @@ async function salesConvertOpen_(u,invoiceId){
   q("sc-save").onclick=async()=>{
     const msg=q("sc-msg"); msg.className="err"; msg.textContent="";
     rowsEl.querySelectorAll("tr[data-sc]").forEach(readRow);
-    const payer=q("sc-payer").value.trim(), date=q("sc-date").value;
+    const payer=q("sc-payer").value.trim(), date=q("sc-date").value, due=q("sc-due").value||date;
     if(!payer){ msg.textContent="入金元（相手の名前）を入れてください"; return; }
     if(!date){ msg.textContent="会計計上日を入れてください"; return; }
     if(!rows.some(r=>r.role!=="income")||!rows.some(r=>r.role==="income")){ msg.textContent="借方と貸方の行が、それぞれ1行以上必要です"; return; }
@@ -1899,13 +1906,81 @@ async function salesConvertOpen_(u,invoiceId){
     // 登録済みの請求書は書き換えない（mf_journal_id が空の行だけ）
     const pr=await authed(`/rest/v1/invoices?id=eq.${inv.id}&mf_journal_id=is.null`,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify({
       vendor_name:payer,...(salesNorm_(payer)!==salesNorm_(payer0)?{vendor_id:null}:{}),
-      journal_draft:draft,journal_draft_at:now,is_receivable_related:true,payment_status:"not_ready",amount,due_date:date,target_year_month:date.slice(0,7)+"-01",
+      journal_draft:draft,journal_draft_at:now,is_receivable_related:true,payment_status:"not_ready",amount,due_date:due,target_year_month:date.slice(0,7)+"-01",
       current_stage:"ready_for_approval",blocked_reason:null,stage_updated_at:now,checks,auto_mode:"auto",updated_at:now})});
     if(!pr.ok||!Array.isArray(pr.body)||!pr.body.length){ msg.textContent="保存できませんでした"+((pr.body&&pr.body.message)?": "+pr.body.message:""); q("sc-save").disabled=false; return; }
-    await authed("/rest/v1/rpc/invoice_add_comment",{method:"POST",body:JSON.stringify({p_email_id:inv.email_id||null,p_invoice_id:inv.email_id?null:inv.id,p_body:`【売上入金】仕訳を保存（計上日 ${date}・${yen(amount)}）`})});
+    await authed("/rest/v1/rpc/invoice_add_comment",{method:"POST",body:JSON.stringify({p_email_id:inv.email_id||null,p_invoice_id:inv.email_id?null:inv.id,p_body:`【売上入金】仕訳を保存（計上日 ${date}・入金予定日 ${due}・${yen(amount)}）`})});
     document.querySelectorAll(".modal-bg").forEach(x=>x.remove());
     await renderTabBody(u);
     await openApprovalModal(u,inv.id);
+  };
+}
+
+// 2026-12-10: 登録済みの売上入金の画面。入金予定日は、そのまま直せる。会計計上日・仕訳は「MFの仕訳を消して作り直す」で直す
+async function salesRegisteredOpen_(u,invoiceId){
+  const r=await authed(`/rest/v1/invoices?id=eq.${invoiceId}&select=*,corp:corporations(name),vendor:vendors(name)`);
+  const inv=(r.ok&&Array.isArray(r.body)&&r.body[0])||null;
+  if(!inv){ alert("請求書が見つかりませんでした"); return; }
+  const d=inv.journal_draft||{};
+  const [attR]=await Promise.all([inv.source_attachment_id?authed(`/rest/v1/invoice_attachments?id=eq.${inv.source_attachment_id}&select=*`):Promise.resolve({ok:true,body:[]})]);
+  const att=(attR.ok&&Array.isArray(attR.body)&&attR.body[0])||null;
+  const paid=!!inv.payment_verified_at;
+  const line=(l,side)=>{ const x=side==="d"?l.debit:l; return `<tr><td>${side==="d"?"借方":"貸方"}</td><td>${esc((side==="d"?x.account:l.account)||"")}${(side==="d"?x.sub_account:l.sub_account)?" / "+esc(side==="d"?x.sub_account:l.sub_account):""}</td><td>${esc((side==="d"?x.department:l.department)||"")}</td><td style="text-align:right">${yen(side==="d"?x.amount:l.amount)}</td></tr>`; };
+  const modal=document.createElement("div"); modal.className="modal-bg mail-shell";
+  modal.innerHTML=`<div class="modal" style="max-width:900px">
+    <div class="mhead"><h2>💰 登録済みの売上入金（${esc(inv.vendor_name||(inv.vendor&&inv.vendor.name)||"")}）</h2><button class="linkbtn" id="sr-close" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:13px">閉じる ×</button></div>
+    <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:13px;margin-bottom:8px">
+      <div><small style="color:var(--muted)">MF伝票番号</small><br><b>${esc(String(inv.mf_journal_number??"-"))}</b></div>
+      <div><small style="color:var(--muted)">宛先法人</small><br><b>${esc((inv.corp&&inv.corp.name)||"—")}</b></div>
+      <div><small style="color:var(--muted)">会計計上日</small><br><b>${esc(String(d.transaction_date||"—").slice(0,10))}</b></div>
+      <div><small style="color:var(--muted)">金額（税込）</small><br><b>${yen(inv.amount)}</b></div>
+      <div><small style="color:var(--muted)">状態</small><br><b>${paid?"💰 入金確認済み":"入金待ち"}</b></div>
+    </div>
+    ${att?`<details style="margin-bottom:8px"><summary style="cursor:pointer;font-size:12px">📎 書類を見る</summary><div class="attgrid">${attCardHtml(att)}</div></details>`:""}
+    <div class="ai-field" style="max-width:320px"><small>入金予定日（入金を待つ日・入金の照合に使います）</small><div style="display:flex;gap:6px"><input type="date" id="sr-due" value="${esc(inv.due_date||"")}"><button class="hq-btn" id="sr-due-save">保存</button></div></div>
+    <div class="meta" style="font-size:11px;color:var(--muted);margin:4px 0 10px">入金予定日はMFの仕訳には関係しないので、このまま直せます。</div>
+    <div style="overflow-x:auto"><table class="invoice-table" style="font-size:12px"><thead><tr><th></th><th>勘定科目</th><th>部門</th><th style="text-align:right">金額</th></tr></thead><tbody>${(d.debit_lines||[]).map(l=>line(l,"d")).join("")}${(d.credit_lines||[]).map(l=>line(l,"c")).join("")}</tbody></table></div>
+    <div class="mail-actions" style="margin-top:12px">
+      <button class="primary" id="sr-redo" ${paid?"disabled":""}>✏️ 会計計上日・仕訳を直す（MFの仕訳を作り直す）</button>
+      <button class="hq-btn" id="sr-detail">📄 詳細を開く</button>
+    </div>
+    <div class="meta" style="font-size:11px;color:var(--muted);margin-top:6px;line-height:1.7">${paid?"⚠️ 入金確認済みのため、直せません。一覧の「↩ 取り消し」で入金待ちに戻してから直してください。":"押すと、MFに登録した仕訳（伝票 "+esc(String(inv.mf_journal_number??"-"))+"）を削除して、今の内容のまま直せる状態に戻します。直したあと「承認してMFに登録」を押すと、新しい伝票で登録されます（決算期間を過ぎた仕訳は直せません）。"}</div>
+    <div class="err" id="sr-msg" style="margin-top:6px"></div></div>`;
+  document.body.appendChild(modal); pushNav({modal:true});
+  modal.onclick=e=>{ if(e.target===modal) history.back(); };
+  const q=id=>modal.querySelector("#"+id);
+  q("sr-close").onclick=()=>history.back();
+  q("sr-detail").onclick=()=>{ document.querySelectorAll(".modal-bg").forEach(x=>x.remove()); openInvoiceDetail(u,invoiceId); };
+  if(att) signAttachmentUrls([att.storage_path]).then(map=>{ modal.querySelectorAll("[data-attpreview]").forEach(el=>{ const url=map[el.dataset.attpreview]; if(url) el.src=url; }); modal.querySelectorAll("[data-attpath]").forEach(el=>{ const url=map[el.dataset.attpath]; if(url) el.href=url; }); });
+  q("sr-due-save").onclick=async()=>{
+    const msg=q("sr-msg"); msg.className="err"; msg.textContent="";
+    const v=q("sr-due").value; if(!v){ msg.textContent="入金予定日を入れてください"; return; }
+    const pr=await authed(`/rest/v1/invoices?id=eq.${invoiceId}`,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify({due_date:v,updated_at:new Date().toISOString()})});
+    if(!pr.ok||!Array.isArray(pr.body)||!pr.body.length){ msg.textContent="保存できませんでした"; return; }
+    await authed("/rest/v1/rpc/invoice_add_comment",{method:"POST",body:JSON.stringify({p_email_id:inv.email_id||null,p_invoice_id:inv.email_id?null:inv.id,p_body:`【売上入金】入金予定日を ${inv.due_date||"（なし）"} → ${v} に変更`})}).catch(()=>{});
+    msg.className="err msg-ok"; msg.textContent="✅ 入金予定日を保存しました";
+    inv.due_date=v; await mlsLoad_(); if($("receivable-add")) receivableRender(u);
+  };
+  q("sr-redo").onclick=async()=>{
+    const msg=q("sr-msg"); msg.className="err"; msg.textContent="";
+    const cur=await authed(`/rest/v1/invoices?id=eq.${invoiceId}&select=mf_journal_id,mf_journal_number,payment_verified_at`);
+    const c=(cur.ok&&Array.isArray(cur.body)&&cur.body[0])||{};
+    if(c.payment_verified_at){ msg.textContent="入金確認済みのため直せません。先に一覧の「↩ 取り消し」で入金待ちに戻してください"; return; }
+    if(!c.mf_journal_id){ document.querySelectorAll(".modal-bg").forEach(x=>x.remove()); await salesConvertOpen_(u,invoiceId); return; }
+    q("sr-redo").disabled=true; msg.textContent="MFの仕訳を確認中…";
+    const pre=await mfDeleteJournal(c.mf_journal_id,{dryRun:true});
+    if(pre.closed){ msg.textContent="この仕訳は決算期間を過ぎているため、直せません。"; q("sr-redo").disabled=false; return; }
+    if(!pre.ok&&!pre.notTracked){ msg.textContent="MFの仕訳の状態を確認できなかったため、中止しました（"+pre.error+"）"; q("sr-redo").disabled=false; return; }
+    if(!confirm(`MFの仕訳（伝票番号: ${c.mf_journal_number??"-"}）を削除して、内容を直せる状態に戻します。\n直したあとに承認すると、新しい伝票でMFに登録されます。\n\nよろしいですか？`)){ msg.textContent=""; q("sr-redo").disabled=false; return; }
+    msg.textContent="MFの仕訳を削除中…";
+    const del=await mfDeleteJournal(c.mf_journal_id);
+    if(!del.ok){ msg.textContent="MFの仕訳を削除できなかったため、中止しました（"+del.error+"）"; q("sr-redo").disabled=false; return; }
+    const now=new Date().toISOString();
+    await authed(`/rest/v1/invoices?id=eq.${invoiceId}&mf_journal_id=is.null`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({current_stage:"ready_for_approval",blocked_reason:null,payment_status:"not_ready",stage_updated_at:now,updated_at:now})});
+    await authed("/rest/v1/rpc/invoice_add_comment",{method:"POST",body:JSON.stringify({p_email_id:inv.email_id||null,p_invoice_id:inv.email_id?null:inv.id,p_body:`【売上入金】直すためにMFの仕訳（伝票 ${c.mf_journal_number??"-"}）を削除しました`})}).catch(()=>{});
+    document.querySelectorAll(".modal-bg").forEach(x=>x.remove());
+    await mlsLoad_(); await renderTabBody(u);
+    await salesConvertOpen_(u,invoiceId);
   };
 }
 // 📤 売上の書類をアップロード → 取り込み → 自動で読み取り・仕訳の下書き
@@ -4194,7 +4269,8 @@ function mlsInMonth_(x){ const ym=RECEIVABLE_STATE.yearMonth; return !ym||mlsMon
 function mlsRows_(){ return (RECEIVABLE_STATE.mailSales||[]).filter(mlsInMonth_); }
 function mlsDate_(x){ return String((x.journal_draft&&x.journal_draft.transaction_date)||x.due_date||"").slice(0,10); }
 function mlsIsWaiting_(x){ return !!x.mf_journal_id&&!x.payment_verified_at; }                 // MF登録済み・入金未確認＝入金待ち
-function mlsIsOverdue_(x){ const d=mlsDate_(x); if(!d||!mlsIsWaiting_(x)) return false; const lim=new Date(d+"T00:00:00"); lim.setDate(lim.getDate()+7); return lim<new Date(); } // 計上日から7日たっても入金確認がない
+function mlsDueDate_(x){ return String(x.due_date||(x.journal_draft&&x.journal_draft.transaction_date)||"").slice(0,10); }
+function mlsIsOverdue_(x){ const d=mlsDueDate_(x); if(!d||!mlsIsWaiting_(x)) return false; const lim=new Date(d+"T00:00:00"); lim.setDate(lim.getDate()+7); return lim<new Date(); } // 計上日から7日たっても入金確認がない
 function mlsWaitingCount_(){ return (RECEIVABLE_STATE.mailSales||[]).filter(x=>mlsIsWaiting_(x)&&mlsInMonth_(x)).length; }
 // 絞り込みで隠れている別の月の件数（承認待ち・入金待ち）を、押すとその月へ移れるボタンで案内する
 function mlsOtherMonthsHtml_(){
@@ -4214,7 +4290,7 @@ function mlsPanelHtml_(){
     return `<tr>
       <td>${pend?`<input type="checkbox" class="mls-chk" data-id="${esc(x.id)}" ${M.sel.has(x.id)?"checked":""}>`:mlsIsWaiting_(x)?`<input type="checkbox" class="mls-paychk" data-id="${esc(x.id)}" ${M.pay.has(x.id)?"checked":""} title="入金待ち（入金済みにできます）">`:""}</td>
       <td><b>${esc(x.vendor_name||"")}</b><div style="font-size:11px;color:var(--muted)">${esc(d.remark||"")}</div></td>
-      <td>${esc((x.target_year_month||"").slice(0,7))}</td><td>${esc(d.transaction_date||x.due_date||"")}</td>
+      <td>${esc((x.target_year_month||"").slice(0,7))}</td><td>${esc(d.transaction_date||x.due_date||"")}${x.due_date&&x.due_date!==(d.transaction_date||x.due_date)?`<div style="font-size:11px;color:var(--muted)">入金予定 ${esc(x.due_date)}</div>`:""}</td>
       <td style="text-align:right">${yen(x.amount)}</td><td>${esc((x.corp&&x.corp.name)||"")}<div style="font-size:11px;color:var(--muted)">MF: ${esc(d.tenant_id||"")}</div></td>
       <td>${stateOf(x)}${res}</td>
       <td><button class="hq-btn" data-mls-open="${esc(x.id)}">${pend?"内容を確認して承認":(!x.mf_journal_id&&d.manual_sales?"内容を確認する":"開く")}</button>${x.mf_journal_id&&x.payment_verified_at?` <button class="hq-btn" style="color:var(--m-red)" data-mls-unpaid="${esc(x.id)}" title="入金済みを取り消して入金待ちに戻す">↩ 取り消し</button>`:""}</td></tr>`; }).join("");
@@ -4231,7 +4307,7 @@ function mlsPanelHtml_(){
     </div>
     ${mlsOtherMonthsHtml_()}
     <div id="mls-log" style="margin-bottom:6px;font-size:12px;line-height:1.7">${M.log||""}</div>
-    <div class="hq-tablewrap"><table class="invoice-table"><thead><tr><th></th><th>取引先・摘要</th><th>対象月</th><th>計上日</th><th>金額</th><th>法人・MF事業者</th><th>状態</th><th></th></tr></thead>
+    <div class="hq-tablewrap"><table class="invoice-table"><thead><tr><th></th><th>取引先・摘要</th><th>対象月</th><th>会計計上日<br><span style="font-weight:400;font-size:10px">入金予定日</span></th><th>金額</th><th>法人・MF事業者</th><th>状態</th><th></th></tr></thead>
     <tbody>${body||'<tr><td colspan="8">この月のメール・アップロードの売上入金はありません（ゼン・ランドの送金明細・Thumzの精算書などが届くと、ここに並びます。上の「対象月」を変えると別の月が見られます）</td></tr>'}</tbody></table></div>`;
 }
 function mlsWire_(u){
@@ -4430,7 +4506,7 @@ function salesPayDialog_(u,rows){
 function salesTodo_(){
   const mls=RECEIVABLE_STATE.mailSales||[];
   const review=mls.filter(x=>!x.mf_journal_id).sort((a,b)=>mlsMonthOf_(a).localeCompare(mlsMonthOf_(b)));
-  const late=mls.filter(mlsIsOverdue_).sort((a,b)=>mlsDate_(a).localeCompare(mlsDate_(b)));
+  const late=mls.filter(mlsIsOverdue_).sort((a,b)=>mlsDueDate_(a).localeCompare(mlsDueDate_(b)));
   const byMonth=(typeof AC_BADGE_COUNTS!=="undefined"&&AC_BADGE_COUNTS.byMonth)||{};
   const unj=Object.values(byMonth).reduce((s,n)=>s+n,0);
   const dup=(DUP.pairs||[]).filter(p=>p.kind!=="invoice").length;
@@ -4442,7 +4518,7 @@ function salesTodoHtml_(){
   const box=(title,note,inner)=>`<div style="border:1px solid var(--m-line);border-radius:10px;padding:10px 14px;margin-bottom:10px"><div style="font-weight:700">${title}</div>${note?`<div style="font-size:12px;color:var(--muted);margin-bottom:2px">${note}</div>`:""}${inner}</div>`;
   const line=(x,state,btn)=>`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--m-line)">
       <b style="min-width:70px">${esc(mlsMonthOf_(x))}</b>
-      <span style="flex:1;min-width:200px">${esc(x.vendor_name||"")}<span style="color:var(--muted);font-size:12px">　${esc((x.journal_draft&&x.journal_draft.remark)||"")}${mlsDate_(x)?`　計上日 ${esc(mlsDate_(x))}`:""}</span></span>
+      <span style="flex:1;min-width:200px">${esc(x.vendor_name||"")}<span style="color:var(--muted);font-size:12px">　${esc((x.journal_draft&&x.journal_draft.remark)||"")}${mlsDate_(x)?`　計上日 ${esc(mlsDate_(x))}`:""}${x.due_date&&x.due_date!==mlsDate_(x)?`　入金予定日 ${esc(x.due_date)}`:""}</span></span>
       <b>${yen(x.amount)}</b>${state}${btn}</div>`;
   const parts=[];
   if(T.review.length) parts.push(box(`📝 内容の確認・承認が必要　${T.review.length}件`,"メール・アップロードで届いた売上です。内容を確認して承認すると、マネーフォワードに登録されます。",
