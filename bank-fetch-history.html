@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>📥 銀行の取得履歴・CSV確認 — N-Styleグループ ポータル</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📥</text></svg>">
+<style>
+:root{
+  --bg:#f5f4f1; --card:#ffffff; --ink:#26221e; --muted:#8a8377;
+  --accent:#1f5fbf; --accent2:#184c99; --line:#e7e3dc; --ok:#2e7d32;
+  --warn:#b58a00; --bad:#c62828; --soft:#f1f5f9;
+}
+@media(prefers-color-scheme:dark){
+  :root{--bg:#1d1b18; --card:#282521; --ink:#f0ece5; --muted:#a29a8c; --line:#3a362f; --soft:#33302a;}
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--ink);min-height:100vh;font-size:14px}
+.wrap{max-width:1120px;margin:0 auto;padding:18px 16px 70px}
+button{color:var(--ink)}
+@media(min-width:1200px){.wrap{max-width:1600px;padding-left:28px;padding-right:28px}}
+a{color:var(--accent)}
+.spin{text-align:center;color:var(--muted);padding:60px 0}
+h1{font-size:19px}
+.sub{font-size:12px;color:var(--muted);line-height:1.6;margin-top:3px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:0 1px 4px rgba(0,0,0,.04);margin-bottom:14px}
+input,select{padding:8px 10px;font-size:13px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font-family:inherit}
+.btn{display:inline-block;padding:8px 14px;font-size:13px;font-weight:700;color:#fff;background:var(--accent);border:none;border-radius:8px;cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--accent2)}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--line)}
+.btn.sm{padding:5px 10px;font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{font-size:11px;color:var(--muted);text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:none}
+.scroll{overflow-x:auto}
+.pill{display:inline-block;border-radius:99px;padding:2px 9px;font-size:11px;white-space:nowrap}
+.pill.ok{background:rgba(46,125,50,.16);color:var(--ok)}
+.pill.warn{background:rgba(181,138,0,.16);color:var(--warn)}
+.pill.off{background:var(--soft);color:var(--muted)}
+.pill.bad{background:rgba(198,40,40,.14);color:var(--bad)}
+.msg-err{color:var(--bad);font-size:13px;background:rgba(198,40,40,.08);border-radius:8px;padding:8px 10px;margin:10px 0}
+.note{font-size:11px;color:var(--muted);line-height:1.5}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.num{text-align:right;white-space:nowrap}
+h2{font-size:15px;margin-bottom:4px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="head"></div>
+  <div id="app"><div class="spin">読み込み中…</div></div>
+</div>
+<script>
+/* ============================================================
+   銀行の取得履歴・CSV確認（読み取り専用・2026-12-10）
+   銀行台帳（bank_accounts / bank_account_sync_state / bank_import_files / bank_csv_originals）を、
+   ログインした人の権限（RLS）のまま読むだけ。書き込みはしない。
+   原本CSVは非公開の置き場にあり、押した人にだけ「60秒だけ有効な署名つきURL」でダウンロードさせる（置き場側の権限も本部・社長のみ）。
+   口座番号は下4桁だけ表示する。認証は store-accounts.html と同一実装（nsportal_session_v1 の形式は変更しない）
+   ============================================================ */
+const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
+const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
+const LS_KEY="nsportal_session_v1";
+const EMBED=new URLSearchParams(location.search).get("embed")==="1";
+const PAGE=100;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const sess={get:()=>{try{return JSON.parse(localStorage.getItem(LS_KEY))}catch(e){return null}},
+            set:v=>localStorage.setItem(LS_KEY,JSON.stringify(v)),
+            clear:()=>localStorage.removeItem(LS_KEY)};
+async function api(path,opt={},token){
+  const r=await fetch(SUPA_URL+path,{...opt,headers:{
+    "apikey":SUPA_KEY,"Content-Type":"application/json",
+    ...(token?{"Authorization":"Bearer "+token}:{}),...(opt.headers||{})}});
+  let body=null; const tx=await r.text(); try{body=tx?JSON.parse(tx):null}catch(e){}
+  return {ok:r.ok,status:r.status,body,res:r};
+}
+async function authed(path,opt={}){
+  const s=sess.get(); if(!s) return {ok:false,status:401,body:null};
+  let r=await api(path,opt,s.at);
+  if(r.status===401){ if(!await refresh()) return r; r=await api(path,opt,sess.get().at); }
+  return r;
+}
+async function refresh(){
+  const s=sess.get(); if(!s?.rt) return false;
+  const r=await api("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:s.rt})});
+  if(!r.ok){sess.clear();return false}
+  sess.set({at:r.body.access_token,rt:r.body.refresh_token,uid:r.body.user.id});
+  return true;
+}
+async function fetchMe(){
+  const s=sess.get(); if(!s) return null;
+  const r=await authed(`/rest/v1/users?id=eq.${s.uid}&select=id,name,role,is_master,is_active`);
+  return (r.ok&&Array.isArray(r.body)&&r.body[0])||null;
+}
+
+const BANK={gmo_aozora:"GMOあおぞら",paypay:"PayPay銀行"};
+const SRC={playwright:"自動取得",manual_csv:"手動CSV"};
+const ST={registered:["登録のみ","off"],stored:["原本保存済み","warn"],parsed:["解析済み","warn"],committed:["取り込み完了","ok"],held:["保留","warn"],failed:["失敗","bad"]};
+const jst=ts=>ts?new Date(new Date(ts).getTime()+9*3600e3).toISOString().slice(0,16).replace("T"," "):"";
+const day=d=>d?String(d).slice(0,10).replace(/-/g,"/"):"";
+async function sel(path){
+  const r=await authed("/rest/v1/"+path);
+  if(!r.ok) throw new Error((r.body&&r.body.message)||("取得に失敗しました（"+r.status+"）"));
+  return r.body||[];
+}
+const S={accts:[],stores:{},sync:{},files:[],more:false,acct:"",only:"",busy:false,msg:""};
+
+const acctName=a=>a?`${BANK[a.bank_code]||a.bank_code} …${a.account_last4||"—"}`:"（不明）";
+const storeName=a=>{ const s=a&&a.store_id&&S.stores[a.store_id]; return s?(s.display_name||s.name):"店舗未確定"; };
+
+function syncRow(a){
+  const s=S.sync[a.id];
+  const err=s&&s.last_error_at&&(!s.last_success_at||s.last_error_at>s.last_success_at);
+  let pill;
+  if(!s||s.status==="never") pill=`<span class="pill off">未取得</span>`;
+  else if(err||s.status==="error") pill=`<span class="pill bad">直近は失敗</span>`;
+  else if(s.status==="running") pill=`<span class="pill warn">取得中</span>`;
+  else pill=`<span class="pill ok">成功</span>`;
+  return `<tr style="${a.is_active?"":"opacity:.55"}">
+    <td><b>${esc(acctName(a))}</b>${a.is_active?"":'<div class="note">停止中の口座</div>'}</td>
+    <td>${esc(storeName(a))}</td>
+    <td>${pill}</td>
+    <td>${esc(jst(s&&s.last_success_at))||'<span class="note">—</span>'}</td>
+    <td>${s&&s.covers_through?esc(day(s.covers_through))+" まで":'<span class="note">—</span>'}</td>
+    <td>${esc(jst(s&&s.last_attempt_at))||'<span class="note">—</span>'}</td>
+    <td class="note" style="max-width:340px;white-space:normal">${err?esc(String(s.last_error||"").slice(0,200)):""}</td></tr>`;
+}
+function fileRow(f){
+  const a=S.accts.find(x=>x.id===f.bank_account_id);
+  const [lab,cls]=ST[f.status]||[f.status,"off"];
+  const o=f.original;
+  const per=f.period_from||f.period_to?`${esc(day(f.period_from))}〜${esc(day(f.period_to))}`:'<span class="note">—</span>';
+  const chain=f.balance_chain_ok===true?'<span class="pill ok">つながった</span>':f.balance_chain_ok===false?'<span class="pill bad">つながらない</span>':'<span class="note">—</span>';
+  const dl=o?`<button class="btn sm ghost" data-dl="${esc(f.id)}">CSVをダウンロード</button><div class="note">${esc(Math.max(1,Math.round(o.size_bytes/1024)))}KB${f.original_reused?"（同じ中身を再利用）":""}</div>`
+            :`<span class="note">${f.status==="failed"?"原本なし（失敗）":"—"}</span>`;
+  return `<tr>
+    <td>${esc(jst(f.fetched_at))}</td>
+    <td><b>${esc(acctName(a))}</b><div class="note">${esc(storeName(a))}</div></td>
+    <td>${esc(SRC[f.source]||f.source)}</td>
+    <td>${per}</td>
+    <td class="num">${f.rows_total}<div class="note">新規 ${f.rows_new} / 既存 ${f.rows_dup}${f.rows_held?` / <b style="color:var(--warn)">保留 ${f.rows_held}</b>`:""}</div></td>
+    <td>${chain}</td>
+    <td><span class="pill ${cls}">${esc(lab)}</span>${f.error?`<div class="note" style="color:var(--bad);max-width:280px;white-space:normal">${esc(String(f.error).slice(0,160))}</div>`:""}</td>
+    <td>${dl}</td></tr>`;
+}
+function render(){
+  const bad=S.accts.filter(a=>{ const s=S.sync[a.id]; return a.is_active&&s&&(s.status==="error"||(s.last_error_at&&(!s.last_success_at||s.last_error_at>s.last_success_at))); }).length;
+  $("app").innerHTML=
+    (S.msg?`<div class="msg-err">${esc(S.msg)}</div>`:"")+
+    `<div class="card"><h2>口座ごとの最新の状態</h2>
+      <div class="note" style="margin-bottom:8px">${bad?`<span class="pill bad">直近の取得に失敗した口座 ${bad}件</span>`:`<span class="pill ok">失敗中の口座はありません</span>`}　口座 ${S.accts.length}件（口座番号は下4桁だけ表示）</div>
+      <div class="scroll"><table><tr><th>口座</th><th>店舗</th><th>状態</th><th>最後に成功</th><th>取り込めた日付</th><th>最後に試した時刻</th><th>失敗の内容</th></tr>
+      ${S.accts.map(syncRow).join("")||'<tr><td colspan="7">口座がありません</td></tr>'}</table></div></div>
+    <div class="card"><h2>取得履歴（新しい順）</h2>
+      <div class="toolbar">
+        <select id="fa"><option value="">すべての口座</option>${S.accts.map(a=>`<option value="${esc(a.id)}"${S.acct===a.id?" selected":""}>${esc(acctName(a))}（${esc(storeName(a))}）</option>`).join("")}</select>
+        <select id="fo"><option value="">すべて</option><option value="problem"${S.only==="problem"?" selected":""}>失敗・保留・残高がつながらないものだけ</option></select>
+        <span class="note">${S.files.length}件を表示${S.more?"（さらに古い履歴があります）":""}</span></div>
+      <div class="scroll"><table><tr><th>取得した時刻</th><th>口座</th><th>方法</th><th>対象期間</th><th class="num">明細の件数</th><th>残高</th><th>状態</th><th>原本CSV</th></tr>
+      ${S.files.map(fileRow).join("")||'<tr><td colspan="8">該当する履歴はありません</td></tr>'}</table></div>
+      ${S.more?`<div style="margin-top:10px;text-align:center"><button class="btn ghost" id="more"${S.busy?" disabled":""}>もっと見る</button></div>`:""}</div>
+    <div class="note">この画面は見るだけです（本部・社長・マスターだけ）。CSVは銀行から取得したそのままのファイルで、口座番号・残高などを含みます。ダウンロードしたファイルの取り扱いにご注意ください。ダウンロードは、押した人の権限で60秒だけ有効なURLで行い、置き場は非公開です。</div>`;
+  $("fa").onchange=e=>{ S.acct=e.target.value; reload(); };
+  $("fo").onchange=e=>{ S.only=e.target.value; reload(); };
+  const m=$("more"); if(m) m.onclick=()=>load(true);
+}
+function filesQuery(offset){
+  let q="bank_import_files?select=id,bank_account_id,source,fetched_at,period_from,period_to,file_name,original_reused,status,balance_chain_ok,rows_total,rows_new,rows_dup,rows_held,error,original:bank_csv_originals(storage_bucket,storage_path,size_bytes,first_file_name)&order=fetched_at.desc";
+  if(S.acct) q+="&bank_account_id=eq."+S.acct;
+  if(S.only==="problem") q+="&or=(status.in.(failed,held),rows_held.gt.0,balance_chain_ok.is.false)";
+  return q+`&limit=${PAGE+1}&offset=${offset}`;
+}
+async function load(append){
+  S.busy=true; S.msg="";
+  try{
+    const rows=await sel(filesQuery(append?S.files.length:0));
+    S.more=rows.length>PAGE; const part=rows.slice(0,PAGE);
+    S.files=append?S.files.concat(part):part;
+  }catch(e){ S.msg=e.message||String(e); }
+  S.busy=false; render();
+}
+const reload=()=>{ S.files=[]; return load(false); };
+
+/* 原本CSVのダウンロード: 署名つきURL（60秒）→ ブラウザの保存 */
+document.addEventListener("click",async e=>{
+  const b=e.target.closest("[data-dl]"); if(!b) return;
+  const f=S.files.find(x=>x.id===b.dataset.dl); if(!f||!f.original) return;
+  const keep=b.textContent; b.disabled=true; b.textContent="準備中…";
+  try{
+    const o=f.original;
+    const path=o.storage_path.split("/").map(encodeURIComponent).join("/");
+    const r=await authed(`/storage/v1/object/sign/${encodeURIComponent(o.storage_bucket)}/${path}`,{method:"POST",body:JSON.stringify({expiresIn:60})});
+    if(!r.ok||!r.body||!r.body.signedURL) throw new Error("ダウンロードの準備に失敗しました（"+r.status+"）。権限がない可能性があります。");
+    const u=r.body.signedURL.startsWith("http")?r.body.signedURL:SUPA_URL+"/storage/v1"+r.body.signedURL;
+    const res=await fetch(u); if(!res.ok) throw new Error("ファイルを取得できませんでした（"+res.status+"）");
+    const blob=await res.blob();
+    const a=document.createElement("a");
+    a.href=URL.createObjectURL(blob);
+    a.download=f.file_name||o.first_file_name||"bank.csv";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+    b.textContent="保存しました";
+    setTimeout(()=>{ b.disabled=false; b.textContent=keep; },2500);
+  }catch(err){ b.disabled=false; b.textContent=keep; S.msg=err.message||String(err); render(); }
+});
+
+async function init(){
+  const app=$("app");
+  $("head").innerHTML=`<div style="display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+    <div>${EMBED?"":"<h1>📥 銀行の取得履歴・CSV確認</h1>"}<div class="sub">銀行（PayPay・GMOあおぞら）から取り込んだ記録と、取り込んだ元のCSVを確認できます。</div></div>${EMBED?"":'<a href="portal.html">← ポータルへ</a>'}</div>`;
+  if(!sess.get()){ app.innerHTML=`<div class="card">ログインが必要です。ポータルからアクセスしてください。<div style="margin-top:10px"><a class="btn" style="text-decoration:none" href="portal.html">← ポータルへ</a></div></div>`; return; }
+  try{
+    const me=await fetchMe();
+    if(!me||!me.is_active||!(me.is_master||["CEO","HQ"].includes(me.role))){ app.innerHTML=`<div class="card">この画面は、マスター・社長・本部だけが使えます。</div>`; return; }
+    const [accts,sync,stores]=await Promise.all([
+      sel("bank_accounts?select=id,bank_code,login_group,account_last4,store_id,is_active&order=bank_code,login_group,account_last4"),
+      sel("bank_account_sync_state?select=bank_account_id,status,last_attempt_at,last_success_at,covers_through,last_error,last_error_at"),
+      sel("stores?select=id,name,display_name")]);
+    S.accts=accts; S.sync=Object.fromEntries(sync.map(s=>[s.bank_account_id,s])); S.stores=Object.fromEntries(stores.map(s=>[s.id,s]));
+    if(!accts.length){ app.innerHTML=`<div class="card">口座を表示できません。銀行の情報を見る権限がない可能性があります。</div>`; return; }
+    await load(false);
+  }catch(e){ app.innerHTML=`<div class="msg-err">${esc(e.message||e)}</div>`; }
+}
+init();
+</script>
+</body>
+</html>
