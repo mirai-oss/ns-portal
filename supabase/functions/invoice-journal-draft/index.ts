@@ -12,6 +12,7 @@
 // 認証: 共有シークレット（app_secrets.invoice_intake_secret）またはユーザーJWT（invoice_can_access）
 // 入力(JSON): { secret?, invoice_id }
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { isBsAccountName } from "../_shared/bs-account.ts";
 
 const cors: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -111,7 +112,7 @@ Deno.serve(async (req: Request) => {
       if (/@\d/.test(sub)) sub = "";   // 「川）野村不動産@853,105」のように金額が入った補助科目は、毎回変わるので使わない
       return { id: null, version: 0, source: "proposed", line_pattern: pattern, account_name: acc,
         sub_account_mode: sub ? (nn(sub) === vn || vn.includes(nn(sub)) || nn(sub).includes(vn) ? "vendor" : "fixed") : "none", sub_account_name: sub || null,
-        tax_mode: "by_line", expected_tax_rates: null, credit_account: acc === "仕入高" ? "買掛金" : "未払金", credit_sub_mode: "vendor", credit_sub_name: null, dept_mode: "line_store", unstable: false };
+        tax_mode: "by_line", expected_tax_rates: null, credit_account: "買掛金", credit_sub_mode: "vendor", credit_sub_name: null, dept_mode: "line_store", unstable: false };
     };
     if (labels.length) {
       const keyOf = (label: string) => { const i = label.indexOf("/"); const nm = i < 0 ? "" : label.slice(i + 1); return nm.replace(/(使用)?料金?$|代$|費$/g, ""); };
@@ -168,7 +169,9 @@ Deno.serve(async (req: Request) => {
     let rate: number | null = l.tax_rate != null ? Number(l.tax_rate) : null;
     if (rate == null && breakdown.length === 1) rate = Number(breakdown[0].rate);
     if (rate == null && Array.isArray(rule.expected_tax_rates) && rule.expected_tax_rates.length === 1) rate = Number(rule.expected_tax_rates[0]);
-    if (rate == null) problems.push(`行${l.line_no}: 税率が読み取れず、特定できません`);
+    const bsLine = isBsAccountName(rule.account_name);   // BS科目は税区分を使わない（対象外）ので、税率の想定チェックは不要
+    if (bsLine) { /* 税率問題なし */ }
+    else if (rate == null) problems.push(`行${l.line_no}: 税率が読み取れず、特定できません`);
     else if (Array.isArray(rule.expected_tax_rates) && rule.expected_tax_rates.length && !rule.expected_tax_rates.includes(rate)) problems.push(`行${l.line_no}: 税率${rate}%はこの取引先の想定（${rule.expected_tax_rates.join("・")}%）と違います`);
 
     const amount = l.amount != null ? Number(l.amount) : null;
@@ -197,7 +200,10 @@ Deno.serve(async (req: Request) => {
     const sub = rule.sub_account_mode === "fixed" ? rule.sub_account_name : rule.sub_account_mode === "vendor" ? vendorSub : null;
     debitLines.push({
       line_no: l.line_no, source_line_id: l.id, store_id: l.resolved_store_id ?? null, store_name: storeName,
-      debit: { account: rule.account_name, sub_account: sub, department: deptName, tax: rate == null ? null : { kind: "purchase", rate }, amount: gross, net_amount: inclTax ? null : amount },
+      // 2026-12-10: BS科目（前払費用など）は税区分を必ず「対象外」にする（ユーザー指示・全仕訳共通）
+      debit: isBsAccountName(rule.account_name)
+        ? { account: rule.account_name, sub_account: sub, department: deptName, tax: { kind: "purchase", rate: 0 }, amount: gross, net_amount: null }
+        : { account: rule.account_name, sub_account: sub, department: deptName, tax: rate == null ? null : { kind: "purchase", rate }, amount: gross, net_amount: inclTax ? null : amount },
       remark: [monthLabel, vendorSub, l.item ?? l.description ?? "", storeName ?? ""].filter(Boolean).join("　"),
       rule: { id: rule.id, version: rule.version, source: rule.source },
     });

@@ -636,7 +636,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-10-v219";
+const BUILD_TAG="2026-12-10-v220";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -950,11 +950,26 @@ function plfeeFindStoreByName(stores,name){
 // 借方: 「＋ 借方の行を追加」で行を足せる（店舗・科目・補助・部門・税区分・金額）。×で削除。金額は全行直せる。
 // 貸方: 通常は1行（金額は借方の合計に自動で合わせる）。「＋ 貸方の行を追加」で分けられる（例: 買掛金と未払金に分ける）。貸方の合計＝借方の合計になるまで登録できない。
 // 売上入金（貸方が複数行の下書き）は従来どおり（行の追加なし）。
+// ===== BS科目（前払費用・売掛金・預金など）は消費税を必ず「対象外」にする（2026-12-10・全仕訳共通のルール）=====
+// 判定は mf-journal（サーバー）と同じ正規表現。サーバー側でも最終的に対象外へ直すので、ここは「間違えて入れそうになったときの警告」と見た目の自動調整。
+const BS_ACCT_RE_=/^(現金|.*預金|売掛金|買掛金|未払|未収|前払|長期前払|前受|仮払|仮受|預り|立替金|貸付金|短期貸付|長期貸付|借入金|短期借入|長期借入|差入保証金|保証金|敷金|有形固定|建物|機械|工具器具|車両|土地|ソフトウェア|資本金|資本剰余|利益剰余|繰越利益|事業主|棚卸|貯蔵品|受取手形|支払手形|電子記録|リース|社債|出資金|投資)/;
+function isBsAcct_(name){ return BS_ACCT_RE_.test(String(name||"").trim().normalize("NFKC")); }
+// 税区分の<select>を調べ、BS科目なのに課税が選ばれていたら警告して「対象外」に戻す。戻したら true
+function bsTaxGuard_(selEl,accName){
+  if(!selEl||!isBsAcct_(String(accName||"").split("/")[0])) return false;
+  const opt=selEl.options[selEl.selectedIndex]; const txt=opt?String(opt.text||""):""; const v=String(selEl.value||"");
+  const taxed=(selEl.classList.contains("apv-tax"))?(Number(v)!==0):(v!==""&&!/対象外/.test(txt));
+  if(!taxed) return false;
+  const ex=[...selEl.options].find(o=>selEl.classList.contains("apv-tax")?o.value==="0":/対象外/.test(o.text));
+  if(!ex) return false;
+  alert(`⚠️ 「${String(accName).split("/")[0]}」は貸借対照表（BS）の科目です。\nBS科目は消費税を付けません（対象外にします）。\n\n「${txt}」が選ばれていたので「対象外」に戻しました。`);
+  selEl.value=ex.value; return true;
+}
 function apvExtraCreditRowHtml_(c){
   return `<tr class="apv-cextra" style="background:var(--bg-soft,#f7f7f5)"><td></td><td colspan="4"><b>貸方</b> <input class="apv-cacc" data-extra="1" list="apv-acc-dl" value="${esc((c&&c.account)||"")}" style="width:110px"> <input class="apv-csub" data-extra="1" value="${esc((c&&c.sub_account)||"")}" placeholder="補助" style="width:140px"></td><td style="text-align:right"><input class="apv-camt" data-extra="1" type="number" value="${Number(c&&c.amount)||0}" style="width:100px;text-align:right;font-weight:700"></td><td><button type="button" class="hq-btn apv-cdel" title="この行を削除" style="padding:0 6px">×</button></td></tr>`;
 }
 function apvAddedDebitRowHtml_(ln,tpl,stores,defStoreId){
-  const rate=tpl?Number(tpl.rate):10;
+  const rate=(tpl&&isBsAcct_(tpl.account))?0:(tpl?Number(tpl.rate):10);   // BS科目は対象外
   const so=`<option value="">（店舗を選ぶ）</option>`+stores.map(x=>`<option value="${esc(x.id)}" ${x.id===defStoreId?"selected":""}>${esc(x.name)}</option>`).join("");
   return `<tr data-apv-row="${ln}" data-added="1" data-remark="${esc((tpl&&tpl.remark)||"")}" data-amt0="0" data-net0="" data-rate0="-1">
     <td>${ln}</td>
@@ -970,7 +985,7 @@ function apvCollect_(modal,d){
   const lines=[];
   modal.querySelectorAll("tr[data-apv-row]").forEach(tr=>{
     const ln=Number(tr.dataset.apvRow), g=sel=>tr.querySelector(sel); const added=tr.dataset.added==="1";
-    const amount=Math.round(Number(g(".apv-amt")?g(".apv-amt").value:tr.dataset.amt0)||0), rate=Number(g(".apv-tax").value);
+    const amount=Math.round(Number(g(".apv-amt")?g(".apv-amt").value:tr.dataset.amt0)||0), rate=(isBsAcct_(g(".apv-acc").value)?0:Number(g(".apv-tax").value));   // BS科目は必ず対象外（2026-12-10）
     const o=(d.debit_lines||[]).find(x=>x.line_no===ln); const storeSel=g(".apv-store");
     const net0=tr.dataset.net0, amt0=Number(tr.dataset.amt0), rate0=Number(tr.dataset.rate0);
     lines.push({line_no:ln,source_line_id:o&&o.source_line_id,added,store_id:storeSel?(storeSel.value||null):(tr.dataset.storeId||null),
@@ -1057,7 +1072,7 @@ async function openApprovalModal(u,invoiceId,opt){
     <td>${canEditLines?`<select class="apv-store" style="max-width:150px"><option value="">（店舗を選ぶ）</option>${apvStoreOpts_.map(x=>`<option value="${esc(x.id)}" ${x.id===l.store_id?"selected":""}>${esc(x.name)}</option>`).join("")}</select>`:esc(l.store_name||"—")}<div style="font-size:10px;color:var(--muted)">${esc(routeOf(l.store_id))}</div></td>
     <td><input class="apv-acc" data-ln="${l.line_no}" list="apv-acc-dl" value="${esc(l.debit.account||"")}" style="width:110px"> <input class="apv-sub" data-ln="${l.line_no}" value="${esc(l.debit.sub_account||"")}" placeholder="補助" style="width:120px"></td>
     <td><input class="apv-dept" data-ln="${l.line_no}" list="apv-dept-dl" value="${esc(l.debit.department||"")}" style="width:130px"></td>
-    <td><select class="apv-tax" data-ln="${l.line_no}">${[8,10,0].map(t=>`<option value="${t}" ${(l.debit.tax?Number(l.debit.tax.rate):0)===t?"selected":""}>${t?`課税仕入 ${t}%`:"対象外"}</option>`).join("")}</select></td>
+    <td><select class="apv-tax" data-ln="${l.line_no}">${[8,10,0].map(t=>`<option value="${t}" ${(isBsAcct_(l.debit.account)?0:(l.debit.tax?Number(l.debit.tax.rate):0))===t?"selected":""}>${t?`課税仕入 ${t}%`:"対象外"}</option>`).join("")}</select></td>
     <td style="text-align:right">${canEditLines?`<input class="apv-amt" data-ln="${l.line_no}" type="number" value="${Number(l.debit.amount)||0}" style="width:100px;text-align:right">`:yen(l.debit.amount)}</td>
     <td style="font-size:10px;color:var(--muted)">${esc({ledger:"元帳",approved:"承認",corrected:"修正",proposed:"提案"}[l.rule&&l.rule.source]||"")} v${l.rule?l.rule.version:""}${canEditLines?' <button type="button" class="hq-btn apv-del" title="この行を削除" style="padding:0 6px">×</button>':""}</td></tr>`;
   modal.innerHTML=`<div class="modal" style="max-width:1100px">
@@ -1133,7 +1148,8 @@ async function openApprovalModal(u,invoiceId,opt){
     const upd=()=>{ modal.querySelector("#apv-plno").style.display=plm()==="no"?"inline":"none"; const rs=$("apv-plreason"); $("apv-plreason-txt").style.display=(rs&&rs.value==="other")?"inline":"none"; };
     modal.querySelectorAll('input[name="apv-plmode"]').forEach(r=>r.onchange=()=>{ modal.dataset.plTouched="1"; upd(); });
     $("apv-plreason").onchange=upd;
-    modal.addEventListener("change",e=>{ if(e.target&&e.target.matches&&e.target.matches(".apv-store,.apv-acc,.apv-sub,.apv-tax")) apvPlSummary_(modal,d,inv); });
+    modal.addEventListener("change",e=>{ if(e.target&&e.target.matches&&e.target.matches(".apv-acc,.apv-tax")){ const tr=e.target.closest("tr"); if(tr){ const ts=tr.querySelector(".apv-tax"), ac=tr.querySelector(".apv-acc"); if(ts&&ac) bsTaxGuard_(ts,ac.value); } }
+      if(e.target&&e.target.matches&&e.target.matches(".apv-store,.apv-acc,.apv-sub,.apv-tax")) apvPlSummary_(modal,d,inv); });
     modal.addEventListener("input",e=>{ if(e.target&&e.target.matches&&e.target.matches(".apv-amt")) apvPlSummary_(modal,d,inv); });
     upd(); apvPlSummary_(modal,d,inv); }
   // 明細の行の追加・削除・金額の修正（借方・貸方）
@@ -1358,6 +1374,7 @@ async function apvRun0_(inv,d,lines,o){
     const taxFor=rate=>{ if(!rate) return (taxes.find(t=>/対象外/.test(t.name))||{}).id||null;
       const cs=taxes.filter(t=>/課税仕入/.test(t.name)&&new RegExp(`${rate}\\s*%`).test(t.name)&&!/旧|非適格|控除不可/.test(t.name)); const pick=(rate===8?cs.find(t=>/軽減/.test(t.name)):null)||cs[0]; return pick?pick.id:null; };
     for(const l of lines){
+      if(isBsAcct_(l.account)&&l.rate){ l.rate=0; l.net=null; }   // BS科目は必ず対象外（2026-12-10）
       const dl=idx.map.get(labelOf(l.account,l.sub)); if(!dl) missing.push(`行${l.line_no}: 科目「${labelOf(l.account,l.sub)}」`);
       const dep=l.dept?depts.find(x=>nz(x.name)===nz(l.dept)):null; if(l.dept&&!dep) missing.push(`行${l.line_no}: 部門「${l.dept}」`);
       const tid=taxFor(l.rate); if(!tid) missing.push(`行${l.line_no}: 税区分（${l.rate?`課税仕入 ${l.rate}%`:"対象外"}）`);
@@ -1420,7 +1437,7 @@ async function apvRun0_(inv,d,lines,o){
       if(same&&inv.vendor_id){
         const fields={account_name:first.account,sub_account_mode:first.sub?(nz(first.sub)===nz(vname)?"vendor":"fixed"):"none",sub_account_name:first.sub&&nz(first.sub)!==nz(vname)?first.sub:null,vendor_id:inv.vendor_id};
         if(d.credit&&d.credit.account){ // 貸方（未払金／買掛金など）もルールに含める（次回の自動仕分けで貸方が決まるように）
-          const cs=d.credit.sub_account||""; const cv=nz(cs)&&nz(vname)&&(nz(cs)===nz(vname)||nz(vname).includes(nz(cs))||nz(cs).includes(nz(vname)));
+          const cs=d.credit.sub_account||""; const cv=nz(cs)&&nz(vname)&&nz(cs)===nz(vname);   // 2026-12-10: 取引先の正式名称と完全に同じときだけ「取引先名」。MFで登録した補助科目名（例「野村不動産」）は、そのまま固定で覚える
           fields.credit_account=d.credit.account; fields.credit_sub_mode=cs?(cv?"vendor":"fixed"):"none"; fields.credit_sub_name=cs&&!cv?cs:null;
         }
         const rr=await authed("/rest/v1/rpc/save_vendor_line_rule",{method:"POST",body:JSON.stringify({p_vendor_key:vname,p_tenant_id:d.tenant_id,p_line_pattern:"*",p_fields:fields,p_source:"approved"})});
@@ -5591,6 +5608,7 @@ function arjWireBranchRows(){
   document.querySelectorAll(".arj-branch-credit-dept").forEach(el=>el.onchange=()=>{ ARJ_STATE.branches[+el.dataset.idx].credit_department_id=el.value; });
   document.querySelectorAll(".arj-branch-tax").forEach(el=>el.onchange=()=>{
     const idx=+el.dataset.idx, side=el.dataset.side;
+    { const b=ARJ_STATE.branches[idx]; if(bsTaxGuard_(el,side==="debit"?b.debitLabel:b.creditLabel)){} }
     if(side==="debit") ARJ_STATE.branches[idx].tax_id=el.value; else ARJ_STATE.branches[idx].credit_tax_id=el.value;
   });
   document.querySelectorAll(".arj-branch-remark").forEach(el=>el.oninput=()=>{ ARJ_STATE.branches[+el.dataset.idx].remark=el.value; });
@@ -8475,6 +8493,7 @@ function wireDetailActions(u){
     document.querySelectorAll(".mfj-branch-credit-dept").forEach(el=>el.onchange=()=>{ MFJ_STATE.branches[+el.dataset.idx].credit_department_id=el.value; });
     document.querySelectorAll(".mfj-branch-tax").forEach(el=>el.onchange=()=>{
       const idx=+el.dataset.idx, side=el.dataset.side;
+      { const b=MFJ_STATE.branches[idx]; bsTaxGuard_(el,side==="debit"?b.debitLabel:b.creditLabel); }
       if(side==="debit") MFJ_STATE.branches[idx].tax_id=el.value; else MFJ_STATE.branches[idx].credit_tax_id=el.value;
     });
     document.querySelectorAll(".mfj-branch-remark").forEach(el=>el.oninput=()=>{ MFJ_STATE.branches[+el.dataset.idx].remark=el.value; });
@@ -10921,9 +10940,9 @@ function mftWireEditor(){
     if(side==="debit") ed.branches[idx].debitLabel=label; else ed.branches[idx].creditLabel=label;
   });
   document.querySelectorAll(".mft-dept").forEach(elx=>elx.onchange=()=>{ ed.branches[+elx.dataset.idx].department_id=elx.value; });
-  document.querySelectorAll(".mft-tax").forEach(elx=>elx.onchange=()=>{ ed.branches[+elx.dataset.idx].tax_id=elx.value; });
+  document.querySelectorAll(".mft-tax").forEach(elx=>elx.onchange=()=>{ bsTaxGuard_(elx,ed.branches[+elx.dataset.idx].debitLabel); ed.branches[+elx.dataset.idx].tax_id=elx.value; });
   document.querySelectorAll(".mft-credit-dept").forEach(elx=>elx.onchange=()=>{ ed.branches[+elx.dataset.idx].credit_department_id=elx.value; });
-  document.querySelectorAll(".mft-credit-tax").forEach(elx=>elx.onchange=()=>{ ed.branches[+elx.dataset.idx].credit_tax_id=elx.value; });
+  document.querySelectorAll(".mft-credit-tax").forEach(elx=>elx.onchange=()=>{ bsTaxGuard_(elx,ed.branches[+elx.dataset.idx].creditLabel); ed.branches[+elx.dataset.idx].credit_tax_id=elx.value; });
   document.querySelectorAll(".mft-remark").forEach(elx=>elx.oninput=()=>{ ed.branches[+elx.dataset.idx].remark=elx.value; });
   document.querySelectorAll(".mft-purpose").forEach(elx=>elx.onchange=()=>{ ed.branches[+elx.dataset.idx].purpose=elx.value; });
   document.querySelectorAll(".mft-debit-amount").forEach(elx=>elx.oninput=()=>{ ed.branches[+elx.dataset.idx].debitAmount=elx.value; });

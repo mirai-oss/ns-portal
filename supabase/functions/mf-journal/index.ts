@@ -47,6 +47,7 @@
 // 認証: userClient(req)でinvoice_can_access()を満たすか確認してから処理する（他の請求書系Function共通）
 // マネーフォワードのアクセストークンは_shared/mf.tsのgetValidAccessToken()で取得（自動リフレッシュ込み）
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { BS_ACCOUNT_RE } from "../_shared/bs-account.ts";
 import { getValidAccessToken, mfFetch } from "../_shared/mf.ts";
 import { clearSeisanForInvoice, seisanApiCall, seisanFrozen } from "../_shared/seisan-lines.ts";
 import { clearDirectPlForInvoice } from "../_shared/pl-direct.ts";
@@ -154,9 +155,13 @@ function branchToTemplate(br: any) {
 // 全体の貸借バランス（借方合計=貸方合計）は行ごとではなくbranches全体で検証する
 // 2026-10-16: 貸借対照表(BS)の科目（売掛金・買掛金・預金・前払費用など）には部門を付けない（ユーザー指示）。
 // 勘定科目IDから名前を引いて判定し、BS科目の側の部門IDは外してMFへ送る（損益の科目には従来どおり部門を付ける）。
-const BS_ACCOUNT_RE = /^(現金|.*預金|売掛金|買掛金|未払|未収|前払|長期前払|前受|仮払|仮受|預り|立替金|貸付金|短期貸付|長期貸付|借入金|短期借入|長期借入|差入保証金|保証金|敷金|有形固定|建物|機械|工具器具|車両|土地|ソフトウェア|資本金|資本剰余|利益剰余|繰越利益|事業主|棚卸|貯蔵品|受取手形|支払手形|電子記録|リース|社債|出資金|投資)/;
-async function fetchBsAccountIds(accessToken: string): Promise<Set<string>> {
-  const ids = new Set<string>();
+// 2026-12-10: BS科目の税区分は必ず「対象外」にする。対象外の税区分IDも一緒に調べて Set の exemptTaxId に持たせる。
+async function fetchBsAccountIds(accessToken: string): Promise<Set<string> & { exemptTaxId?: string | null }> {
+  const ids: Set<string> & { exemptTaxId?: string | null } = new Set<string>();
+  try {
+    const taxes = await fetchTaxesDirect(accessToken);
+    ids.exemptTaxId = (taxes ?? []).find((t) => /対象外/.test(t.name))?.id ?? null;
+  } catch (_) { ids.exemptTaxId = null; }
   try {
     const res = await mfFetch("/api/v3/accounts", accessToken);
     const data = await res.json();
@@ -186,13 +191,15 @@ function buildFlexibleBranches(rawBranches: any[], defaultRemark: string, fallba
     // 置く設計にした（invoices.html側の既存の部門選択と全く同じデータの流れ方に揃えるため）。
     // CRUDJournalLineDetailsのtax_idフィールド（公式OpenAPI仕様で確認済み）にそのまま渡す。
     // 未指定なら従来どおり勘定科目の既定税区分がMF側で適用される。
-    const taxId = b.tax_id || null;
+    // BS科目（前払費用など）の側は、指定された税区分に関係なく必ず「対象外」にする（対象外のIDが取れないときは税区分を付けない＝MF既定）
+    const bsExempt = (bsIds as any).exemptTaxId ?? null;
+    const taxId = (hasDebit && bsIds.has(String(b.debit.account_id))) ? bsExempt : (b.tax_id || null);
     // 2026-09-02追加: 貸方側にも部門・税区分を持てるように（ユーザー報告「貸方のほうは部門とか
     // 税率とか出てこない」に対応）。department_id/tax_idは従来どおり借方用、貸方用は別の
     // credit_department_id/credit_tax_idで独立して指定できる（CRUDJournalLineDetailsは
     // debitor/creditorそれぞれが自分のdepartment_id/tax_idを持てる構造のため）
     const creditDepartmentId = (hasCredit && bsIds.has(String(b.credit.account_id))) ? null : (b.credit_department_id || null);
-    const creditTaxId = b.credit_tax_id || null;
+    const creditTaxId = (hasCredit && bsIds.has(String(b.credit.account_id))) ? bsExempt : (b.credit_tax_id || null);
     const remark = (b.remark || defaultRemark || fallbackRemark || "").slice(0, 100);
     const out: any = { remark };
     if (hasDebit) {
