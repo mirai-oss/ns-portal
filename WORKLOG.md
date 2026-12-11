@@ -7,6 +7,11 @@
 
 ---
 
+**2026-12-13（担当F）リアルタイム更新 P3: 担当Fの残りの画面5つ＋合図トリガー24本を本番適用・公開（社長OK済み）**:
+- 本番DB（予行演習→適用→確認。ns_rt_ トリガー 17→41）: masters系11表(ns:masters)・ck_*6表(ns:cockpit)・bank_import_files/bank_accounts/bank_account_sync_state/bank_account_store_periods(ns:bank)・store_add_requests/checks/logs(ns:storeadd)。無いテーブルは飛ばす作り。SQL: `supabase/2026-12-13_realtime_stage5_screens.sql`（ROLLBACKは段5の話題だけ外す）。データ変更なし。
+- 画面: masters.html（取り直し→描き直し。編集の枠・入力中・入力欄にフォーカスのときは作り直さない）／cockpit.html（15秒の自動更新に加え合図で即取り直し）／bank-fetch-history.html（表示件数のまま取り直し）／store-accounts.html（検索中は作り直さない）／store-add.html（進み具合タブ・書きかけがあれば作り直さない）。export.html・transfer-request.html は対象外（自分の操作が主・入口だけ）。
+- 試験: PGlite 14項目＋部品21項目合格。公開後の実機確認は別途追記。
+
 **2026-12-12 担当C** 連打対策(本番反映済み): mf-journal create_standalone に二重送信防止。同じ人・日付・取引先・明細・メールの登録を2分以内に再送すると409。MFへ送る前に mf_standalone_claims(claim_key=ハッシュ・RLS有効・画面から読み書き不可)へ1回の挿入で印を取る(同時2回でも1回だけ通る)。MF失敗時は印を外す。印の不具合では止めない。SQL=supabase/2026-12-12_mf_standalone_claims.sql(戻し=テーブルdrop)。本番と手元の一致確認済み。
 **2026-12-13（担当F）リアルタイム更新: レジ金差異(deposit_variances)に合図トリガー(ns:deposit)を本番適用（社長OK済み・担当Aの依頼）**:
 - 予行演習(巻き戻し)→適用→確認。`select public.ns_rt_attach('public.deposit_variances','ns:deposit')`。SQL: `supabase/2026-12-13_realtime_deposit_variances.sql`（ROLLBACK付き）。データは変更なし。合図は中身なし。
