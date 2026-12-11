@@ -2788,6 +2788,12 @@
 - 他の残り: 賃金LINE返信の実機確認（社員1名宛・ユーザーの返信待ち）／入社登録タスクの「所属事業所を入力」工程の廃止SQL（担当Dが所属同期のapply切替をユーザーに確認後）／U-12のSQL適用確認／従業員一覧CSVの賃金列の実機確認。
 
 
+
+## 2026-12-11 担当A: 入金管理「残高合わせ」入力・店舗プルダウンの検索化（社長OK）
+- レジ金差異の入力を「実際の小銭残高に合わせる」形に変更（tori v302）。数えた残高を入れると画面残高との差を自動で差異として記録。マイナス残高(過剰入金)は次回入金を少なくして解消するので差異は入れない旨を画面に表示。
+- 経営ダッシュボードに ns-form.js を読み込み、店舗プルダウン等(8件以上)を文字で検索できるように（tori c51075d・Pages built確認）。
+- 「銀行の取得履歴」の口座プルダウンは担当C/Fの持ち場のため依頼を送付（担当Cへ配信済み・Fは稼働セッション無し）。
+
 ## 2026-10-29（通知整理スレッド・続き）Slack通知基盤 Phase 1: 設計・本番復元・準備（通知先は未切替）
 - ユーザー確定（ChatGPT案をこちらの実構成で修正→承認）: Socket Mode/App Token不使用・Bot1つ・Bot Tokenは `notify-slack` だけ・各送信元は channel_key＋payload・経営レポートは3ch・Phase1〜3先行/Phase4は費用と結果で判断・復元後にdiff・`users:read.email` 自動照合・14日並行→欠落ゼロで旧停止・Hermes連携は同基盤に後載せ。追加確定: **通知1件ごとに notification_id**、**アクション付き通知**（勤怠アラート「合っている/修正する/詳細を見る」、Slack→EF→権限確認→既存RPC→DB、既存RBAC、Modal・署名検証・ts保存・action_id を先に決める）。
 - 成果物: [設計書_Slack通知基盤_Phase1_2026-10-29.md](docs/設計書_Slack通知基盤_Phase1_2026-10-29.md)／[slack/app-manifest.yaml](docs/slack/app-manifest.yaml)／[手順書_Slackアプリ作成とトークン保存_2026-10-29.md](docs/手順書_Slackアプリ作成とトークン保存_2026-10-29.md)／`supabase/2026-10-29_slack_notify_phase1.sql`（未適用）／`supabase/functions/notify-slack/`・`slack-interact/`（未デプロイ）／復元: `supabase/restored/2026-10-29_notify_functions_prod_snapshot.sql`（22関数）・`supabase/functions/notify-chatwork/index.ts`（本番v13）／要件定義書 §28／📋(1c) TK-240〜251。
