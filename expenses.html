@@ -127,6 +127,7 @@ table.mg th{color:var(--muted);font-weight:600;font-size:11.5px;background:var(-
 <script>window.NS_SAVE_RPCS=["expense_approve","expense_reject","expense_submit"];</script>
 <script src="save-status.js"></script>
 <script src="ns-form.js"></script>
+<script src="ns-realtime.js"></script>
 <script>
 /* ============================================================
    認証・セッション（index.html / tasks.html と同一実装。
@@ -765,6 +766,21 @@ async function openFromLink(u){
   await openReqDetail(u,id,from);
 }
 main();
+
+/* ---------- 画面のリアルタイム更新（管理ボード19番）----------
+   申請が増えた・承認された・差し戻されたら、開いたままの「自分の申請」「承認待ち」「全件一覧」を取り直す。
+   申請の入力画面（new）・窓（詳細）が開いている間・入力中は作り直さない。つながらなくても今までどおり動く。 */
+try{ if(window.NsRealtime){
+  const rtBusy=()=>NsRealtime.typing()||!!document.getElementById("reqModal")||!!document.querySelector(".modal-bg")||VIEW==="new";
+  NsRealtime.on("ns:approvals",async()=>{
+    if(!ME||rtBusy()) return;
+    const v=VIEW, y=window.scrollY;
+    if(v==="mine") await loadMine(); else if(v==="approve") await loadApprove(); else if(v==="manage") await loadManage(); else return;
+    if(rtBusy()||VIEW!==v) return;           // 取っている間に入力・画面移動が始まった → 今回は作り直さない
+    if(v==="mine") renderMine(ME); else if(v==="approve") renderApprove(ME); else renderManage(ME);
+    window.scrollTo(0,y);
+  },{defer:rtBusy});
+} }catch(e){}
 </script>
 </body>
 </html>

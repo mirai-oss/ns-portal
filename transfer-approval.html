@@ -35,6 +35,7 @@ a{color:inherit}
 </head>
 <body>
 <div class="wrap" id="app"><p class="meta">読み込み中…</p></div>
+<script src="ns-realtime.js"></script>
 <script>
 const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
 const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
@@ -86,8 +87,10 @@ function itemRows(items){
   }).join("");
 }
 
-async function loadList(){
-  show(`<p class="meta">読み込み中…</p>`);
+let CUR=null;   // いま開いている画面: {v:"list"} か {v:"one",id}（リアルタイム更新で同じ画面を取り直すため）
+async function loadList(silent){
+  CUR={v:"list"};
+  if(!silent) show(`<p class="meta">読み込み中…</p>`);
   const r=await rpc("cost_transfer_pending_list");
   if(!r.ok||!r.body||r.body.ok===false) return showError(failText(r));
   const rows=r.body.rows||[];
@@ -99,8 +102,9 @@ async function loadList(){
   document.querySelectorAll("[data-id]").forEach(b=>b.onclick=()=>loadOne(b.dataset.id));
 }
 
-async function loadOne(id,done){
-  show(`<p class="meta">読み込み中…</p>`);
+async function loadOne(id,done,silent){
+  CUR={v:"one",id:id};
+  if(!silent) show(`<p class="meta">読み込み中…</p>`);
   const r=await rpc("cost_transfer_request_get",{p_id:id});
   if(!r.ok) return showError(failText(r));
   const x=Array.isArray(r.body)?r.body[0]:null;
@@ -170,6 +174,17 @@ function refreshPl(){
   const s=sess.get(); if(!s) return;
   fetch(SUPA_URL+"/functions/v1/keiei-api-pl-refresh",{method:"POST",headers:{apikey:SUPA_KEY,Authorization:"Bearer "+s.at}}).catch(()=>{});
 }
+/* ---------- 画面のリアルタイム更新（管理ボード19番）----------
+   他の人が承認・却下・申請したら、開いたままの一覧／詳細を取り直す（ちらつかないよう「読み込み中」は出さない）。
+   処理中・却下の理由を書いている間・入力中は作り直さない。つながらなくても今までどおり動く。 */
+try{ if(window.NsRealtime){
+  const rtBusy=()=>BUSY||NsRealtime.typing()||(document.getElementById("rejectbox")&&document.getElementById("rejectbox").style.display!=="none");
+  NsRealtime.on("ns:approvals",()=>{
+    if(!CUR||rtBusy()) return;
+    if(CUR.v==="list") loadList(true);
+    else { const m=document.getElementById("msg"); loadOne(CUR.id,(m&&/done/.test(m.className))?m.textContent:"",true); }
+  },{defer:rtBusy});
+} }catch(e){}
 function main(){
   const id=new URLSearchParams(location.search).get("id");
   if(!sess.get()){

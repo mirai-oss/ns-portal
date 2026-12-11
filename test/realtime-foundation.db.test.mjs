@@ -144,3 +144,19 @@ test("段1: 6表にトリガーが付き、ROLLBACKで全部外れる（他の�
   const left = (await db.query(`select tgname from pg_trigger where not tgisinternal order by 1`)).rows;
   assert.deepEqual(left, [{ tgname: "keep_me" }]);
 });
+
+test("段3: info スキーマを含む4表に付き、ROLLBACKで外れる（段1のトリガーは残る）", async () => {
+  const db = await fresh();
+  const rd = (f) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), "utf8");
+  await db.exec(`create schema info`);
+  for (const t of ["public.expense_requests", "public.profile_change_requests", "info.credential_change_requests", "info.credential_new_requests", "public.hq_tasks"])
+    await db.exec(`create table ${t} (id int primary key)`);
+  await db.exec(`select public.ns_rt_attach('public.hq_tasks','ns:tasks')`);
+  await db.exec(rd("2026-12-12_realtime_stage3_triggers.sql"));
+  await db.exec(`insert into expense_requests values (1); insert into profile_change_requests values (1);
+                 insert into info.credential_change_requests values (1); insert into info.credential_new_requests values (1)`);
+  assert.equal(await count(db, "topic='ns:approvals'"), 4);
+  await db.exec(rd("2026-12-12_realtime_stage3_triggers_ROLLBACK.sql"));
+  const left = (await db.query(`select tgrelid::regclass::text t from pg_trigger where not tgisinternal order by 1`)).rows;
+  assert.deepEqual(left, [{ t: "hq_tasks" }]);
+});
