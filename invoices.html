@@ -638,7 +638,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-12-v223";
+const BUILD_TAG="2026-12-12-v224";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -1064,7 +1064,7 @@ async function openApprovalModal(u,invoiceId,opt){
     if(st&&m) return plfeeSeisanRoute(st,inv.corporation_id,m+"-01")==="seisan"?"精算書へ":"PLへ";   // 計上日の月の運営会社で判定（2026-12-10）
     const x=routes.find(v=>v.store_id===sid); return x?(x.route==="seisan"?"精算書へ":"PLへ"):"—"; };
   const modal=document.createElement("div");
-  modal.className="modal-bg mail-shell"; modal.id="apvModal";
+  modal.className="modal-bg mail-shell"; modal.id="apvModal"; modal.dataset.rtItem=inv.email_id||inv.id;   // 「対応中」表示用（同じメール/請求書を開いている人）
   const ym=(inv.target_year_month||"").slice(0,7);
   const canEditLines=!((d.credit_lines||[]).length);   // 売上入金（貸方が複数行の下書き）は、従来どおり行の追加はできない
   await ensureCorpStoreCache();
@@ -3578,13 +3578,20 @@ async function rtRefresh_(){
 // 参加できるのは本部・社長・マスターだけ（それ以外は何も出ない・今までどおり）。表示の差し替えだけで、一覧や詳細は作り直さない
 let RT_PRES_=null, RT_PRES_OTHERS_=[], RT_PRES_ITEM_=null;
 function rtPresPaint_(){
-  const by={}; for(const o of RT_PRES_OTHERS_){ if(o&&o.item&&o.name){ (by[o.item]=by[o.item]||[]).push(o.name); } }
+  const by={}, reg={}; for(const o of RT_PRES_OTHERS_){ if(o&&o.item&&o.name){ (by[o.item]=by[o.item]||[]).push(o.name); if(o.mode==="registering") (reg[o.item]=reg[o.item]||[]).push(o.name); } }
   document.querySelectorAll(".rt-pres").forEach(x=>x.remove());
   document.querySelectorAll(".mail-item[data-openmail]").forEach(el=>{
     const n=by[el.dataset.openmail]; if(!n) return;
     const b=document.createElement("div"); b.className="rt-pres"; b.style.cssText="font-size:11px;color:#a05a00;margin-top:3px";
     b.textContent="👤 "+n.join("・")+"さんが対応中"; el.appendChild(b);
   });
+  const am=$("apvModal"), ai=am&&am.dataset.rtItem;
+  if(am&&ai&&by[ai]){
+    const mh=am.querySelector(".mhead"), b=document.createElement("div"); b.className="rt-pres";
+    b.style.cssText="background:#ffe9e0;border:1px solid #e09060;border-radius:8px;padding:8px 12px;margin:8px 0;font-size:13px;font-weight:700";
+    b.textContent="⚠️ "+(reg[ai]?reg[ai].join("・")+"さんが登録の確認画面を開いています":by[ai].join("・")+"さんもこのメールを開いています")+"（目安です。登録は先に押した方が有効で、あとの人は断られます）";
+    if(mh) mh.insertAdjacentElement("afterend",b);
+  }
   const d=$("mailDetail");
   if(d&&SELECTED_ID&&by[SELECTED_ID]){
     const b=document.createElement("div"); b.className="rt-pres"; b.style.cssText="background:#fff7e0;border:1px solid #e0c060;border-radius:8px;padding:7px 10px;margin:8px 12px;font-size:12px";
@@ -3594,10 +3601,12 @@ function rtPresPaint_(){
 }
 function rtPresTick_(){
   if(!RT_PRES_||!ME) return;
-  const want=(TAB==="inbox"&&$("mailDetail")&&$("mailDetail").children.length&&SELECTED_ID)?SELECTED_ID:null;
-  if(want!==RT_PRES_ITEM_){
-    RT_PRES_ITEM_=want;
-    try{ if(want) RT_PRES_.set({item:want,mode:"working",name:ME.name||"担当者"}); else RT_PRES_.clear(); }catch(e){}
+  const am=$("apvModal"), ai=am&&am.dataset.rtItem;
+  const want=ai?ai:((TAB==="inbox"&&$("mailDetail")&&$("mailDetail").children.length&&SELECTED_ID)?SELECTED_ID:null);
+  const mode=ai?"registering":"working", sig=want?want+"|"+mode:null;
+  if(sig!==RT_PRES_ITEM_){
+    RT_PRES_ITEM_=sig;
+    try{ if(want) RT_PRES_.set({item:want,mode:mode,name:ME.name||"担当者"}); else RT_PRES_.clear(); }catch(e){}
   }
   rtPresPaint_();
 }
