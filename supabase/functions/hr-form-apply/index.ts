@@ -1,4 +1,4 @@
-// 人事変更の申請（給料・雇用形態）を、最終承認のあとに反映する（2026-12-11 担当D）
+// 人事変更の申請（給料・雇用形態・所属）を、最終承認のあとに反映する（2026-12-11 担当D）
 //   呼び出し元: DB の hr_form_apply_kick（承認の直後・10分おきのやり直し）。認証 = x-notify-secret（NOTIFY_SLACK_SECRET）か service_role。
 //   流れ: hr_form_apply_begin（役職・賃金の行・人件費の配分・過去月の区分の固定。DB の 1 取引）
 //         → smaregi-sync wage_push（スマレジへ）→ wage_pull（スマレジを読み直して金額・適用開始日が一致するか）
@@ -54,6 +54,21 @@ Deno.serve(async (req) => {
   if (!b?.ok) return json({ ok: false, error: b?.error ?? "DB の反映に失敗しました" });   // begin 内で失敗として記録済み
 
   try {
+    if (b.kind === "affiliation") {
+      // 所属: DB（user_stores）は反映済み。スマレジの所属事業所へは日次の所属同期をこの 1 人だけ今すぐ実行して反映する
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/smaregi-affiliation-sync`, {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${SERVICE_KEY}`, apikey: SERVICE_KEY },
+        body: JSON.stringify({ mode: "apply", user_id: b.user_id }),
+      });
+      const j: any = await res.json().catch(() => null);
+      const cs: any[] = Array.isArray(j?.contracts) ? j.contracts : [];
+      const sum = (k: string) => cs.reduce((a, c) => a + Number(c?.[k] ?? 0), 0);
+      if (!j?.ok || sum("errors") > 0 || cs.some((c) => c?.aborted)) return await fail(`スマレジの所属への反映に失敗: ${String(j?.error ?? cs.map((c) => c?.aborted).filter(Boolean).join(" / ") ?? "エラーがあります").slice(0, 250)}`, { sync: cs });
+      if (sum("skipped") > 0) return await fail("スマレジの所属への反映を見送りました（対応するスマレジの事業所がない店舗が含まれている可能性があります）。本部が確認してください", { sync: cs });
+      const done = sum("push") + sum("in_sync");
+      await sb.rpc("hr_form_apply_finish", { p_id: id, p_ok: true, p_result: { summary: done > 0 ? "管理システムとスマレジの所属を更新しました。" : "管理システムの所属を更新しました（この人はスマレジの対象外です）。", sync: cs }, p_error: null });
+      return json({ ok: true, kind: "affiliation" });
+    }
     const push = await smaregi("wage_push", { user_id: b.user_id, contract_id: b.contract_id });
     const results: any[] = Array.isArray(push?.results) ? push.results : [];
     const failed = results.filter((x) => !x.ok);

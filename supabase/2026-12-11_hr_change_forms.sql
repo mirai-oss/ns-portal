@@ -1,5 +1,5 @@
 -- 人事変更の申請（店長・社員から出す）  2026-12-11（担当D・社長依頼）
---   第1段階: 給料の変更(wage)・雇用形態の変更(employment)。第2段階以降に 所属(affiliation)・交通費(commute) を足す（表と関数は対応済みの形）。
+--   第1段階: 給料の変更(wage)・雇用形態の変更(employment)。第2段階(2026-12-11 追加): 所属の変更(affiliation・本部の1段階)。第3段階に 交通費(commute) を足す。
 --   ・申請 → 本部の確認 → （給料・雇用形態・交通費は）社長の最終承認 → 自動で反映（スマレジ・役職・人件費の配分）。
 --   ・通知と承認は Slack「#本部-人事」(hq.jinji) のカードのボタンでもできる。画面（hr-change-form.html）でも同じ操作ができる。
 --   ・承認後の反映は EF hr-form-apply（service_role）。失敗したときだけ本部タスクを作る（自動化した処理は本部タスクにしない）。
@@ -113,6 +113,20 @@ declare
   v_contract text; v_old text; v_new text; v_alloc text; a jsonb;
 begin
   select coalesce(label, contract_id) into v_contract from public.smaregi_contracts where contract_id = p ->> 'contract_id';
+  if f.kind = 'affiliation' then
+    v_lines := jsonb_build_array(
+      jsonb_build_object('label', '変更前の所属', 'value', coalesce((select string_agg(x, '、') from jsonb_array_elements_text(o -> 'stores') x), '（なし）')),
+      jsonb_build_object('label', '変更後の所属', 'value', coalesce((select string_agg(s.name || case when s.id = (p ->> 'primary')::uuid then '（主）' else '' end, '、' order by (s.id = (p ->> 'primary')::uuid) desc, s.name)
+                                                               from public.stores s where s.id in (select (jsonb_array_elements_text(p -> 'stores'))::uuid)), '-')));
+    if jsonb_typeof(p -> 'allocations') = 'array' and jsonb_array_length(p -> 'allocations') > 0 then
+      v_alloc := '';
+      for a in select value from jsonb_array_elements(p -> 'allocations') loop
+        v_alloc := v_alloc || case when v_alloc = '' then '' else ' ／ ' end
+          || coalesce((select name from public.stores where id = (a ->> 'store_id')::uuid), '?') || ' ' || public.hr_form_yen((a ->> 'amount')::numeric);
+      end loop;
+      v_lines := v_lines || jsonb_build_array(jsonb_build_object('label', '店舗ごとの振り分け（基本給）', 'value', v_alloc));
+    end if;
+  end if;
   if f.kind in ('wage','employment') then
     v_new := public.hr_form_div_label((p ->> 'division')::int) || ' ' || public.hr_form_yen((p ->> 'wage')::numeric)
       || case when (p ->> 'holiday_wage') is not null then '（休日 ' || public.hr_form_yen((p ->> 'holiday_wage')::numeric) || '）' else '' end;
@@ -151,6 +165,7 @@ begin
     'me', jsonb_build_object('id', u.id, 'name', u.name, 'role', u.role, 'is_master', coalesce(u.is_master, false)),
     'can_request', public.hr_form_can_request(u.id), 'can_approve', public.hr_form_is_approver(u.id), 'is_ceo', public.hr_form_is_ceo(u.id),
     'stores', coalesce((select jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name) order by s.name) from public.stores s where s.id = any (public.hr_form_my_store_ids(u.id))), '[]'::jsonb),
+    'all_stores', coalesce((select jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name) order by s.name) from public.stores s where coalesce(s.is_active, true)), '[]'::jsonb),
     'contracts', coalesce((select jsonb_agg(jsonb_build_object('contract_id', c.contract_id, 'label', c.label) order by c.label) from public.smaregi_contracts c where c.is_active), '[]'::jsonb));
 end $$;
 
@@ -166,6 +181,8 @@ begin
     select jsonb_build_object('user_id', x.id, 'name', x.name, 'role', x.role, 'role_label', public.hr_form_role_label(x.role),
       'store_names', coalesce((select jsonb_agg(s.name order by us.is_primary desc, s.name) from public.user_stores us join public.stores s on s.id = us.store_id where us.user_id = x.id), '[]'::jsonb),
       'store_ids', coalesce((select jsonb_agg(s.id order by us.is_primary desc, s.name) from public.user_stores us join public.stores s on s.id = us.store_id where us.user_id = x.id), '[]'::jsonb),
+      'monthly_wage', (select w.wage from public.employee_wage_settings w where w.user_id = x.id and w.division = 2 and w.effective_date <= (now() at time zone 'Asia/Tokyo')::date
+                        order by w.effective_date desc limit 1),
       'contracts', coalesce((select jsonb_agg(jsonb_build_object('contract_id', l.contract_id, 'label', c.label) order by c.label)
                                from public.employee_smaregi_links l join public.smaregi_contracts c on c.contract_id = l.contract_id
                               where l.user_id = x.id and l.effective_to is null), '[]'::jsonb)) x
@@ -183,7 +200,8 @@ begin
   if f.status = 'pending_hq' then v_can_decide := v_appr and (f.requested_by <> p_viewer or f.is_test);
   elsif f.status = 'pending_ceo' then v_can_decide := v_ceo and (f.requested_by <> p_viewer or f.is_test); end if;
   return jsonb_build_object('id', f.id, 'kind', f.kind, 'kind_label', public.hr_form_kind_label(f.kind),
-    'status', f.status, 'status_label', public.hr_form_status_label(f.status),
+    'status', f.status, 'status_label', case when f.status = 'approved' and f.kind = 'affiliation' and f.effective_date > (now() at time zone 'Asia/Tokyo')::date
+                                          then '承認済み（' || public.hr_form_ymd(f.effective_date) || ' に反映）' else public.hr_form_status_label(f.status) end,
     'stage_label', case f.status when 'pending_hq' then '① 本部の確認' when 'pending_ceo' then '② 社長の最終承認' else public.hr_form_status_label(f.status) end,
     'target_name', (select name from public.users where id = f.user_id), 'requester_name', (select name from public.users where id = f.requested_by),
     'requested_at', f.created_at, 'effective_date', f.effective_date, 'reason', f.reason, 'lines', public.hr_form_lines(f),
@@ -214,7 +232,7 @@ returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   me public.users%rowtype; t public.users%rowtype; v_today date := (now() at time zone 'Asia/Tokyo')::date;
   v_stores uuid[]; v_contract text; v_div int; v_wage int; v_hol int; v_to text; v_sum bigint := 0; a jsonb; v_old jsonb; v_wage_old jsonb;
-  v_id uuid; v_reason text := btrim(coalesce(p_reason, ''));
+  v_id uuid; v_reason text := btrim(coalesce(p_reason, '')); v_new_stores uuid[]; v_primary uuid; v_monthly int; v_old_ids uuid[]; v_pl jsonb;
 begin
   select * into me from public.users where id = auth.uid() and is_active;
   if me.id is null then return jsonb_build_object('ok', false, 'message', 'ログインが必要です'); end if;
@@ -222,7 +240,7 @@ begin
   if coalesce(p_test, false) and not public.hr_form_is_ceo(me.id) then return jsonb_build_object('ok', false, 'message', 'テスト申請は社長・マスターだけです'); end if;
   if not coalesce(p_test, false) and not public.hr_form_on('enabled') and not public.hr_form_is_ceo(me.id) then
     return jsonb_build_object('ok', false, 'message', 'この申請フォームは、まだ公開前です（本部のテスト中）'); end if;
-  if p_kind not in ('wage','employment') then return jsonb_build_object('ok', false, 'message', 'この種類の申請は、まだ準備中です'); end if;
+  if p_kind not in ('wage','employment','affiliation') then return jsonb_build_object('ok', false, 'message', 'この種類の申請は、まだ準備中です'); end if;
   select * into t from public.users where id = p_user and is_active;
   if t.id is null then return jsonb_build_object('ok', false, 'message', '対象の従業員が見つかりません'); end if;
   if t.id = me.id and not coalesce(p_test, false) then return jsonb_build_object('ok', false, 'message', '自分の申請は出せません。本部に相談してください'); end if;
@@ -236,6 +254,7 @@ begin
     return jsonb_build_object('ok', false, 'message', '適用開始日は、45日前から1年先までの日付にしてください'); end if;
   if jsonb_typeof(p_payload) is distinct from 'object' then return jsonb_build_object('ok', false, 'message', '申請の内容が正しくありません'); end if;
 
+  if p_kind in ('wage','employment') then
   v_contract := p_payload ->> 'contract_id';
   if v_contract is null or not exists (select 1 from public.employee_smaregi_links l where l.user_id = t.id and l.contract_id = v_contract and l.effective_to is null) then
     return jsonb_build_object('ok', false, 'message', 'この人はその契約（会社）のスマレジに登録されていません'); end if;
@@ -271,20 +290,55 @@ begin
       if v_sum <> v_wage then return jsonb_build_object('ok', false, 'message', format('振り分けの合計（%s円）が月給（%s円）と合っていません', v_sum, v_wage)); end if;
     end if;
   end if;
+  end if;
+
+  if p_kind = 'affiliation' then
+    if t.role not in ('AL','SHAIN','TENCHO','TEAM','HQ') then return jsonb_build_object('ok', false, 'message', 'この人の所属は、このフォームでは変更できません'); end if;
+    if jsonb_typeof(p_payload -> 'stores') is distinct from 'array' or jsonb_array_length(p_payload -> 'stores') = 0 then
+      return jsonb_build_object('ok', false, 'message', '所属の店舗を1つ以上選んでください'); end if;
+    if (p_payload ->> 'primary') !~ '^[0-9a-f-]{36}$' then return jsonb_build_object('ok', false, 'message', '主な所属を選んでください'); end if;
+    begin
+      select array_agg(distinct x::uuid) into v_new_stores from jsonb_array_elements_text(p_payload -> 'stores') x;
+    exception when others then return jsonb_build_object('ok', false, 'message', '店舗の指定が正しくありません'); end;
+    v_primary := (p_payload ->> 'primary')::uuid;
+    if not (v_primary = any (v_new_stores)) then return jsonb_build_object('ok', false, 'message', '主な所属は、選んだ店舗の中から選んでください'); end if;
+    if (select count(*) from public.stores s where s.id = any (v_new_stores) and coalesce(s.is_active, true)) <> cardinality(v_new_stores) then
+      return jsonb_build_object('ok', false, 'message', '存在しない（または営業していない）店舗が入っています'); end if;
+    select array_agg(us.store_id) into v_old_ids from public.user_stores us where us.user_id = t.id;
+    if coalesce(v_old_ids, '{}') @> v_new_stores and v_new_stores @> coalesce(v_old_ids, '{}')
+       and exists (select 1 from public.user_stores us where us.user_id = t.id and us.is_primary and us.store_id = v_primary) then
+      return jsonb_build_object('ok', false, 'message', 'いまの所属と同じです'); end if;
+    select w.wage into v_monthly from public.employee_wage_settings w
+     where w.user_id = t.id and w.division = 2 and w.effective_date <= p_effective_date order by w.effective_date desc limit 1;
+    if t.role = 'SHAIN' and v_monthly is not null then
+      if jsonb_typeof(p_payload -> 'allocations') is distinct from 'array' or jsonb_array_length(p_payload -> 'allocations') = 0 then
+        return jsonb_build_object('ok', false, 'message', '社員なので、店舗ごとの振り分け（基本給）を入れてください'); end if;
+      for a in select value from jsonb_array_elements(p_payload -> 'allocations') loop
+        if (a ->> 'amount') !~ '^\d{1,9}$' or (a ->> 'store_id') !~ '^[0-9a-f-]{36}$' or not ((a ->> 'store_id')::uuid = any (v_new_stores)) then
+          return jsonb_build_object('ok', false, 'message', '振り分けの内容が正しくありません（選んだ店舗だけ入れてください）'); end if;
+        v_sum := v_sum + (a ->> 'amount')::bigint;
+      end loop;
+      if v_sum <> v_monthly then return jsonb_build_object('ok', false, 'message', format('振り分けの合計（%s円）が月給（%s円）と合っていません', v_sum, v_monthly)); end if;
+    end if;
+  end if;
 
   -- 変更前の値（適用開始日時点の賃金・役職・所属）を控える
   select jsonb_build_object('division', w.division, 'wage', w.wage, 'holiday_wage', w.holiday_wage, 'effective_date', w.effective_date) into v_wage_old
     from public.employee_wage_settings w where w.user_id = t.id and w.contract_id = v_contract and w.effective_date <= p_effective_date
    order by w.effective_date desc, (w.store_id is null) desc limit 1;
   v_old := jsonb_build_object('role', t.role, 'wage', v_wage_old,
-    'stores', coalesce((select jsonb_agg(s.name order by us.is_primary desc, s.name) from public.user_stores us join public.stores s on s.id = us.store_id where us.user_id = t.id), '[]'::jsonb));
+    'stores', coalesce((select jsonb_agg(s.name order by us.is_primary desc, s.name) from public.user_stores us join public.stores s on s.id = us.store_id where us.user_id = t.id), '[]'::jsonb),
+    'store_ids', coalesce((select jsonb_agg(us.store_id order by us.is_primary desc) from public.user_stores us where us.user_id = t.id), '[]'::jsonb));
+  v_pl := case when p_kind = 'affiliation'
+    then jsonb_build_object('stores', to_jsonb(v_new_stores), 'primary', v_primary,
+           'allocations', case when t.role = 'SHAIN' and v_monthly is not null then p_payload -> 'allocations' else null end)
+    else jsonb_strip_nulls(jsonb_build_object('contract_id', v_contract, 'division', v_div, 'wage', v_wage, 'holiday_wage', v_hol,
+              'to_role', v_to, 'allocations', case when p_kind = 'employment' and v_to = 'SHAIN' then p_payload -> 'allocations' else null end)) end;
 
   begin
     insert into public.hr_change_forms(kind, user_id, requested_by, effective_date, reason, payload, old_value, needs_ceo, is_test)
     values (p_kind, t.id, me.id, p_effective_date, v_reason,
-            jsonb_strip_nulls(jsonb_build_object('contract_id', v_contract, 'division', v_div, 'wage', v_wage, 'holiday_wage', v_hol,
-              'to_role', v_to, 'allocations', case when p_kind = 'employment' and v_to = 'SHAIN' then p_payload -> 'allocations' else null end)),
-            v_old, true, coalesce(p_test, false))
+            v_pl, v_old, (p_kind <> 'affiliation'), coalesce(p_test, false))
     returning id into v_id;
   exception when unique_violation then
     return jsonb_build_object('ok', false, 'message', 'この人の同じ種類の申請が、すでに処理中です。終わるまでお待ちください');
@@ -349,8 +403,8 @@ begin
          apply_requested_at = now(), updated_at = now() where id = p_id;
   if f.is_test then
     update public.hr_change_forms set status = 'applied', applied_at = now(), apply_result = jsonb_build_object('test', true, 'note', 'テストのため反映していません'), updated_at = now() where id = p_id;
-  else
-    perform public.hr_form_apply_kick(p_id);
+  elsif f.kind <> 'affiliation' or f.effective_date <= (now() at time zone 'Asia/Tokyo')::date then
+    perform public.hr_form_apply_kick(p_id);   -- 所属は適用開始日の朝に反映（10 分おきの巡回が拾う）
   end if;
   return jsonb_build_object('ok', true, 'status', case when f.is_test then 'applied' else 'approved' end, 'message', case when f.is_test then '承認しました（テストのため反映はしていません）' else '承認しました。反映を始めます' end);
 end $$;
@@ -389,6 +443,24 @@ begin
     if f.kind = 'employment' then
       v_old_role := f.old_value ->> 'role';
       update public.users set role = p ->> 'to_role' where id = f.user_id and role is distinct from (p ->> 'to_role');
+    end if;
+    if f.kind = 'affiliation' then
+      v_ym := to_char(f.effective_date, 'YYYY-MM');
+      delete from public.user_stores where user_id = f.user_id and store_id not in (select (jsonb_array_elements_text(p -> 'stores'))::uuid);
+      insert into public.user_stores(user_id, store_id, is_primary)
+        select f.user_id, (x)::uuid, false from jsonb_array_elements_text(p -> 'stores') x
+        on conflict (user_id, store_id) do nothing;
+      update public.user_stores set is_primary = (store_id = (p ->> 'primary')::uuid) where user_id = f.user_id and is_primary is distinct from (store_id = (p ->> 'primary')::uuid);
+      if jsonb_typeof(p -> 'allocations') = 'array' and jsonb_array_length(p -> 'allocations') > 0 then
+        delete from public.sf_payroll_allocations where user_id = f.user_id and period_key = v_ym and kind = 'base'
+           and store_id not in (select (x ->> 'store_id')::uuid from jsonb_array_elements(p -> 'allocations') x where (x ->> 'amount')::numeric > 0);
+        for a in select value from jsonb_array_elements(p -> 'allocations') where (value ->> 'amount')::numeric > 0 loop
+          insert into public.sf_payroll_allocations(user_id, store_id, period_key, kind, amount, created_by)
+          values (f.user_id, (a ->> 'store_id')::uuid, v_ym, 'base', (a ->> 'amount')::numeric, f.final_by)
+          on conflict (user_id, store_id, period_key, kind) do update set amount = excluded.amount, updated_at = now();
+        end loop;
+      end if;
+      return jsonb_build_object('ok', true, 'kind', f.kind, 'user_id', f.user_id);
     end if;
     perform public.hr_save_wage(f.user_id, p ->> 'contract_id', (p ->> 'division')::int, null, (p ->> 'wage')::int,
                                 nullif(p ->> 'holiday_wage', '')::int, f.effective_date, f.final_by);
@@ -456,7 +528,8 @@ language plpgsql security definer set search_path = public as $$
 declare f record; n int := 0;
 begin
   for f in select id, apply_attempts from public.hr_change_forms
-            where status in ('approved','applying') and not is_test and apply_requested_at < now() - interval '5 minutes' order by apply_requested_at limit 10 loop
+            where status in ('approved','applying') and not is_test and apply_requested_at < now() - interval '5 minutes'
+              and (kind <> 'affiliation' or effective_date <= (now() at time zone 'Asia/Tokyo')::date) order by apply_requested_at limit 10 loop
     if f.apply_attempts >= 3 then
       perform public.hr_form_apply_finish(f.id, false, null, '自動で3回やり直しましたが、反映が終わりませんでした');
     else
@@ -498,7 +571,7 @@ begin
   if p_status in ('pending_hq','pending_ceo') then
     v_blocks := v_blocks || jsonb_build_array(jsonb_build_object('type', 'actions', 'elements', jsonb_build_array(
       jsonb_build_object('type', 'button', 'style', 'primary', 'action_id', 'approval.hr.approve', 'value', v_value,
-        'text', jsonb_build_object('type', 'plain_text', 'text', case when p_status = 'pending_ceo' then '最終承認' else '確認して承認' end),
+        'text', jsonb_build_object('type', 'plain_text', 'text', case when p_status = 'pending_ceo' then '最終承認' when not f.needs_ceo then '承認' else '確認して承認' end),
         'confirm', jsonb_build_object('title', jsonb_build_object('type', 'plain_text', 'text', '承認しますか？'),
           'text', jsonb_build_object('type', 'mrkdwn', 'text', left(v_test || v_title || E'\n' || v_summary, 290)),
           'confirm', jsonb_build_object('type', 'plain_text', 'text', '承認する'), 'deny', jsonb_build_object('type', 'plain_text', 'text', 'やめる'))),
