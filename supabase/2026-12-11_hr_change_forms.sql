@@ -1,5 +1,5 @@
 -- 人事変更の申請（店長・社員から出す）  2026-12-11（担当D・社長依頼）
---   第1段階: 給料の変更(wage)・雇用形態の変更(employment)。第2段階(2026-12-11 追加): 所属の変更(affiliation・本部の1段階)。第3段階に 交通費(commute) を足す。
+--   第1段階: 給料の変更(wage)・雇用形態の変更(employment)。第2段階(2026-12-11 追加): 所属の変更(affiliation・本部の1段階)。第3段階(2026-12-11 追加): 交通費の変更(commute・本部→社長。承認後 Mac mini のスマレジ画面操作ジョブで反映し、EF が結果を見に行く)。
 --   ・申請 → 本部の確認 → （給料・雇用形態・交通費は）社長の最終承認 → 自動で反映（スマレジ・役職・人件費の配分）。
 --   ・通知と承認は Slack「#本部-人事」(hq.jinji) のカードのボタンでもできる。画面（hr-change-form.html）でも同じ操作ができる。
 --   ・承認後の反映は EF hr-form-apply（service_role）。失敗したときだけ本部タスクを作る（自動化した処理は本部タスクにしない）。
@@ -74,6 +74,8 @@ language sql immutable as $$
 $$;
 create or replace function public.hr_form_div_label(p_div int) returns text
 language sql immutable as $$ select case p_div when 0 then '時給' when 1 then '日給' when 2 then '月給' else '-' end $$;
+create or replace function public.hr_form_pay_label(p text) returns text
+language sql immutable as $$ select case p when 'per_shift' then '1出勤ごと' when 'per_day' then '1日ごと' when 'monthly' then '月額' else coalesce(p, '-') end $$;
 create or replace function public.hr_form_yen(p numeric) returns text
 language sql immutable as $$ select to_char(round(coalesce(p, 0)), 'FM999,999,999,990') || '円' $$;
 create or replace function public.hr_form_ymd(p date) returns text
@@ -113,6 +115,16 @@ declare
   v_contract text; v_old text; v_new text; v_alloc text; a jsonb;
 begin
   select coalesce(label, contract_id) into v_contract from public.smaregi_contracts where contract_id = p ->> 'contract_id';
+  if f.kind = 'commute' then
+    v_old := case when jsonb_typeof(o -> 'commute') = 'object'
+      then public.hr_form_pay_label(o -> 'commute' ->> 'pay_type') || ' ' || public.hr_form_yen((o -> 'commute' ->> 'amount')::numeric)
+           || case when (o -> 'commute' ->> 'cap_amount') is not null then '（月額上限 ' || public.hr_form_yen((o -> 'commute' ->> 'cap_amount')::numeric) || '）' else '' end
+      else '（登録なし）' end;
+    v_new := public.hr_form_pay_label(p ->> 'pay_type') || ' ' || public.hr_form_yen((p ->> 'amount')::numeric)
+           || case when (p ->> 'cap_amount') is not null then '（月額上限 ' || public.hr_form_yen((p ->> 'cap_amount')::numeric) || '）' else '' end;
+    v_lines := jsonb_build_array(jsonb_build_object('label', '契約', 'value', coalesce(v_contract, '-')),
+      jsonb_build_object('label', '変更前の交通費', 'value', v_old), jsonb_build_object('label', '変更後の交通費', 'value', v_new));
+  end if;
   if f.kind = 'affiliation' then
     v_lines := jsonb_build_array(
       jsonb_build_object('label', '変更前の所属', 'value', coalesce((select string_agg(x, '、') from jsonb_array_elements_text(o -> 'stores') x), '（なし）')),
@@ -181,6 +193,10 @@ begin
     select jsonb_build_object('user_id', x.id, 'name', x.name, 'role', x.role, 'role_label', public.hr_form_role_label(x.role),
       'store_names', coalesce((select jsonb_agg(s.name order by us.is_primary desc, s.name) from public.user_stores us join public.stores s on s.id = us.store_id where us.user_id = x.id), '[]'::jsonb),
       'store_ids', coalesce((select jsonb_agg(s.id order by us.is_primary desc, s.name) from public.user_stores us join public.stores s on s.id = us.store_id where us.user_id = x.id), '[]'::jsonb),
+      'commute_now', coalesce((select jsonb_agg(jsonb_build_object('contract_id', k.contract_id, 'pay_type', k.pay_type, 'amount', k.amount, 'cap_amount', k.cap_amount, 'effective_date', k.effective_date))
+                                 from (select distinct on (cs.contract_id) cs.* from public.employee_commute_settings cs
+                                        where cs.user_id = x.id and cs.sync_status in ('synced','manual','queued','pending') and cs.effective_date <= (now() at time zone 'Asia/Tokyo')::date
+                                        order by cs.contract_id, cs.effective_date desc, cs.created_at desc) k), '[]'::jsonb),
       'monthly_wage', (select w.wage from public.employee_wage_settings w where w.user_id = x.id and w.division = 2 and w.effective_date <= (now() at time zone 'Asia/Tokyo')::date
                         order by w.effective_date desc limit 1),
       'contracts', coalesce((select jsonb_agg(jsonb_build_object('contract_id', l.contract_id, 'label', c.label) order by c.label)
@@ -232,7 +248,7 @@ returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   me public.users%rowtype; t public.users%rowtype; v_today date := (now() at time zone 'Asia/Tokyo')::date;
   v_stores uuid[]; v_contract text; v_div int; v_wage int; v_hol int; v_to text; v_sum bigint := 0; a jsonb; v_old jsonb; v_wage_old jsonb;
-  v_id uuid; v_reason text := btrim(coalesce(p_reason, '')); v_new_stores uuid[]; v_primary uuid; v_monthly int; v_old_ids uuid[]; v_pl jsonb;
+  v_id uuid; v_reason text := btrim(coalesce(p_reason, '')); v_new_stores uuid[]; v_primary uuid; v_monthly int; v_old_ids uuid[]; v_pl jsonb; v_pay text; v_amt int; v_cap int; v_commute_old jsonb;
 begin
   select * into me from public.users where id = auth.uid() and is_active;
   if me.id is null then return jsonb_build_object('ok', false, 'message', 'ログインが必要です'); end if;
@@ -240,7 +256,7 @@ begin
   if coalesce(p_test, false) and not public.hr_form_is_ceo(me.id) then return jsonb_build_object('ok', false, 'message', 'テスト申請は社長・マスターだけです'); end if;
   if not coalesce(p_test, false) and not public.hr_form_on('enabled') and not public.hr_form_is_ceo(me.id) then
     return jsonb_build_object('ok', false, 'message', 'この申請フォームは、まだ公開前です（本部のテスト中）'); end if;
-  if p_kind not in ('wage','employment','affiliation') then return jsonb_build_object('ok', false, 'message', 'この種類の申請は、まだ準備中です'); end if;
+  if p_kind not in ('wage','employment','affiliation','commute') then return jsonb_build_object('ok', false, 'message', 'この種類の申請は、まだ準備中です'); end if;
   select * into t from public.users where id = p_user and is_active;
   if t.id is null then return jsonb_build_object('ok', false, 'message', '対象の従業員が見つかりません'); end if;
   if t.id = me.id and not coalesce(p_test, false) then return jsonb_build_object('ok', false, 'message', '自分の申請は出せません。本部に相談してください'); end if;
@@ -292,6 +308,27 @@ begin
   end if;
   end if;
 
+  if p_kind = 'commute' then
+    v_contract := p_payload ->> 'contract_id';
+    if v_contract is null or not exists (select 1 from public.employee_smaregi_links l where l.user_id = t.id and l.contract_id = v_contract and l.effective_to is null) then
+      return jsonb_build_object('ok', false, 'message', 'この人はその契約（会社）のスマレジに登録されていません'); end if;
+    v_pay := p_payload ->> 'pay_type';
+    if v_pay not in ('per_shift','per_day','monthly') then return jsonb_build_object('ok', false, 'message', '支給のしかた（1出勤ごと・1日ごと・月額）を選んでください'); end if;
+    if (p_payload ->> 'amount') !~ '^\d{1,7}$' then return jsonb_build_object('ok', false, 'message', '金額を正しく入れてください（0円なら交通費なし）'); end if;
+    v_amt := (p_payload ->> 'amount')::int;
+    if v_pay = 'monthly' and v_amt > 200000 then return jsonb_build_object('ok', false, 'message', '月額が大きすぎます'); end if;
+    if v_pay <> 'monthly' and v_amt > 10000 then return jsonb_build_object('ok', false, 'message', '1回あたりの金額が大きすぎます。月額で支給する場合は「月額」を選んでください'); end if;
+    if (p_payload ->> 'cap_amount') is not null then
+      if v_pay = 'monthly' or (p_payload ->> 'cap_amount') !~ '^\d{1,7}$' or (p_payload ->> 'cap_amount')::int > 200000 then
+        return jsonb_build_object('ok', false, 'message', '月額上限は、1出勤ごと・1日ごとのときだけ入れられます'); end if;
+      v_cap := (p_payload ->> 'cap_amount')::int;
+    end if;
+    if extract(day from p_effective_date) <> 1 then return jsonb_build_object('ok', false, 'message', '交通費の適用開始日は、月の1日にしてください'); end if;
+    select jsonb_build_object('pay_type', cs.pay_type, 'amount', cs.amount, 'cap_amount', cs.cap_amount, 'effective_date', cs.effective_date) into v_commute_old
+      from public.employee_commute_settings cs where cs.user_id = t.id and cs.contract_id = v_contract and cs.effective_date <= p_effective_date
+       and cs.sync_status in ('synced','manual','queued','pending') order by cs.effective_date desc, cs.created_at desc limit 1;
+  end if;
+
   if p_kind = 'affiliation' then
     if t.role not in ('AL','SHAIN','TENCHO','TEAM','HQ') then return jsonb_build_object('ok', false, 'message', 'この人の所属は、このフォームでは変更できません'); end if;
     if jsonb_typeof(p_payload -> 'stores') is distinct from 'array' or jsonb_array_length(p_payload -> 'stores') = 0 then
@@ -328,8 +365,11 @@ begin
    order by w.effective_date desc, (w.store_id is null) desc limit 1;
   v_old := jsonb_build_object('role', t.role, 'wage', v_wage_old,
     'stores', coalesce((select jsonb_agg(s.name order by us.is_primary desc, s.name) from public.user_stores us join public.stores s on s.id = us.store_id where us.user_id = t.id), '[]'::jsonb),
-    'store_ids', coalesce((select jsonb_agg(us.store_id order by us.is_primary desc) from public.user_stores us where us.user_id = t.id), '[]'::jsonb));
-  v_pl := case when p_kind = 'affiliation'
+    'store_ids', coalesce((select jsonb_agg(us.store_id order by us.is_primary desc) from public.user_stores us where us.user_id = t.id), '[]'::jsonb),
+    'commute', v_commute_old);
+  v_pl := case when p_kind = 'commute'
+    then jsonb_strip_nulls(jsonb_build_object('contract_id', v_contract, 'pay_type', v_pay, 'amount', v_amt, 'cap_amount', v_cap))
+    when p_kind = 'affiliation'
     then jsonb_build_object('stores', to_jsonb(v_new_stores), 'primary', v_primary,
            'allocations', case when t.role = 'SHAIN' and v_monthly is not null then p_payload -> 'allocations' else null end)
     else jsonb_strip_nulls(jsonb_build_object('contract_id', v_contract, 'division', v_div, 'wage', v_wage, 'holiday_wage', v_hol,
@@ -426,23 +466,69 @@ end $$;
 
 -- ------------------------------------------------------------------ 反映（EF hr-form-apply が呼ぶ。service_role のみ）
 -- 1) DB の分（役職・賃金の行・人件費の配分・過去月の区分の据え置き）を 1 つの取引で行う。やり直しても同じ結果になる作り
+-- Mac mini の画面操作が書き込み前に照合する期待値（契約・スタッフID・所属事業所）。ui_job_enqueue と同じ作り（ワークフロー無し版）
+create or replace function public.hr_form_ui_expected(p_user uuid, p_contract text) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare v_staff text;
+begin
+  select l.smaregi_staff_id into v_staff from public.employee_smaregi_links l where l.user_id = p_user and l.contract_id = p_contract and l.effective_to is null order by l.effective_from desc limit 1;
+  if v_staff is null then return null; end if;
+  return jsonb_build_object('expected_contract_id', p_contract, 'expected_staff_id', v_staff,
+    'expected_stores', (select coalesce(jsonb_agg(coalesce(
+        (select m.external_store_name from public.store_external_mappings m join public.smaregi_contracts c on c.corporation_hint = m.corporation_hint and c.contract_id = p_contract
+          where m.store_id = s.id and m.source_system = 'smaregi_timecard' and m.is_active and (m.effective_from is null or m.effective_from <= current_date) and (m.effective_to is null or m.effective_to >= current_date)
+          order by m.effective_from desc nulls last limit 1), s.name) order by s.sort_order), '[]'::jsonb)
+      from public.user_stores us join public.stores s on s.id = us.store_id where us.user_id = p_user),
+    'expected_store_ids', (select coalesce(jsonb_agg(x.sid order by x.so), '[]'::jsonb) from (
+        select s.sort_order so, (select m.external_store_id from public.store_external_mappings m join public.smaregi_contracts c on c.corporation_hint = m.corporation_hint and c.contract_id = p_contract
+            where m.store_id = s.id and m.source_system = 'smaregi_timecard' and m.is_active and (m.effective_from is null or m.effective_from <= current_date) and (m.effective_to is null or m.effective_to >= current_date)
+            order by m.effective_from desc nulls last limit 1) sid
+        from public.user_stores us join public.stores s on s.id = us.store_id where us.user_id = p_user) x where x.sid is not null));
+end $$;
+
 create or replace function public.hr_form_apply_begin(p_id uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
-  f public.hr_change_forms%rowtype; p jsonb; a jsonb; v_ym text; v_old_role text; v_kind_old text; r record;
+  f public.hr_change_forms%rowtype; p jsonb; a jsonb; v_ym text; v_old_role text; v_kind_old text; r record; v_exp jsonb; v_setting uuid; v_job uuid;
 begin
   if not public.onboarding_is_service() then return jsonb_build_object('ok', false, 'error', '権限がありません'); end if;
   select * into f from public.hr_change_forms where id = p_id for update;
   if not found then return jsonb_build_object('ok', false, 'error', '申請が見つかりません'); end if;
   if f.status not in ('approved','applying') then return jsonb_build_object('ok', false, 'skip', true, 'error', '反映の対象ではありません（' || f.status || '）'); end if;
   if f.is_test then return jsonb_build_object('ok', false, 'skip', true, 'error', 'テストは反映しません'); end if;
-  update public.hr_change_forms set status = 'applying', apply_attempts = apply_attempts + 1, updated_at = now() where id = p_id;
   p := f.payload;
+  -- 交通費は「ジョブ作成→結果待ち」で何度も呼ばれる（巡回）ので、ジョブを作ったあとは回数に数えない
+  if f.kind = 'commute' and f.apply_result ->> 'job_id' is not null then
+    return jsonb_build_object('ok', true, 'kind', 'commute', 'user_id', f.user_id, 'contract_id', p ->> 'contract_id', 'job_id', f.apply_result ->> 'job_id',
+      'pay_type', p ->> 'pay_type', 'amount', (p ->> 'amount')::int, 'cap_amount', nullif(p ->> 'cap_amount', '')::int, 'effective_date', f.effective_date, 'setting_id', f.apply_result ->> 'setting_id');
+  end if;
+  update public.hr_change_forms set status = 'applying', apply_attempts = apply_attempts + 1, updated_at = now() where id = p_id;
   begin
     perform set_config('employee_change.via_approval', '1', true);   -- 賃金の承認ガードを通す（この申請が承認そのもの）
     if f.kind = 'employment' then
       v_old_role := f.old_value ->> 'role';
       update public.users set role = p ->> 'to_role' where id = f.user_id and role is distinct from (p ->> 'to_role');
+    end if;
+    if f.kind = 'commute' then
+      if coalesce((select value ->> 'smaregi_write_enabled' from public.app_settings where key = 'commute_rules'), 'false') <> 'true' then
+        raise exception 'スマレジへの自動書き込みが無効になっています（本部が手作業で反映してください）'; end if;
+      v_exp := public.hr_form_ui_expected(f.user_id, p ->> 'contract_id');
+      if v_exp is null then raise exception 'スマレジのスタッフ情報が見つかりません'; end if;
+      update public.employee_commute_settings set sync_status = case when sync_status in ('pending','queued') then 'manual' else sync_status end, updated_at = now()
+       where user_id = f.user_id and contract_id = p ->> 'contract_id' and sync_status in ('pending','queued');
+      insert into public.employee_commute_settings(user_id, workflow_id, contract_id, pay_type, effective_date, scope, amount, store_amounts, cap_amount, cap_unit, note, sync_status, created_by)
+      values (f.user_id, null, p ->> 'contract_id', p ->> 'pay_type', f.effective_date, 'all', (p ->> 'amount')::int, null, nullif(p ->> 'cap_amount', '')::int, 'month', '人事変更の申請', 'queued', f.final_by)
+      returning id into v_setting;
+      insert into public.ui_automation_jobs(kind, workflow_id, item_key, user_id, contract_id, smaregi_staff_id, payload, dry_run, requested_by)
+      values ('smaregi_commute', null, null, f.user_id, p ->> 'contract_id', v_exp ->> 'expected_staff_id',
+              jsonb_build_object('setting_id', v_setting, 'pay_type', p ->> 'pay_type', 'effective_date', f.effective_date, 'scope', 'all', 'amount', (p ->> 'amount')::int,
+                                 'store_amounts', null, 'cap_amount', nullif(p ->> 'cap_amount', '')::int, 'cap_unit', 'month') || v_exp, false, f.final_by)
+      returning id into v_job;
+      update public.employee_commute_settings set ui_job_id = v_job where id = v_setting;
+      insert into public.ui_automation_job_log(job_id, message) values (v_job, '作成: smaregi_commute（人事変更の申請）');
+      update public.hr_change_forms set apply_result = jsonb_build_object('job_id', v_job, 'setting_id', v_setting), updated_at = now() where id = p_id;
+      return jsonb_build_object('ok', true, 'kind', 'commute', 'user_id', f.user_id, 'contract_id', p ->> 'contract_id', 'job_id', v_job, 'setting_id', v_setting,
+        'pay_type', p ->> 'pay_type', 'amount', (p ->> 'amount')::int, 'cap_amount', nullif(p ->> 'cap_amount', '')::int, 'effective_date', f.effective_date);
     end if;
     if f.kind = 'affiliation' then
       v_ym := to_char(f.effective_date, 'YYYY-MM');
@@ -527,10 +613,15 @@ create or replace function public.hr_form_apply_retry() returns int
 language plpgsql security definer set search_path = public as $$
 declare f record; n int := 0;
 begin
-  for f in select id, apply_attempts from public.hr_change_forms
+  for f in select id, apply_attempts, kind, apply_requested_at from public.hr_change_forms
             where status in ('approved','applying') and not is_test and apply_requested_at < now() - interval '5 minutes'
               and (kind <> 'affiliation' or effective_date <= (now() at time zone 'Asia/Tokyo')::date) order by apply_requested_at limit 10 loop
-    if f.apply_attempts >= 3 then
+    if f.kind = 'commute' then
+      -- 交通費は Mac mini のジョブ待ち。結果を見に行く（6 時間たっても終わらなければ失敗扱い）
+      if f.apply_requested_at < now() - interval '6 hours' then
+        perform public.hr_form_apply_finish(f.id, false, null, 'スマレジの画面操作が6時間たっても終わりませんでした（Mac mini を確認してください）');
+      else perform public.hr_form_apply_kick(f.id); n := n + 1; end if;
+    elsif f.apply_attempts >= 3 then
       perform public.hr_form_apply_finish(f.id, false, null, '自動で3回やり直しましたが、反映が終わりませんでした');
     else
       perform public.hr_form_apply_kick(f.id); n := n + 1;
@@ -682,7 +773,7 @@ begin
     'hr_form_is_approver(uuid)','hr_form_is_ceo(uuid)','hr_form_can_request(uuid)','hr_form_my_store_ids(uuid)','hr_form_lines(public.hr_change_forms)',
     'hr_form_item_json(public.hr_change_forms,uuid)','hr_form_context()','hr_form_targets()','hr_form_list(text)','hr_form_submit(text,uuid,date,text,jsonb,boolean)',
     'hr_form_cancel(uuid)','hr_form_decide(uuid,text,text)','hr_form_decide_core(uuid,uuid,text,text)','hr_form_slack_decide(uuid,uuid,text,text)',
-    'hr_form_apply_begin(uuid)','hr_form_apply_finish(uuid,boolean,jsonb,text)','hr_form_apply_kick(uuid)','hr_form_apply_retry()',
+    'hr_form_pay_label(text)','hr_form_ui_expected(uuid,text)','hr_form_apply_begin(uuid)','hr_form_apply_finish(uuid,boolean,jsonb,text)','hr_form_apply_kick(uuid)','hr_form_apply_retry()',
     'hr_form_slack_render(jsonb,text)','hr_form_slack_push(jsonb,text,boolean)','hr_form_slack_thread(uuid,text,boolean)','hr_form_slack_trg()'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', fn);
   end loop;

@@ -157,14 +157,14 @@ const toInt=v=>{
 };
 const isFirst=d=>/^\d{4}-\d{2}-01$/.test(d||"");
 const STATUS_CLS={pending_hq:"warn",pending_ceo:"warn",approved:"info",applying:"info",applied:"ok",failed:"bad",rejected:"bad",cancelled:"off"};
-const KINDS=[["wage","給料の変更",false],["employment","雇用形態の変更",false],["affiliation","所属の変更",false],["commute","交通費の変更",true]];
+const KINDS=[["wage","給料の変更",false],["employment","雇用形態の変更",false],["affiliation","所属の変更",false],["commute","交通費の変更",false]];
 const KIND_NAME=Object.fromEntries(KINDS.map(k=>[k[0],k[1]]));
 
 /* ---------- 状態 ---------- */
 const S={ctx:null,targets:[],tab:"apply",step:"input",sending:false,f:null,target:null,
   items:{},ui:{},seq:{},listMsg:{},tmap:{}};
 function newForm(){
-  return {kind:"wage",user:null,text:"",contract:"",division:"0",toRole:"",wage:"",hwage:"",allocs:{},stores:[],primary:"",date:"",reason:"",test:false};
+  return {kind:"wage",user:null,text:"",contract:"",division:"0",toRole:"",wage:"",hwage:"",allocs:{},stores:[],primary:"",payType:"",amount:"",cap:"",date:"",reason:"",test:false};
 }
 S.f=newForm();
 
@@ -224,8 +224,24 @@ function contractHtml(t){
   if(cs.length===1) return `<label>契約（どの会社のスマレジか）</label><div class="ro">${esc(cs[0].label)}</div>`;
   return `<label for="fcontract">契約（どの会社のスマレジか）</label><select id="fcontract" data-f="contract"><option value="">選んでください</option>${cs.map(c=>`<option value="${esc(c.contract_id)}" ${f.contract===c.contract_id?"selected":""}>${esc(c.label)}</option>`).join("")}</select>`;
 }
-function wageInput(label,id,key,val){
-  return `<label for="${id}">${esc(label)}</label><input id="${id}" data-f="${key}" inputmode="numeric" autocomplete="off" placeholder="例: 1300" value="${esc(val)}"><div class="note" id="${id}p"></div>`;
+function wageInput(label,id,key,val,ph){
+  return `<label for="${id}">${esc(label)}</label><input id="${id}" data-f="${key}" inputmode="numeric" autocomplete="off" placeholder="${esc(ph||"例: 1300")}" value="${esc(val)}"><div class="note" id="${id}p"></div>`;
+}
+const PAY={per_shift:"1出勤ごと",per_day:"1日ごと",monthly:"月額"};
+const PAY_LABEL={per_shift:"1出勤ごとに支給",per_day:"1日ごとに支給",monthly:"月額で支給"};
+const PAY_MAX={per_shift:10000,per_day:10000,monthly:200000};
+const CAP_MAX=200000;
+function commuteDesc(type,amount,cap){
+  if(!PAY[type]) return "未登録";
+  return (Number(amount)===0?"支給なし":`${PAY[type]} ${yen(amount)}`)+(cap!=null&&cap!==""&&Number(amount)!==0?`（月額上限 ${yen(cap)}）`:"");
+}
+function commuteNow(t,cid){ return ((t&&t.commute_now)||[]).find(x=>x.contract_id===cid)||null; }
+function commuteNowText(t,c){ return c?`${commuteDesc(c.pay_type,c.amount,c.cap_amount)}${c.effective_date?"（"+ymd(c.effective_date)+"〜）":""}`:"未登録"; }
+function commuteNowHtml(t){
+  const f=S.f, cs=t.contracts||[];
+  if(f.contract) return `<div class="note" style="margin:6px 0 0">いまの設定: <b>${esc(commuteNowText(t,commuteNow(t,f.contract)))}</b></div>`;
+  if(!cs.length) return "";
+  return `<div class="note" style="margin:6px 0 0">${cs.map(c=>`いまの設定（${esc(c.label)}）: <b>${esc(commuteNowText(t,commuteNow(t,c.contract_id)))}</b>`).join("<br>")}</div>`;
 }
 function renderContent(){
   const box=$("content"); if(!box) return; const f=S.f, t=S.target;
@@ -257,6 +273,14 @@ function renderContent(){
       h+=`<label>給料の種類</label><div class="ro">時給（アルバイトは時給です）</div>`;
       h+=wageInput("時給（円）","fwage","wage",f.wage);
     }
+  }else if(f.kind==="commute"){
+    h+=contractHtml(t)+commuteNowHtml(t);
+    h+=`<label>支給のしかた</label><div class="opts">${Object.keys(PAY_LABEL).map(k=>`<label class="${f.payType===k?"on":""}"><input type="radio" name="paytype" data-f="payType" value="${k}" ${f.payType===k?"checked":""}>${PAY_LABEL[k]}</label>`).join("")}</div>`;
+    if(f.payType){
+      h+=wageInput("新しい金額（円）","famount","amount",f.amount,"例: 500");
+      h+=`<div class="note">0円＝交通費なし（上限 ${yen(PAY_MAX[f.payType])}）</div>`;
+      if(f.payType!=="monthly") h+=wageInput("月額上限（任意）","fcap","cap",f.cap,"例: 15000")+`<div class="note">1か月に支給する合計の上限です（上限 ${yen(CAP_MAX)}）。なければ空欄にしてください。</div>`;
+    }
   }else if(f.kind==="affiliation"){
     const cur=t.store_ids||[], names=t.store_names||[], sel=selStores(), aw=affilWage();
     h+=`<div class="note" style="margin:0 0 6px">いまの所属: <b>${esc(names.join("、")||"なし")}</b>${names.length>1?"（主な所属: "+esc(names[0])+"）":""}</div>`;
@@ -275,7 +299,7 @@ function renderContent(){
 }
 function monthlyMode(){
   const f=S.f;
-  return (f.kind==="wage"&&String(f.division)!=="0")||(f.kind==="employment"&&f.toRole==="SHAIN");
+  return f.kind==="commute"||(f.kind==="wage"&&String(f.division)!=="0")||(f.kind==="employment"&&f.toRole==="SHAIN");
 }
 function renderDhint(){
   const el=$("dhint"); if(!el) return;
@@ -283,11 +307,11 @@ function renderDhint(){
   if(lb) lb.textContent=aff?"いつから（この日に反映されます）":"適用開始日";
   if(fd){ if(aff){ const t=jstToday(); fd.min=addDays(t,-45); fd.max=addDays(t,365); } else{ fd.removeAttribute("min"); fd.removeAttribute("max"); } }
   if(aff){ el.textContent="45日前から1年先までの日を選べます。"; return; }
-  el.textContent=monthlyMode()?"月給・日給は月の1日だけ選べます（例: 2026/12/01）":"時給は、好きな日から変えられます。";
+  el.textContent=monthlyMode()?(S.f.kind==="commute"?"交通費は月の1日だけ選べます（例: 2026/12/01）":"月給・日給は月の1日だけ選べます（例: 2026/12/01）"):"時給は、好きな日から変えられます。";
 }
 function updRcnt(){ const e=$("rcnt"); if(e) e.textContent=S.f.reason.length+" / 300"; }
 function updWagePrev(){
-  [["fwage","wage"],["fhwage","hwage"]].forEach(([id,k])=>{ const e=$(id+"p"); if(!e) return; const n=toInt(S.f[k]); e.textContent=S.f[k]===""?"":(isNaN(n)?"数字だけで入れてください":"= "+yen(n)); });
+  [["fwage","wage"],["fhwage","hwage"],["famount","amount"],["fcap","cap"]].forEach(([id,k])=>{ const e=$(id+"p"); if(!e) return; const n=toInt(S.f[k]); e.textContent=S.f[k]===""?"":(isNaN(n)?"数字だけで入れてください":"= "+yen(n)); });
 }
 function affilWage(){ const t=S.target; return t&&t.role==="SHAIN"&&t.monthly_wage!=null&&!isNaN(Number(t.monthly_wage))?Number(t.monthly_wage):null; }
 function allocWage(){ return S.f.kind==="affiliation"?affilWage():toInt(S.f.wage); }
@@ -328,7 +352,7 @@ function onTargetChanged(){
   const f=S.f, t=S.target;
   f.contract=t&&t.contracts&&t.contracts.length===1?t.contracts[0].contract_id:"";
   f.toRole=t&&ROLE[t.role]?(t.role==="SHAIN"?"AL":"SHAIN"):"";
-  f.wage=""; f.hwage=""; f.allocs={}; f.division="0"; initAffil();
+  f.wage=""; f.hwage=""; f.allocs={}; f.division="0"; f.payType=""; f.amount=""; f.cap=""; initAffil();
   renderTinfo(); renderContent();
 }
 function matchTarget(text){
@@ -362,6 +386,15 @@ function validate(){
           }
         }
       }
+    }else if(f.kind==="commute"){
+      needContract();
+      if(!f.payType) e.push("支給のしかたを選んでください。");
+      else{
+        const a=toInt(f.amount);
+        if(isNaN(a)) e.push("新しい金額を、数字で入れてください（0円＝交通費なし）。");
+        else if(a>PAY_MAX[f.payType]) e.push(`金額は ${yen(PAY_MAX[f.payType])} までです。`);
+        if(f.payType!=="monthly"&&f.cap!==""){ const c=toInt(f.cap); if(isNaN(c)||c<=0) e.push("月額上限は、数字で入れてください（なければ空欄）。"); else if(c>CAP_MAX) e.push(`月額上限は ${yen(CAP_MAX)} までです。`); }
+      }
     }else if(f.kind==="affiliation"){
       const sel=selStores(), aw=affilWage();
       if(!sel.length) e.push("所属する店舗を1つ以上選んでください。");
@@ -375,7 +408,7 @@ function validate(){
   }
   if(!f.date) e.push("適用開始日を選んでください。");
   else if(f.kind==="affiliation"&&(f.date<addDays(jstToday(),-45)||f.date>addDays(jstToday(),365))) e.push("日付は、45日前から1年先までの間で選んでください。");
-  else if(monthlyMode()&&!isFirst(f.date)) e.push("月給・日給は、月の1日だけ選べます（例: 2026/12/01）。");
+  else if(monthlyMode()&&!isFirst(f.date)) e.push((f.kind==="commute"?"交通費は":"月給・日給は、")+"月の1日だけ選べます（例: 2026/12/01）。");
   if(!f.reason.trim()) e.push("理由を入れてください。");
   else if(f.reason.length>300) e.push("理由は300文字までです。");
   return e;
@@ -386,6 +419,9 @@ function buildReq(){
   if(f.kind==="wage"){
     payload={contract_id:f.contract,division:Number(f.division),wage:toInt(f.wage)};
     if(String(f.division)==="0"&&f.hwage!=="") payload.holiday_wage=toInt(f.hwage);
+  }else if(f.kind==="commute"){
+    payload={contract_id:f.contract,pay_type:f.payType,amount:toInt(f.amount)};
+    if(f.payType!=="monthly"&&f.cap!=="") payload.cap_amount=toInt(f.cap);
   }else if(f.kind==="affiliation"){
     const sel=selStores(); payload={stores:sel,primary:f.primary};
     if(affilWage()!=null) payload.allocations=sel.map(id=>({store_id:id,amount:toInt(f.allocs[id]||"0")}));
@@ -408,6 +444,9 @@ function confirmHtml(){
     rows.push(["変更後の所属",p.stores.map(id=>storeName(id)+(id===p.primary&&p.stores.length>1?"（主）":"")).join("、")]);
     rows.push(["主な所属",storeName(p.primary)]);
     if(p.allocations) rows.push(["基本給の店舗ごとの振り分け（月給 "+yen(affilWage())+"）",p.allocations.map(a=>`${storeName(a.store_id)}: ${yen(a.amount)}`).join("\n")]);
+  }else if(f.kind==="commute"){
+    rows.push(["変更前（いまの設定）",commuteNowText(t,commuteNow(t,p.contract_id))]);
+    rows.push(["変更後",commuteDesc(p.pay_type,p.amount,p.cap_amount)]);
   }else if(f.kind==="wage"){
     rows.push(["新しい給料",`${DIV[p.division]} ${yen(p.wage)}`]);
     if(p.holiday_wage!=null) rows.push(["休日の時給",yen(p.holiday_wage)]);
@@ -439,7 +478,7 @@ async function doSend(btn){
     const kind=S.f.kind;
     const r=await rpc("hr_form_submit",buildReq());
     if(!r||r.ok!==true){ out.innerHTML=`<div class="msg-err">${esc((r&&r.message)||"申請できませんでした。")}</div>`; return; }
-    const okText=kind==="affiliation"?"本部が確認すると、適用開始日に所属が反映されます。Slackにも通知されます。":"本部が確認します（給料・雇用形態は、そのあと社長が最終承認します）。Slackにも通知されます。";
+    const okText=kind==="commute"?"本部が確認し、そのあと社長が最終承認します。承認後、スマレジへ自動で反映されます（数分かかることがあります）。":kind==="affiliation"?"本部が確認すると、適用開始日に所属が反映されます。Slackにも通知されます。":"本部が確認します（給料・雇用形態は、そのあと社長が最終承認します）。Slackにも通知されます。";
     $("stepDone").innerHTML=`<div class="done"><b>✓ 申請しました。</b><div style="margin-top:6px;line-height:1.7">${esc(okText)}</div>
       <div class="row"><button class="btn" data-act="again">続けて別の申請をする</button><button class="btn ghost" data-act="tab" data-k="mine">自分の申請を見る</button></div></div>`;
     S.f=newForm(); S.target=null;
@@ -592,7 +631,7 @@ document.addEventListener("input",e=>{
     else renderTinfo();
     return;
   }
-  if(k==="wage"||k==="hwage"){ f[k]=el.value; updWagePrev(); return updAlloc(); }
+  if(k==="wage"||k==="hwage"||k==="amount"||k==="cap"){ f[k]=el.value; updWagePrev(); return updAlloc(); }
   if(k==="reason"){ f.reason=el.value; return updRcnt(); }
   if(k==="date"){ f.date=el.value; return; }
 });
@@ -606,10 +645,11 @@ document.addEventListener("change",e=>{
   }
   if(el.dataset.primary){ f.primary=el.dataset.primary; return renderContent(); }
   if(!k) return;
-  if(k==="kind"){ f.kind=el.value; f.wage=""; f.hwage=""; f.allocs={}; f.division="0"; initAffil(); f.toRole=S.target&&ROLE[S.target.role]?(S.target.role==="SHAIN"?"AL":"SHAIN"):""; document.querySelectorAll("#kindopts label").forEach(l=>l.classList.toggle("on",l.querySelector("input").checked)); renderContent(); renderDhint(); return; }
+  if(k==="kind"){ f.kind=el.value; f.wage=""; f.hwage=""; f.allocs={}; f.division="0"; f.payType=""; f.amount=""; f.cap=""; initAffil(); f.toRole=S.target&&ROLE[S.target.role]?(S.target.role==="SHAIN"?"AL":"SHAIN"):""; document.querySelectorAll("#kindopts label").forEach(l=>l.classList.toggle("on",l.querySelector("input").checked)); renderContent(); renderDhint(); return; }
   if(k==="division"){ f.division=el.value; f.hwage=""; renderContent(); return renderDhint(); }
+  if(k==="payType"){ f.payType=el.value; if(el.value==="monthly") f.cap=""; return renderContent(); }
   if(k==="toRole"){ f.toRole=el.value; renderContent(); return renderDhint(); }
-  if(k==="contract"){ f.contract=el.value; return; }
+  if(k==="contract"){ f.contract=el.value; return f.kind==="commute"?renderContent():undefined; }
   if(k==="date"){ f.date=el.value; return; }
   if(k==="test"){ f.test=el.checked; return; }
   if(k==="target"){ el.dispatchEvent(new Event("input",{bubbles:true})); }

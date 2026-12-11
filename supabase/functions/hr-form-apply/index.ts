@@ -1,4 +1,4 @@
-// 人事変更の申請（給料・雇用形態・所属）を、最終承認のあとに反映する（2026-12-11 担当D）
+// 人事変更の申請（給料・雇用形態・所属・交通費）を、最終承認のあとに反映する（2026-12-11 担当D）
 //   呼び出し元: DB の hr_form_apply_kick（承認の直後・10分おきのやり直し）。認証 = x-notify-secret（NOTIFY_SLACK_SECRET）か service_role。
 //   流れ: hr_form_apply_begin（役職・賃金の行・人件費の配分・過去月の区分の固定。DB の 1 取引）
 //         → smaregi-sync wage_push（スマレジへ）→ wage_pull（スマレジを読み直して金額・適用開始日が一致するか）
@@ -54,6 +54,31 @@ Deno.serve(async (req) => {
   if (!b?.ok) return json({ ok: false, error: b?.error ?? "DB の反映に失敗しました" });   // begin 内で失敗として記録済み
 
   try {
+    if (b.kind === "commute") {
+      // 交通費: begin がジョブ（Mac mini のスマレジ画面操作）を作った。ここでは結果を見に行く（終わっていなければ待つ。10 分おきの巡回がまた呼ぶ）
+      const { data: job } = await sb.from("ui_automation_jobs").select("id,status,error,attempts,max_attempts,result").eq("id", b.job_id).maybeSingle();
+      if (!job) return await fail("スマレジの画面操作ジョブが見つかりません");
+      if (job.status === "failed" || job.status === "cancelled") {
+        await sb.from("employee_commute_settings").update({ sync_status: "error", sync_error: String(job.error ?? "ジョブ失敗").slice(0, 300), updated_at: new Date().toISOString() }).eq("id", b.setting_id);
+        return await fail(`スマレジの交通費の画面操作に失敗: ${String(job.error ?? "原因不明").slice(0, 250)}`, { job_id: job.id });
+      }
+      if (job.status !== "success") return json({ ok: true, waiting: true, job_status: job.status });
+      const { data: lk } = await sb.from("employee_smaregi_links").select("smaregi_staff_id").eq("user_id", b.user_id).eq("contract_id", b.contract_id).is("effective_to", null).maybeSingle();
+      const staff = await smaregi("staff_get", { smaregi_staff_id: lk?.smaregi_staff_id, contract_id: b.contract_id });
+      if (!staff?.ok) return await fail(`スマレジの読み直しができませんでした: ${String(staff?.error ?? "不明").slice(0, 150)}`, { job_id: job.id });
+      const div = ({ per_shift: "0", monthly: "1", per_day: "2" } as Record<string, string>)[String(b.pay_type)];
+      const hit = (staff.transportationCostApply ?? []).find((t: any) => String(t.division) === div
+        && String(t.effectiveDate ?? "").slice(0, 7) === String(b.effective_date).slice(0, 7) && Number(t.transportationCost) === Number(b.amount));
+      const now = new Date().toISOString();
+      if (!hit) {
+        await sb.from("employee_commute_settings").update({ sync_status: "error", sync_error: "保存後の照合で不一致", updated_at: now }).eq("id", b.setting_id);
+        return await fail("スマレジに保存しましたが、読み直すと金額や適用開始の月が指示と一致しませんでした。本部が確認してください", { job_id: job.id });
+      }
+      await sb.from("employee_commute_settings").update({ sync_status: "synced", sync_error: null, verified_at: now, updated_at: now }).eq("id", b.setting_id);
+      const label = ({ per_shift: "1出勤ごと", per_day: "1日ごと", monthly: "月額" } as Record<string, string>)[String(b.pay_type)] ?? "";
+      await sb.rpc("hr_form_apply_finish", { p_id: id, p_ok: true, p_result: { summary: `${label} ${yen(b.amount)}（${String(b.effective_date).slice(0, 7).replace("-", "/")} から）。スマレジも確認済みです。`, verified: true }, p_error: null });
+      return json({ ok: true, kind: "commute", verified: true });
+    }
     if (b.kind === "affiliation") {
       // 所属: DB（user_stores）は反映済み。スマレジの所属事業所へは日次の所属同期をこの 1 人だけ今すぐ実行して反映する
       const res = await fetch(`${SUPABASE_URL}/functions/v1/smaregi-affiliation-sync`, {
