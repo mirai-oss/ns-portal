@@ -14250,3 +14250,4 @@ Q5/Q6の回答を受け、設計メモ§9〜§10を確定し担当別指示書�
 - 調べた結果: LINE に出るのは公開フォーム送信時の EF `cost-transfer-submit` が `linePushOrderGroup`（発注グループ）を呼ぶ 1 か所だけ（通知一覧 N17）。Slack は `approval_slack.cost_transfer = true` で承認の通知が出る。`line-webhook` の `push_order_group` は呼び出し元なし（汎用口として残置・触らない）。発注グループの登録確認（N18・Bot 招待時の返信）は別物なので止めない。
 - 変更: `supabase/functions/cost-transfer-submit/index.ts` の import と呼び出しをコメントアウト（戻すときは復活）。型確認通過。配置前に本番を取り直して main と同一を確認済み。
 - 配置（社長）: `cd ~/ns-portal-b && npx supabase functions deploy cost-transfer-submit --no-verify-jwt --project-ref uuvsxzhpxtghojoubjcc --yes`。確認: 次の仕入れ移動の申請で、Slack に出て LINE の発注グループに出ないこと。戻し: コメントを外して再配置。
+- 追記（2026-12-12 担当B）: 社長が `cost-transfer-submit` を配置 → 本番を取り直して main と同一（LINE の import・呼び出しなし）を確認。実際の申請で LINE に出ないことは、次の仕入れ移動の申請で確認する。
