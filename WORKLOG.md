@@ -8,6 +8,9 @@
 ---
 
 **2026-12-12 担当C** 連打対策(本番反映済み): mf-journal create_standalone に二重送信防止。同じ人・日付・取引先・明細・メールの登録を2分以内に再送すると409。MFへ送る前に mf_standalone_claims(claim_key=ハッシュ・RLS有効・画面から読み書き不可)へ1回の挿入で印を取る(同時2回でも1回だけ通る)。MF失敗時は印を外す。印の不具合では止めない。SQL=supabase/2026-12-12_mf_standalone_claims.sql(戻し=テーブルdrop)。本番と手元の一致確認済み。
+**2026-12-13（担当F）リアルタイム更新: レジ金差異(deposit_variances)に合図トリガー(ns:deposit)を本番適用（社長OK済み・担当Aの依頼）**:
+- 予行演習(巻き戻し)→適用→確認。`select public.ns_rt_attach('public.deposit_variances','ns:deposit')`。SQL: `supabase/2026-12-13_realtime_deposit_variances.sql`（ROLLBACK付き）。データは変更なし。合図は中身なし。
+- 次: 担当Aが tori-dashboard 入金管理で ns-realtime.js を読み込み NsRealtime.on('ns:deposit', …) を追加（担当Aが社長確認のうえ公開）。GAS保存後の合図(ns_rt_poke)は設計追加のため司令塔・社長OK待ち。
 
 **2026-12-12（司令塔）リアルタイム更新（19 番）: P1（請求書の対応中表示と二重登録の確認）の反映を記録**:
 - 担当C の報告を受けて 19 番を更新。読み取りで確認: invoices に登録中の列 2 つがある・公開中の invoices.html は main と一致。
