@@ -4362,13 +4362,28 @@ main();
    入力中・窓（モーダル）が開いている・ボード以外の画面のときは作り直さない（入力が消えるため）。つながらなくても今までどおり動く。 */
 try{ if(window.NsRealtime){
   const rtBusy=()=>NsRealtime.typing()||!!document.querySelector('body > div[style*="position:fixed"]')||VIEW!=="board";
+  // 詳細画面: 書きかけの入力欄（コメント・メモなど）に文字が残っているときは作り直さない（消えるため）
+  const rtDirty=()=>[...document.querySelectorAll('#app textarea,#app input[type=text],#app input[type=search],#app input:not([type])')].some(e=>e.value&&e.value.trim());
+  const rtBusyDetail=()=>NsRealtime.typing()||!!document.querySelector('body > div[style*="position:fixed"]')||rtDirty();
   NsRealtime.on("ns:tasks",async()=>{
-    if(!ME||VIEW!=="board") return;
+    if(!ME) return;
     const y=window.scrollY;
-    await fetchBoard();
-    if(rtBusy()) return;                    // 取っている間に入力が始まった・画面が変わった → 今回は作り直さない
-    renderBoard(ME); window.scrollTo(0,y);
-  },{defer:rtBusy});
+    if(VIEW==="board"){
+      await fetchBoard();
+      if(rtBusy()) return;                    // 取っている間に入力が始まった・画面が変わった → 今回は作り直さない
+      renderBoard(ME); window.scrollTo(0,y);
+    }else if(VIEW==="detail"&&CUR_TASK){
+      // 開いているタスクの詳細: 開いている工程などの状態はそのまま、中身だけ取り直して描き直す
+      const id=CUR_TASK.id;
+      const t=await fetchTaskDetail(id);
+      if(!t||VIEW!=="detail"||!CUR_TASK||CUR_TASK.id!==id||rtBusyDetail()) return;
+      CUR_TASK=t; syncTaskIntoBoardList(t); renderDetail(ME); window.scrollTo(0,y);
+    }else if(VIEW==="daily"){                // 今日の毎日タスク
+      await fetchDaily();
+      if(VIEW!=="daily"||rtBusyDetail()) return;
+      renderDaily(ME); window.scrollTo(0,y);
+    }
+  },{defer:()=>VIEW==="detail"||VIEW==="daily"?rtBusyDetail():rtBusy()});
   NsRealtime.on("ns:notifications",async()=>{
     if(!ME||VIEW!=="board"||rtBusy()) return;
     await fetchNotifications();
