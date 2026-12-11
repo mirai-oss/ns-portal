@@ -264,3 +264,47 @@ test("日報: chat/cash の合図トリガー・再適用OK・ROLLBACKはこの2
   await db.exec(rd("2026-12-13_realtime_nippo_chat_cash_ROLLBACK.sql"));
   assert.equal(await rows(), "hq_tasks:1");
 });
+
+test("ns_rt_poke: 役職・話題の一覧・2秒の出しすぎ止め・anon不可・合図の失敗は呼んだ側を止めない・ROLLBACKで消える", async () => {
+  const rd = (f) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), "utf8");
+  const setup = async (db) => {
+    await db.exec(`create schema auth; create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('t.uid', true),'')::uuid $$;
+      grant usage on schema auth to authenticated, anon; grant execute on function auth.uid() to authenticated, anon;
+      create table public.users (id uuid primary key, is_active bool, is_master bool default false, role text);
+      insert into public.users values ('00000000-0000-0000-0000-00000000000a', true, false, 'HQ'), ('00000000-0000-0000-0000-00000000000b', true, false, 'SHAIN');
+      create function public._is_request_admin() returns boolean language sql stable security definer set search_path = public
+        as $$ select exists (select 1 from public.users u where u.id = auth.uid() and u.is_active and (u.is_master or u.role in ('CEO','HQ'))) $$;
+      grant select on public.users to authenticated;`);
+    await db.exec(rd("2026-12-13_realtime_poke.sql")); await db.exec(rd("2026-12-13_realtime_poke.sql"));   // 二重適用OK
+  };
+  const db = await fresh(); await setup(db);
+  const HQ = "00000000-0000-0000-0000-00000000000a", STAFF = "00000000-0000-0000-0000-00000000000b";
+  const call = async (role, uid, topic) => { await db.exec(`set role ${role}`); await db.exec(`select set_config('t.uid','${uid}',false)`);
+    try { return (await db.query(`select public.ns_rt_poke('${topic}') r`)).rows[0].r; } finally { await db.exec(`reset role`); } };
+  assert.equal(await call("authenticated", HQ, "ns:pl"), true);
+  assert.equal(await count(db, "topic='ns:pl'"), 1);
+  assert.equal((await db.query(`select payload::text p from realtime.messages where topic='ns:pl'`)).rows[0].p, "{}");
+  assert.equal(await call("authenticated", HQ, "ns:pl"), false);                 // 2秒以内 → 出さない
+  assert.equal(await count(db, "topic='ns:pl'"), 1);
+  assert.equal(await call("authenticated", HQ, "ns:target"), true);              // 別の話題は出る
+  await db.exec(`update public.ns_rt_poke_log set last_at = clock_timestamp() - interval '3 seconds' where topic='ns:pl'`);
+  assert.equal(await call("authenticated", HQ, "ns:pl"), true);                  // 2秒たてば出る
+  await assert.rejects(call("authenticated", STAFF, "ns:pl"));                   // 役職なし
+  await assert.rejects(call("authenticated", HQ, "ns:presence:invoices"));       // presence 話題は不可
+  await assert.rejects(call("authenticated", HQ, "ns:tasks"));                   // 一覧に無い話題は不可
+  await assert.rejects(call("anon", HQ, "ns:pl"));                               // anon は実行不可
+  await assert.rejects(call("authenticated", "", "ns:pl"));                      // 未ログイン
+  // 実行権限: authenticated だけ（aclexplode）
+  const acl = (await db.query(`select (aclexplode(p.proacl)).grantee::regrole::text g from pg_proc p where p.proname='ns_rt_poke'`)).rows.map(r=>r.g);
+  assert.ok(acl.includes("authenticated")); assert.ok(!acl.includes("anon")); assert.ok(!acl.includes("-"));
+  // 記録の表は直接さわれない
+  await db.exec(`set role authenticated`); await assert.rejects(db.query(`select * from public.ns_rt_poke_log`)); await db.exec(`reset role`);
+  // 合図の失敗は呼んだ側を止めない
+  const db2 = await fresh({ sendFails: true }); await setup(db2);
+  await db2.exec(`set role authenticated; select set_config('t.uid','${HQ}',false)`);
+  assert.equal((await db2.query(`select public.ns_rt_poke('ns:pl') r`)).rows[0].r, false);
+  await db2.exec(`reset role`);
+  await db.exec(rd("2026-12-13_realtime_poke_ROLLBACK.sql"));
+  assert.equal((await db.query(`select count(*)::int c from pg_proc where proname='ns_rt_poke'`)).rows[0].c, 0);
+  assert.equal((await db.query(`select to_regclass('public.ns_rt_poke_log') is null r`)).rows[0].r, true);
+});
