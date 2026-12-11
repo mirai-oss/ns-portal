@@ -1456,7 +1456,7 @@ function visibleLeafItems(u){
   return out;
 }
 
-let ME=null, VIEW="home", CUR=null;
+let ME=null, VIEW="home", CUR=null, HOME_CTX=null;
 let OPEN_GROUP="現場・日報"; // アコーディオン式に開いているグループは常に1つだけ（下のwireNav参照）
 let CUR_SECTION="genba"; // 2026-09-07: 上部の横タブで選んでいるカテゴリ（サイドバーはこれで絞り込む）
 let SIDEBAR_COLLAPSED=(()=>{ try{ return localStorage.getItem("portal_sidebar_collapsed")==="1"; }catch(e){ return false; } })();
@@ -1923,7 +1923,7 @@ function homeKpiHtml(items,ctx){ return items.filter(w=>w.key.indexOf("kpi_")===
 function homeGridHtml(items,ctx){
   return items.map(w=>{
     if(!WIDGETS[w.key]) return "";
-    return `<div class="hw-${w.size||"medium"}">${WIDGETS[w.key].render(ctx)}</div>`;
+    return `<div class="hw-${w.size||"medium"}" data-wkey="${w.key}">${WIDGETS[w.key].render(ctx)}</div>`;
   }).join("");
 }
 function homeGridAfter(items,ctx){ items.forEach(w=>{ if(WIDGETS[w.key]&&WIDGETS[w.key].after) WIDGETS[w.key].after(ctx); }); }
@@ -1954,6 +1954,16 @@ try{ if(window.NsRealtime){
   NsRealtime.on("ns:tasks",()=>refreshNavBadges_("tasks"),{defer:()=>NsRealtime.typing()});
   NsRealtime.on("ns:approvals",()=>refreshNavBadges_("appr"),{defer:()=>NsRealtime.typing()});
 } }catch(e){}
+// ホームを開いているとき、タスク関連のカードだけを描き直す（売上などの重い部分は触らない）
+function refreshHomeTaskWidgets_(){
+  try{
+    if(VIEW!=="home"||!ME||!HOME_CTX) return;
+    ["kpi_tasks","kpi_mytasks","panel_mytasks"].forEach(k=>{
+      const w=WIDGETS[k]; if(!w) return;
+      document.querySelectorAll(`[data-wkey="${k}"]`).forEach(el=>{ el.innerHTML=w.render(HOME_CTX); });
+    });
+  }catch(e){}
+}
 // 件数だけを数え直す（ホーム描画時の数え方と同じ問い合わせ。失敗したときは今の数字のまま）
 async function refreshNavBadges_(which){
   const u=ME; if(!u) return;
@@ -1968,10 +1978,10 @@ async function refreshNavBadges_(which){
       const a=len(em,NAV_INV_CNT), b=len(rc,NAV_RECEIVABLE_CNT), c=len(ap,NAV_INV_APPROVE_CNT);
       if(a!==NAV_INV_CNT||b!==NAV_RECEIVABLE_CNT||c!==NAV_INV_APPROVE_CNT){ NAV_INV_CNT=a; NAV_RECEIVABLE_CNT=b; NAV_INV_APPROVE_CNT=c; ch=true; }
     }else if(which==="tasks"){
-      if(HUB.hqTasks===null) return;             // ホームをまだ開いていない → 開いたときに数える
       await fetchHqTasks();
       const n=(HUB.hqTasks||[]).filter(t=>{ const cur=currentStep(t); return cur&&cur.assignee_id===u.id; }).length;
       if(n!==NAV_HQ_CNT){ NAV_HQ_CNT=n; ch=true; }
+      refreshHomeTaskWidgets_();                 // ホームの「本部タスク」「自分のタスク」カードも同じデータで描き直す
     }else if(which==="appr"){
       const ex=await authed(`/rest/v1/expense_requests?approver_id=eq.${u.id}&status=eq.pending&select=id`);
       const n=len(ex,NAV_EXPENSE_CNT); if(n!==NAV_EXPENSE_CNT){ NAV_EXPENSE_CNT=n; ch=true; }
@@ -2047,6 +2057,7 @@ async function renderHomeArea(u){
   const syncRow=showSync?await fetchSyncStatus():null;
   if(VIEW!=="home") return; // 読み込み中に他の画面へ移動していたら、後から来た結果で上書きしない
   const ctxFinal={u,tori:toriState,alerts,hqNippoMine};
+  HOME_CTX=ctxFinal;
   const kpiHtml2=homeKpiHtml(items,ctxFinal);
   const {keiei,gyomu}=homeQuickGroups(u);
   area.innerHTML=`
