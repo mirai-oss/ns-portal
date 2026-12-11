@@ -227,3 +227,15 @@ test("段5: 画面用の合図トリガー(無いテーブルは飛ばす)・再
   await db.exec(rd("2026-12-13_realtime_stage5_screens_ROLLBACK.sql"));
   assert.equal(await cnt(), "hq_tasks:1");                        // 段1のトリガーは残る
 });
+
+test("段6: export/ar_receivables の合図トリガー・再適用OK・ROLLBACK", async () => {
+  const db = await fresh();
+  const rd = (f) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), "utf8");
+  await db.exec(`create table public.export_history(id int); create table public.ar_receivables(id int);`);   // tpl_media_alias は無い環境
+  await db.exec(rd("2026-12-13_realtime_stage6_export_ar.sql"));
+  await db.exec(rd("2026-12-13_realtime_stage6_export_ar.sql"));
+  const n = async () => (await db.query(`select count(*)::int c from pg_trigger where not tgisinternal and tgname like 'ns\\_rt\\_%'`)).rows[0].c;
+  assert.equal(await n(), 2);
+  await db.exec(rd("2026-12-13_realtime_stage6_export_ar_ROLLBACK.sql"));
+  assert.equal(await n(), 0);
+});
