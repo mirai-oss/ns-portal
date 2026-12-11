@@ -7,6 +7,11 @@
 
 ---
 
+**2026-12-13（担当F）社内情報管理(ns-info-system)の自動更新: 公開後の実機確認**:
+- 本番(Vercel)に反映済みを確認。社長のログイン下で、データを変えない合図（info.deadlines の0行更新）を出して確認: ①期限の画面で、合図の約2.4秒後に router.refresh()（画面の取り直し）が実行された。②検索欄にフォーカスしている間は更新されず（入力内容もそのまま）、フォーカスが外れた通知(focusout)のあとに1回だけ更新された（パネルは画面にフォーカスが無く blur() で focusout が出ないため、同等のイベントを手動で発火して確認）。
+- 未確認: 実際の2アカウント間の編集（ID/PW一覧・融資・取引先など）での反映。ログイン画面では何もしない。
+- 変更したのは見るだけの操作のみ（データ変更なし）。
+
 **2026-12-13（担当F）リアルタイム更新: 社内情報管理システム(ns-info-system)に合図トリガー32本＋画面の自動更新を公開（社長OK済み）**:
 - 本番DB（予行→適用→確認。ns_rt_ トリガー 44→76）: info スキーマの32表に ns:info の合図（SQL: `supabase/2026-12-13_realtime_info_system.sql`・ROLLBACK付き）。付けない表: credential_secrets・credential_secret_history・employee_salaries・audit_logs・contract_extractions（秘匿性の高い表の更新の有無を流さない）。データ変更なし。
 - ns-info-system: `src/app/realtime-refresh.tsx`（クライアント部品・layout に1行）。ns:info を受けたら router.refresh()（0.3秒まとめ・1.5秒に1回まで）。入力欄にフォーカスがある間は待ち、終わってから1回。ログイン/パスワード設定/SSO画面では何もしない。再接続時に1回取り直す。型検査・lint 異常なし。Vercel の本番へ反映（push）。
