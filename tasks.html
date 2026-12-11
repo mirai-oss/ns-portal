@@ -336,6 +336,7 @@ textarea{resize:vertical}
 <script>window.NS_SAVE_IGNORE_TABLES=["hq_task_activity"]; window.NS_SAVE_RPCS=["hq_edit_comment","hq_set_task_urgent","hq_create_from_template","hr_register_document","hr_finalize_retirement"]; window.NS_SAVE_FUNCTIONS={"mf-journal":["create","create_standalone"]};</script>
 <script src="save-status.js"></script>
 <script src="ns-form.js"></script>
+<script src="ns-realtime.js"></script>
 <script>
 const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
 const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
@@ -4355,6 +4356,25 @@ async function main(){
   renderBoard(u);
 }
 main();
+
+/* ---------- 画面のリアルタイム更新（管理ボード19番）----------
+   他の人がタスクを動かしたら、開いたままのボードにも数秒で反映する。合図には中身がなく、受けたら今までと同じ取り直し(fetchBoard→renderBoard)をする。
+   入力中・窓（モーダル）が開いている・ボード以外の画面のときは作り直さない（入力が消えるため）。つながらなくても今までどおり動く。 */
+try{ if(window.NsRealtime){
+  const rtBusy=()=>NsRealtime.typing()||!!document.querySelector('body > div[style*="position:fixed"]')||VIEW!=="board";
+  NsRealtime.on("ns:tasks",async()=>{
+    if(!ME||VIEW!=="board") return;
+    const y=window.scrollY;
+    await fetchBoard();
+    if(rtBusy()) return;                    // 取っている間に入力が始まった・画面が変わった → 今回は作り直さない
+    renderBoard(ME); window.scrollTo(0,y);
+  },{defer:rtBusy});
+  NsRealtime.on("ns:notifications",async()=>{
+    if(!ME||VIEW!=="board"||rtBusy()) return;
+    await fetchNotifications();
+    if(!rtBusy()){ const y=window.scrollY; renderBoard(ME); window.scrollTo(0,y); }
+  },{defer:rtBusy});
+} }catch(e){}
 
 /* ---------- B-5: 画面端の右スワイプで前の画面に戻る ----------
    自前のスワイプ検出は廃止。画面遷移をpushStateで履歴に積むようにしたため、

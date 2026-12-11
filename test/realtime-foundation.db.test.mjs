@@ -1,0 +1,146 @@
+// PGlite で土台SQLを検証（realtime スキーマは本番の形を模した最小のスタブ）
+// 実行: PGLITE_PATH=<pglite の index.js> node --test test/realtime-foundation.db.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const { PGlite } = await import(process.env.PGLITE_PATH || "@electric-sql/pglite");
+
+const SQL = readFileSync(new URL("../supabase/2026-12-12_realtime_foundation.sql", import.meta.url), "utf8");
+const RB = readFileSync(new URL("../supabase/2026-12-12_realtime_foundation_ROLLBACK.sql", import.meta.url), "utf8");
+
+async function fresh({ sendFails = false } = {}) {
+  const db = new PGlite();
+  await db.exec(`
+    create role anon nologin; create role authenticated nologin;
+    create schema realtime;
+    create table realtime.messages (id serial primary key, topic text, extension text, event text, payload jsonb, private boolean);
+    alter table realtime.messages enable row level security;
+    create function realtime.topic() returns text language sql stable as $$ select nullif(current_setting('realtime.topic', true), '') $$;
+    create function realtime.send(payload jsonb, event text, topic text, private boolean default true) returns void
+      language plpgsql as $$ begin
+        ${sendFails ? "raise exception 'boom';" : "insert into realtime.messages(topic, extension, event, payload, private) values (topic, 'broadcast', event, payload, private);"}
+      end $$;
+    grant usage on schema realtime to authenticated, anon;
+    grant select on realtime.messages to authenticated, anon;
+    create table public.t (id int primary key, v text);
+  `);
+  await db.exec(SQL);
+  return db;
+}
+const count = async (db, w = "true") => (await db.query(`select count(*)::int c from realtime.messages where ${w}`)).rows[0].c;
+
+test("文単位: 1回のINSERT/UPDATE/DELETE文につき合図1つ・中身は空", async () => {
+  const db = await fresh();
+  await db.exec(`select public.ns_rt_attach('public.t', 'ns:tasks')`);
+  await db.exec(`insert into t select g, 'x' from generate_series(1,500) g`); // 500行でも1文
+  assert.equal(await count(db), 1);
+  await db.exec(`update t set v='y'`);
+  await db.exec(`delete from t where id<=10`);
+  assert.equal(await count(db), 3);
+  const r = (await db.query(`select distinct topic, event, payload::text p, private from realtime.messages`)).rows;
+  assert.deepEqual(r, [{ topic: "ns:tasks", event: "changed", p: "{}", private: true }]);
+});
+
+test("合図の失敗で元の保存を止めない", async () => {
+  const db = await fresh({ sendFails: true });
+  await db.exec(`select public.ns_rt_attach('public.t', 'ns:tasks')`);
+  await db.exec(`insert into t values (1,'a')`);
+  assert.equal((await db.query(`select count(*)::int c from t`)).rows[0].c, 1);
+});
+
+test("話題名の決まり: ns:英数字 以外は付けられない・関数直呼びでも ns: 以外は送らない", async () => {
+  const db = await fresh();
+  await assert.rejects(db.exec(`select public.ns_rt_attach('public.t', 'secret:tasks')`));
+  await assert.rejects(db.exec(`select public.ns_rt_attach('public.t', 'ns:a b')`));
+  await db.exec(`create trigger bad after insert on t for each statement execute function public.ns_rt_signal('other:topic')`);
+  await db.exec(`insert into t values (1,'a')`);
+  assert.equal(await count(db), 0);
+});
+
+test("付け直しても二重にならない（合図は1つ）", async () => {
+  const db = await fresh();
+  await db.exec(`select public.ns_rt_attach('public.t', 'ns:tasks'); select public.ns_rt_attach('public.t', 'ns:tasks')`);
+  await db.exec(`insert into t values (1,'a')`);
+  assert.equal(await count(db), 1);
+});
+
+test("同じテーブルに別の話題も付けられる", async () => {
+  const db = await fresh();
+  await db.exec(`select public.ns_rt_attach('public.t', 'ns:tasks'); select public.ns_rt_attach('public.t', 'ns:notifications')`);
+  await db.exec(`insert into t values (1,'a')`);
+  assert.equal(await count(db, "topic='ns:tasks'"), 1);
+  assert.equal(await count(db, "topic='ns:notifications'"), 1);
+});
+
+test("受信ポリシー: ns: の話題だけ・broadcast だけ・authenticated だけ・書き込み不可", async () => {
+  const db = await fresh();
+  await db.exec(`insert into realtime.messages(topic, extension, event, payload, private) values
+    ('ns:tasks','broadcast','changed','{}',true), ('ns:tasks','presence','changed','{}',true)`);
+  const seen = async (role, topic) => {
+    await db.exec(`set role ${role}`);
+    await db.exec(`select set_config('realtime.topic', '${topic}', false)`);
+    const n = (await db.query(`select count(*)::int c from realtime.messages`)).rows[0].c;
+    await db.exec(`reset role`);
+    return n;
+  };
+  assert.equal(await seen("authenticated", "ns:tasks"), 1);      // broadcast だけ（presence は除外）
+  assert.equal(await seen("authenticated", "other:tasks"), 0);   // ns: 以外の話題は受信できない
+  assert.equal(await seen("anon", "ns:tasks"), 0);               // 未ログインは受信できない
+  await db.exec(`set role authenticated`);
+  await assert.rejects(db.exec(`insert into realtime.messages(topic, extension) values ('ns:tasks','broadcast')`)); // 画面から送れない
+  await db.exec(`reset role`);
+  const pol = (await db.query(`select cmd from pg_policies where schemaname='realtime' and tablename='messages'`)).rows;
+  assert.deepEqual(pol, [{ cmd: "SELECT" }]);
+});
+
+test("関数の権限: anon / authenticated は実行できない", async () => {
+  const db = await fresh();
+  for (const role of ["anon", "authenticated"]) {
+    await db.exec(`set role ${role}`);
+    await assert.rejects(db.exec(`select public.ns_rt_attach('public.t', 'ns:tasks')`));
+    await assert.rejects(db.exec(`select public.ns_rt_signal()`));
+    await db.exec(`reset role`);
+  }
+});
+
+test("通常の保存は authenticated でも動く（トリガーは security definer）", async () => {
+  const db = await fresh();
+  await db.exec(`grant insert on public.t to authenticated; grant usage on schema public to authenticated`);
+  await db.exec(`select public.ns_rt_attach('public.t', 'ns:tasks')`);
+  await db.exec(`set role authenticated`);
+  await db.exec(`insert into t values (1,'a')`);
+  await db.exec(`reset role`);
+  assert.equal(await count(db), 1);
+});
+
+test("二重適用OK・ロールバックでポリシーと関数が消え、トリガーが残っていれば止まる", async () => {
+  const db = await fresh();
+  await db.exec(SQL); // 2回目
+  await db.exec(`select public.ns_rt_attach('public.t', 'ns:tasks')`);
+  await assert.rejects(db.exec(RB), /depend|trigger/i); // トリガーを先に外す約束
+  const name = (await db.query(`select tgname from pg_trigger where tgrelid='public.t'::regclass and not tgisinternal`)).rows[0].tgname;
+  await db.exec(`drop trigger ${name} on public.t`);
+  await db.exec(RB);
+  const left = (await db.query(`select
+     (select count(*) from pg_policies where schemaname='realtime')::int p,
+     (select count(*) from pg_proc where proname in ('ns_rt_signal','ns_rt_attach'))::int f`)).rows[0];
+  assert.deepEqual(left, { p: 0, f: 0 });
+});
+
+test("段1: 6表にトリガーが付き、ROLLBACKで全部外れる（他のトリガーは残る）", async () => {
+  const db = await fresh();
+  const S1 = readFileSync(new URL("../supabase/2026-12-12_realtime_stage1_triggers.sql", import.meta.url), "utf8");
+  const S1R = readFileSync(new URL("../supabase/2026-12-12_realtime_stage1_triggers_ROLLBACK.sql", import.meta.url), "utf8");
+  for (const t of ["hq_tasks", "hq_task_steps", "hq_notifications", "cost_transfer_requests", "spot_labor_requests", "hr_change_requests"])
+    await db.exec(`create table public.${t} (id int primary key)`);
+  await db.exec(`create function public.keep() returns trigger language plpgsql as $$ begin return null; end $$;
+    create trigger keep_me after insert on public.hq_tasks for each statement execute function public.keep()`);
+  await db.exec(S1);
+  await db.exec(`insert into hq_tasks values (1); insert into hq_task_steps values (1); insert into hq_notifications values (1);
+                 insert into cost_transfer_requests values (1); insert into spot_labor_requests values (1); insert into hr_change_requests values (1)`);
+  const by = (await db.query(`select topic, count(*)::int c from realtime.messages group by 1 order by 1`)).rows;
+  assert.deepEqual(by, [{ topic: "ns:approvals", c: 3 }, { topic: "ns:notifications", c: 1 }, { topic: "ns:tasks", c: 2 }]);
+  await db.exec(S1R);
+  const left = (await db.query(`select tgname from pg_trigger where not tgisinternal order by 1`)).rows;
+  assert.deepEqual(left, [{ tgname: "keep_me" }]);
+});
