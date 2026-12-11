@@ -128,14 +128,14 @@ test("入力中(defer)は後回し・終わったら取り直す", () => {
   typing = false; w.advance(2500); assert.equal(n, 1);
 });
 
-test("裏のタブでは取り直さず、表に戻ったとき1回", () => {
+test("裏のタブでも合図で取り直す・表に戻ったときにもう1回", () => {
   const w = world({ hidden: true }); let n = 0;
   w.root.NsRealtime.on("ns:tasks", () => n++);
   const ws = w.sockets[0]; ws.open(); join(w, ws, "ns:tasks");
   ws.recv({ topic: "realtime:ns:tasks", event: "broadcast", payload: {} });
-  w.advance(10_000); assert.equal(n, 0);
+  w.advance(1000); assert.equal(n, 1);            // 裏でも取り直し済み
   w.setHidden(false); w.docL.visibilitychange(); w.advance(2000);
-  assert.equal(n, 1);
+  assert.equal(n, 2);                              // 表に戻ったときの安全の取り直し
 });
 
 test("切断→少し待って再接続→再接続時に1回取り直す（取りこぼし防止）", () => {

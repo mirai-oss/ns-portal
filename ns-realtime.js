@@ -16,7 +16,7 @@
  *     （この部品は何も壊さない。今までの定期取得は画面側にそのまま残すこと）。
  *   - 未ログインのときは何もしない（接続しない）。
  *   - 合図はまとめる（同じ話題は debounceMs(0.3秒)待って1回・前回から minGapMs(1.5秒)あける）。
- *   - 再接続したとき・タブが表に戻ったときは、取りこぼし防止に各話題で1回取り直す。
+ *   - 裏のタブも合図で取り直す（切り替えたときに最新）。再接続したとき・タブが表に戻ったときは、取りこぼし防止に各話題で1回取り直す。
  *   - ログインのトークンは画面側が localStorage に保存したものを読む（更新に追従する）。自分では更新しない。
  *
  * 接続: Supabase Realtime の公開仕様（Phoenix チャンネル over WebSocket・private チャンネル）に沿った
@@ -83,7 +83,8 @@
   // ---- 合図の配達（まとめる・後回しにする）----
   function runHandler(h) {
     h.timer = null;
-    if (root.document && root.document.hidden) { h.pending = true; return; } // 裏のタブ → 表に戻ったときに1回
+    // 裏のタブでも取り直す（別のタブで操作したあと、このタブに切り替えた時点で最新になっているように）。
+    // 切り替えたときの取り直し（visibilitychange）も安全のため残す。
     var deferFn = h.opt && h.opt.defer;
     if (deferFn && safe(deferFn) === true) { // 入力中・モーダル中など → 後で
       h.timer = setTimeout(function () { runHandler(h); }, opt("deferRetryMs"));
