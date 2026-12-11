@@ -226,6 +226,7 @@ table.pm input[type=checkbox]{width:18px;height:18px;padding:0;accent-color:var(
 <div id="root"><div class="spin">読み込み中…</div></div>
 <script src="save-status.js"></script>
 <script src="ns-form.js"></script>
+<script src="ns-realtime.js"></script>
 <script>
 /* ============================================================
    認証・セッション（変更禁止部分）
@@ -1025,6 +1026,7 @@ function sidebarHtml(u){
   </aside>`;
 }
 let NAV_HQ_CNT=0;
+let HOME_STATE=null;   // ホームを最後に描いたときの材料（リアルタイム更新で描き直すため）
 let NAV_INV_CNT=0;
 function toolsHtml(u){
   return `<label class="search">🔍<input id="q" type="search" placeholder="タスク・お知らせ・機能を検索"><div class="searchdrop" id="qdrop" style="display:none"></div></label>
@@ -1076,6 +1078,7 @@ function openPwModal(){
    ============================================================ */
 async function renderHome(u){
   VIEW="home";
+  try{ if(window.NsRealtime) NsRealtime.poke(); }catch(e){}   // ログイン直後でも、すぐリアルタイム更新につなぐ
   const root=$("root")||document.getElementById("root");
   root.innerHTML=`<div class="shell">${sidebarHtml(u)}<main>
     <header class="topbar">
@@ -1121,6 +1124,7 @@ async function renderHome(u){
   const alerts=await buildAlerts(u);
   const timeline=await buildTimeline(u);
 
+  HOME_STATE={layout,toriState,hqNippoMine,reportsByStore};
   renderDashboardArea(u,layout,toriState,{alerts,timeline,hqNippoMine,reportsByStore});
   // サイドバーのバッジ更新（本部タスク件数）
   const navhq=$("navhq"); if(navhq&&NAV_HQ_CNT){ const cnt=navhq.querySelector(".cnt"); if(!cnt){ navhq.insertAdjacentHTML("beforeend",`<span class="cnt">${NAV_HQ_CNT}</span>`); } }
@@ -1414,6 +1418,37 @@ async function main(){
   await Promise.all([fetchPerms(),fetchPosts(),fetchNotifs()]);
   await renderHome(u);
 }
+/* ---------- 画面のリアルタイム更新（管理ボード19番）----------
+   他の人の操作（タスク・通知・請求書メール）が、開いたままのホームにも数秒で反映される。合図には中身がなく、受けたら今までと同じ取り直しをする。
+   入力中（検索窓など）は後回し。つながらなくても今までどおり動く（読み直せば最新になる）。 */
+function setNavCnt_(id,n){
+  const el=$(id); if(!el) return;
+  const c=el.querySelector(".cnt");
+  if(!n){ if(c) c.remove(); return; }
+  if(c){ c.textContent=n; } else el.insertAdjacentHTML("beforeend",`<span class="cnt">${n}</span>`);
+}
+async function rtRefreshTasks_(){
+  const u=ME; if(!u) return;
+  await fetchHqTasks();
+  NAV_HQ_CNT=(HUB.hqTasks||[]).filter(t=>{ const cur=currentStep(t); return cur&&cur.assignee_id===u.id; }).length;
+  setNavCnt_("navhq",NAV_HQ_CNT);
+  if(VIEW!=="home"||!HOME_STATE||!$("dashcontent")) return;      // ホーム以外ではメニューの件数だけ
+  const alerts=await buildAlerts(u), timeline=await buildTimeline(u);
+  if(VIEW!=="home"||!HOME_STATE||!$("dashcontent")||NsRealtime.typing()) return;
+  const y=window.scrollY;
+  renderDashboardArea(u,HOME_STATE.layout,HOME_STATE.toriState,{alerts,timeline,hqNippoMine:HOME_STATE.hqNippoMine,reportsByStore:HOME_STATE.reportsByStore});
+  window.scrollTo(0,y);
+}
+try{ if(window.NsRealtime){
+  const idle=()=>NsRealtime.typing();
+  NsRealtime.on("ns:tasks",()=>rtRefreshTasks_(),{defer:idle});
+  NsRealtime.on("ns:notifications",async()=>{ if(!ME) return; await fetchNotifs(); refreshBell(ME); },{defer:idle});
+  NsRealtime.on("ns:invoices",async()=>{
+    if(!ME||!$("navinv")) return;
+    const r=await authed(`/rest/v1/invoice_emails?mail_status=in.(unread,read)&select=id`);
+    if(r.ok&&Array.isArray(r.body)){ NAV_INV_CNT=r.body.length; setNavCnt_("navinv",NAV_INV_CNT); }
+  },{defer:idle});
+} }catch(e){}
 main();
 
 // 検索窓・通知ベルの「外側クリックで閉じる」。再描画のたびに登録し直すと

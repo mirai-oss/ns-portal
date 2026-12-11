@@ -265,6 +265,7 @@
     on: on,
     onStatus: onStatus,
     typing: typing,
+    poke: function () { safe(checkToken); },   // ログイン直後などに、トークンを今すぐ確認して接続を始める
     isLive: function () { return status().live; },
     status: status,
     stop: stop,

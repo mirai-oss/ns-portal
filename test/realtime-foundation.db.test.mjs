@@ -160,3 +160,14 @@ test("段3: info スキーマを含む4表に付き、ROLLBACKで外れる（段
   const left = (await db.query(`select tgrelid::regclass::text t from pg_trigger where not tgisinternal order by 1`)).rows;
   assert.deepEqual(left, [{ t: "hq_tasks" }]);
 });
+
+test("段4: hq_task_activity に付き、ROLLBACKで外れる", async () => {
+  const db = await fresh();
+  const rd = (f) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), "utf8");
+  await db.exec(`create table public.hq_task_activity (id int primary key)`);
+  await db.exec(rd("2026-12-12_realtime_stage4_hq_activity.sql"));
+  await db.exec(`insert into hq_task_activity values (1)`);
+  assert.equal(await count(db, "topic='ns:tasks'"), 1);
+  await db.exec(rd("2026-12-12_realtime_stage4_hq_activity_ROLLBACK.sql"));
+  assert.equal((await db.query(`select count(*)::int c from pg_trigger where not tgisinternal`)).rows[0].c, 0);
+});
