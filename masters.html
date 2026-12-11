@@ -68,6 +68,7 @@ tr:last-child td{border-bottom:none}
 </div>
 <script src="save-status.js"></script>
 <script src="ns-form.js"></script>
+<script src="ns-realtime.js"></script>
 <script>
 /* ============================================================
    法人・店舗マスタ（正本）管理画面 — 店舗・法人・運営関係の正本 Phase1（担当F）
@@ -451,6 +452,20 @@ async function init(){
     else app.innerHTML=`<div class="msg-err">読み込みに失敗しました: ${esc(e.message)}</div>`;
   }
 }
+/* ---------- 画面のリアルタイム更新（管理ボード19番）----------
+   他の人が店舗・法人・取引先・対応表などを変えたら、開いたままの画面も取り直して描き直す（合図 ns:masters・中身なし）。
+   入力中・編集の枠が開いている・フォーカスが入力欄のときは作り直さない（書きかけが消えるため）。つながらなくても今までどおり動く。 */
+try{ if(window.NsRealtime){
+  const inField=()=>{ const a=document.activeElement; return !!(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.closest("#app")); };
+  const busy=()=>NsRealtime.typing()||inField()||!!(S.editBrands||S.relForm||S.regOpen||S.bankForm);
+  NsRealtime.on("ns:masters",async()=>{
+    if(!S.me||!S.D||busy()) return;
+    try{ await loadAll(); }catch(e){ return; }
+    if(busy()) return;
+    const y=window.scrollY; render(); window.scrollTo(0,y);
+  },{defer:busy});
+} }catch(e){}
+
 init();
 </script>
 </body>

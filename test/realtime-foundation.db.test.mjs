@@ -213,3 +213,17 @@ test("Presence ポリシー: 話題ごとの役職・presenceだけ・書き込�
   const pol = (await db.query(`select policyname from pg_policies where schemaname='realtime' order by 1`)).rows.map(r=>r.policyname);
   assert.equal(JSON.stringify(pol), JSON.stringify(["ns_rt_receive_signals"]));
 });
+
+test("段5: 画面用の合図トリガー(無いテーブルは飛ばす)・再適用OK・ROLLBACKは段5の話題だけ外す", async () => {
+  const db = await fresh();
+  const rd = (f) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), "utf8");
+  await db.exec(`create table public.stores(id int); create table public.ck_tasks(id int); create table public.bank_import_files(id int);
+    create table public.store_add_logs(id int); create table public.hq_tasks(id int);
+    select public.ns_rt_attach('public.hq_tasks','ns:tasks');`);
+  await db.exec(rd("2026-12-13_realtime_stage5_screens.sql"));
+  await db.exec(rd("2026-12-13_realtime_stage5_screens.sql"));   // 二重適用OK（corporations 等が無くてもエラーにならない）
+  const cnt = async () => (await db.query(`select c.relname, count(*)::int n from pg_trigger t join pg_class c on c.oid=t.tgrelid where not t.tgisinternal and t.tgname like 'ns\\_rt\\_%' group by 1 order by 1`)).rows.map(r=>r.relname+":"+r.n).join(",");
+  assert.equal(await cnt(), "bank_import_files:1,ck_tasks:1,hq_tasks:1,store_add_logs:1,stores:1");
+  await db.exec(rd("2026-12-13_realtime_stage5_screens_ROLLBACK.sql"));
+  assert.equal(await cnt(), "hq_tasks:1");                        // 段1のトリガーは残る
+});

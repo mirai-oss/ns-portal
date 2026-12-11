@@ -182,6 +182,7 @@ body.embed-mode .app{display:block}
 <script>window.NS_SAVE_IGNORE_TABLES=["ck_events"]; /* 操作の記録は利用者の登録ではない */</script>
 <script src="save-status.js"></script>
 <script src="ns-form.js"></script>
+<script src="ns-realtime.js"></script>
 <script>
 /* ====== 認証・セッション（export.html/index.htmlと完全に同一・変更禁止部分）====== */
 const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
@@ -669,6 +670,8 @@ async function main(){
   await loadAll();
   clearInterval(TIMER); TIMER=setInterval(()=>{ if(!document.hidden) loadAll(); },15000);
   document.addEventListener("visibilitychange",()=>{ if(!document.hidden&&ME) loadAll(); });
+  // 画面のリアルタイム更新（管理ボード19番）: 端末・セッション・タスク・承認などが変わったら、15秒を待たずに取り直す（合図 ns:cockpit・中身なし）
+  try{ if(window.NsRealtime) NsRealtime.on("ns:cockpit",()=>{ if(ME) loadAll(); },{defer:()=>NsRealtime.typing()}); }catch(e){}
   window.addEventListener("focus",()=>{ if(ME) loadAll(); });
 }
 main();

@@ -66,6 +66,7 @@ tr:last-child td{border-bottom:none}
   <div id="head"></div>
   <div id="app"><div class="spin">読み込み中…</div></div>
 </div>
+<script src="ns-realtime.js"></script>
 <script>
 /* ============================================================
    店舗の入金口座の一覧（読み取り専用・担当F 2026-11-30）
@@ -181,6 +182,15 @@ document.addEventListener("click",async e=>{
   try{ await navigator.clipboard.writeText(b.dataset.copy); b.textContent="コピーしました"; }
   catch(_){ b.textContent="コピーできません"; }
 });
+async function loadD(){
+  const [accounts,periods,sync,stores,g]=await Promise.all([
+    sel("bank_accounts?select=id,bank_code,login_group,account_no,account_last4,display_name,store_id,is_active&order=bank_code,login_group,account_last4"),
+    sel("bank_account_store_periods?select=bank_account_id,store_id,valid_from,valid_to"),
+    sel("bank_account_sync_state?select=bank_account_id,last_success_at,last_error_at"),
+    sel("stores?select=id,name,display_name,store_no,sort_order,is_active&order=sort_order"),
+    authed("/rest/v1/rpc/bank_global_admin",{method:"POST",body:"{}"})]);
+  S.D={accounts,periods,sync,stores,global:g.ok&&g.body===true};
+}
 async function init(){
   const app=$("app");
   $("head").innerHTML=`<div style="display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap;margin-bottom:10px">
@@ -189,16 +199,20 @@ async function init(){
   try{
     const me=await fetchMe();
     if(!me||!me.is_active||!(me.is_master||["CEO","HQ"].includes(me.role))){ app.innerHTML=`<div class="card">この画面は、マスター・社長・本部だけが使えます。</div>`; return; }
-    const [accounts,periods,sync,stores,g]=await Promise.all([
-      sel("bank_accounts?select=id,bank_code,login_group,account_no,account_last4,display_name,store_id,is_active&order=bank_code,login_group,account_last4"),
-      sel("bank_account_store_periods?select=bank_account_id,store_id,valid_from,valid_to"),
-      sel("bank_account_sync_state?select=bank_account_id,last_success_at,last_error_at"),
-      sel("stores?select=id,name,display_name,store_no,sort_order,is_active&order=sort_order"),
-      authed("/rest/v1/rpc/bank_global_admin",{method:"POST",body:"{}"})]);
-    S.D={accounts,periods,sync,stores,global:g.ok&&g.body===true};
+    await loadD();
     render();
   }catch(e){ app.innerHTML=`<div class="msg-err">${esc(e.message||e)}</div>`; }
 }
+/* 画面のリアルタイム更新（管理ボード19番）: 口座・店舗・取得状況が変わったら取り直す（合図 ns:bank・中身なし）。検索中は作り直さない */
+try{ if(window.NsRealtime){
+  const busy=()=>NsRealtime.typing()||(document.activeElement&&document.activeElement.tagName==="INPUT");
+  NsRealtime.on("ns:bank",async()=>{
+    if(!S.D||busy()) return;
+    try{ await loadD(); }catch(e){ return; }
+    if(busy()) return;
+    const y=window.scrollY; render(); window.scrollTo(0,y);
+  },{defer:busy});
+} }catch(e){}
 init();
 </script>
 </body>
