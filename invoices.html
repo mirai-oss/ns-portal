@@ -638,7 +638,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-12-v224";
+const BUILD_TAG="2026-12-12-v225";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -816,7 +816,29 @@ async function mfCall(action,extra={}){
   }
   const r=await fetch(SUPA_URL+"/functions/v1/mf-journal",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(await freshToken())},body:JSON.stringify({action,...extra})});
   const j=await r.json().catch(()=>({}));
+  // 2026-12-12 MFのメンテナンス表示と候補の控え: MFが「メンテナンス中」を返したら画面の上に知らせ、
+  // 科目・補助科目・部門の候補は、前に取れた控え（このブラウザ内・名前だけ）で出す。取れたら控えを更新し、表示は消す
+  const mfMaint=!r.ok&&/maintenance/i.test(JSON.stringify((j&&j.detail)||j||{}));
+  if(r.ok) mfMaintBanner_(false);
+  if(mfMaint) mfMaintBanner_(true);
+  if(action==="accounts"||action==="list_departments"){
+    const ck="nsmf_cache_"+action+"_"+(extra.tenant_id||"default");
+    if(r.ok){ try{ localStorage.setItem(ck,JSON.stringify(j)); }catch(e){} }
+    else{
+      try{ const c=JSON.parse(localStorage.getItem(ck)||"null"); if(c) return {ok:true,body:{...c,from_cache:true}}; }catch(e){}
+    }
+  }
+  if(mfMaint) return {ok:false,body:{...j,error:"マネーフォワードがメンテナンス中のため、今は取得・登録できません。終わってからもう一度お試しください。"}};
   return {ok:r.ok,body:j};
+}
+function mfMaintBanner_(on){
+  let el=document.getElementById("mfMaintBanner");
+  if(!on){ if(el) el.remove(); return; }
+  if(el||!document.body) return;
+  el=document.createElement("div"); el.id="mfMaintBanner";
+  el.style.cssText="position:fixed;top:0;left:0;right:0;z-index:300;background:#ffe9b0;border-bottom:2px solid #d9a400;padding:8px 14px;font-size:13px;font-weight:700;text-align:center";
+  el.textContent="🛠 マネーフォワードがメンテナンス中です。仕訳の登録・取得はできません（科目の候補は前回の控えを表示しています）。終わるまでお待ちください。";
+  document.body.appendChild(el);
 }
 // 請求書の宛先法人に対応するMF事業者。法人が未設定なら null、対応表に無い法人（未連携）なら ""
 async function mfTenantForCorp_(corporationId){

@@ -7,6 +7,8 @@
 
 ---
 
+**2026-12-12 担当C** invoices.html v225: MFがメンテナンス中(API応答 status=maintenance)で科目・補助科目・部門の候補が空になった件の対策。mfCall: メンテナンス応答で画面上部に黄色の帯＋登録時はわかりやすい文言。科目/部門の候補は取れたとき localStorage(nsmf_cache_*・名前のみ)に控え、取れないとき控えで表示。MFが成功したら帯を消す。原因はMF側のメンテナンス(12/12)で当方の不具合ではない。DB・サーバー変更なし。
+
 **2026-12-13（担当F）リアルタイム更新 P3: 担当Fの残りの画面5つ＋合図トリガー24本を本番適用・公開（社長OK済み）**:
 - 本番DB（予行演習→適用→確認。ns_rt_ トリガー 17→41）: masters系11表(ns:masters)・ck_*6表(ns:cockpit)・bank_import_files/bank_accounts/bank_account_sync_state/bank_account_store_periods(ns:bank)・store_add_requests/checks/logs(ns:storeadd)。無いテーブルは飛ばす作り。SQL: `supabase/2026-12-13_realtime_stage5_screens.sql`（ROLLBACKは段5の話題だけ外す）。データ変更なし。
 - 画面: masters.html（取り直し→描き直し。編集の枠・入力中・入力欄にフォーカスのときは作り直さない）／cockpit.html（15秒の自動更新に加え合図で即取り直し）／bank-fetch-history.html（表示件数のまま取り直し）／store-accounts.html（検索中は作り直さない）／store-add.html（進み具合タブ・書きかけがあれば作り直さない）。export.html・transfer-request.html は対象外（自分の操作が主・入口だけ）。
