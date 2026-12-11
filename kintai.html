@@ -78,6 +78,7 @@ a{color:inherit}
 <script>window.NS_SAVE_FUNCTIONS={"attendance-request":["submit","alert_fix","break_declare","req_act","req_resubmit","req_message","decide","approver_set"]};</script>
 <script src="save-status.js"></script>
 <script src="ns-form.js"></script>
+<script src="ns-realtime.js"></script>
 <script>
 /* 認証・セッションは index.html / requests.html と同一実装（nsportal_session_v1 の形式は変更しない） */
 const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
@@ -407,7 +408,7 @@ function formHtml(){
 /* 2026-11-16 STEP 2: 承認する人からの質問（本人・申請した人あて）。Slack を使っていない人（アルバイト）は、ここで気付く */
 let ASKS=[];
 const askHtml=()=>ASKS.length?`<div class="card"><div style="font-weight:700;font-size:15px">💬 確認の質問が届いています（${ASKS.length}件）</div><div class="note">承認する人から、申請の内容について質問があります。開いて、答えを書いてください（承認や却下にはなりません）。</div>${ASKS.map(a=>`<div class="ro"><a href="?req=${esc(a.request_id)}">${esc(String(a.work_date).slice(5).replace("-","/"))}　${esc(a.store_name||"")}　${esc(a.user_name||"")}</a></div>`).join("")}</div>`:"";
-async function loadAsks(){const r=await authed(FN_URL,{method:"POST",body:JSON.stringify({op:"req_mine"})});if(r.ok&&Array.isArray(r.body?.items)){ASKS=r.body.items;if(!reqParam()&&!ALERT)render();}}
+async function loadAsks(onlyIfChanged){const r=await authed(FN_URL,{method:"POST",body:JSON.stringify({op:"req_mine"})});if(r.ok&&Array.isArray(r.body?.items)){const ch=JSON.stringify(r.body.items)!==JSON.stringify(ASKS);ASKS=r.body.items;if(onlyIfChanged&&!ch)return;if(!reqParam()&&!ALERT)render();}}
 function render(){
   const head=`<div class="card"><h1>⏰ 勤怠の追加・修正申請</h1><div class="who">${esc(ME.name)}（${ROLE_NAME[ME.role]||ME.role}）・承認されるとスマレジと管理システムに反映されます</div></div>`;
   const body=ALERT?alertHtml():(ALERT_MSG?`<div class="card"><div class="msg-err" style="margin-top:0">${esc(ALERT_MSG)}</div><div class="note" style="margin-top:8px">下の通常のフォームから申請できます。</div></div>`:"")+formHtml();
@@ -632,6 +633,21 @@ async function main(){
 }
 /* ログインして「戻る」で戻ってきたとき（ページが保存されていた場合）は読み込み直す */
 window.addEventListener("pageshow",e=>{if(e.persisted&&!ME)location.reload();});
+/* 2026-12-12 画面のリアルタイム更新（管理ボード19番）: 申請の変更の合図が来たら、最近の申請・確認の質問・承認画面を取り直す。
+   入力中・送信中・書きかけの欄があるときは後回し。今までの取得はそのまま（合図が来なくても動く） */
+function rtBusy(){
+  if(NsRealtime.typing()||SENDING||REQ_BUSY)return true;
+  return !!reqParam()&&[...document.querySelectorAll("#app textarea")].some(e=>(e.value||"").trim());
+}
+async function rtRefresh(){
+  if(!ME)return;
+  loadHist();
+  const rid=reqParam();
+  if(rid){await openReq(rid);return;}
+  if(ALERT)return;
+  await loadAsks(true);
+}
+if(window.NsRealtime)NsRealtime.on("ns:approvals",()=>{rtRefresh().catch(()=>{});},{defer:rtBusy});
 main();
 </script>
 </body>

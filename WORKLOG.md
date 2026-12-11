@@ -9,6 +9,13 @@
 
 **2026-12-12 担当C** リアルタイム更新(19番・段2): 請求書メール(invoice_emails)と請求書(invoices)に ns_rt_attach で文単位の合図トリガーを付けた(話題 ns:invoices・本番SQL適用済み。外す=drop trigger ns_rt_7dfaaec027ee on public.invoice_emails / ns_rt_0251b4a3269d on public.invoices)。invoices.html v222: ns-realtime.js を読み込み、合図で請求書メール一覧と件数だけ取り直す(窓・入力中は後回し・3秒まとめ/10秒あけ・定期取得は残す)。2アカウントでの実反映は未確認。
 
+**2026-12-12（担当D）画面のリアルタイム更新（管理ボード19番・順番4）: 勤怠・人事変更の申請に合図を付けて公開（社長OK済み）**:
+- 本番DB（適用前に本番で巻き戻しの予行演習→適用→確認）: `ns_rt_attach` で文単位の合図トリガーを3本（sf_attendance_requests・sf_attendance_request_events・hr_change_forms → ns:approvals）。担当F付け済みの表には触れていない。戻し=supabase/2026-12-12_realtime_attendance_hr_ROLLBACK.sql。
+- 画面: kintai.html（最近の申請・確認の質問・承認画面を取り直す。質問は内容が変わったときだけ再描画）／hr-change-form.html（一覧と承認待ち件数を取り直す）。入力中・送信中・書きかけの欄・却下理由の欄が開いている間は後回し。今までの定期取得は残した（合図が来なくても動く）。
+- 試験: 2画面のスクリプト構文確認のみ。**本番での実接続（2アカウントで数秒反映）は未確認**＝社長が公開後に確認する。
+
+---
+
 **2026-12-12（司令塔）リアルタイム更新（19 番）: 土台の本番適用を確認し、各担当へ連絡**:
 - 読み取りで確認: 関数 ns_rt_signal・ns_rt_attach／受信ポリシー 1／ns_rt_ のトリガー 6／ns-realtime.js が main にあり Pages は built。
 - 社長の指示（司令塔の画面）で、担当C・D・A へ「土台ができたので進めてよい」を連絡。担当F へは、土台の完成を必ず司令塔へ共有するよう伝達済み（共有あり）。
