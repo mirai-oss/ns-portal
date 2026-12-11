@@ -1,5 +1,5 @@
 import { assertEquals, assert } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { dateLabel, parentText, bodyChunks, tallyLine, cardBlocks, parseComment, commentModal, esc, canReact, AI_READ, AI_LIKE, AI_COMMENT, CALLBACK_COMMENT } from "./exec-report.ts";
+import { threadKey, dateLabel, parentText, parentBlocks, bodyChunks, tallyLine, cardBlocks, parseComment, commentModal, esc, canReact, AI_READ, AI_LIKE, AI_COMMENT, CALLBACK_COMMENT } from "./exec-report.ts";
 
 Deno.test("営業日の表示: 曜日つき", () => {
   assertEquals(dateLabel("2026-12-11"), "12/11（金）");
@@ -58,3 +58,13 @@ Deno.test("押せる人: マスター・社長・本部・チーム長だけ", (
 });
 
 Deno.test("esc", () => { assertEquals(esc("<!channel> & <@U1>"), "&lt;!channel&gt; &amp; &lt;@U1&gt;"); });
+
+Deno.test("親投稿の表題: 既定は役員日報・指定すればその文言・控えの鍵は既定のときだけ送り先そのまま", () => {
+  assertEquals(parentText("2026-12-11", "テスト日報"), "📅 12/11（金）　テスト日報");
+  assertEquals(parentText("2026-12-11", "   "), "📅 12/11（金）　役員日報");
+  assertEquals(threadKey("hq.exec"), "hq.exec");
+  assertEquals(threadKey("hq.exec", "役員日報"), "hq.exec");
+  assertEquals(threadKey("user:u1", "テスト日報"), "user:u1|テスト日報");
+  // deno-lint-ignore no-explicit-any
+  assert((parentBlocks("2026-12-11", "<!channel>") as any[])[0].text.text.includes("&lt;!channel&gt;"));
+});

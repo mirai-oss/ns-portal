@@ -19,11 +19,14 @@ export function dateLabel(reportDate: string): string {
   const wd = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay();
   return `${Number(m[2])}/${Number(m[3])}（${WEEK[wd]}）`;
 }
-/** 親投稿の文面 */
-export const parentText = (reportDate: string) => `📅 ${dateLabel(reportDate)}　役員日報`;
-export function parentBlocks(reportDate: string): unknown[] {
-  return [{ type: "section", text: { type: "mrkdwn", text: `*${parentText(reportDate)}*\n_日報は、このスレッドに並びます。_` } }];
+/** 親投稿の文面。label は「役員日報」（既定）。個人 DM の追加分は、DB の登録（exec_report_dm_targets.label）の文言を使う */
+export const DEFAULT_LABEL = "役員日報";
+export const parentText = (reportDate: string, label = DEFAULT_LABEL) => `📅 ${dateLabel(reportDate)}　${clean(label, 40) || DEFAULT_LABEL}`;
+export function parentBlocks(reportDate: string, label = DEFAULT_LABEL): unknown[] {
+  return [{ type: "section", text: { type: "mrkdwn", text: `*${esc(parentText(reportDate, label))}*\n_日報は、このスレッドに並びます。_` } }];
 }
+/** 親投稿の控えの鍵。既定の「役員日報」は送り先だけ、ほかの表題は「送り先|表題」（同じ送り先に別の表題の親が立てられる） */
+export const threadKey = (channelKey: string, label = DEFAULT_LABEL) => (clean(label, 40) || DEFAULT_LABEL) === DEFAULT_LABEL ? channelKey : `${channelKey}|${clean(label, 40)}`;
 
 /** 長い本文を section（1 つ 3000 字まで）に分ける。改行で区切り、足りなければ強制的に切る */
 export function bodyChunks(body: string, max = 2800): string[] {
