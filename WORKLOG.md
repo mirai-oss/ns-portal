@@ -7,6 +7,11 @@
 
 ---
 
+**2026-12-13（担当F）リアルタイム更新: 利用枠の確認（Supabase管理画面・社長ログイン下で読み取りのみ）**:
+- 組織は Pro プラン（請求期間 11/18〜12/18）。Usage: Realtime 同時接続の最大 5 / 500（1%）、Realtime メッセージ 443 / 5,000,000（1%未満）。Observability > Realtime（直近60分）: Broadcast 327・Presence 62・Postgres Changes 0・WebSocket接続47（ほぼ検証用）。いずれも十分な余裕。
+- 見る場所: プロジェクト → Observability → Realtime（今の使われ方）／組織 → Usage（月の使用量とプラン上限）。メッセージは「送った数＋受け取った数」で数える（1合図を10画面が受ければ11）ため、利用者・画面が増えると伸びる。今の規模なら月500万に対して余裕が大きいが、cockpit(ck_sessions)・bank・masters系の大量更新が増えたら再確認。
+- 設定は何も変更していない（見るだけ）。
+
 **2026-12-13（担当F）リアルタイム更新 P3b: エクスポート画面＋入金・売掛バッジの合図を本番適用・公開（社長OK済み）**:
 - 本番DB（予行→適用→確認。ns_rt_ トリガー 41→44）: export_history・tpl_media_alias（ns:export）、ar_receivables（ns:invoices＝ポータルの入金・売掛バッジは既にns:invoicesで再計算）。SQL: `supabase/2026-12-13_realtime_stage6_export_ar.sql`（ROLLBACK付き）。データ変更なし。
 - export.html: 出力履歴(処理中→完了)・媒体名対応表を合図で取り直す（帳票入力欄は触らない・入力中/媒体名欄フォーカス時は媒体名表を作り直さない）。
