@@ -865,6 +865,24 @@ Deno.serve(async (req: Request) => {
       const { branches, totalDebit: totalAmount } = built;
       const mfBody = { journal: { transaction_date: transactionDate, journal_type: "journal_entry", branches } };
 
+      // 2026-12-12 連打・二重送信の防止: 同じ人が同じ内容(日付・取引先・明細・メール)を短時間にもう一度送ったら断る。
+      // 先に印(一意キー)を1回の挿入で取る＝同時に2回来ても1回だけ通る。MFへの登録に失敗したら印を外して、やり直せるようにする
+      const dupDb = svc();
+      let dupKey: string | null = null;
+      try {
+        let callerId2 = "";
+        try { const { data: au2 } = await uc.auth.getUser((req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "")); callerId2 = au2?.user?.id ?? ""; } catch (_) { /* 空のまま */ }
+        const raw = [callerId2, transactionDate, vendorName ?? "", linkedEmailId ?? "", linkedHqStepId ?? "", JSON.stringify(branches)].join("|");
+        const hb = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
+        dupKey = Array.from(new Uint8Array(hb)).map((b) => b.toString(16).padStart(2, "0")).join("");
+        await dupDb.from("mf_standalone_claims").delete().lt("created_at", new Date(Date.now() - 2 * 60 * 1000).toISOString());
+        const { error: clErr } = await dupDb.from("mf_standalone_claims").insert({ claim_key: dupKey });
+        if (clErr) {
+          if ((clErr as any).code === "23505") return json({ error: "同じ内容を直前に登録しました（連続送信を止めました）。登録済みか確認してください。" }, 409);
+          dupKey = null; // 印の仕組みの不具合では登録を止めない（今までどおり）
+        }
+      } catch (_) { dupKey = null; }
+
       const res = await mfFetch("/api/v3/journals", accessToken, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -873,6 +891,7 @@ Deno.serve(async (req: Request) => {
       const data = await res.json();
       if (!res.ok) {
         const db = svc();
+        if (dupKey) await db.from("mf_standalone_claims").delete().eq("claim_key", dupKey);
         await db.from("mf_sync_logs").insert({ action: "journal_create_failed", actor_type: "human", detail: { linked_hq_step_id: linkedHqStepId, response: data } });
         return json({ error: "マネーフォワードへの登録に失敗しました", detail: data }, 502);
       }
