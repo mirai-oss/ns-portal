@@ -7,7 +7,7 @@
 
 ---
 
-**2026-12-11（担当A・社長 OK）入金チェックの Slack 通知を新設（毎朝 9:30・hq.keiri_kanshi）**: 前日分の現金売上とATM入金が、入金ルール（千円未満切り捨て・「その日の売上まで」か「前日までの売上」のどちらかに合う）に合わない店があるときだけ、1通にまとめて通知（正常時は無送信）。Edge Function `deposit-check`（読み取り専用・BQ_LOAD_TOKEN認証・`supabase/functions/deposit-check/`・試験 `calc.test.mjs`）＋対象店舗の表 `deposit_check_config`（初期は合う8店だけ。じんべぇ・エース・鶏武者川崎・伊達の宴は入金のやり方が違うため未登録＝やり方を聞いて追加）＋ tori-dashboard `.github/workflows/deposit-check.yml`（cron 9:30 JST・dedupe_key=日付・公開ログに金額は出さない）。繰越は kd_deposit_carry_v（開始残高 2026-11-30 以降の月が対象）＋レジ金差異。戻し方=workflow を止める／`drop table deposit_check_config`（対象0店で何も送らない）。
+**2026-12-11（担当A・社長 OK）入金チェックの Slack 通知を新設（毎日 16:00・hq.keiri_kanshi）**: 前日分の現金売上とATM入金が、入金ルール（千円未満切り捨て・「その日の売上まで」か「前日までの売上」のどちらかに合う）に合わない店があるときだけ、1通にまとめて通知（正常時は無送信）。Edge Function `deposit-check`（読み取り専用・BQ_LOAD_TOKEN認証・`supabase/functions/deposit-check/`・試験 `calc.test.mjs`）＋対象店舗の表 `deposit_check_config`（初期は合う8店だけ。じんべぇ・エース・鶏武者川崎・伊達の宴は入金のやり方が違うため未登録＝やり方を聞いて追加）＋ tori-dashboard `.github/workflows/deposit-check.yml`（cron 16:00 JST（社長指定・全店舗の口座の取込後）・dedupe_key=日付・公開ログに金額は出さない）。繰越は kd_deposit_carry_v（開始残高 2026-11-30 以降の月が対象）＋レジ金差異。戻し方=workflow を止める／`drop table deposit_check_config`（対象0店で何も送らない）。
 
 **2026-12-11（担当A・社長 OK）入金管理に「レジ金差異」を追加（tori-dashboard 画面＋本番DB）**: 実際の現金とレジの現金のずれを、店舗×日付で入れられる（社長・本部のみ）。入金予定＝現金売上＋差異（プラス=過剰・マイナス=不足）。日別表に列・上のカードに当月の不足/過剰/差引・店舗別表に月の差異・累計がマイナスなら「過剰入金」表示。新テーブル `deposit_variances`＋RPC 3つ（`deposit_variance_list/add/delete`・`supabase/2026-12-11_deposit_variances.sql`）。既存の kd_* ビュー・繰越は変更せず、画面側で差異を足して計算。戻し方=SQL 冒頭の drop 文＋画面コミットを revert。
 
