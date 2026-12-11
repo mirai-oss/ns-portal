@@ -171,3 +171,45 @@ test("段4: hq_task_activity に付き、ROLLBACKで外れる", async () => {
   await db.exec(rd("2026-12-12_realtime_stage4_hq_activity_ROLLBACK.sql"));
   assert.equal((await db.query(`select count(*)::int c from pg_trigger where not tgisinternal`)).rows[0].c, 0);
 });
+
+test("Presence ポリシー: 話題ごとの役職・presenceだけ・書き込みはpresenceのみ・anon不可・ROLLBACKで消える", async () => {
+  const db = await fresh();
+  const rd = (f) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), "utf8");
+  await db.exec(`grant insert on realtime.messages to authenticated; grant usage on all sequences in schema realtime to authenticated;
+    create schema auth; create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('t.uid', true),'')::uuid $$;
+    grant usage on schema auth to authenticated, anon; grant execute on function auth.uid() to authenticated, anon;
+    create table public.users (id uuid primary key, is_active bool, is_master bool default false, role text);
+    insert into public.users values ('00000000-0000-0000-0000-00000000000a', true, false, 'HQ'),
+                                    ('00000000-0000-0000-0000-00000000000b', true, false, 'SHAIN'),
+                                    ('00000000-0000-0000-0000-00000000000c', false, false, 'HQ');
+    create function public._is_request_admin() returns boolean language sql stable security definer set search_path = public
+      as $$ select exists (select 1 from public.users u where u.id = auth.uid() and u.is_active and (u.is_master or u.role in ('CEO','HQ'))) $$;
+    grant select on public.users to authenticated;`);
+  await db.exec(rd("2026-12-13_realtime_presence_policies.sql"));
+  await db.exec(rd("2026-12-13_realtime_presence_policies.sql")); // 二重適用OK
+  const as = async (role, uid, topic, sql) => { await db.exec(`set role ${role}`); await db.exec(`select set_config('realtime.topic','${topic}',false), set_config('t.uid','${uid}',false)`);
+    try { return await db.query(sql); } finally { await db.exec(`reset role`); } };
+  const HQ = "00000000-0000-0000-0000-00000000000a", STAFF = "00000000-0000-0000-0000-00000000000b", GONE = "00000000-0000-0000-0000-00000000000c";
+  const ins = (t, ext = "presence") => `insert into realtime.messages(topic, extension) values ('${t}','${ext}')`;
+  // 請求書: 本部・社長だけ
+  await as("authenticated", HQ, "ns:presence:invoices", ins("ns:presence:invoices"));
+  await assert.rejects(as("authenticated", STAFF, "ns:presence:invoices", ins("ns:presence:invoices")));
+  await assert.rejects(as("authenticated", GONE, "ns:presence:invoices", ins("ns:presence:invoices")));   // 無効なアカウント
+  // タスク: 有効な利用者
+  await as("authenticated", STAFF, "ns:presence:tasks", ins("ns:presence:tasks"));
+  await assert.rejects(as("authenticated", GONE, "ns:presence:tasks", ins("ns:presence:tasks")));
+  // 未定義の話題・broadcast・anon は書けない
+  await assert.rejects(as("authenticated", HQ, "ns:presence:other", ins("ns:presence:other")));
+  await assert.rejects(as("authenticated", HQ, "ns:presence:invoices", ins("ns:presence:invoices", "broadcast")));
+  await assert.rejects(as("anon", HQ, "ns:presence:tasks", ins("ns:presence:tasks")));
+  // 読む: 同じ判定
+  await db.exec(`insert into realtime.messages(topic, extension) values ('x','presence')`);
+  const seen = async (role, uid, topic) => (await as(role, uid, topic, `select count(*)::int c from realtime.messages where extension='presence'`)).rows[0].c;
+  assert.ok(await seen("authenticated", HQ, "ns:presence:invoices") >= 1);
+  assert.equal(await seen("authenticated", STAFF, "ns:presence:invoices"), 0);
+  assert.ok(await seen("authenticated", STAFF, "ns:presence:tasks") >= 1);
+  assert.equal(await seen("anon", HQ, "ns:presence:tasks"), 0);
+  await db.exec(rd("2026-12-13_realtime_presence_policies_ROLLBACK.sql"));
+  const pol = (await db.query(`select policyname from pg_policies where schemaname='realtime' order by 1`)).rows.map(r=>r.policyname);
+  assert.equal(JSON.stringify(pol), JSON.stringify(["ns_rt_receive_signals"]));
+});

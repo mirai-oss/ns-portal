@@ -43,6 +43,7 @@
   var ws = null, wsOpen = false, ref = 0, hbTimer = null, tokTimer = null, retryTimer = null, retryN = 0;
   var lastToken = null, started = false, stopped = false, everConnected = false;
   var joinRefs = {};   // topic -> ref
+  var pres = {};       // topic -> {key, state, raw:{key:[metas]}, subs:[]}（Presence＝いま誰が何をしているか）
   var lastError = "";   // 直近の参加失敗の理由（status().error）
   var listeners = [];  // 状態の変化を知りたい画面向け
 
@@ -123,8 +124,9 @@
     return String(ref);
   }
   function joinTopic(t, token) {
+    var pc = pres[t];
     var jr = send("realtime:" + t, "phx_join", {
-      config: { broadcast: { self: false, ack: false }, presence: { key: "" }, postgres_changes: [], private: true },
+      config: { broadcast: { self: false, ack: false }, presence: pc ? { key: pc.key, enabled: true } : { key: "" }, postgres_changes: [], private: true },
       access_token: token
     });
     joinRefs[t] = jr;
@@ -138,6 +140,7 @@
       if (m.payload && m.payload.status === "ok") {
         if (String(m.ref) === joinRefs[t]) {
           joined[t] = true;
+          if (pres[t] && pres[t].state) track(t);   // 再接続でも自分の状態をもう一度知らせる
           emit();
         }
       } else if (String(m.ref) === joinRefs[t]) { // join 拒否（権限なし・トークン不正など）→ 今までの定期取得に任せる
@@ -147,6 +150,21 @@
         safe(function () { root.console && root.console.warn("[NsRealtime] 参加できませんでした:", lastError); });
         emit();
       }
+    } else if (m.event === "presence_state" && pres[t]) {
+      var raw = {};
+      Object.keys(m.payload || {}).forEach(function (k) { raw[k] = (m.payload[k] && m.payload[k].metas) || []; });
+      pres[t].raw = raw; presChanged(t);
+    } else if (m.event === "presence_diff" && pres[t]) {
+      var pcx = pres[t], d = m.payload || {};
+      Object.keys(d.leaves || {}).forEach(function (k) {
+        var gone = ((d.leaves[k] && d.leaves[k].metas) || []).map(function (x) { return x.phx_ref; });
+        pcx.raw[k] = (pcx.raw[k] || []).filter(function (x) { return gone.indexOf(x.phx_ref) < 0; });
+        if (!pcx.raw[k].length) delete pcx.raw[k];
+      });
+      Object.keys(d.joins || {}).forEach(function (k) {
+        pcx.raw[k] = (pcx.raw[k] || []).concat((d.joins[k] && d.joins[k].metas) || []);
+      });
+      presChanged(t);
     } else if (m.event === "broadcast") {
       signal(t);
     } else if (m.event === "phx_close" || m.event === "phx_error") {
@@ -160,6 +178,7 @@
     joined = {}; joinRefs = {};
     if (hbTimer) { clearInterval(hbTimer); hbTimer = null; }
     ws = null;
+    Object.keys(pres).forEach(function (t) { pres[t].raw = {}; presChanged(t); });   // つながっていない間は相手の状態が分からない＝表示を消す
     emit();
   }
   function scheduleReconnect() {
@@ -259,6 +278,75 @@
     return tag === "TEXTAREA" || tag === "SELECT" || a.isContentEditable === true ||
       (tag === "INPUT" && !/^(button|checkbox|radio|submit|reset|file|image|range|color)$/i.test(a.type || "text"));
   }
+  // ---- Presence（いま誰がどの項目を開いている・入力している、を知らせ合う）----
+  function track(t) { send("realtime:" + t, "presence", { type: "presence", event: "track", payload: pres[t].state }); }
+  function presOthers(t) {
+    var pc = pres[t], out = [];
+    if (!pc) return out;
+    Object.keys(pc.raw).forEach(function (k) {
+      if (k === pc.key) return;                       // 自分（このタブ）は除く
+      var metas = pc.raw[k]; var mm = metas[metas.length - 1]; if (!mm) return;
+      var o = { key: k };
+      Object.keys(mm).forEach(function (f) { if (f !== "phx_ref" && f !== "phx_ref_prev") o[f] = mm[f]; });
+      out.push(o);
+    });
+    return out;
+  }
+  function presChanged(t) {
+    var pc = pres[t]; if (!pc) return;
+    var o = presOthers(t);
+    for (var i = 0; i < pc.subs.length; i++) safe(function () { pc.subs[i](o); });
+  }
+  // 使い方: const p = NsRealtime.presence("ns:presence:invoices", { onChange: others => 描く });
+  //         p.set({ item: "<id>", mode: "working", name: "表示名" });  // 自分の状態を知らせる（置き換え・始めた時刻 since は自動）
+  //         p.typing({ item: "<id>", mode: "working", name: "表示名" });  // 入力欄の oninput から呼ぶ（2秒に1回・止まって4秒で元の状態に戻る）
+  //         p.clear();  // 自分の状態を取り下げる   p.others() // 自分以外のいまの状態の一覧   p.off()
+  // 載せてよいのは「項目のID・状態・表示名」だけ（金額・内容は載せない）。つながらないときは何も起きない。
+  function presence(topic, options) {
+    var noop = { set: function () {}, clear: function () {}, others: function () { return []; }, off: function () {} };
+    if (typeof topic !== "string" || !/^ns:presence:[a-z0-9_]+$/.test(topic)) return noop;
+    var sess = readSession();
+    var pc = pres[topic] = pres[topic] || { key: ((sess && sess.uid) || "u") + "-" + Math.random().toString(36).slice(2, 8), state: null, raw: {}, subs: [] };
+    var sub = options && typeof options.onChange === "function" ? options.onChange : null;
+    if (sub) pc.subs.push(sub);
+    var h = { fn: function () {}, opt: {}, timer: null, lastRun: 0, pending: false };
+    (handlers[topic] = handlers[topic] || []).push(h);
+    if (!started) start();
+    if (ws && wsOpen) { if (!joined[topic] && !joinRefs[topic]) joinTopic(topic, lastToken || currentToken()); }
+    else connect();
+    var typingTimer = null, lastTypingSend = 0, typingBase = null;
+    function stampState(state) {   // 始めた時刻(since)を自動で付ける（同じ項目を開いている間は変えない）
+      if (!state) return state;
+      var o = {}; Object.keys(state).forEach(function (k) { o[k] = state[k]; });
+      if (!o.since) o.since = (pc.state && pc.state.item === o.item && pc.state.since) ? pc.state.since : new Date().toISOString();
+      return o;
+    }
+    return {
+      set: function (state) { pc.state = stampState(state); if (wsOpen && joined[topic]) track(topic); },
+      // 入力中の表示用: キーを打つたびに呼んでよい。送るのは2秒に1回まで・打つのが4秒止まったら元の状態(base)に戻す。
+      typing: function (base) {
+        typingBase = base;
+        var t = now();
+        if (t - lastTypingSend >= 2000) {
+          lastTypingSend = t;
+          var o = {}; Object.keys(base).forEach(function (k) { o[k] = base[k]; }); o.mode = "typing";
+          pc.state = stampState(o); if (wsOpen && joined[topic]) track(topic);
+        }
+        if (typingTimer) clearTimeout(typingTimer);
+        typingTimer = setTimeout(function () {
+          typingTimer = null; lastTypingSend = 0;
+          pc.state = stampState(typingBase); if (wsOpen && joined[topic]) track(topic);
+        }, 4000);
+      },
+      clear: function () { if (typingTimer) { clearTimeout(typingTimer); typingTimer = null; } pc.state = null; if (wsOpen && joined[topic]) send("realtime:" + topic, "presence", { type: "presence", event: "untrack" }); },
+      others: function () { return presOthers(topic); },
+      off: function () {
+        var i = pc.subs.indexOf(sub); if (sub && i >= 0) pc.subs.splice(i, 1);
+        var l = handlers[topic] || []; var j = l.indexOf(h); if (j >= 0) l.splice(j, 1);
+        pc.state = null; if (wsOpen && joined[topic]) send("realtime:" + topic, "presence", { type: "presence", event: "untrack" });
+      }
+    };
+  }
   function onStatus(fn) { if (typeof fn === "function") listeners.push(fn); }
   function stop() { stopped = true; closeSocket(); if (retryTimer) clearTimeout(retryTimer); if (tokTimer) clearInterval(tokTimer); }
 
@@ -266,6 +354,7 @@
     on: on,
     onStatus: onStatus,
     typing: typing,
+    presence: presence,
     poke: function () { safe(checkToken); },   // ログイン直後などに、トークンを今すぐ確認して接続を始める
     isLive: function () { return status().live; },
     status: status,

@@ -44,7 +44,7 @@ function world({ session = true, hidden = false, noWS = false } = {}) {
     addEventListener: (e, f) => (listeners[e] = f),
     atob: (s) => Buffer.from(s, "base64").toString("binary"),
     setTimeout: setTimeout_, clearTimeout: clear, setInterval: setInterval_, clearInterval: clear,
-    Date: { now: () => t },
+    Date: class { constructor(v) { this._t = v ?? t; } toISOString() { return new globalThis.Date(this._t).toISOString(); } static now() { return t; } },
     JSON, Object, Math, String, Array,
   };
   if (!noWS) root.WebSocket = FakeWS;
@@ -218,4 +218,69 @@ test("off() で解除・ハートビートを送る", () => {
   ws.recv({ topic: "realtime:ns:tasks", event: "broadcast", payload: {} });
   w.advance(5000); assert.equal(n, 0);
   w.advance(26_000); assert.ok(ws.sent.some((m) => m.topic === "phoenix" && m.event === "heartbeat"));
+});
+
+// ---- Presence（対応中・入力中）----
+const pjoin = (w, ws, topic) => join(w, ws, topic);
+test("presence: 参加で presence の設定（key・enabled）・参加後に自分の状態を track・相手の一覧に自分は含まれない", () => {
+  const w = world(); const seen = [];
+  const p = w.root.NsRealtime.presence("ns:presence:invoices", { onChange: (o) => seen.push(o) });
+  p.set({ item: "i1", mode: "working", name: "A" });
+  const ws = w.sockets[0]; ws.open();
+  const j = ws.sent.find((m) => m.event === "phx_join");
+  assert.equal(j.payload.config.private, true);
+  assert.equal(j.payload.config.presence.enabled, true);
+  const myKey = j.payload.config.presence.key; assert.ok(myKey.startsWith("u-"));
+  pjoin(w, ws, "ns:presence:invoices");
+  const tr = ws.sent.find((m) => m.event === "presence");
+  assert.equal(tr.payload.event, "track"); assert.equal(tr.payload.payload.item, "i1"); assert.equal(tr.payload.payload.mode, "working"); assert.ok(tr.payload.payload.since);
+  const topic = "realtime:ns:presence:invoices";
+  ws.recv({ topic, event: "presence_state", payload: { [myKey]: { metas: [{ phx_ref: "r0", item: "i1", mode: "working", name: "A" }] }, other1: { metas: [{ phx_ref: "r1", item: "i1", mode: "working", name: "B" }] } } });
+  assert.equal(JSON.stringify(p.others()), JSON.stringify([{ key: "other1", item: "i1", mode: "working", name: "B" }]));
+  assert.equal(seen.length, 1);
+});
+test("presence: 参加・更新・退出の差分が一覧に反映される", () => {
+  const w = world(); const p = w.root.NsRealtime.presence("ns:presence:tasks", {});
+  const ws = w.sockets[0]; ws.open(); pjoin(w, ws, "ns:presence:tasks");
+  const topic = "realtime:ns:presence:tasks";
+  ws.recv({ topic, event: "presence_diff", payload: { joins: { k1: { metas: [{ phx_ref: "a", item: "t1", mode: "viewing", name: "B" }] } }, leaves: {} } });
+  assert.equal(p.others().length, 1);
+  ws.recv({ topic, event: "presence_diff", payload: { joins: { k1: { metas: [{ phx_ref: "b", item: "t1", mode: "typing", name: "B" }] } }, leaves: { k1: { metas: [{ phx_ref: "a" }] } } } });
+  assert.equal(JSON.stringify(p.others()), JSON.stringify([{ key: "k1", item: "t1", mode: "typing", name: "B" }]));
+  ws.recv({ topic, event: "presence_diff", payload: { joins: {}, leaves: { k1: { metas: [{ phx_ref: "b" }] } } } });
+  assert.equal(p.others().length, 0);
+});
+test("presence: clear で untrack・切断で一覧が空になり、再接続で自分の状態を送り直す", () => {
+  const w = world(); const seen = [];
+  const p = w.root.NsRealtime.presence("ns:presence:tasks", { onChange: (o) => seen.push(o.length) });
+  p.set({ item: "t1", mode: "typing", name: "A" });
+  let ws = w.sockets[0]; ws.open(); pjoin(w, ws, "ns:presence:tasks");
+  ws.recv({ topic: "realtime:ns:presence:tasks", event: "presence_diff", payload: { joins: { k1: { metas: [{ phx_ref: "a", item: "t1", name: "B" }] } }, leaves: {} } });
+  p.clear();
+  assert.ok(ws.sent.some((m) => m.event === "presence" && m.payload.event === "untrack"));
+  p.set({ item: "t2", mode: "working", name: "A" });
+  ws.drop();
+  assert.equal(p.others().length, 0);                 // 切断中は相手の状態が分からない
+  w.advance(1100); ws = w.sockets[1]; ws.open(); pjoin(w, ws, "ns:presence:tasks");
+  const tr = ws.sent.filter((m) => m.event === "presence");
+  assert.equal(tr.length, 1); assert.equal(tr[0].payload.payload.item, "t2");
+});
+test("presence: 話題名の決まり(ns:presence:英小文字数字_)以外は何もしない", () => {
+  const w = world(); const p = w.root.NsRealtime.presence("ns:tasks", {});
+  p.set({ a: 1 }); assert.equal(w.sockets.length, 0); assert.equal(p.others().length, 0);
+});
+test("presence: typing は2秒に1回まで・4秒止まると元の状態に戻る・since が自動で付く", () => {
+  const w = world(); const p = w.root.NsRealtime.presence("ns:presence:tasks", {});
+  const ws = w.sockets[0]; ws.open(); pjoin(w, ws, "ns:presence:tasks");
+  const base = { item: "t1", mode: "viewing", name: "A" };
+  p.set(base);
+  const tracks = () => ws.sent.filter((m) => m.event === "presence" && m.payload.event === "track").map((m) => m.payload.payload);
+  assert.equal(tracks().length, 1); assert.ok(tracks()[0].since);
+  const since0 = tracks()[0].since;
+  for (let i = 0; i < 10; i++) { p.typing(base); w.advance(100); }        // 1秒間キーを打ち続ける
+  assert.equal(tracks().length, 2); assert.equal(tracks()[1].mode, "typing"); assert.equal(tracks()[1].since, since0);
+  w.advance(1500); p.typing(base);                                        // 2秒たったので再送
+  assert.equal(tracks().length, 3);
+  w.advance(4100);                                                        // 打つのが止まって4秒 → 元に戻る
+  const last = tracks()[tracks().length - 1]; assert.equal(last.mode, "viewing");
 });

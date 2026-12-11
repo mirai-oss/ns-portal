@@ -30,3 +30,19 @@ select public.ns_rt_attach('public.テーブル名', 'ns:話題');   -- 文単�
 - supabase/2026-12-12_realtime_stage1_triggers.sql（段1: hq_tasks・hq_task_steps・hq_notifications・申請 3 表）と ROLLBACK
 - ns-realtime.js（画面の共通部品。公式ライブラリは使わず、Realtime の公開仕様に沿った自作の接続部品）
 - test/（DB 9＋段1 1 項目、部品 16 項目）
+
+## Presence（「◯◯さんが対応中」「入力中…」）— 12/13 追加
+
+**「対応中」は目安であって鍵ではない。二重を止める本体は、サーバー側の確認（登録の直前に、登録済み・状態の変化を確かめて断る）。** 表示だけに頼って二重を防いだことにしない。
+
+```js
+const p = NsRealtime.presence("ns:presence:invoices", { onChange: others => 描く(others) });   // 話題は ns:presence:英小文字数字_
+p.set({ item: "<請求書のID>", mode: "working", name: "表示名" });      // 開いたとき（始めた時刻 since は自動）
+p.typing({ item: "<ID>", mode: "working", name: "表示名" });           // 入力欄の oninput から（2秒に1回まで・止まって4秒で元の状態に戻る）
+p.clear();  p.others();  p.off();                                       // 閉じるとき／相手一覧／解除
+```
+- `others` は自分（このタブ）を除いた `[{key, item, mode, name, since}]`。つながっていない間は空になる（表示を消す）。
+- 載せてよいのは **表示名・対象の番号・状態・始めた時刻だけ**（金額・内容は載せない）。表示名は画面の申告なので、重要な判断には使わない。
+- 話題ごとに参加できる人はDBの関数 `public.ns_rt_topic_allowed(topic)` が決める（定義のない話題は不可）。今: `ns:presence:invoices`＝社長・本部・マスターだけ／`ns:presence:tasks`＝有効な利用者。話題を足すときは、この関数に1行足すSQL（社長OK）。
+- 1画面で WebSocket は1本（話題が増えても同じ接続を使う）。
+- ファイル: `supabase/2026-12-13_realtime_presence_policies.sql`（ROLLBACK付き。presence の SELECT/INSERT ポリシー＋上の関数。broadcast の INSERT は作らない＝画面から合図は送れないまま）。
