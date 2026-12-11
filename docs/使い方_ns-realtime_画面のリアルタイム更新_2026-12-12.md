@@ -46,3 +46,22 @@ p.clear();  p.others();  p.off();                                       // 閉�
 - 話題ごとに参加できる人はDBの関数 `public.ns_rt_topic_allowed(topic)` が決める（定義のない話題は不可）。今: `ns:presence:invoices`＝社長・本部・マスターだけ／`ns:presence:tasks`＝有効な利用者。話題を足すときは、この関数に1行足すSQL（社長OK）。
 - 1画面で WebSocket は1本（話題が増えても同じ接続を使う）。
 - ファイル: `supabase/2026-12-13_realtime_presence_policies.sql`（ROLLBACK付き。presence の SELECT/INSERT ポリシー＋上の関数。broadcast の INSERT は作らない＝画面から合図は送れないまま）。
+
+## 保存先がスプレッドシート(GAS)の項目の合図 — `ns_rt_poke`（12/13 追加）
+
+表の変更で自動の合図が出ない項目（経営ダッシュボードの入金メモ・PL入力・目標など）は、**保存が成功したあとに、保存した画面が1回だけ**窓口を呼ぶ。
+
+```js
+// 保存が成功したあとだけ。失敗しても保存は止めず握りつぶす（ポータルのログインのトークンで呼ぶ）
+fetch(SUPA_URL + "/rest/v1/rpc/ns_rt_poke", { method: "POST", headers: { apikey: KEY, Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify({ p_topic: "ns:pl" }) }).catch(() => {});
+```
+- 戻り値: `true`＝合図を出した／`false`＝同じ話題が直前2秒以内に出ていた（または送信失敗）。どちらでも何もしなくてよい。エラー（未ログイン=28000／役職なし・一覧に無い話題=42501）も握りつぶしてよい。
+- 話題と頼める人は関数の中の一覧だけ: `ns:deposit_note`（入金メモ）・`ns:pl`（PL入力・広告費・広告売上・広告除外）・`ns:target`（目標・日別目標・週次）。いずれも社長・本部・マスター（`_is_request_admin`）。**話題を足すときは、関数に1行足すSQL（予行→社長OK）。**`ns:presence:` 系・表の合図で足りている話題は入れない。
+- 合図は中身なし。受け取る画面は `NsRealtime.on("ns:pl", 取り直す関数, {defer: 入力中か})`。
+- 画面から合図を直接送る口（broadcast の INSERT ポリシー）は作っていない。記録用の表 `public.ns_rt_poke_log`（同じ話題を2秒以内に出さないための時刻だけ）は直接は誰も読み書きできない。
+- GAS には鍵を足さない（GAS から直接は呼ばない）。ポータルのログインを通っていない入り方の人は頼めない（従来の定期確認のまま）。
+- ファイル: `supabase/2026-12-13_realtime_poke.sql`（ROLLBACK付き）。
+
+## 「画面を開いている間だけつなぐ」使い方（12/13 追加・日報）
+
+`const off = NsRealtime.on("ns:chat", fn)` の `off()` を呼ぶと、その話題の受け手が最後だったときはサーバー側からも抜け、すべての話題の受け手がいなくなれば接続も閉じる（再接続もしない）。次に `on` すればまた張る。常時つなぐ画面は `off` を呼ばないので影響なし。画面が自前のログイン情報を持つときは `window.NS_RT_CONFIG = { sessionFn: () => ({ at: アクセストークン, uid: ユーザーID }) }` で渡す（無ければ localStorage の `nsportal_session_v1` を読む）。

@@ -7,6 +7,10 @@
 
 ---
 
+**2026-12-13（担当F）リアルタイム更新: GAS保存後の合図の窓口 ns_rt_poke を本番適用（社長OK済み・設計方針8章）**:
+- 本番DB（予行演習→適用→確認）: `public.ns_rt_poke(p_topic text) returns boolean`（security definer・search_path固定・anon/PUBLIC実行不可＝実行できるのは authenticated と運用ロールのみを aclexplode で確認）と記録表 `public.ns_rt_poke_log`（RLS有効・ポリシー無し＝直接は誰も触れない）。話題は関数内の一覧だけ: ns:deposit_note／ns:pl／ns:target（社長・本部・マスター＝_is_request_admin）。同じ話題は2秒以内に出さない（原子的）・合図の失敗は呼んだ側を止めない・broadcast の INSERT ポリシーは作っていない。SQL: `supabase/2026-12-13_realtime_poke.sql`（ROLLBACK付き）。試験18項目合格。
+- 使い方は docs/使い方_ns-realtime_… に追記。担当A（経営ダッシュボード）へ呼び方を連絡済み（組み込み・公開は担当Aが社長確認のうえ）。
+
 **2026-12-12（司令塔）リアルタイム更新: 設計方針 8 章を社長が OK（司令塔の画面）**:
 - 8 章の見出しを「案」から「12/12 社長 OK」に変更。19 番に記録。担当F（窓口の関数）と担当A（経営ダッシュボードの組み込み）へ連絡。
 - 設計の了承のみ。本番 DB への適用と公開は、各担当の画面で社長の OK をもらってから。
