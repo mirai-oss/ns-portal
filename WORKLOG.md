@@ -14101,3 +14101,13 @@ Q5/Q6の回答を受け、設計メモ§9〜§10を確定し担当別指示書�
 - 変更: ①keiei-kd-refresh: 日次取込の仕入がある店舗×月は、インフォマート請求書の補助科目と一致する精算書の仕入高をPLへ取り込まない（本番デプロイ済み） ②siire_adjust_preview: 同条件の精算書ルート店舗も置き換えの対象（supabase/2026-12-03_siire_adjust_include_daily_seisan.sql 適用済み） ③invoices.html の説明文。
 - 未確認: 実データでの除外は、11月分の精算が振込済みになった後に確認する。
 - 注意: 月の置き換えは、全取引先の取込・MF登録がそろうまで実行しない。
+
+## 2026-12-12 担当B: 役員日報を Lark → Slack へ（社長依頼・★ 作成のみ・SQL 未適用・未デプロイ ★）
+- 依頼: 役員チーム（チーム長）の日報を、Lark をやめて Slack へ。親投稿「営業日 役員日報」＋スレッドに日報の本文とボタン（既読・リアクション・コメント）。Slack で既読を付けたら管理システムも既読に。送り先は役員チャット（slack_channels の hq.exec。ID は公開リポジトリに書かない）。
+- 仕組み（既存の部品を再利用）: 日報提出 → RPC `notify_report_lark`（日報画面が作った本文＝Lark に出していたものと同じ）→ Slack ルートのときだけ DB 関数 `exec_report_slack_send` → EF `exec-report-notify`（親＝営業日ごと 1 件を `exec_report_threads` で管理・カード＝日報 1 通ごと）→ notify-slack（台帳に残る）。ボタンは slack-interact の `execreport.*`（`_shared/exec-report-interact.ts`）。
+  - ［✅ 既読にする］= `report_reads` に書く（日報画面で開いたときと同じ）／［👍 リアクション］= `report_likes`（もう一度押すと取り消し・投稿者へアプリ内通知）／［💬 コメント］= 入力窓 → `report_comments` ＋ スレッドにも残す ＋ 投稿者へ通知。カードの集計行（既読の人・👍・💬 件数）は押すたびに管理システムの値で書き換える。投稿者本人は既読・リアクションの対象外（コメントは可）。押せる人＝マスター・社長・本部・チーム長。
+  - 管理システム側で付いた既読は、次にカードが更新されるときに集計行へ反映される（管理システム→Slack の即時反映はしていない）。Slack のスレッドへの普通の返信は、コメントにはならない（ボタンから入れる）。
+- ファイル: `supabase/functions/exec-report-notify/index.ts`・`_shared/exec-report.ts`（文面・ボタン）・`_shared/exec-report-interact.ts`（ボタンの処理）＋テスト 13 件・`slack-interact/index.ts`（2 行だけ追加）・`supabase/2026-12-12_exec_report_slack.sql`（①部品。`notify_report_lark` へ「Slack の日報ルートのときだけ」の 1 か所を、本番の今の定義を読んで差し込む。1 か所でなければ止まる）・`..._switch.sql`（②Slack ルート有効＋Lark ルート無効。削除はしない）。
+- 確認: deno check 通過。テスト 391 件通過・3 件失敗は前からの古い期待値（attendance-request-actions）。スナップショットでは差し込み先の行がちょうど 1 か所。
+- 決まり17: 配置前に本番の slack-interact・slack-events を取り直して diff → slack-interact は main との差が私の 2 行だけ／slack-events は同一。`_shared` の 4 ファイル（attendance-alert-notice・attendance-fix-notify・commute-judge・hqtask-slack）は前回どおり main のほうが新しく、本番にだけある内容は無い（配置で本番に届く）。
+- 順番: SQL① → `exec-report-notify` 配置 → `slack-interact` 配置 → SQL②（切り替え）→ 社長（テスト）で【テスト】日報を出して確認 → 後片付け。決まり15: テストは「社長（テスト）」だけ・新しい口座は作らない・パスワードは扱わない。
