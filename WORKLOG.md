@@ -7,6 +7,11 @@
 
 ---
 
+**2026-12-13（担当F）リアルタイム更新 P3 実機確認＋銀行履歴の直し（社長OK済み）**:
+- 公開後の実機確認（社長（テスト）・データ中立の合図）: masters(ns:masters)・bank-fetch-history(ns:bank)・store-accounts(ns:bank)・store-add(ns:storeadd) が合図で取り直し/描き直しを確認。cockpit はマスター専用で未確認（社長のアカウントで2タブ確認が必要）。
+- 直し: bank-fetch-history で「口座ごとの最新の状態」(bank_account_sync_state)も取り直すように変更。
+- 残り: 請求書・仕訳の「対応中」(担当C)・経営ダッシュボード入金管理(担当A・ns:deposit適用済み)・GAS保存後の合図(ns_rt_poke)は設計追加のため司令塔・社長OK待ち・Realtime利用枠(管理画面)の確認。
+
 **2026-12-12 担当C** invoices.html v225: MFがメンテナンス中(API応答 status=maintenance)で科目・補助科目・部門の候補が空になった件の対策。mfCall: メンテナンス応答で画面上部に黄色の帯＋登録時はわかりやすい文言。科目/部門の候補は取れたとき localStorage(nsmf_cache_*・名前のみ)に控え、取れないとき控えで表示。MFが成功したら帯を消す。原因はMF側のメンテナンス(12/12)で当方の不具合ではない。DB・サーバー変更なし。
 
 **2026-12-13（担当F）リアルタイム更新 P3: 担当Fの残りの画面5つ＋合図トリガー24本を本番適用・公開（社長OK済み）**:
