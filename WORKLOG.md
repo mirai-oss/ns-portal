@@ -7,6 +7,12 @@
 
 ---
 
+**2026-12-12（担当F）画面のリアルタイム更新（管理ボード19番）段3: 申請・承認の画面を本番適用＋公開（社長OK済み）**:
+- 本番DB（本番で巻き戻しの予行演習→適用→確認）: 申請4表に文単位の合図トリガー（すべて ns:approvals）＝expense_requests・profile_change_requests・info.credential_change_requests・info.credential_new_requests。SQL: `supabase/2026-12-12_realtime_stage3_triggers.sql`（ROLLBACK付き）。段1の6表は変更なし。適用後の `ns_rt_` トリガー一覧に他担当のもの（invoices・invoice_emails=ns:invoices／hr_change_forms・sf_attendance_*=ns:approvals）も確認。
+- 画面: transfer-approval.html（一覧/詳細を「読み込み中」なしで取り直し）・expenses.html（自分の申請・承認待ち・全件一覧）・requests.html（申請履歴・承認する人の承認待ち一覧）。入力中・窓が開いている間・処理中・却下理由の入力中・承認する人が選びかけの間は作り直さない。今までの取得はそのまま残す。
+- 試験: PGlite 11項目＋部品16項目合格。transfer-approval は擬似接続のヘッドレスChromeで「合図→一覧を1回取り直す」を確認。expenses・requests は構文確認のみ。**本番の実接続（2アカウントで数秒反映）は未確認**（テスト用アカウント「社長（テスト）」＋社長ご本人の画面で確認予定）。
+- 利用枠（同時接続・月の合図の数）は未確認。
+
 **2026-12-12（司令塔）決まり 15 を追加: 監査・動作確認はテスト用アカウント「社長（テスト）」で（社長指示）**:
 - 読み取りで確認: テスト用アカウントは既に 2 つある（チーム長 1・アルバイト 1。どちらもスマレジ未連携）。新しくは作らない。
 - ログインの操作は社長が担当の画面のブラウザで行う。AI はパスワードを扱わない。触るのは【テスト】のデータだけ・外への送信が起きる操作は社長の OK の後。
