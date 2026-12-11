@@ -7,6 +7,16 @@
 
 ---
 
+**2026-12-12（担当D）リアルタイム更新・追加の洗い出し（19番・司令塔依頼）: 合図の未導入／「対応中」が要る所／二重の承認・却下（読み取りだけで確認・何も変えていない）**:
+- 合図あり: sf_attendance_requests・sf_attendance_request_events・hr_change_forms（担当D・ns:approvals）／hr_change_requests（担当F）。画面は kintai.html・hr-change-form.html が受信済み。
+- 合図なし（担当D周辺）: ①勤怠アラート sf_attendance_alerts（96行・Slack主導。kintai.html の ?alert= 画面は今は取り直さない）。②入社の手順 onboarding_*・employee_post_join_status・employee_commute・hr_sync_mismatches・hr_wage_requests・onboarding_wage_requests（操作は日報サイト nippo と Slack。別リポジトリ）。入社手順の本部タスクは hq_task_steps 経由で ns:tasks が付いている。③labor_cost_daily（約1万行・取り込みで大量に書く表）は付けない方がよい（画面が頻繁に取り直す）。④別リポジトリ（nippo・tori-dashboard）の画面は今回未確認。
+- 「対応中／入力中」が要る所: ①人事変更フォームの承認待ち（本部が2人同時に開く）②勤怠申請の承認画面（?req=）③入社の通勤確認（onboarding_commute_decide）④入社後の扶養・年末調整の承認／差し戻し。目安として出す価値あり。ただし二重を止める本体はサーバー側。
+- サーバー側で2回目を断れるか（本番の関数を読んで確認）: **断れる**＝hr_form_decide_core・hr_form_cancel（行ロック＋状態確認）／sf_attendance_request_decide・sf_attendance_fix_decide（行ロック＋「すでに処理されています」）／sf_attendance_request_message・resubmit（ロック＋状態）／hr_sync_mismatch_resolve（未解消の行だけ更新）。
+- **断れない（要確認・直す候補）**: ①onboarding_commute_decide=行ロックはあるが状態を見ないので、2人が逆の判断をすると後から押した方で上書き（承認→差し戻しも通る）。②onboarding_post_join_reject=ロックも状態確認も無く、承認済みのものを差し戻せる。③onboarding_post_join_approve=状態は見るがロック無し（2回目も通る。結果は同じだが、呼び出し側が二重に依頼を積まないかは未確認）。→ 直すなら担当D（本番DBの関数変更なので、社長にSQLを見せてOKを取ってから）。今回は直していない。
+- 実機での2人同時押し試験は未実施（本番データのため）。
+
+---
+
 **2026-12-12 担当C** 「◯◯さんが対応中」(方針書7章・P1)の洗い出し（読み取りのみ・本番変更なし）:
 - 【サーバー側の二重登録の確認】メールの「処理を始める」は invoice_start_processing が原子的(同時に2人押しても1人だけ成功・24時間の鍵)で既にある。穴: ①mf-journal の create は「登録済みか」を読んでからMFへ送り、あとで記録する(読む→送る→書く)ため、ほぼ同時の2人の登録で両方がMFへ送られうる(原子的な『登録中』の確保が無い)。②create は呼んだ人が処理の担当(鍵の持ち主)か確認していない。③create_standalone は呼ぶたびに新しい請求書行を作る(同じ内容の連打を弾く仕組みなし)。直し案=invoices に『登録中』の確保(update…where mf_journal_id is null and 登録中でない…returning)を足し、取れなければ409。社長OK後に実施。
 - 【対応中を出す場所の候補】請求書メール一覧の行・メール詳細の見出し・仕訳を作る確認画面(登録ボタンの前)・請求書一覧/詳細。載せるのは表示名・対象番号・状態・始めた時刻だけ。
