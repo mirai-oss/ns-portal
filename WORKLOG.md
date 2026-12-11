@@ -7,6 +7,12 @@
 
 ---
 
+**2026-12-12（司令塔）リアルタイム更新（19 番）: 窓口（ns_rt_poke）の本番適用と日報の合図を記録**:
+- 担当F の報告を受けて 19 番を更新。読み取りで確認: ns_rt_poke の実行権限（anon・PUBLIC なし）・記録の表は RLS 有効でポリシー 0・ns_rt_ トリガー 78 本・realtime.messages のポリシーは 3 本のまま（broadcast の INSERT なし）・公開中の日報に部品の呼び出しあり。
+- 未報告・未確認: 日報の同時接続とメッセージ数の概算・日報の 2 アカウントでの実機確認。
+
+---
+
 **2026-12-13（担当F）リアルタイム更新: GAS保存後の合図の窓口 ns_rt_poke を本番適用（社長OK済み・設計方針8章）**:
 - 本番DB（予行演習→適用→確認）: `public.ns_rt_poke(p_topic text) returns boolean`（security definer・search_path固定・anon/PUBLIC実行不可＝実行できるのは authenticated と運用ロールのみを aclexplode で確認）と記録表 `public.ns_rt_poke_log`（RLS有効・ポリシー無し＝直接は誰も触れない）。話題は関数内の一覧だけ: ns:deposit_note／ns:pl／ns:target（社長・本部・マスター＝_is_request_admin）。同じ話題は2秒以内に出さない（原子的）・合図の失敗は呼んだ側を止めない・broadcast の INSERT ポリシーは作っていない。SQL: `supabase/2026-12-13_realtime_poke.sql`（ROLLBACK付き）。試験18項目合格。
 - 使い方は docs/使い方_ns-realtime_… に追記。担当A（経営ダッシュボード）へ呼び方を連絡済み（組み込み・公開は担当Aが社長確認のうえ）。
