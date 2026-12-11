@@ -7,6 +7,14 @@
 
 ---
 
+**2026-12-12（担当F）画面のリアルタイム更新（管理ボード19番）段0・段1: 本番DB適用＋公開（社長OK済み）**:
+- 方式: 中身のない合図（空のJSON）だけを private チャンネルで配り、受けた画面が既存の取り直しを呼ぶ。接続は公式ライブラリを使わず、Realtime公開仕様に沿った自作の部品 `ns-realtime.js`（外部取り込み・CDNなし）。使い方は `docs/使い方_ns-realtime_画面のリアルタイム更新_2026-12-12.md`。
+- 本番DB（適用前に本番で巻き戻しの予行演習→適用→確認）: 関数2（`ns_rt_signal`＝文単位・失敗しても保存は止めない／`ns_rt_attach`＝トリガーを付ける道具・postgresのみ実行可）・受信ポリシー1（authenticated・`ns:`で始まる話題のbroadcastのSELECTのみ。INSERTなし）・トリガー6（hq_tasks・hq_task_steps→ns:tasks／hq_notifications→ns:notifications／cost_transfer_requests・spot_labor_requests・hr_change_requests→ns:approvals）。既存の表・権限・ポリシーは変更なし。SQL: `supabase/2026-12-12_realtime_foundation.sql`・`..._stage1_triggers.sql`（各 ROLLBACK 付き。戻す順は段1→土台）。
+- 画面: portal.html（通知ベル・承認待ちバッジ）・tasks.html（本部タスクのボード。入力中・窓が開いている間・ボード以外の画面では作り直さず、終わってから反映）。今までの定期取得（60秒）は残してあり、つながらないときはそれが動く。
+- 試験: PGlite 10項目＋部品16項目（偽WebSocket・偽時計）すべて合格。本番の実接続（2アカウントで数秒反映）は公開後に確認する。
+- 利用枠: 同時接続数・月の合図の数の上限は未確認（プランの確認が必要）。合図は1文1回で、画面側は1.5秒まとめ・5秒あけ。
+- 次: 段3（requests.html・transfer-approval.html・expenses.html）。他担当は `ns_rt_attach` と `NsRealtime.on` を使う。
+
 **2026-12-11（司令塔）リアルタイム更新（19 番）: 土台の使い方を担当C・D へ回付**:
 - 担当F から、段 0・1 の下書きと試験の完了の連絡（本番は未適用・未公開・社長の OK 待ち）。
 - 接続は自作の部品（外からの取り込みなし）。使い方（画面 2 行・DB は ns_rt_attach）を担当C・D へ伝えた。
