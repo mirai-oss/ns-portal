@@ -627,6 +627,8 @@ body.embed-mode .wrap{padding-top:16px}
 <script>window.NS_SAVE_STICKY_DONE=true; window.NS_SAVE_FUNCTIONS={"mf-journal":["create","create_standalone","delete_journal","unlink_journal","add_attachment","intake_upload"],"pl-fee-reflect":["confirm","exclude","unconfirm","unexclude","seisan_confirm","seisan_confirm_receivable","add_target_account","remove_target_account","direct_rebuild","rebuild_pl_rows","zero_orphan","seisan_remove_ext","seisan_reset"],"invoice-auto-sales":["process_upload"]};</script>
 <script>window.__nsRawFetch=window.fetch.bind(window); /* 画面の裏で行う書き込み用（完了表示を出さない） */</script>
 <script src="save-status.js"></script>
+<!-- 他の人の操作を合図で受けて一覧を取り直す共通部品（ns-realtime.js・2026-12-12）。読めない・つながらない時は今までの定期取得のまま -->
+<script src="ns-realtime.js"></script>
 <div class="wrap">
 <div id="app"><div class="spin">読み込み中…</div></div>
 </div>
@@ -636,7 +638,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-10-v221";
+const BUILD_TAG="2026-12-12-v222";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -3549,6 +3551,31 @@ async function loadInboxMaster(){
     AUTO_INV_MAIL=new Map();
     if(ar.ok&&Array.isArray(ar.body)) for(const x of ar.body){ if(x.email_id&&!AUTO_OK_STAGES.includes(x.current_stage)) AUTO_INV_MAIL.set(x.email_id,x.current_stage); }
   }catch(e){ AUTO_INV_MAIL=new Map(); }
+}
+
+// 2026-12-12 リアルタイム更新: 他の人がメールを対象外・完了にした等を、合図で受けて請求書メール一覧と件数だけ取り直す。
+// 窓（モーダル）が開いている間・入力中は取り直さず、終わってから反映（ns-realtime.js の defer）。画面全体は作り直さない
+let RT_RUNNING_=false;
+function rtBusy_(){ return !!document.querySelector(".modal-bg"); }
+async function rtRefresh_(){
+  if(RT_RUNNING_||!ME) return;
+  RT_RUNNING_=true;
+  try{
+    if(TAB==="inbox"&&MASTER_MAILS_LOADED&&$("mailListScroll")){
+      const top=$("mailListScroll").scrollTop;
+      await Promise.all([loadInboxMaster(),loadKpiCounts()]);
+      if($("mailListScroll")){
+        renderMailListOnly();
+        $("mailListScroll").scrollTop=top;
+        document.querySelectorAll(".mail-item").forEach(el=>el.classList.toggle("active",el.dataset.openmail===SELECTED_ID));
+      }
+    } else { await loadKpiCounts(); }
+    updateMailSummaryBar();
+  }catch(e){} finally{ RT_RUNNING_=false; }
+}
+function rtInit_(){
+  if(!window.NsRealtime) return;
+  try{ NsRealtime.on("ns:invoices",()=>rtRefresh_(),{debounceMs:3000,minGapMs:10000,defer:()=>NsRealtime.typing()||rtBusy_()}); }catch(e){}
 }
 let AUTO_INV_MAIL=new Map();   // メールID → 請求書の段階（自動作成済みで、承認待ちの手前で止まっているもの）
 const AUTO_OK_STAGES=["ready_for_approval","approved","payment_waiting","paid","completed"];
@@ -17504,6 +17531,7 @@ async function main(){
   $("app").innerHTML=shellHtml(u);
   wireShell(u);
   await renderTabBody(u);
+  rtInit_();
 }
 // 2026-09-17新規：ユーザー報告「請求書一覧の表示が遅い」（TK-92/93）に対応。invoicesは
 // portal.html側のFAST_SWITCH_SYSKEYSに入っておらず、会計・請求を開くたびiframeが毎回

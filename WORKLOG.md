@@ -7,6 +7,8 @@
 
 ---
 
+**2026-12-12 担当C** リアルタイム更新(19番・段2): 請求書メール(invoice_emails)と請求書(invoices)に ns_rt_attach で文単位の合図トリガーを付けた(話題 ns:invoices・本番SQL適用済み。外す=drop trigger ns_rt_7dfaaec027ee on public.invoice_emails / ns_rt_0251b4a3269d on public.invoices)。invoices.html v222: ns-realtime.js を読み込み、合図で請求書メール一覧と件数だけ取り直す(窓・入力中は後回し・3秒まとめ/10秒あけ・定期取得は残す)。2アカウントでの実反映は未確認。
+
 **2026-12-12（司令塔）リアルタイム更新（19 番）: 土台の本番適用を確認し、各担当へ連絡**:
 - 読み取りで確認: 関数 ns_rt_signal・ns_rt_attach／受信ポリシー 1／ns_rt_ のトリガー 6／ns-realtime.js が main にあり Pages は built。
 - 社長の指示（司令塔の画面）で、担当C・D・A へ「土台ができたので進めてよい」を連絡。担当F へは、土台の完成を必ず司令塔へ共有するよう伝達済み（共有あり）。
