@@ -2152,8 +2152,11 @@ function wireCommentBox(t,u){
   const ta=$("comment-body"); if(!ta) return;
   const showMentions=wireMentionInput(ta,$("mention-dropdown"),$("mention-preview"));
   wireCommentEdit(t,u);
+  ta.addEventListener("input",()=>{ try{ window.rtTyping&&rtTyping("comment"); }catch(e){} });
+  try{ window.rtPresUi&&rtPresUi(); }catch(e){}
   if($("comment-files")) $("comment-files").onchange=()=>{ const n=$("comment-files").files.length; $("comment-files-n").textContent=n?`${n}件を添付します`:""; };
   $("comment-send").onclick=async()=>{
+    try{ window.rtTypingStop&&rtTypingStop(); }catch(e){}
     const body=ta.value.trim();
     const files=$("comment-files")?[...$("comment-files").files].slice(0,10):[];
     const msg=$("comment-msg"); msg.textContent="";
@@ -2259,6 +2262,7 @@ async function uploadPhoto(file){
 }
 function wireDetail(t,u){
   wireCommentBox(t,u);
+  if($("taskmemo")) $("taskmemo").addEventListener("input",()=>{ try{ window.rtTyping&&rtTyping("memo"); }catch(e){} });
   wireBulkDone(()=>t.id,async()=>{ OPEN_STEP=null; CUR_TASK=await fetchTaskDetail(t.id); syncTaskIntoBoardList(CUR_TASK); renderDetail(u); });
   if($("memosave")) $("memosave").onclick=async()=>{
     const msg=$("memomsg"); msg.textContent="保存中…";
@@ -4389,6 +4393,38 @@ try{ if(window.NsRealtime){
     await fetchNotifications();
     if(!rtBusy()){ const y=window.scrollY; renderBoard(ME); window.scrollTo(0,y); }
   },{defer:rtBusy});
+} }catch(e){}
+
+/* ---------- 「◯◯さんが見ています／入力中…」（管理ボード19番 P2）----------
+   同じタスクの詳細を開いている人・コメント欄やメモに入力している人を、相手の画面に小さく出す（目安の表示。止める仕組みではない）。
+   知らせるのは「タスクの番号・状態・表示名」だけ（コメントやメモの中身は送らない）。つながらなくても今までどおり動く。 */
+try{ if(window.NsRealtime&&NsRealtime.presence){
+  let myLast="";                                   // いま知らせている「タスクの番号」（変わったときだけ送り直す）
+  const myName=()=>String((ME&&(ME.name||userName(ME.id)))||"").slice(0,40);
+  const pres=NsRealtime.presence("ns:presence:tasks",{onChange:()=>rtPresUi()});
+  const baseState=id=>({item:id,mode:"viewing",name:myName()});
+  const curId=()=>(VIEW==="detail"&&CUR_TASK&&ME)?String(CUR_TASK.id):"";
+  function others(){ const id=curId(); return id?pres.others().filter(o=>String(o.item)===id):[]; }
+  const names=(l)=>[...new Set(l.map(o=>o.name||"だれか"))].join("・");
+  // 画面の状態（詳細を開いている／別の画面）が変わったら知らせ直す。ネットワークは変わったときだけ。
+  setInterval(()=>{ const id=curId(); if(id===myLast) return; myLast=id; if(id) pres.set(baseState(id)); else pres.clear(); rtPresUi(); },1500);
+  window.rtPresUi=function(){
+    const id=curId(); if(!id) return;
+    const o=others(), app=$("app"); if(!app) return;
+    let who=$("rt-who");
+    if(!who){ who=document.createElement("div"); who.id="rt-who"; who.className="meta"; who.style.cssText="margin:6px 0;color:#b45309;font-size:13px"; app.insertAdjacentElement("afterbegin",who); }
+    who.textContent=o.length?`👀 ${names(o)}さんも、このタスクを開いています`:""; who.style.display=o.length?"":"none";
+    const put=(field,inputId,label)=>{
+      const el=$(inputId); if(!el) return;
+      let n=$("rt-typing-"+field);
+      if(!n){ n=document.createElement("div"); n.id="rt-typing-"+field; n.className="meta"; n.style.cssText="margin-top:4px;color:#b45309;font-size:13px"; el.insertAdjacentElement("afterend",n); }
+      const typ=o.filter(x=>x.mode==="typing"&&x.field===field);
+      n.textContent=typ.length?`✍️ ${names(typ)}さんが${label}…`:"";
+    };
+    put("comment","comment-body","コメントを入力中"); put("memo","taskmemo","メモを編集中");
+  };
+  window.rtTyping=function(field){ const id=curId(); if(!id) return; pres.typing({item:id,mode:"viewing",name:myName(),field}); };
+  window.rtTypingStop=function(){ const id=curId(); if(id) pres.set(baseState(id)); };
 } }catch(e){}
 
 /* ---------- B-5: 画面端の右スワイプで前の画面に戻る ----------
