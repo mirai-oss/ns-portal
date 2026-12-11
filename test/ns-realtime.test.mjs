@@ -210,14 +210,14 @@ test("画面の取り直しが例外・Promise失敗でも部品は止まらな�
   w.advance(2000); assert.equal(ok, 1);
 });
 
-test("off() で解除・ハートビートを送る", () => {
+test("off() で解除（合図を受けない）・受け手がいなくなったら接続も閉じてハートビートも止まる", () => {
   const w = world(); let n = 0;
   const off = w.root.NsRealtime.on("ns:tasks", () => n++);
   const ws = w.sockets[0]; ws.open(); join(w, ws, "ns:tasks");
   off();
   ws.recv({ topic: "realtime:ns:tasks", event: "broadcast", payload: {} });
   w.advance(5000); assert.equal(n, 0);
-  w.advance(26_000); assert.ok(ws.sent.some((m) => m.topic === "phoenix" && m.event === "heartbeat"));
+  w.advance(26_000); assert.equal(ws.sent.some((m) => m.topic === "phoenix" && m.event === "heartbeat"), false);
 });
 
 // ---- Presence（対応中・入力中）----
@@ -283,4 +283,38 @@ test("presence: typing は2秒に1回まで・4秒止まると元の状態に戻
   assert.equal(tracks().length, 3);
   w.advance(4100);                                                        // 打つのが止まって4秒 → 元に戻る
   const last = tracks()[tracks().length - 1]; assert.equal(last.mode, "viewing");
+});
+
+test("off: 最後の受け手が外れたら話題から抜け(phx_leave)・すべて外れたら接続を閉じて再接続しない", () => {
+  const w = world();
+  const off1 = w.root.NsRealtime.on("ns:chat", () => {});
+  const off2 = w.root.NsRealtime.on("ns:cash", () => {});
+  const ws = w.sockets[0]; ws.open(); join(w, ws, "ns:chat"); join(w, ws, "ns:cash");
+  off1();
+  assert.ok(ws.sent.some((m) => m.event === "phx_leave" && m.topic === "realtime:ns:chat"));
+  assert.equal(w.root.NsRealtime.status().topics.join(","), "ns:cash");
+  off2();
+  assert.ok(ws.sent.some((m) => m.event === "phx_leave" && m.topic === "realtime:ns:cash"));
+  w.advance(120000);
+  assert.equal(w.sockets.length, 1);                                           // 再接続しない
+  assert.equal(w.root.NsRealtime.isLive(), false);
+  // もう一度 on すれば張り直される
+  w.root.NsRealtime.on("ns:chat", () => {}); w.advance(10);
+  assert.equal(w.sockets.length, 2);
+});
+test("off: 同じ話題に別の受け手が残っていれば抜けない", () => {
+  const w = world();
+  const a = w.root.NsRealtime.on("ns:chat", () => {}); w.root.NsRealtime.on("ns:chat", () => {});
+  const ws = w.sockets[0]; ws.open(); join(w, ws, "ns:chat");
+  a();
+  assert.equal(ws.sent.some((m) => m.event === "phx_leave"), false);
+});
+
+test("sessionFn: 画面が渡したトークンを使う（localStorage が空でも接続する）", () => {
+  const w = world({ session: false });
+  const tok = "h." + Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64") + ".s";
+  w.root.NS_RT_CONFIG = { sessionFn: () => ({ at: tok, uid: "u1" }) };
+  w.root.NsRealtime.on("ns:chat", () => {});
+  w.advance(10);
+  assert.equal(w.sockets.length, 1);
 });

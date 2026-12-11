@@ -252,3 +252,15 @@ test("info系: ns:info の合図トリガー（秘匿表は付けない）・既
   await db.exec(rd("2026-12-13_realtime_info_system_ROLLBACK.sql"));
   assert.equal(await rows(), "credential_change_requests:1");
 });
+
+test("日報: chat/cash の合図トリガー・再適用OK・ROLLBACKはこの2話題だけ外す", async () => {
+  const db = await fresh();
+  const rd = (f) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), "utf8");
+  await db.exec(`create table public.messages(id int); create table public.sf_cash_handoff_signatures(id int); create table public.hq_tasks(id int);
+    select public.ns_rt_attach('public.hq_tasks','ns:tasks');`);
+  await db.exec(rd("2026-12-13_realtime_nippo_chat_cash.sql")); await db.exec(rd("2026-12-13_realtime_nippo_chat_cash.sql"));
+  const rows = async () => (await db.query(`select c.relname, count(*)::int n from pg_trigger t join pg_class c on c.oid=t.tgrelid where not t.tgisinternal and t.tgname like 'ns\\_rt\\_%' group by 1 order by 1`)).rows.map(r=>r.relname+":"+r.n).join(",");
+  assert.equal(await rows(), "hq_tasks:1,messages:1,sf_cash_handoff_signatures:1");
+  await db.exec(rd("2026-12-13_realtime_nippo_chat_cash_ROLLBACK.sql"));
+  assert.equal(await rows(), "hq_tasks:1");
+});

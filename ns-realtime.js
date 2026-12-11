@@ -52,6 +52,9 @@
   function safe(fn) { try { return fn(); } catch (e) { return undefined; } }
 
   function readSession() {
+    // 画面が自前でログイン情報を持っているとき（例: 日報）は、NS_RT_CONFIG.sessionFn = () => ({at, uid}) で渡せる。無ければ従来どおり localStorage を読む。
+    var f = opt("sessionFn");
+    if (typeof f === "function") { var v = safe(f); if (v && v.at) return v; }
     return safe(function () { return JSON.parse(root.localStorage.getItem(opt("sessionKey"))); }) || null;
   }
   function jwtExp(t) {
@@ -240,6 +243,20 @@
     cleanupSocket();
   }
 
+  // 最後の受け手がいなくなった話題は、サーバー側からも抜ける。どの話題の受け手もいなくなったら接続も閉じる
+  // （日報のように「その画面を開いている間だけ」つなぎたい使い方のため。常時つなぐ画面は off を呼ばないので影響なし）
+  function release(topic) {
+    if ((handlers[topic] || []).length) return;
+    if (ws && wsOpen && (joined[topic] || joinRefs[topic])) { send("realtime:" + topic, "phx_leave", {}); }
+    delete joined[topic]; delete joinRefs[topic];
+    if (pres[topic]) { pres[topic].raw = {}; pres[topic].state = null; }
+    if (!hasHandlers()) {
+      if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+      closeSocket();
+    }
+    emit();
+  }
+
   // ---- 公開 API ----
   function on(topic, fn, options) {
     if (typeof topic !== "string" || topic.indexOf("ns:") !== 0 || typeof fn !== "function") return function () {};
@@ -253,6 +270,7 @@
       var i = l.indexOf(h);
       if (i >= 0) l.splice(i, 1);
       if (h.timer) { clearTimeout(h.timer); h.timer = null; }
+      release(topic);
     };
   }
   function start() {
@@ -344,6 +362,7 @@
         var i = pc.subs.indexOf(sub); if (sub && i >= 0) pc.subs.splice(i, 1);
         var l = handlers[topic] || []; var j = l.indexOf(h); if (j >= 0) l.splice(j, 1);
         pc.state = null; if (wsOpen && joined[topic]) send("realtime:" + topic, "presence", { type: "presence", event: "untrack" });
+        release(topic);
       }
     };
   }
