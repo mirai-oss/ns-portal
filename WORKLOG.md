@@ -7,6 +7,10 @@
 
 ---
 
+**2026-12-13（担当F）リアルタイム更新: 実機確認（担当Fの画面のブラウザ・「社長（テスト）」・DB変更なし）**:
+- データを変えない0行の更新文で合図だけ出し、表のタブで確認: tasks.html は live:true で ns:tasks の合図 → hq_tasks を取り直し（約3秒）、ns:notifications の合図 → 通知を取り直し。portal.html は4話題（approvals・notifications・invoices・tasks）に参加 live:true、ns:invoices の合図 → 請求書メール未処理・売上入金の仕訳待ち・請求書の承認待ちの3件数を取り直し。先の確認と合わせ、ns:approvals の受信も確認済み。
+- 未確認: 画面の見た目の変化そのもの（件数が実際に変わるケース）、タブが裏→表のときの再接続、requests／expenses／transfer-approval の実機、利用枠。
+
 **2026-12-12（担当F）リアルタイム更新: 実接続の確認結果＋左メニューのバッジ数え直し＋参加失敗の理由表示（社長OK済み）**:
 - 実接続の確認（担当Cの Chrome・「社長（テスト）」・DB変更なし。データを変えない0行の更新文でトリガーだけ動かした）: 参加は ns:invoices／ns:tasks／ns:approvals とも成功（部品と同じ形・presence省略・enabled:false のどれでも ok）。部品のコピーも元の画面の部品も live:true。受信は ns:approvals で確認（トリガー→realtime.send→private→画面まで通る）。**未確認**: ns:tasks／ns:notifications の受信（タブが裏になり計測が無効）、画面が実際に変わる様子、タブが裏→表のときの再接続の実機確認。最初の live:false は開いた直後の参加待ちのタイミングと判断（原因の確定はしていない）。
 - 修正（公開）: portal.html の左メニュー・下部ナビの件数バッジを合図で数え直す（ns:invoices＝請求書メール未処理・売上入金の仕訳待ち・請求書の承認待ち／ns:tasks＝自分のタスク／ns:approvals＝経費・個人情報変更・ID/PW変更の承認待ち。件数が変わったときだけ左メニューを作り直す・入力中は後回し）。売上入金(ar_receivables)にはまだ合図トリガーが無く、そのバッジは請求書系の合図のときに一緒に数え直される。ns-realtime.js は参加が断られた理由を `NsRealtime.status().error` とコンソール警告に出す（値は含まない）。
