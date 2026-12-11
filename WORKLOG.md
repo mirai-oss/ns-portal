@@ -7,6 +7,11 @@
 
 ---
 
+**2026-12-13（担当F）リアルタイム更新: 社内情報管理システム(ns-info-system)に合図トリガー32本＋画面の自動更新を公開（社長OK済み）**:
+- 本番DB（予行→適用→確認。ns_rt_ トリガー 44→76）: info スキーマの32表に ns:info の合図（SQL: `supabase/2026-12-13_realtime_info_system.sql`・ROLLBACK付き）。付けない表: credential_secrets・credential_secret_history・employee_salaries・audit_logs・contract_extractions（秘匿性の高い表の更新の有無を流さない）。データ変更なし。
+- ns-info-system: `src/app/realtime-refresh.tsx`（クライアント部品・layout に1行）。ns:info を受けたら router.refresh()（0.3秒まとめ・1.5秒に1回まで）。入力欄にフォーカスがある間は待ち、終わってから1回。ログイン/パスワード設定/SSO画面では何もしない。再接続時に1回取り直す。型検査・lint 異常なし。Vercel の本番へ反映（push）。
+- 公開後の実機確認は別途追記。
+
 **2026-12-13（担当F）リアルタイム更新: 利用枠の確認（Supabase管理画面・社長ログイン下で読み取りのみ）**:
 - 組織は Pro プラン（請求期間 11/18〜12/18）。Usage: Realtime 同時接続の最大 5 / 500（1%）、Realtime メッセージ 443 / 5,000,000（1%未満）。Observability > Realtime（直近60分）: Broadcast 327・Presence 62・Postgres Changes 0・WebSocket接続47（ほぼ検証用）。いずれも十分な余裕。
 - 見る場所: プロジェクト → Observability → Realtime（今の使われ方）／組織 → Usage（月の使用量とプラン上限）。メッセージは「送った数＋受け取った数」で数える（1合図を10画面が受ければ11）ため、利用者・画面が増えると伸びる。今の規模なら月500万に対して余裕が大きいが、cockpit(ck_sessions)・bank・masters系の大量更新が増えたら再確認。
