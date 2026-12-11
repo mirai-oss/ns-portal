@@ -7,6 +7,13 @@
 
 ---
 
+**2026-12-12（司令塔）訂正: テスト用アカウント「テスト 立会い」はスマレジ連携あり／19 番 段 4 の完了を記録**:
+- 訂正: 先の記録の「どちらもスマレジ未連携」は誤り。担当D の確認で「テスト 立会い」（アルバイト）にはスマレジ連携がある。未連携なのは「社長（テスト）」だけ。
+- 決まり 15 に追記: 「テスト 立会い」は使わない・変更しない／役職・所属の変更は事前に担当D へ／人事変更の申請フォームの対象にしない。
+- 19 番: 段 4（勤怠・人事変更）を担当D が本番適用・公開。実接続（2 アカウントで数秒反映）は未確認のまま。
+
+---
+
 **2026-12-12（担当F）画面のリアルタイム更新（管理ボード19番）段3: 申請・承認の画面を本番適用＋公開（社長OK済み）**:
 - 本番DB（本番で巻き戻しの予行演習→適用→確認）: 申請4表に文単位の合図トリガー（すべて ns:approvals）＝expense_requests・profile_change_requests・info.credential_change_requests・info.credential_new_requests。SQL: `supabase/2026-12-12_realtime_stage3_triggers.sql`（ROLLBACK付き）。段1の6表は変更なし。適用後の `ns_rt_` トリガー一覧に他担当のもの（invoices・invoice_emails=ns:invoices／hr_change_forms・sf_attendance_*=ns:approvals）も確認。
 - 画面: transfer-approval.html（一覧/詳細を「読み込み中」なしで取り直し）・expenses.html（自分の申請・承認待ち・全件一覧）・requests.html（申請履歴・承認する人の承認待ち一覧）。入力中・窓が開いている間・処理中・却下理由の入力中・承認する人が選びかけの間は作り直さない。今までの取得はそのまま残す。
