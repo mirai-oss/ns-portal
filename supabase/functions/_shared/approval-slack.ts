@@ -15,7 +15,7 @@ export type ApprovalDeps = {
   fetch?: typeof fetch;
 };
 type Ctx = { sb: any; payload: any; actor: { user_id: string }; notificationId: string | null; value: any };
-type Kind = "cost_transfer" | "expense";
+type Kind = "cost_transfer" | "expense" | "hr_form";
 
 export const REJECT_MODAL = "approval.reject.modal";
 const RECEIPT_BUCKET = "report-photos";
@@ -26,7 +26,7 @@ export function rejectView(kind: Kind, id: string, responseUrl: string | undefin
     type: "modal",
     callback_id: REJECT_MODAL,
     private_metadata: JSON.stringify({ kind, id, response_url: responseUrl ?? null }),
-    title: { type: "plain_text", text: kind === "expense" ? "経費申請を却下" : "移動申請を却下" },
+    title: { type: "plain_text", text: kind === "expense" ? "経費申請を却下" : kind === "hr_form" ? "人事変更を却下" : "移動申請を却下" },
     submit: { type: "plain_text", text: "却下する" },
     close: { type: "plain_text", text: "やめる" },
     blocks: [{
@@ -43,8 +43,11 @@ export function approvalHandlers(d: ApprovalDeps): Record<string, (ctx: any) => 
     if (!url) return;
     await http(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ response_type: "ephemeral", replace_original: false, text: msg }) }).catch(() => {});
   };
+  // 人事変更の申請（2026-12-11）だけ専用の入口 hr_form_slack_decide（権限・段階の判定は DB 側）
   const decide = (sb: any, kind: Kind, id: string, actor: string, action: "approve" | "reject", reason: string | null) =>
-    sb.rpc("approval_slack_decide", { p_kind: kind, p_id: id, p_actor: actor, p_action: action, p_reason: reason });
+    kind === "hr_form"
+      ? sb.rpc("hr_form_slack_decide", { p_id: id, p_actor: actor, p_action: action, p_reason: reason })
+      : sb.rpc("approval_slack_decide", { p_kind: kind, p_id: id, p_actor: actor, p_action: action, p_reason: reason });
 
   const approve = (kind: Kind) => async ({ sb, actor, payload, value }: Ctx) => {
     const url: string | undefined = payload.response_url;
@@ -69,6 +72,8 @@ export function approvalHandlers(d: ApprovalDeps): Record<string, (ctx: any) => 
     "approval.cost.reject": reject("cost_transfer"),
     "approval.expense.approve": approve("expense"),
     "approval.expense.reject": reject("expense"),
+    "approval.hr.approve": approve("hr_form"),
+    "approval.hr.reject": reject("hr_form"),
     "approval.open": async () => d.text(""),
     [REJECT_MODAL]: async ({ sb, actor, payload }: Ctx) => {
       let meta: any = {};
@@ -76,7 +81,7 @@ export function approvalHandlers(d: ApprovalDeps): Record<string, (ctx: any) => 
       const reason = String(payload.view?.state?.values?.reason?.reason?.value ?? "").trim();
       const err = (m: string) => d.json({ response_action: "errors", errors: { reason: m.slice(0, 150) } });
       if (!reason) return err("理由を入れてください");
-      if (!UUID.test(String(meta.id ?? "")) || (meta.kind !== "cost_transfer" && meta.kind !== "expense")) return err("対象の申請が分かりません");
+      if (!UUID.test(String(meta.id ?? "")) || (meta.kind !== "cost_transfer" && meta.kind !== "expense" && meta.kind !== "hr_form")) return err("対象の申請が分かりません");
       const { data, error } = await decide(sb, meta.kind, meta.id, actor.user_id, "reject", reason);
       if (error) return err(`却下できませんでした: ${error.message}`);
       if (!data?.ok) return err(data?.message ?? "却下できませんでした");

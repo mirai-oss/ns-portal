@@ -1,0 +1,41 @@
+-- 2026-12-11_hr_change_forms.sql の戻し（申請データも消える。反映済みの賃金・役職は戻らない）
+begin;
+do $$ begin
+  if exists (select 1 from pg_namespace where nspname = 'cron') then
+    perform cron.unschedule(jobid) from cron.job where jobname = 'hr-form-apply-retry';
+  end if;
+end $$;
+drop trigger if exists hr_form_slack on public.hr_change_forms;
+drop function if exists public.hr_form_slack_trg();
+drop function if exists public.hr_form_slack_thread(uuid, text, boolean);
+drop function if exists public.hr_form_slack_push(jsonb, text, boolean);
+drop function if exists public.hr_form_slack_render(jsonb, text);
+drop function if exists public.hr_form_apply_retry();
+drop function if exists public.hr_form_apply_finish(uuid, boolean, jsonb, text);
+drop function if exists public.hr_form_apply_begin(uuid);
+drop function if exists public.hr_form_apply_kick(uuid);
+drop function if exists public.hr_form_slack_decide(uuid, uuid, text, text);
+drop function if exists public.hr_form_decide(uuid, text, text);
+drop function if exists public.hr_form_decide_core(uuid, uuid, text, text);
+drop function if exists public.hr_form_cancel(uuid);
+drop function if exists public.hr_form_submit(text, uuid, date, text, jsonb, boolean);
+drop function if exists public.hr_form_list(text);
+drop function if exists public.hr_form_item_json(public.hr_change_forms, uuid);
+drop function if exists public.hr_form_targets();
+drop function if exists public.hr_form_context();
+drop function if exists public.hr_form_lines(public.hr_change_forms);
+drop function if exists public.hr_form_my_store_ids(uuid);
+drop function if exists public.hr_form_can_request(uuid);
+drop function if exists public.hr_form_is_ceo(uuid);
+drop function if exists public.hr_form_is_approver(uuid);
+drop function if exists public.hr_form_ymd(date);
+drop function if exists public.hr_form_yen(numeric);
+drop function if exists public.hr_form_div_label(int);
+drop function if exists public.hr_form_status_label(text);
+drop function if exists public.hr_form_kind_label(text);
+drop function if exists public.hr_form_role_label(text);
+drop function if exists public.hr_form_on(text);
+drop table if exists public.hr_change_form_posts;
+drop table if exists public.hr_change_forms;
+delete from public.app_settings where key = 'hr_change_form';
+commit;

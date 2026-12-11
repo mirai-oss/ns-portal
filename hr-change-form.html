@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>人事変更の申請 — N-Styleグループ ポータル</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📝</text></svg>">
+<style>
+:root{
+  --bg:#f5f4f1; --card:#ffffff; --ink:#26221e; --muted:#8a8377;
+  --accent:#1f5fbf; --accent2:#184c99; --line:#e7e3dc; --ok:#2e7d32;
+  --warn:#b58a00; --bad:#c62828; --soft:#f1f5f9; --info:#1f5fbf;
+}
+@media(prefers-color-scheme:dark){
+  :root{--bg:#1d1b18; --card:#282521; --ink:#f0ece5; --muted:#a29a8c; --line:#3a362f; --soft:#33302a;}
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--ink);min-height:100vh;font-size:14px}
+.wrap{max-width:760px;margin:0 auto;padding:18px 16px 70px}
+button{color:var(--ink);font-family:inherit}
+a{color:var(--accent)}
+.spin{text-align:center;color:var(--muted);padding:60px 0}
+h1{font-size:19px}
+.sub{font-size:12px;color:var(--muted);line-height:1.6;margin-top:3px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:0 1px 4px rgba(0,0,0,.04);margin-bottom:14px}
+.tabrow{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0}
+.tabrow button{padding:9px 16px;min-height:40px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--muted);font-size:13px;font-weight:700;cursor:pointer}
+.tabrow button.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+.tabrow .cnt{background:var(--bad);color:#fff;border-radius:99px;padding:0 6px;font-size:10px;margin-left:5px}
+label{display:block;font-size:12px;color:var(--muted);margin:12px 0 4px;font-weight:600}
+input,select,textarea{width:100%;padding:9px 10px;min-height:44px;font-size:16px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font-family:inherit}
+textarea{min-height:84px;resize:vertical}
+input[type=checkbox],input[type=radio]{width:auto;min-height:0}
+.btn{display:inline-block;padding:9px 16px;min-height:40px;font-size:14px;font-weight:700;color:#fff;background:var(--accent);border:none;border-radius:8px;cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--accent2)}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--line)}
+.btn.warn{background:var(--bad)}
+.btn.big{display:block;width:100%;min-height:50px;font-size:16px}
+.btn.sm{padding:6px 12px;font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{font-size:12px;color:var(--muted);text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);font-weight:600;width:9em;vertical-align:top}
+td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top;word-break:break-word}
+tr:last-child th,tr:last-child td{border-bottom:none}
+.pill{display:inline-block;border-radius:99px;padding:3px 10px;font-size:12px;white-space:nowrap;font-weight:700}
+.pill.ok{background:rgba(46,125,50,.16);color:var(--ok)}
+.pill.warn{background:rgba(181,138,0,.18);color:var(--warn)}
+.pill.info{background:rgba(31,95,191,.14);color:var(--info)}
+.pill.off{background:var(--soft);color:var(--muted)}
+.pill.bad{background:rgba(198,40,40,.14);color:var(--bad)}
+.msg-err{color:var(--bad);font-size:13px;background:rgba(198,40,40,.08);border-radius:8px;padding:9px 11px;margin:10px 0;line-height:1.6}
+.msg-ok{color:var(--ok);font-size:13px;background:rgba(46,125,50,.08);border-radius:8px;padding:9px 11px;margin:10px 0;line-height:1.6}
+.msg-warn{color:var(--warn);font-size:13px;background:rgba(181,138,0,.12);border-radius:8px;padding:9px 11px;margin:10px 0;line-height:1.6}
+.note{font-size:12px;color:var(--muted);line-height:1.6;margin-top:4px}
+h2{font-size:15px;margin-bottom:4px}
+.step{display:inline-block;background:var(--accent);color:#fff;border-radius:99px;font-size:11px;padding:1px 8px;margin-right:6px;font-weight:700}
+.opts{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.opts label{margin:0;border:1px solid var(--line);border-radius:10px;padding:11px 14px;min-height:44px;cursor:pointer;color:var(--ink);font-size:14px;display:flex;align-items:center;gap:6px}
+.opts label.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}
+.opts label.dis{opacity:.5;cursor:default}
+.opts input{margin-right:2px}
+.dyn{background:var(--soft);border-radius:10px;padding:12px 14px;margin-top:10px}
+.ro{background:var(--soft);border-radius:8px;padding:10px 12px;font-size:14px}
+.right{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px}
+.hide{display:none!important}
+.sum{font-size:14px;font-weight:700;margin-top:8px}
+.sum.bad{color:var(--bad)} .sum.good{color:var(--ok)}
+.arow{display:flex;gap:8px;align-items:center;margin-top:6px}
+.arow span{flex:1;font-size:14px;word-break:break-all}
+.arow input{width:9.5em;text-align:right}
+.req .head{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.req .stage{font-size:12px;color:var(--muted);margin-top:4px}
+.req .box{margin-top:10px}
+.cnt2{font-size:12px;color:var(--muted);text-align:right}
+.actbox{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.actbox .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.done{background:rgba(46,125,50,.08);border:1px solid rgba(46,125,50,.4);border-radius:14px;padding:18px;color:var(--ink)}
+.done b{color:var(--ok)}
+.done .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="head"></div>
+  <div id="app"><div class="spin">読み込み中…</div></div>
+</div>
+<script>
+/* ============================================================
+   人事変更の申請（給料・雇用形態）
+   RPC: hr_form_context / hr_form_targets / hr_form_submit / hr_form_list / hr_form_decide / hr_form_cancel
+   認証は store-add.html と同一実装（nsportal_session_v1 の形式は変更しない）
+   ============================================================ */
+const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
+const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
+const LS_KEY="nsportal_session_v1";
+const EMBED=new URLSearchParams(location.search).get("embed")==="1";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const sess={get:()=>{try{return JSON.parse(localStorage.getItem(LS_KEY))}catch(e){return null}},
+            set:v=>localStorage.setItem(LS_KEY,JSON.stringify(v)),
+            clear:()=>localStorage.removeItem(LS_KEY)};
+async function api(path,opt={},token){
+  const r=await fetch(SUPA_URL+path,{...opt,headers:{
+    "apikey":SUPA_KEY,"Content-Type":"application/json",
+    ...(token?{"Authorization":"Bearer "+token}:{}),...(opt.headers||{})}});
+  let body=null; const tx=await r.text(); try{body=tx?JSON.parse(tx):null}catch(e){}
+  return {ok:r.ok,status:r.status,body};
+}
+async function authed(path,opt={}){
+  const s=sess.get(); if(!s) return {ok:false,status:401,body:null};
+  let r=await api(path,opt,s.at);
+  if(r.status===401){ if(!await refresh()) return r; r=await api(path,opt,sess.get().at); }
+  return r;
+}
+async function refresh(){
+  const s=sess.get(); if(!s?.rt) return false;
+  const r=await api("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:s.rt})});
+  if(!r.ok){sess.clear();return false}
+  sess.set({at:r.body.access_token,rt:r.body.refresh_token,uid:r.body.user.id});
+  return true;
+}
+/* RPC を呼ぶ。失敗したら、やさしい日本語の Error を投げる */
+async function rpc(name,args){
+  let r;
+  try{ r=await authed("/rest/v1/rpc/"+name,{method:"POST",body:JSON.stringify(args||{})}); }
+  catch(e){ const er=new Error("通信できませんでした。電波の良い所で、もう一度お試しください。"); er.network=true; throw er; }
+  if(!r.ok){
+    if(r.status===401) throw new Error("ログインの有効期限が切れました。ポータルからもう一度ログインしてください。");
+    if(r.status===404||(r.body&&r.body.code==="PGRST202")) throw new Error("準備中です（この機能はまだ使えません）。");
+    if(r.status===403) throw new Error("この操作をする権限がありません。");
+    throw new Error((r.body&&r.body.message)||("うまくいきませんでした（"+r.status+"）。時間をおいて、もう一度お試しください。"));
+  }
+  return r.body;
+}
+
+/* ---------- 表示の道具 ---------- */
+const ROLE={SHAIN:"社員",AL:"アルバイト"};
+const DIV={0:"時給",1:"日給",2:"月給"};
+const yen=n=>"¥"+String(Math.round(Number(n)||0)).replace(/\B(?=(\d{3})+(?!\d))/g,",");
+const ymd=s=>String(s).slice(0,10).replace(/-/g,"/");
+function fmtTs(s){
+  if(!s) return "";
+  const t=String(s);
+  if(/^\d{4}-\d{2}-\d{2}$/.test(t)) return ymd(t);
+  if(!/(Z|[+-]\d{2}(:?\d{2})?)$/.test(t.slice(10))) return esc(t.slice(0,16).replace("T"," ").replace(/-/g,"/"));
+  const d=new Date(t); if(isNaN(d)) return esc(t);
+  const p={}; new Intl.DateTimeFormat("ja-JP",{timeZone:"Asia/Tokyo",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(d).forEach(x=>p[x.type]=x.value);
+  return `${p.year}/${p.month}/${p.day} ${p.hour}:${p.minute}`;
+}
+const toInt=v=>{
+  const t=String(v??"").replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/[,，¥￥円\s]/g,"");
+  return /^\d{1,9}$/.test(t)?Number(t):NaN;
+};
+const isFirst=d=>/^\d{4}-\d{2}-01$/.test(d||"");
+const STATUS_CLS={pending_hq:"warn",pending_ceo:"warn",approved:"info",applying:"info",applied:"ok",failed:"bad",rejected:"bad",cancelled:"off"};
+const KINDS=[["wage","給料の変更",false],["employment","雇用形態の変更",false],["affiliation","所属の変更",true],["commute","交通費の変更",true]];
+const KIND_NAME=Object.fromEntries(KINDS.map(k=>[k[0],k[1]]));
+
+/* ---------- 状態 ---------- */
+const S={ctx:null,targets:[],tab:"apply",step:"input",sending:false,f:null,target:null,
+  items:{},ui:{},seq:{},listMsg:{},tmap:{}};
+function newForm(){
+  return {kind:"wage",user:null,text:"",contract:"",division:"0",toRole:"",wage:"",hwage:"",allocs:{},date:"",reason:"",test:false};
+}
+S.f=newForm();
+
+/* ---------- 申請する：入力 ---------- */
+function targetLabel(t){
+  const dup=S.targets.filter(x=>x.name===t.name).length>1;
+  return dup?`${t.name}（${(t.store_names||[]).join("・")||t.role_label||""}）`:t.name;
+}
+function buildTargetMap(){
+  S.tmap={}; S.targets.forEach(t=>{ S.tmap[targetLabel(t)]=t; });
+}
+function formShell(){
+  const f=S.f, test=S.ctx.me.is_ceo||S.ctx.me.is_master;
+  $("stepInput").innerHTML=`
+  <div class="card">
+    <h2><span class="step">①</span>何を変えますか</h2>
+    <div class="opts" id="kindopts">${KINDS.map(([k,l,dis])=>`<label class="${dis?"dis":(f.kind===k?"on":"")}"><input type="radio" name="kind" data-f="kind" value="${k}" ${dis?"disabled":""} ${f.kind===k?"checked":""}>${esc(l)}${dis?'<span class="note" style="margin:0">（準備中）</span>':""}</label>`).join("")}</div>
+  </div>
+  <div class="card">
+    <h2><span class="step">②</span>誰についての申請ですか</h2>
+    <label for="tin">名前を入れて、出てきた候補から選んでください</label>
+    <input id="tin" data-f="target" list="tlist" autocomplete="off" placeholder="例: 山田" value="${esc(f.text)}">
+    <datalist id="tlist">${S.targets.map(t=>`<option value="${esc(targetLabel(t))}"></option>`).join("")}</datalist>
+    <div id="tinfo"></div>
+  </div>
+  <div class="card">
+    <h2><span class="step">③</span>どう変えますか</h2>
+    <div id="content"></div>
+  </div>
+  <div class="card">
+    <h2><span class="step">④</span>いつから</h2>
+    <label for="fdate">適用開始日</label>
+    <input id="fdate" data-f="date" type="date" value="${esc(f.date)}">
+    <div class="note" id="dhint"></div>
+  </div>
+  <div class="card">
+    <h2><span class="step">⑤</span>理由</h2>
+    <label for="freason">理由（必須・300文字まで）</label>
+    <textarea id="freason" data-f="reason" maxlength="300" placeholder="例: 時給アップのため">${esc(f.reason)}</textarea>
+    <div class="cnt2" id="rcnt"></div>
+  </div>
+  ${test?`<div class="card"><label style="display:flex;gap:8px;align-items:flex-start;margin:0;color:var(--ink);font-size:13px"><input type="checkbox" data-f="test" id="ftest" ${f.test?"checked":""} style="margin-top:3px"><span>テスト申請（実際には反映せず、社長のSlack DMだけに届く）</span></label></div>`:""}
+  <div id="formmsg"></div>
+  <button class="btn big" id="btnConfirm" data-act="toConfirm">申請する</button>
+  <div class="note" style="text-align:center">次の画面で、内容をもう一度確認できます。まだ申請はされません。</div>`;
+  renderTinfo(); renderContent(); renderDhint(); updRcnt();
+}
+function renderTinfo(){
+  const t=S.target, box=$("tinfo"); if(!box) return;
+  if(t) box.innerHTML=`<div class="ro" style="margin-top:8px"><b>${esc(t.name)}</b>　${esc(t.role_label||ROLE[t.role]||t.role||"")}<div class="note" style="margin-top:2px">所属: ${esc((t.store_names||[]).join("、")||"なし")}</div></div>`;
+  else if(S.f.text) box.innerHTML='<div class="note" style="color:var(--bad)">候補の中から選んでください（名前の一部を入れると候補が出ます）。</div>';
+  else box.innerHTML="";
+}
+function contractHtml(t){
+  const cs=t.contracts||[], f=S.f;
+  if(!cs.length) return '<div class="msg-err">この人のスマレジの契約が見つかりません。本部に連絡してください。</div>';
+  if(cs.length===1) return `<label>契約（どの会社のスマレジか）</label><div class="ro">${esc(cs[0].label)}</div>`;
+  return `<label for="fcontract">契約（どの会社のスマレジか）</label><select id="fcontract" data-f="contract"><option value="">選んでください</option>${cs.map(c=>`<option value="${esc(c.contract_id)}" ${f.contract===c.contract_id?"selected":""}>${esc(c.label)}</option>`).join("")}</select>`;
+}
+function wageInput(label,id,key,val){
+  return `<label for="${id}">${esc(label)}</label><input id="${id}" data-f="${key}" inputmode="numeric" autocomplete="off" placeholder="例: 1300" value="${esc(val)}"><div class="note" id="${id}p"></div>`;
+}
+function renderContent(){
+  const box=$("content"); if(!box) return; const f=S.f, t=S.target;
+  if(!t){ box.innerHTML='<div class="note">先に②で「誰か」を選ぶと、ここに入力欄が出ます。</div>'; return; }
+  let h="";
+  if(f.kind==="wage"){
+    h+=contractHtml(t);
+    h+=`<label for="fdiv">給料の種類</label><select id="fdiv" data-f="division">${[0,1,2].map(d=>`<option value="${d}" ${String(f.division)===String(d)?"selected":""}>${DIV[d]}</option>`).join("")}</select>`;
+    h+=wageInput(`新しい${DIV[f.division]}（円）`,"fwage","wage",f.wage);
+    if(String(f.division)==="0") h+=wageInput("休日の時給（円・なければ空欄）","fhwage","hwage",f.hwage);
+  }else if(f.kind==="employment"){
+    const cur=t.role;
+    h+=`<div class="note" style="margin:0 0 6px">今の雇用形態: <b>${esc(t.role_label||ROLE[cur]||cur||"")}</b></div>`;
+    h+=`<label>変更後の雇用形態</label><div class="opts">${["SHAIN","AL"].map(r=>`<label class="${f.toRole===r?"on":""}"><input type="radio" name="torole" data-f="toRole" value="${r}" ${f.toRole===r?"checked":""}>${ROLE[r]}</label>`).join("")}</div>`;
+    if(f.toRole&&f.toRole===cur) h+=`<div class="msg-err">この人は、もう${esc(ROLE[cur])}です。別の雇用形態を選んでください。</div>`;
+    else if(f.toRole==="SHAIN"){
+      h+=contractHtml(t);
+      h+=`<label>給料の種類</label><div class="ro">月給（社員は月給です）</div>`;
+      h+=wageInput("月給（円）","fwage","wage",f.wage);
+      const ids=t.store_ids||[], names=t.store_names||[];
+      if(!ids.length) h+='<div class="msg-err">所属店舗が見つかりません。本部に連絡してください。</div>';
+      else{
+        h+=`<div class="dyn"><b style="font-size:13px">店舗ごとの負担額</b><div class="note">月給を、所属する店舗で分けます。合計が月給と同じになるように入れてください。</div>`
+          +ids.map((id,i)=>`<div class="arow"><span>${esc(names[i]||"店舗")}</span><input data-alloc="${esc(id)}" inputmode="numeric" autocomplete="off" aria-label="${esc(names[i]||"店舗")}の金額" value="${esc(f.allocs[id]??"")}"></div>`).join("")
+          +`<div class="sum" id="allocsum"></div><div class="right" style="justify-content:flex-start;margin-top:6px"><button class="btn sm ghost" data-act="split" type="button">均等に分ける</button></div></div>`;
+      }
+    }else if(f.toRole==="AL"){
+      h+=contractHtml(t);
+      h+=`<label>給料の種類</label><div class="ro">時給（アルバイトは時給です）</div>`;
+      h+=wageInput("時給（円）","fwage","wage",f.wage);
+    }
+  }else h='<div class="note">この申請は準備中です。</div>';
+  box.innerHTML=h; updWagePrev(); updAlloc();
+}
+function monthlyMode(){
+  const f=S.f;
+  return (f.kind==="wage"&&String(f.division)!=="0")||(f.kind==="employment"&&f.toRole==="SHAIN");
+}
+function renderDhint(){
+  const el=$("dhint"); if(!el) return;
+  el.textContent=monthlyMode()?"月給・日給は月の1日だけ選べます（例: 2026/12/01）":"時給は、好きな日から変えられます。";
+}
+function updRcnt(){ const e=$("rcnt"); if(e) e.textContent=S.f.reason.length+" / 300"; }
+function updWagePrev(){
+  [["fwage","wage"],["fhwage","hwage"]].forEach(([id,k])=>{ const e=$(id+"p"); if(!e) return; const n=toInt(S.f[k]); e.textContent=S.f[k]===""?"":(isNaN(n)?"数字だけで入れてください":"= "+yen(n)); });
+}
+function allocTotal(){ return Object.values(S.f.allocs).reduce((a,v)=>{ const n=toInt(v); return a+(isNaN(n)?0:n); },0); }
+function updAlloc(){
+  const e=$("allocsum"); if(!e) return;
+  const w=toInt(S.f.wage), tot=allocTotal();
+  if(isNaN(w)){ e.className="sum bad"; e.textContent=`合計 ${yen(tot)} ／ 月給を先に入れてください`; return; }
+  const rest=w-tot;
+  e.className="sum "+(rest===0?"good":"bad");
+  e.textContent=`合計 ${yen(tot)} ／ 月給 ${yen(w)} ／ ${rest===0?"ぴったりです":(rest>0?"残り "+yen(rest):"多すぎます（"+yen(-rest)+"）")}`;
+}
+function splitEven(){
+  const t=S.target, w=toInt(S.f.wage); if(!t||isNaN(w)||w<=0){ throw new Error("先に月給を入れてください。"); }
+  const ids=t.store_ids||[]; if(!ids.length) return;
+  const base=Math.floor(w/ids.length), r=w-base*ids.length;
+  ids.forEach((id,i)=>{ const v=String(base+(i<r?1:0)); S.f.allocs[id]=v; const inp=document.querySelector(`[data-alloc="${CSS.escape(id)}"]`); if(inp) inp.value=v; });
+  updAlloc();
+}
+/* 誰かを選んだとき、その人に合わせて初期値を入れ直す */
+function onTargetChanged(){
+  const f=S.f, t=S.target;
+  f.contract=t&&t.contracts&&t.contracts.length===1?t.contracts[0].contract_id:"";
+  f.toRole=t&&ROLE[t.role]?(t.role==="SHAIN"?"AL":"SHAIN"):"";
+  f.wage=""; f.hwage=""; f.allocs={}; f.division="0";
+  renderTinfo(); renderContent();
+}
+function matchTarget(text){
+  if(S.tmap[text]) return S.tmap[text];
+  const m=S.targets.filter(t=>t.name===text.trim());
+  return m.length===1?m[0]:null;
+}
+
+/* 入力の検査 → エラー一覧 */
+function validate(){
+  const f=S.f, t=S.target, e=[];
+  if(!t) e.push("「誰についての申請か」を、候補から選んでください。");
+  const needContract=()=>{ if(!f.contract) e.push("契約（どの会社のスマレジか）を選んでください。"); };
+  if(t){
+    if(f.kind==="wage"){
+      needContract();
+      const w=toInt(f.wage); if(isNaN(w)||w<=0) e.push(`新しい${DIV[f.division]}を、数字で入れてください。`);
+      if(String(f.division)==="0"&&f.hwage!==""){ const h=toInt(f.hwage); if(isNaN(h)||h<=0) e.push("休日の時給は、数字で入れてください（なければ空欄）。"); }
+    }else if(f.kind==="employment"){
+      if(!f.toRole) e.push("変更後の雇用形態を選んでください。");
+      else if(f.toRole===t.role) e.push(`この人は、もう${ROLE[t.role]}です。`);
+      else{
+        needContract();
+        const w=toInt(f.wage); if(isNaN(w)||w<=0) e.push((f.toRole==="SHAIN"?"月給":"時給")+"を、数字で入れてください。");
+        if(f.toRole==="SHAIN"){
+          if(!(t.store_ids||[]).length) e.push("所属店舗が見つかりません。本部に連絡してください。");
+          else{
+            const bad=(t.store_ids||[]).some(id=>f.allocs[id]!==undefined&&f.allocs[id]!==""&&isNaN(toInt(f.allocs[id])));
+            if(bad) e.push("店舗ごとの金額は、数字で入れてください。");
+            else if(!isNaN(w)&&allocTotal()!==w) e.push("店舗ごとの金額の合計を、月給と同じにしてください。");
+          }
+        }
+      }
+    }else e.push("この申請は準備中です。");
+  }
+  if(!f.date) e.push("適用開始日を選んでください。");
+  else if(monthlyMode()&&!isFirst(f.date)) e.push("月給・日給は、月の1日だけ選べます（例: 2026/12/01）。");
+  if(!f.reason.trim()) e.push("理由を入れてください。");
+  else if(f.reason.length>300) e.push("理由は300文字までです。");
+  return e;
+}
+/* 送る内容を作る */
+function buildReq(){
+  const f=S.f, t=S.target; let payload;
+  if(f.kind==="wage"){
+    payload={contract_id:f.contract,division:Number(f.division),wage:toInt(f.wage)};
+    if(String(f.division)==="0"&&f.hwage!=="") payload.holiday_wage=toInt(f.hwage);
+  }else if(f.toRole==="SHAIN"){
+    payload={to_role:"SHAIN",contract_id:f.contract,division:2,wage:toInt(f.wage),
+      allocations:(t.store_ids||[]).map(id=>({store_id:id,amount:toInt(f.allocs[id]||"0")})).filter(a=>a.amount>0)};
+  }else payload={to_role:"AL",contract_id:f.contract,division:0,wage:toInt(f.wage)};
+  return {p_kind:f.kind,p_user:t.user_id,p_effective_date:f.date,p_reason:f.reason.trim(),p_payload:payload,
+    p_test:!!(f.test&&(S.ctx.me.is_ceo||S.ctx.me.is_master))};
+}
+function contractLabel(t,id){ const c=(t.contracts||[]).find(x=>x.contract_id===id); return c?c.label:""; }
+function confirmHtml(){
+  const f=S.f, t=S.target, q=buildReq(), p=q.p_payload, rows=[];
+  rows.push(["申請の種類",KIND_NAME[f.kind]]);
+  rows.push(["対象者",`${t.name}（${t.role_label||ROLE[t.role]||""}／${(t.store_names||[]).join("、")||"所属なし"}）`]);
+  rows.push(["契約",contractLabel(t,p.contract_id)]);
+  if(f.kind==="wage"){
+    rows.push(["新しい給料",`${DIV[p.division]} ${yen(p.wage)}`]);
+    if(p.holiday_wage!=null) rows.push(["休日の時給",yen(p.holiday_wage)]);
+  }else{
+    rows.push(["雇用形態",`${t.role_label||ROLE[t.role]||""} → ${ROLE[p.to_role]}`]);
+    rows.push(["新しい給料",`${DIV[p.division]} ${yen(p.wage)}`]);
+    if(p.allocations) rows.push(["店舗ごとの負担額",p.allocations.map(a=>{ const i=(t.store_ids||[]).indexOf(a.store_id); return `${(t.store_names||[])[i]||"店舗"}: ${yen(a.amount)}`; }).join("\n")]);
+  }
+  rows.push(["適用開始日",ymd(q.p_effective_date)]);
+  rows.push(["理由",q.p_reason]);
+  if(q.p_test) rows.push(["テスト申請","はい（実際には反映されません）"]);
+  return `<div class="card"><h2>この内容で申請します</h2><div class="note">まだ申請されていません。内容を確認してください。</div>
+    <table style="margin-top:8px">${rows.map(([k,v])=>`<tr><th>${esc(k)}</th><td style="white-space:pre-line">${esc(v)}</td></tr>`).join("")}</table></div>
+    <div id="sendmsg"></div>
+    <div class="row-btns" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" data-act="toInput" style="flex:1">内容を直す</button><button class="btn" id="btnSend" data-act="send" style="flex:2">この内容で申請する</button></div>`;
+}
+function setStep(step){
+  S.step=step;
+  $("stepInput").classList.toggle("hide",step!=="input");
+  $("stepConfirm").classList.toggle("hide",step!=="confirm");
+  $("stepDone").classList.toggle("hide",step!=="done");
+  window.scrollTo(0,0);
+}
+async function doSend(btn){
+  const out=$("sendmsg"); out.innerHTML="";
+  S.sending=true; btn.disabled=true; btn.textContent="送信中…";
+  document.querySelectorAll("#stepConfirm [data-act]").forEach(b=>b.disabled=true);
+  try{
+    const r=await rpc("hr_form_submit",buildReq());
+    if(!r||r.ok!==true){ out.innerHTML=`<div class="msg-err">${esc((r&&r.message)||"申請できませんでした。")}</div>`; return; }
+    $("stepDone").innerHTML=`<div class="done"><b>✓ 申請しました。</b><div style="margin-top:6px;line-height:1.7">本部が確認します（給料・雇用形態は、そのあと社長が最終承認します）。Slackにも通知されます。</div>
+      <div class="row"><button class="btn" data-act="again">続けて別の申請をする</button><button class="btn ghost" data-act="tab" data-k="mine">自分の申請を見る</button></div></div>`;
+    S.f=newForm(); S.target=null;
+    setStep("done"); refreshCount();
+  }catch(e){
+    out.innerHTML=`<div class="msg-err">${esc(e.message)}${e.network?"<br>念のため「自分の申請」で、送れていないか確認してください。":""}</div>`;
+  }finally{
+    S.sending=false; document.querySelectorAll("#stepConfirm [data-act]").forEach(b=>b.disabled=false); btn.textContent="この内容で申請する";
+  }
+}
+
+/* ---------- 一覧 ---------- */
+function actHtml(it){
+  const u=S.ui[it.id]||{}, id=esc(it.id);
+  let h="";
+  if(u.msg) h+=`<div class="${u.msg.ok?"msg-ok":"msg-err"}">${esc(u.msg.text)}</div>`;
+  if(u.busy) return h+'<div class="note">処理中…</div>';
+  if(u.mode==="approve") h+=`<div class="msg-warn">承認しますか？　内容: ${esc(it.kind_label)} ${esc(it.target_name)}</div><div class="row"><button class="btn" data-act="approveGo" data-id="${id}">承認する</button><button class="btn ghost" data-act="modeOff" data-id="${id}">やめる</button></div>`;
+  else if(u.mode==="reject") h+=`<label for="rj-${id}">却下の理由（必須）</label><textarea id="rj-${id}" data-rj="${id}" maxlength="300" placeholder="理由を入れてください">${esc(u.text||"")}</textarea><div class="row"><button class="btn warn" data-act="rejectGo" data-id="${id}">却下する</button><button class="btn ghost" data-act="modeOff" data-id="${id}">やめる</button></div>`;
+  else if(u.mode==="cancel") h+=`<div class="msg-warn">この申請を取り下げますか？　内容: ${esc(it.kind_label)} ${esc(it.target_name)}</div><div class="row"><button class="btn warn" data-act="cancelGo" data-id="${id}">取り下げる</button><button class="btn ghost" data-act="modeOff" data-id="${id}">やめる</button></div>`;
+  else{
+    const b=[];
+    if(it.can_decide) b.push(`<button class="btn" data-act="mode" data-m="approve" data-id="${id}">承認</button><button class="btn warn" data-act="mode" data-m="reject" data-id="${id}">却下</button>`);
+    if(it.can_cancel) b.push(`<button class="btn ghost" data-act="mode" data-m="cancel" data-id="${id}">取り下げ</button>`);
+    if(b.length) h+=`<div class="row">${b.join("")}</div>`;
+  }
+  return h;
+}
+function cardHtml(it){
+  const cls=STATUS_CLS[it.status]||"off", id=esc(it.id);
+  const meta=[["対象者",it.target_name],["申請者",it.requester_name],["申請した日時",null,fmtTs(it.requested_at)],["適用開始日",null,it.effective_date?ymd(it.effective_date):""],["理由",it.reason]];
+  const trail=[];
+  if(it.hq_by_name) trail.push(["本部確認",`${esc(it.hq_by_name)}　${fmtTs(it.hq_at)}`]);
+  else if(it.status==="pending_hq") trail.push(["本部確認","まだ"]);
+  if(it.final_by_name) trail.push([it.status==="rejected"?"却下":"最終承認",`${esc(it.final_by_name)}　${fmtTs(it.final_at)}`]);
+  else if(it.status==="pending_ceo") trail.push(["最終承認","まだ（社長の確認待ち）"]);
+  const lines=(it.lines||[]);
+  return `<div class="card req" data-card="${id}">
+    <div class="head"><span class="pill ${cls}">${esc(it.status_label)}</span><b>${esc(it.kind_label)}</b>${it.is_test?'<span class="pill off">テスト</span>':""}</div>
+    ${it.stage_label?`<div class="stage">${esc(it.stage_label)}</div>`:""}
+    <table class="box">${meta.map(([k,v,raw])=>`<tr><th>${esc(k)}</th><td>${raw!==undefined?raw:esc(v)}</td></tr>`).join("")}</table>
+    ${lines.length?`<div class="dyn"><table>${lines.map(l=>`<tr><th>${esc(l.label)}</th><td style="white-space:pre-line">${esc(l.value)}</td></tr>`).join("")}</table></div>`:""}
+    ${trail.length?`<div class="note box">${trail.map(([k,v])=>`${esc(k)}: ${v}`).join("<br>")}</div>`:""}
+    ${it.status==="applied"&&it.applied_at?`<div class="note">反映した日時: ${fmtTs(it.applied_at)}</div>`:""}
+    ${it.reject_reason?`<div class="msg-err">却下の理由: ${esc(it.reject_reason)}</div>`:""}
+    ${it.apply_error?`<div class="msg-err">反映に失敗しました: ${esc(it.apply_error)}（本部が確認します）</div>`:""}
+    <div class="actbox" id="act-${id}">${actHtml(it)}</div>
+  </div>`;
+}
+function renderAct(id){ const it=S.items[id], box=$("act-"+id); if(it&&box) box.innerHTML=actHtml(it); }
+const SCOPE_PANEL={mine:"pmine",open:"popen",all:"pall"};
+function renderList(scope,list){
+  const m=S.listMsg[scope];
+  $(SCOPE_PANEL[scope]).innerHTML=(m?`<div class="${m.ok?"msg-ok":"msg-err"}">${esc(m.text)}</div>`:"")
+    +(list.length?list.map(cardHtml).join(""):`<div class="card">${scope==="open"?"承認待ちの申請は、ありません。":"申請は、まだありません。"}</div>`)
+    +`<div class="right"><button class="btn sm ghost" data-act="reload" data-scope="${scope}">最新の状態にする</button></div>`;
+}
+async function loadList(scope){
+  const seq=(S.seq[scope]||0)+1; S.seq[scope]=seq;
+  const box=$(SCOPE_PANEL[scope]);
+  if(!box.firstChild) box.innerHTML='<div class="spin">読み込み中…</div>';
+  try{
+    const list=await rpc("hr_form_list",{p_scope:scope});
+    if(S.seq[scope]!==seq) return;
+    const arr=Array.isArray(list)?list:[];
+    arr.forEach(it=>{ S.items[it.id]=it; });
+    renderList(scope,arr);
+    if(scope==="open") setCount(arr.length);
+  }catch(e){
+    if(S.seq[scope]!==seq) return;
+    box.innerHTML=`<div class="msg-err">${esc(e.message)}</div><div class="right"><button class="btn sm ghost" data-act="reload" data-scope="${scope}">もう一度読み込む</button></div>`;
+  }
+}
+function setCount(n){
+  const b=document.querySelector('.tabrow button[data-k="open"]'); if(!b) return;
+  b.innerHTML=`承認待ち${n?`<span class="cnt">${n}</span>`:""}`;
+}
+async function refreshCount(){
+  if(!S.ctx||!S.ctx.can_approve) return;
+  try{ const l=await rpc("hr_form_list",{p_scope:"open"}); if(Array.isArray(l)) setCount(l.length); }catch(e){}
+}
+function showTab(k){
+  S.tab=k;
+  document.querySelectorAll(".tabrow button").forEach(b=>b.classList.toggle("active",b.dataset.k===k));
+  ["apply","mine","open","all"].forEach(x=>{ const p=$("p"+x); if(p) p.classList.toggle("hide",x!==k); });
+  if(SCOPE_PANEL[k]){ S.listMsg[k]=null; loadList(k); }
+  window.scrollTo(0,0);
+}
+async function decide(id,action,reason){
+  const u=S.ui[id]=S.ui[id]||{}; u.busy=true; u.msg=null; renderAct(id);
+  const scope=S.tab;
+  try{
+    const r=await rpc("hr_form_decide",{p_id:id,p_action:action,p_reason:reason||null});
+    const ok=!!(r&&r.ok), text=(r&&r.message)||(ok?"処理しました。":"処理できませんでした。");
+    u.busy=false;
+    if(ok){ u.mode=null; u.text=""; S.listMsg[scope]={ok:true,text:`${S.items[id].kind_label} ${S.items[id].target_name}: ${text}`}; u.msg=null; await loadList(scope); }
+    else{ u.msg={ok:false,text}; renderAct(id); }
+  }catch(e){ u.busy=false; u.msg={ok:false,text:e.message}; renderAct(id); }
+}
+async function cancelReq(id){
+  const u=S.ui[id]=S.ui[id]||{}; u.busy=true; u.msg=null; renderAct(id);
+  const scope=S.tab;
+  try{
+    const r=await rpc("hr_form_cancel",{p_id:id});
+    const ok=!!(r&&r.ok), text=(r&&r.message)||(ok?"取り下げました。":"取り下げできませんでした。");
+    u.busy=false;
+    if(ok){ u.mode=null; S.listMsg[scope]={ok:true,text:`${S.items[id].kind_label} ${S.items[id].target_name}: ${text}`}; await loadList(scope); refreshCount(); }
+    else{ u.msg={ok:false,text}; renderAct(id); }
+  }catch(e){ u.busy=false; u.msg={ok:false,text:e.message}; renderAct(id); }
+}
+
+/* ---------- 操作 ---------- */
+document.addEventListener("click",async e=>{
+  const b=e.target.closest("[data-act]"); if(!b||b.disabled) return;
+  const a=b.dataset.act, id=b.dataset.id;
+  try{
+    if(a==="tab") return showTab(b.dataset.k);
+    if(a==="reload"){ S.listMsg[b.dataset.scope]=null; return loadList(b.dataset.scope); }
+    if(a==="split"){ return splitEven(); }
+    if(a==="toConfirm"){
+      const errs=validate(), m=$("formmsg");
+      if(errs.length){ m.innerHTML=`<div class="msg-err">${errs.map(esc).join("<br>")}</div>`; m.scrollIntoView({block:"center"}); return; }
+      m.innerHTML=""; $("stepConfirm").innerHTML=confirmHtml(); return setStep("confirm");
+    }
+    if(a==="toInput") return setStep("input");
+    if(a==="send"){ if(S.sending) return; return doSend(b); }
+    if(a==="again"){ S.f=newForm(); S.target=null; formShell(); return setStep("input"); }
+    if(a==="mode"){ const u=S.ui[id]=S.ui[id]||{}; u.mode=b.dataset.m; u.msg=null; return renderAct(id); }
+    if(a==="modeOff"){ const u=S.ui[id]=S.ui[id]||{}; u.mode=null; return renderAct(id); }
+    if(a==="approveGo") return decide(id,"approve","");
+    if(a==="rejectGo"){
+      const u=S.ui[id]=S.ui[id]||{};
+      if(!(u.text||"").trim()){ u.msg={ok:false,text:"却下する理由を入れてください。"}; return renderAct(id); }
+      return decide(id,"reject",u.text.trim());
+    }
+    if(a==="cancelGo") return cancelReq(id);
+  }catch(err){
+    const m=$("formmsg"); if(m&&S.step==="input") m.innerHTML=`<div class="msg-err">${esc(err.message||err)}</div>`;
+  }
+});
+document.addEventListener("input",e=>{
+  const el=e.target, f=S.f;
+  if(el.dataset.rj){ const u=S.ui[el.dataset.rj]=S.ui[el.dataset.rj]||{}; u.text=el.value; return; }
+  if(el.dataset.alloc){ f.allocs[el.dataset.alloc]=el.value; return updAlloc(); }
+  const k=el.dataset.f; if(!k) return;
+  if(k==="target"){
+    f.text=el.value; const t=matchTarget(el.value);
+    if(t){ if(t!==S.target){ S.target=t; f.user=t.user_id; onTargetChanged(); } }
+    else if(S.target){ S.target=null; f.user=null; onTargetChanged(); }
+    else renderTinfo();
+    return;
+  }
+  if(k==="wage"||k==="hwage"){ f[k]=el.value; updWagePrev(); return updAlloc(); }
+  if(k==="reason"){ f.reason=el.value; return updRcnt(); }
+  if(k==="date"){ f.date=el.value; return; }
+});
+document.addEventListener("change",e=>{
+  const el=e.target, k=el.dataset.f, f=S.f; if(!k) return;
+  if(k==="kind"){ f.kind=el.value; f.wage=""; f.hwage=""; f.allocs={}; f.division="0"; f.toRole=S.target&&ROLE[S.target.role]?(S.target.role==="SHAIN"?"AL":"SHAIN"):""; document.querySelectorAll("#kindopts label").forEach(l=>l.classList.toggle("on",l.querySelector("input").checked)); renderContent(); renderDhint(); return; }
+  if(k==="division"){ f.division=el.value; f.hwage=""; renderContent(); return renderDhint(); }
+  if(k==="toRole"){ f.toRole=el.value; renderContent(); return renderDhint(); }
+  if(k==="contract"){ f.contract=el.value; return; }
+  if(k==="date"){ f.date=el.value; return; }
+  if(k==="test"){ f.test=el.checked; return; }
+  if(k==="target"){ el.dispatchEvent(new Event("input",{bubbles:true})); }
+});
+
+/* ---------- 起動 ---------- */
+async function init(){
+  const app=$("app");
+  $("head").innerHTML=`<div style="display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap">
+    <div>${EMBED?"":"<h1>人事変更の申請</h1>"}<div class="sub">給料や雇用形態を変えたいときに、ここから申請します。本部と社長が確認します。</div></div>${EMBED?"":'<a href="portal.html">← ポータルへ</a>'}</div>`;
+  if(!sess.get()){ app.innerHTML=`<div class="card">ログインが必要です。ポータルにログインしてから開いてください。<div style="margin-top:10px"><a class="btn" style="text-decoration:none" href="portal.html">← ポータルへ</a></div></div>`; return; }
+  try{
+    const c=await rpc("hr_form_context",{});
+    if(!c||c.ok===false) throw new Error((c&&c.message)||"読み込めませんでした。");
+    S.ctx=c;
+    if(!c.can_request&&!c.can_approve){ app.innerHTML='<div class="card">この画面は店長・社員・本部が使えます。</div>'; return; }
+    if(c.can_request){
+      try{ const t=await rpc("hr_form_targets",{}); S.targets=Array.isArray(t)?t:[]; }
+      catch(e){ S.targets=[]; S.targetErr=e.message; }
+      buildTargetMap();
+    }
+    const tabs=[];
+    if(c.can_request) tabs.push(["apply","申請する"],["mine","自分の申請"]);
+    if(c.can_approve) tabs.push(["open","承認待ち"],["all","すべての申請"]);
+    S.tab=tabs[0][0];
+    app.innerHTML=(c.enabled?"":'<div class="msg-warn">この申請フォームは、まだ公開前です（本部のテスト中）</div>')
+      +`<div class="tabrow">${tabs.map(([k,l])=>`<button data-act="tab" data-k="${k}">${l}</button>`).join("")}</div>`
+      +(c.can_request?`<div id="papply"><div id="stepInput"></div><div id="stepConfirm" class="hide"></div><div id="stepDone" class="hide"></div></div><div id="pmine" class="hide"></div>`:"")
+      +(c.can_approve?'<div id="popen" class="hide"></div><div id="pall" class="hide"></div>':"");
+    if(c.can_request){
+      formShell();
+      if(S.targetErr) $("formmsg").innerHTML=`<div class="msg-err">対象者の一覧を読み込めませんでした: ${esc(S.targetErr)}</div>`;
+      else if(!S.targets.length) $("formmsg").innerHTML='<div class="msg-warn">申請できる対象者がいません。</div>';
+    }
+    showTab(S.tab);
+    if(c.can_approve){ refreshCount(); setInterval(()=>{ if(!document.hidden) refreshCount(); },60000); }
+  }catch(e){ app.innerHTML=`<div class="msg-err">${esc(e.message||e)}</div>`; }
+}
+init();
+</script>
+</body>
+</html>
