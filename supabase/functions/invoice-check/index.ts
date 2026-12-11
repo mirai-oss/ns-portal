@@ -79,6 +79,35 @@ Deno.serve(async (req: Request) => {
   checks.push({ key: "vendor", label: "取引先が確定", status: inv.vendor_id ? "ok" : "ng", detail: inv.vendor_id ? undefined : "取引先マスタに結びついていません", reason: "vendor_unknown" });
   checks.push({ key: "corporation", label: "宛先の法人が確定", status: inv.corporation_id ? "ok" : "ng", reason: "corp_unresolved" });
   checks.push({ key: "stores", label: "明細の店舗が全て確定", status: !lines?.length ? "na" : unresolvedLines ? "ng" : "ok", detail: unresolvedLines ? `${unresolvedLines}行が未確定` : undefined, reason: "store_unresolved" });
+  // 2026-12-10: 賃料の明細の金額が、割り当てた店舗の契約賃料（社内情報管理・税別）と合っているか。
+  // 同じ家主の別の店舗の契約賃料と一致するときは、店舗の割り当て違いの疑いとして警告する（野村不動産の川崎店／新横浜の取り違え防止）
+  try {
+    const rentLines = (lines ?? []).filter((l: any) => l.resolved_store_id && l.amount != null && /賃料|家賃/.test(String(l.description ?? l.item ?? "")) && !/看板|共益|管理|駐車/.test(String(l.description ?? l.item ?? "")));
+    if (rentLines.length) {
+      const info = db.schema("info");
+      const [{ data: ps }, { data: is }, { data: pubStores }] = await Promise.all([
+        info.from("properties").select("store_id, rent, landlord_name"),
+        info.from("stores").select("id, name"),
+        db.from("stores").select("id, name").in("id", [...new Set(rentLines.map((l: any) => l.resolved_store_id))]),
+      ]);
+      const nameOfInfo = new Map((is ?? []).map((x: any) => [x.id, x.name]));
+      const contracts = (ps ?? []).filter((x: any) => x.rent != null && nameOfInfo.get(x.store_id)).map((x: any) => ({ name: String(nameOfInfo.get(x.store_id)), rent: Number(x.rent), landlord: String(x.landlord_name ?? "") }));
+      const vn = String(inv.vendor_name ?? "").normalize("NFKC").replace(/株式会社|有限会社|\s/g, "");
+      const sameLandlord = (lord: string) => { const l = lord.normalize("NFKC").replace(/株式会社|有限会社|\s/g, ""); return !!l && !!vn && (vn.includes(l) || l.includes(vn)); };
+      const notes: string[] = []; let hit = 0;
+      for (const l of rentLines) {
+        const amt = Number(l.amount); const nm = (pubStores ?? []).find((x: any) => x.id === l.resolved_store_id)?.name ?? "";
+        const mine = contracts.find((c) => c.name === nm);
+        const matches = (c: { rent: number }) => Math.abs(c.rent - amt) <= 1 || Math.abs(Math.round(c.rent * 1.1) - amt) <= 1;
+        if (mine && matches(mine)) { hit++; continue; }
+        const other = contracts.filter((c) => c.name !== nm && sameLandlord(c.landlord) && matches(c));
+        if (other.length === 1) notes.push(`行${l.line_no}の賃料${amt.toLocaleString()}円は「${other[0].name}」の契約賃料と一致します（今の店舗は「${nm}」）。店舗の割り当てを確認してください`);
+        else if (mine) notes.push(`行${l.line_no}の賃料${amt.toLocaleString()}円が「${nm}」の契約賃料（税別${mine.rent.toLocaleString()}円）と合いません`);
+      }
+      if (notes.length) checks.push({ key: "rent_store", label: "賃料が店舗の契約賃料と一致", status: "warn", detail: notes.join("／") });
+      else if (hit) checks.push({ key: "rent_store", label: "賃料が店舗の契約賃料と一致", status: "ok" });
+    }
+  } catch (_e) { /* 契約情報が読めなくても判定は止めない */ }
 
   // PDF必須（証憑としてMFに添付する）。メール自動作成・インフォマート取込は、この請求書自身のPDFが無ければ承認に進めない
   if (["email_auto", "infomart", "upload_auto"].includes(inv.intake_source)) {
