@@ -7,6 +7,13 @@
 
 ---
 
+**2026-12-13（担当F）リアルタイム更新 P0: Presence（「対応中」「入力中」）の土台を本番適用＋公開（社長OK済み）**:
+- 本番DB（巻き戻しの予行演習→適用→確認）: 関数 `public.ns_rt_topic_allowed(topic)`（話題ごとの参加可否。`ns:presence:invoices`＝社長・本部・マスター（_is_request_admin）／`ns:presence:tasks`＝有効な利用者／未定義は不可）、ポリシー2（`ns_rt_presence_read`＝SELECT・`ns_rt_presence_write`＝INSERT。どちらも extension='presence' かつ話題が `ns:presence:` で始まり関数が許可するときだけ）。broadcast の INSERT は作っていない（画面から合図は送れないまま）。SQL: `supabase/2026-12-13_realtime_presence_policies.sql`（ROLLBACK付き）。
+- ns-realtime.js: `NsRealtime.presence(topic,{onChange})` → `set`（始めた時刻 since 自動）／`typing`（2秒に1回まで・4秒止まると元の状態に戻る）／`clear`／`others`／`off`。つながっていない間は相手一覧が空。載せるのは表示名・対象の番号・状態・始めた時刻だけ。**「対応中」は目安で鍵ではない。二重を止める本体はサーバー側の確認**（使い方に明記）。
+- 試験: PGlite 13項目＋部品21項目合格。実接続のPresence確認は公開後（社長（テスト）の2タブ）。
+- 利用枠: プラン名は未確認だが、DBが632MBで無料枠(500MB)超のため有料(Pro)と推定。Realtime接続は現在3本。Pro の目安（同時接続500前後・月の合図数百万）に対し、今の規模は余裕。**正確な上限はダッシュボード(Billing)で社長に確認してもらう**。
+- 次: P1 請求書・仕訳の「対応中」（担当C）→ P2 入力中（F）。
+
 **2026-12-12（担当D）リアルタイム更新・追加の洗い出し（19番・司令塔依頼）: 合図の未導入／「対応中」が要る所／二重の承認・却下（読み取りだけで確認・何も変えていない）**:
 - 合図あり: sf_attendance_requests・sf_attendance_request_events・hr_change_forms（担当D・ns:approvals）／hr_change_requests（担当F）。画面は kintai.html・hr-change-form.html が受信済み。
 - 合図なし（担当D周辺）: ①勤怠アラート sf_attendance_alerts（96行・Slack主導。kintai.html の ?alert= 画面は今は取り直さない）。②入社の手順 onboarding_*・employee_post_join_status・employee_commute・hr_sync_mismatches・hr_wage_requests・onboarding_wage_requests（操作は日報サイト nippo と Slack。別リポジトリ）。入社手順の本部タスクは hq_task_steps 経由で ns:tasks が付いている。③labor_cost_daily（約1万行・取り込みで大量に書く表）は付けない方がよい（画面が頻繁に取り直す）。④別リポジトリ（nippo・tori-dashboard）の画面は今回未確認。
