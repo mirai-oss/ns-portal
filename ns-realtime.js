@@ -15,7 +15,7 @@
  *   - この部品が読めない・つながらない・ブラウザが対応していないときも、画面は今までどおり動く
  *     （この部品は何も壊さない。今までの定期取得は画面側にそのまま残すこと）。
  *   - 未ログインのときは何もしない（接続しない）。
- *   - 合図はまとめる（同じ話題は debounceMs 待って1回・前回から minGapMs あける）。
+ *   - 合図はまとめる（同じ話題は debounceMs(0.3秒)待って1回・前回から minGapMs(1.5秒)あける）。
  *   - 再接続したとき・タブが表に戻ったときは、取りこぼし防止に各話題で1回取り直す。
  *   - ログインのトークンは画面側が localStorage に保存したものを読む（更新に追従する）。自分では更新しない。
  *
@@ -29,8 +29,8 @@
     url: "https://uuvsxzhpxtghojoubjcc.supabase.co",
     key: "sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr", // 公開してよい鍵（各画面にも同じものがある）
     sessionKey: "nsportal_session_v1",
-    debounceMs: 1500,
-    minGapMs: 5000,
+    debounceMs: 300,
+    minGapMs: 1500,
     deferRetryMs: 2000,
     heartbeatMs: 25000,
     tokenCheckMs: 30000,

@@ -1950,7 +1950,7 @@ try{ if(window.NsRealtime){
   NsRealtime.on("ns:notifications",async()=>{ if(!ME) return; await fetchNotifs(); refreshBell(); });
   // 左メニュー・下部ナビの件数バッジ（請求書メール／請求書の承認待ち／自分のタスク／経費・個人情報・ID/PWの承認待ち）。
   // 件数が変わったときだけ左メニューを作り直す（検索窓などは触らない）。入力中は後回し。
-  NsRealtime.on("ns:invoices",()=>refreshNavBadges_("inv"),{debounceMs:3000,minGapMs:10000,defer:()=>NsRealtime.typing()});
+  NsRealtime.on("ns:invoices",()=>refreshNavBadges_("inv"),{debounceMs:500,minGapMs:2000,defer:()=>NsRealtime.typing()});
   NsRealtime.on("ns:tasks",()=>refreshNavBadges_("tasks"),{defer:()=>NsRealtime.typing()});
   NsRealtime.on("ns:approvals",()=>refreshNavBadges_("appr"),{defer:()=>NsRealtime.typing()});
 } }catch(e){}

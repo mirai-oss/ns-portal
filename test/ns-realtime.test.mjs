@@ -88,24 +88,24 @@ test("接続: private チャンネル・トークン付きで参加・ns: 以外
   assert.equal(w.root.NsRealtime.isLive(), true);
 });
 
-test("合図1回で1.5秒後に1回だけ取り直す・連続の合図はまとめる", () => {
+test("合図1回で0.3秒後に1回だけ取り直す・連続の合図はまとめる", () => {
   const w = world(); let n = 0;
   w.root.NsRealtime.on("ns:tasks", () => n++);
   const ws = w.sockets[0]; ws.open(); join(w, ws, "ns:tasks");
   for (let i = 0; i < 10; i++) ws.recv({ topic: "realtime:ns:tasks", event: "broadcast", payload: { event: "changed", payload: {}, type: "broadcast" } });
-  w.advance(1000); assert.equal(n, 0);
-  w.advance(600); assert.equal(n, 1);
+  w.advance(200); assert.equal(n, 0);
+  w.advance(200); assert.equal(n, 1);
   w.advance(10_000); assert.equal(n, 1);
 });
 
-test("最短の間隔: 直後の合図は前回から5秒あけて1回", () => {
+test("最短の間隔: 直後の合図は前回から1.5秒あけて1回", () => {
   const w = world(); let n = 0;
   w.root.NsRealtime.on("ns:tasks", () => n++);
   const ws = w.sockets[0]; ws.open(); join(w, ws, "ns:tasks");
   const sig = () => ws.recv({ topic: "realtime:ns:tasks", event: "broadcast", payload: {} });
-  sig(); w.advance(1600); assert.equal(n, 1);
-  sig(); w.advance(2000); assert.equal(n, 1);   // まだ5秒たっていない
-  w.advance(3000); assert.equal(n, 2);
+  sig(); w.advance(400); assert.equal(n, 1);
+  sig(); w.advance(500); assert.equal(n, 1);   // まだ1.5秒たっていない
+  w.advance(1000); assert.equal(n, 2);
 });
 
 test("話題ごとに別々・画面ごとの間隔指定が効く", () => {
@@ -115,8 +115,8 @@ test("話題ごとに別々・画面ごとの間隔指定が効く", () => {
   const ws = w.sockets[0]; ws.open(); join(w, ws, "ns:tasks"); join(w, ws, "ns:approvals");
   ws.recv({ topic: "realtime:ns:tasks", event: "broadcast", payload: {} });
   ws.recv({ topic: "realtime:ns:approvals", event: "broadcast", payload: {} });
-  w.advance(1600); assert.deepEqual([a, b], [1, 0]);
-  w.advance(2500); assert.deepEqual([a, b], [1, 1]);
+  w.advance(400); assert.deepEqual([a, b], [1, 0]);
+  w.advance(4000); assert.deepEqual([a, b], [1, 1]);
 });
 
 test("入力中(defer)は後回し・終わったら取り直す", () => {
