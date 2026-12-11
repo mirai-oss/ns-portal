@@ -24,6 +24,7 @@ import { wageModal, commuteSettingModal, cancelModal, personContactModal, person
 import { alertFormUrl, isFormLinkPress, fixFormLinkText, fixRequestArgs, fixRequestedParentText, fixApprovalSend, unixToIso, isUuid } from "../_shared/attendance-fix-notify.ts";
 // 2026-11-11（ユーザー決定）: 勤怠確認の新しい形（親 1 行＋スレッドに詳細と操作）。新しい形のアラートは共通部品が親とカードを書き換える。古い形のアラートは今までの処理のまま
 import { hqtaskHandlers } from "../_shared/hqtask-interact.ts";   // 2026-11-17: 本部タスクの Slack 連携（フォーム・DM の完了／対応中）
+import { approvalHandlers } from "../_shared/approval-slack.ts";   // 2026-12-01 担当F: 申請の承認（店舗間移動・経費）
 import { importRerunHandlers } from "../_shared/import-rerun.ts";   // 2026-12-10: 店舗チャンネルの取り込み失敗通知の［レジ締め完了］ボタン（再取り込みの依頼を積むだけ）
 import { renderAlert, afterRequest, afterDecide } from "../_shared/attendance-alert-notice.ts";
 // 2026-11-15（社長の指示）: フォームの勤怠申請の新しい形（親 1 行＋スレッド＋修正前後のカード）。新しい形の申請は共通部品が親とカードを書き換える。今までの形の申請は今までの処理のまま
@@ -816,6 +817,8 @@ async function recruitOpenFast(payload: any, build: () => Promise<RecruitOutcome
   return text("");
 }
 
+Object.assign(handlers, approvalHandlers({ text, json, openModal, waitUntil }));   // 2026-12-01 担当F: approval.*
+
 // ---- 4. Slack 応答のヘルパー ----
 // ボタン押下（block_actions）への HTTP 応答本文は Slack に無視されるため、response_url があればそこへ送る（本人だけに見える）。
 function ephemeral(msg: string, responseUrl?: string) {
@@ -830,12 +833,23 @@ async function ephemeralLater(msg: string, responseUrl?: string) {
   if (!responseUrl) return;
   await fetch(responseUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ response_type: "ephemeral", replace_original: false, text: msg }) }).catch(() => {});
 }
-async function openModal(triggerId: string, view: unknown) {
+async function openModal(triggerId: string, view: unknown, responseUrl?: string) {
   const token = Deno.env.get("SLACK_BOT_TOKEN"); // views.open は Bot Token が要る。secrets はプロジェクト共通なので notify-slack と同じ値が入る（2026-11-07 確認）
-  await fetch("https://slack.com/api/views.open", {
-    method: "POST", headers: { "Content-Type": "application/json; charset=utf-8", Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ trigger_id: triggerId, view }),
-  });
+  const t0 = Date.now();
+  try {
+    const r = await fetch("https://slack.com/api/views.open", {
+      method: "POST", headers: { "Content-Type": "application/json; charset=utf-8", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ trigger_id: triggerId, view }),
+    });
+    const j = await r.json().catch(() => null);
+    // 2026-11-26: 失敗を握りつぶさない（スマホだけ開かない不具合の切り分け）。理由コードを log に残し、responseUrl があれば本人だけに見える形で知らせる
+    if (!j?.ok) {
+      console.error("views.open failed", JSON.stringify({ error: j?.error, detail: j?.response_metadata?.messages, ms: Date.now() - t0 }));
+      if (responseUrl) await ephemeralLater(`フォームを開けませんでした（${j?.error ?? "不明"}）。もう一度ボタンを押してください。続く場合は本部へ連絡してください。`, responseUrl);
+    }
+  } catch (e) {
+    console.error("views.open exception", String(e));
+  }
   return text("");
 }
 async function updateMessage(notificationId: string | null, newText: string) {

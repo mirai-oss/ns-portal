@@ -1040,6 +1040,16 @@
 
 ---
 
+**2026-12-11（担当B・MacBook）待ち行列17: 本番の `slack-interact`・`slack-events` と main の差を調べ、本番にだけあった分を main へ取り込み（読み取りと repo の変更のみ・本番は変更なし・配置なし）**:
+- 調べ方: Supabase CLI の読み取り（`functions download --use-api`）で本番の最新を取得し、ファイルごとに main と比較。
+- 本番にだけあった分（main へ取り込み済み）: `slack-interact/index.ts`（担当F の申請承認 `approvalHandlers` の読み込み／`openModal` の失敗を本人に知らせる 11/26 の修正＋`response_url`）と `_shared/hqtask-interact.ts`（`openModal` に `response_url` を渡す）。
+- main のほうが新しい分（そのまま残す）: `_shared/attendance-alert-notice.ts`（11/22 の最初のメンション指定）・`attendance-fix-notify.ts`（11/26 の秒まで比較）・`hqtask-slack.ts`（11/19〜20 の親投稿リンクと［💬 コメント］）・`commute-judge.ts`（11/30 の申請額の採用）。本番の `slack-interact` の中の写しが古いだけで、次に配置すると新しくなる（動きは意図どおりのはず）。`slack-events/index.ts` は本番と main が同じ。その他の `_shared` も同じ。
+- 確認: 型の確認 OK／単体テスト 387 件中 384 件 OK（失敗 3 件は `attendance-request-actions.test.ts` の古い期待値で、今回の変更とは無関係・11/19 から未修正）。
+- ⚠️ 次に `slack-interact`・`slack-events` を配置する人へ: 配置の直前に本番の最新を取り直し、ほかの担当が足した行が main に入っているか比べてから（決まり＝待ち行列17）。今回の取り込みは 12/11 夜の時点の本番との差。
+- 決まり15（監査・動作確認は「社長（テスト）」でログイン・社長の画面で社長が操作・新しいテスト用アカウントは作らない）を確認した。担当B の STEP 6（招待リンクの入社登録テスト）は、テスト用の従業員が作られる流れのため、進め方を社長に相談する。
+
+---
+
 **2026-11-28（担当B・MacBook・社長承認）担当B の古い記載の氏名も置き換え（8〜11 月分）**:
 - 直した所: 担当B が書いた WORKLOG の 39 行／SQL 7 本（`2026-08-29_sf_payroll_sync_*` 2 本はコメントのみ。`2026-09-08_payroll_tasks_auto`・`2026-09-17_…salary_filter`・`2026-11-03_…concurrent_staff`・`2026-11-09_payroll_finalized_cash_cancel`・`2026-11-11_…paymonth_fix`・`2026-11-11_lark_route_…` の 6 本は伏せ字＋「そのまま実行すると止まる」行を先頭に追加）／`smaregi-payroll-sync/index.ts` のコメント。本番の DB・EF は変えていない（実行・配置は不要）。
 - ⚠️ 上の SQL をやり直しに使うときは、伏せ字（社員A〜F・社長・【…】）を本番の値に置き換えてから先頭の do 行を消す。給料タスク関数の最新の定義は後の SQL・本番を確認すること。

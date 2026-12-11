@@ -10,7 +10,7 @@ import { CORPS, COMMENT_OPEN, COMMENT_MODAL, COMMENT_DELETE, commentModal, creat
 type Ctx = { sb: any; payload: any; actor: { user_id: string; role: string; is_master: boolean; name: string }; notificationId: string | null; value: any };
 type Deps = {
   text: (s: string) => Response; json: (o: unknown) => Response;
-  ephemeral: (msg: string, responseUrl?: string) => Response; openModal: (triggerId: string, view: unknown) => Promise<Response>;
+  ephemeral: (msg: string, responseUrl?: string) => Response; openModal: (triggerId: string, view: unknown, responseUrl?: string) => Promise<Response>;
   waitUntil: (p: Promise<unknown>) => void; sendSlack: (b: Record<string, unknown>) => Promise<any>;
 };
 // ボタンを押した場所が DM（D で始まる）ではなくチャンネルか
@@ -180,7 +180,7 @@ export function hqtaskHandlers(d: Deps): Record<string, (c: Ctx) => Promise<Resp
   const openCreate = async ({ payload, actor }: Ctx) => {
     if (!canCreate(actor)) return d.ephemeral("タスクを作れるのは、本部・社長・チーム長・店長だけです。", payload.response_url);
     const channel = payload.container?.channel_id ?? payload.channel?.id ?? null;
-    return await d.openModal(payload.trigger_id, createModal({ mode: "create", meta: { channel } }));
+    return await d.openModal(payload.trigger_id, createModal({ mode: "create", meta: { channel } }), payload.response_url);
   };
   return {
     // ===== @アプリ のメンションから作った下書き（AI が作った下書きを、本人が確認して作成） =====
