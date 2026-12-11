@@ -638,7 +638,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-12-v222";
+const BUILD_TAG="2026-12-12-v223";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -3573,9 +3573,38 @@ async function rtRefresh_(){
     updateMailSummaryBar();
   }catch(e){} finally{ RT_RUNNING_=false; }
 }
+// 2026-12-12 「◯◯さんが対応中」: 開いているメールを Presence で知らせ、同じメールを開いている他の人を一覧と詳細に出す。
+// 目安であって鍵ではない（二重登録を止める本体は mf-journal 側の確認）。載せるのは表示名・メールの番号・状態・始めた時刻だけ。
+// 参加できるのは本部・社長・マスターだけ（それ以外は何も出ない・今までどおり）。表示の差し替えだけで、一覧や詳細は作り直さない
+let RT_PRES_=null, RT_PRES_OTHERS_=[], RT_PRES_ITEM_=null;
+function rtPresPaint_(){
+  const by={}; for(const o of RT_PRES_OTHERS_){ if(o&&o.item&&o.name){ (by[o.item]=by[o.item]||[]).push(o.name); } }
+  document.querySelectorAll(".rt-pres").forEach(x=>x.remove());
+  document.querySelectorAll(".mail-item[data-openmail]").forEach(el=>{
+    const n=by[el.dataset.openmail]; if(!n) return;
+    const b=document.createElement("div"); b.className="rt-pres"; b.style.cssText="font-size:11px;color:#a05a00;margin-top:3px";
+    b.textContent="👤 "+n.join("・")+"さんが対応中"; el.appendChild(b);
+  });
+  const d=$("mailDetail");
+  if(d&&SELECTED_ID&&by[SELECTED_ID]){
+    const b=document.createElement("div"); b.className="rt-pres"; b.style.cssText="background:#fff7e0;border:1px solid #e0c060;border-radius:8px;padding:7px 10px;margin:8px 12px;font-size:12px";
+    b.textContent="👤 "+by[SELECTED_ID].join("・")+"さんもこのメールを開いています（目安です。登録は先に押した方が有効で、あとの人は断られます）";
+    d.insertBefore(b,d.firstChild);
+  }
+}
+function rtPresTick_(){
+  if(!RT_PRES_||!ME) return;
+  const want=(TAB==="inbox"&&$("mailDetail")&&$("mailDetail").children.length&&SELECTED_ID)?SELECTED_ID:null;
+  if(want!==RT_PRES_ITEM_){
+    RT_PRES_ITEM_=want;
+    try{ if(want) RT_PRES_.set({item:want,mode:"working",name:ME.name||"担当者"}); else RT_PRES_.clear(); }catch(e){}
+  }
+  rtPresPaint_();
+}
 function rtInit_(){
   if(!window.NsRealtime) return;
   try{ NsRealtime.on("ns:invoices",()=>rtRefresh_(),{debounceMs:3000,minGapMs:10000,defer:()=>NsRealtime.typing()||rtBusy_()}); }catch(e){}
+  try{ if(NsRealtime.presence){ RT_PRES_=NsRealtime.presence("ns:presence:invoices",{onChange:o=>{ RT_PRES_OTHERS_=o||[]; rtPresPaint_(); }}); setInterval(rtPresTick_,2000); } }catch(e){}
 }
 let AUTO_INV_MAIL=new Map();   // メールID → 請求書の段階（自動作成済みで、承認待ちの手前で止まっているもの）
 const AUTO_OK_STAGES=["ready_for_approval","approved","payment_waiting","paid","completed"];

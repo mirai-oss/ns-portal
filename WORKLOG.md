@@ -27,6 +27,7 @@
 - 未確認: Realtime の同時接続数の上限（DB の max_connections とは別）・ns:presence:invoices の実機確認。
 
 ---
+**2026-12-12 担当C** 二重登録防止＋「◯◯さんが対応中」(P1・本番反映済み): ①invoices に mf_registering_at/by 列を追加(supabase/2026-12-12_invoice_registering_claim.sql・戻し=列を drop)。②mf-journal create: 別の人が処理中(メールの鍵が期限内)なら409、MFへ送る直前に『登録中』を1回の更新で確保(取れなければ409・失敗/成功で解除・3分で自動失効)。本番と手元の一致を確認。③invoices.html v223: Presence(ns:presence:invoices)で同じメールを開いている他の人を一覧と詳細に表示(目安・載せるのは表示名/メール番号/状態/時刻のみ・参加は本部/社長/マスターだけ)。実機の2アカウント確認は未実施。未対応: create_standalone の連打対策・仕訳確認画面内の表示。
 
 **2026-12-13（担当F）リアルタイム更新 P0: Presence（「対応中」「入力中」）の土台を本番適用＋公開（社長OK済み）**:
 - 本番DB（巻き戻しの予行演習→適用→確認）: 関数 `public.ns_rt_topic_allowed(topic)`（話題ごとの参加可否。`ns:presence:invoices`＝社長・本部・マスター（_is_request_admin）／`ns:presence:tasks`＝有効な利用者／未定義は不可）、ポリシー2（`ns_rt_presence_read`＝SELECT・`ns_rt_presence_write`＝INSERT。どちらも extension='presence' かつ話題が `ns:presence:` で始まり関数が許可するときだけ）。broadcast の INSERT は作っていない（画面から合図は送れないまま）。SQL: `supabase/2026-12-13_realtime_presence_policies.sql`（ROLLBACK付き）。

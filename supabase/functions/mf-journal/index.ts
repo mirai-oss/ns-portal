@@ -673,6 +673,29 @@ Deno.serve(async (req: Request) => {
       if (invErr) return json({ error: "確認に失敗しました: " + invErr.message }, 500);
       if (!inv) return json({ error: "対象が見つからないか権限がありません" }, 403);
       if (inv.mf_journal_id) return json({ error: "この請求書は既に仕訳登録済みです（重複登録防止）" }, 409);
+      // 2026-12-12 二重登録の防止（サーバー側の本体）:
+      // ① 別の人が処理中（メールの鍵を持っている・期限内）なら断る。
+      // ② 「登録中」の印を1回の更新で確保する（同時に2人が押しても1人だけ取れる）。取れなければMFへ送らない。
+      {
+        const dbc = svc();
+        let callerId: string | null = null;
+        try { const { data: au0 } = await uc.auth.getUser((req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "")); callerId = au0?.user?.id ?? null; } catch (_) { /* 取れなくても②で守る */ }
+        if (inv.email_id && callerId) {
+          const { data: em0 } = await dbc.from("invoice_emails").select("processing_user_id, lock_expires_at").eq("id", inv.email_id).maybeSingle();
+          if (em0?.processing_user_id && em0.processing_user_id !== callerId && (!em0.lock_expires_at || new Date(em0.lock_expires_at).getTime() > Date.now())) {
+            const { data: hu } = await dbc.from("users").select("name").eq("id", em0.processing_user_id).maybeSingle();
+            return json({ error: `${hu?.name ?? "他の方"}さんがこのメールを処理中のため、登録できません。` }, 409);
+          }
+        }
+        const staleIso = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+        const { data: claimed, error: claimErr } = await dbc.from("invoices")
+          .update({ mf_registering_at: new Date().toISOString(), mf_registering_by: callerId })
+          .eq("id", invoiceId).is("mf_journal_id", null)
+          .or(`mf_registering_at.is.null,mf_registering_at.lt.${staleIso}`)
+          .select("id");
+        if (claimErr) return json({ error: "登録の準備に失敗しました: " + claimErr.message }, 500);
+        if (!claimed?.length) return json({ error: "他の方がこの請求書を登録中です。少し待ってから、登録済みかを確認してください。" }, 409);
+      }
       // 画面上で選んだが「保存」を押す前に「仕訳を作成」した場合に備え、リクエストの値を優先する
       const linkedHqStepId: string | null = (body?.linked_hq_step_id !== undefined ? body.linked_hq_step_id : inv.linked_hq_step_id) || null;
 
@@ -692,7 +715,7 @@ Deno.serve(async (req: Request) => {
         await db.from("mf_sync_logs").insert({ action: "journal_create_failed", actor_type: "human", detail: { invoice_id: invoiceId, response: data } });
         // 2026-09-04追加：会計ダッシュボードの「MFエラー」カードが実データで判定できるよう、
         // invoices側にもエラー内容を記録する（従来はmf_sync_logsのみで一覧からは見えなかった）
-        await db.from("invoices").update({ mf_registration_error: JSON.stringify(data).slice(0, 500), mf_registration_error_at: new Date().toISOString() }).eq("id", invoiceId);
+        await db.from("invoices").update({ mf_registration_error: JSON.stringify(data).slice(0, 500), mf_registration_error_at: new Date().toISOString(), mf_registering_at: null, mf_registering_by: null }).eq("id", invoiceId);
         return json({ error: "マネーフォワードへの登録に失敗しました", detail: data }, 502);
       }
 
@@ -711,6 +734,7 @@ Deno.serve(async (req: Request) => {
         mf_journal_id: journalId, mf_journal_number: journalNumber, mf_journal_created_at: new Date().toISOString(), mf_tenant_id: tenantId,
         ...(approverId ? { approved_by: approverId, approved_at: new Date().toISOString() } : {}),   // 2026-10-17: 承認者（TK-216②）
         mf_registration_error: null, mf_registration_error_at: null, // 登録成功。過去のエラー記録があればクリアする
+        mf_registering_at: null, mf_registering_by: null, // 登録中の印を外す
         ...(debitAccountNames.length ? { mf_debit_accounts: debitAccountNames } : {}),
         ...(linkedHqStepId !== inv.linked_hq_step_id ? { linked_hq_step_id: linkedHqStepId } : {}), // 未保存の選択を反映
       }).eq("id", invoiceId);
