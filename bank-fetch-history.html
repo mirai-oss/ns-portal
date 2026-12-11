@@ -191,8 +191,11 @@ try{ if(window.NsRealtime) NsRealtime.on("ns:bank",async()=>{
   if(S.busy||!S.files) return;
   const n=Math.max(S.files.length,PAGE);
   try{
-    const rows=await sel(filesQuery(0).replace(/&limit=\d+&offset=\d+$/,"&limit="+(n+1)+"&offset=0"));
+    const [rows,sync]=await Promise.all([
+      sel(filesQuery(0).replace(/&limit=\d+&offset=\d+$/,"&limit="+(n+1)+"&offset=0")),
+      sel("bank_account_sync_state?select=bank_account_id,status,last_attempt_at,last_success_at,covers_through,last_error,last_error_at")]);
     if(S.busy) return;
+    S.sync=Object.fromEntries(sync.map(x=>[x.bank_account_id,x]));   // 上の「口座ごとの最新の状態」も取り直す
     S.more=rows.length>n; S.files=rows.slice(0,n);
     const y=window.scrollY; render(); window.scrollTo(0,y);
   }catch(e){}
