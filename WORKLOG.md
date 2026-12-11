@@ -7,6 +7,13 @@
 
 ---
 
+**2026-12-12（司令塔）リアルタイム更新（19 番）: P0（対応中・入力中の土台）の本番適用を確認し、各担当へ回付**:
+- 読み取りで確認: realtime.messages のポリシーは 3 本（合図の受信／presence の読み／presence の書き。presence は ns:presence: 始まりかつ ns_rt_topic_allowed の許可つき）。broadcast の INSERT は無い。公開中の ns-realtime.js は main と一致。
+- 担当C（P1 請求書・仕訳）・担当D・担当A へ使い方と決まり（表示は目安・本体はサーバー側の確認）を連絡。
+- 未確認: Realtime の同時接続数の上限（DB の max_connections とは別）・ns:presence:invoices の実機確認。
+
+---
+
 **2026-12-13（担当F）リアルタイム更新 P0: Presence（「対応中」「入力中」）の土台を本番適用＋公開（社長OK済み）**:
 - 本番DB（巻き戻しの予行演習→適用→確認）: 関数 `public.ns_rt_topic_allowed(topic)`（話題ごとの参加可否。`ns:presence:invoices`＝社長・本部・マスター（_is_request_admin）／`ns:presence:tasks`＝有効な利用者／未定義は不可）、ポリシー2（`ns_rt_presence_read`＝SELECT・`ns_rt_presence_write`＝INSERT。どちらも extension='presence' かつ話題が `ns:presence:` で始まり関数が許可するときだけ）。broadcast の INSERT は作っていない（画面から合図は送れないまま）。SQL: `supabase/2026-12-13_realtime_presence_policies.sql`（ROLLBACK付き）。
 - ns-realtime.js: `NsRealtime.presence(topic,{onChange})` → `set`（始めた時刻 since 自動）／`typing`（2秒に1回まで・4秒止まると元の状態に戻る）／`clear`／`others`／`off`。つながっていない間は相手一覧が空。載せるのは表示名・対象の番号・状態・始めた時刻だけ。**「対応中」は目安で鍵ではない。二重を止める本体はサーバー側の確認**（使い方に明記）。
