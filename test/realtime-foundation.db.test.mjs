@@ -239,3 +239,16 @@ test("段6: export/ar_receivables の合図トリガー・再適用OK・ROLLBACK
   await db.exec(rd("2026-12-13_realtime_stage6_export_ar_ROLLBACK.sql"));
   assert.equal(await n(), 0);
 });
+
+test("info系: ns:info の合図トリガー（秘匿表は付けない）・既存の別話題トリガーは残る・ROLLBACKで ns:info だけ外れる", async () => {
+  const db = await fresh();
+  const rd = (f) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), "utf8");
+  await db.exec(`create schema info; create table info.credentials(id int); create table info.credential_secrets(id int); create table info.employee_salaries(id int);
+    create table info.credential_change_requests(id int); select public.ns_rt_attach('info.credential_change_requests','ns:approvals');`);
+  await db.exec(rd("2026-12-13_realtime_info_system.sql"));
+  await db.exec(rd("2026-12-13_realtime_info_system.sql"));
+  const rows = async () => (await db.query(`select c.relname, count(*)::int n from pg_trigger t join pg_class c on c.oid=t.tgrelid where not t.tgisinternal and t.tgname like 'ns\\_rt\\_%' group by 1 order by 1`)).rows.map(r=>r.relname+":"+r.n).join(",");
+  assert.equal(await rows(), "credential_change_requests:2,credentials:1");   // secrets / salaries には付かない
+  await db.exec(rd("2026-12-13_realtime_info_system_ROLLBACK.sql"));
+  assert.equal(await rows(), "credential_change_requests:1");
+});
