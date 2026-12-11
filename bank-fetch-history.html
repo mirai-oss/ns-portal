@@ -47,7 +47,9 @@ tr:last-child td{border-bottom:none}
 h2{font-size:15px;margin-bottom:4px}
 </style>
 </head>
-<body>
+<!-- data-ns-search: 絞り込み欄の中のプルダウンも文字で絞り込める（ns-form.js） -->
+<body data-ns-plain data-ns-search>
+<script src="ns-form.js"></script>
 <div class="wrap">
   <div id="head"></div>
   <div id="app"><div class="spin">読み込み中…</div></div>
@@ -157,7 +159,7 @@ function render(){
     <div class="card"><h2>取得履歴（新しい順）</h2>
       <div class="toolbar">
         <select id="fa"><option value="">すべての口座</option>${S.accts.map(a=>`<option value="${esc(a.id)}"${S.acct===a.id?" selected":""}>${esc(acctName(a))}（${esc(storeName(a))}）</option>`).join("")}</select>
-        <select id="fo"><option value="">すべて</option><option value="problem"${S.only==="problem"?" selected":""}>失敗・保留・残高がつながらないものだけ</option></select>
+        <select id="fo" data-ns-search-all><option value="">すべて</option><option value="problem"${S.only==="problem"?" selected":""}>失敗・保留・残高がつながらないものだけ</option></select>
         <span class="note">${S.files.length}件を表示${S.more?"（さらに古い履歴があります）":""}</span></div>
       <div class="scroll"><table><tr><th>取得した時刻</th><th>口座</th><th>方法</th><th>対象期間</th><th class="num">明細の件数</th><th>残高</th><th>状態</th><th>原本CSV</th></tr>
       ${S.files.map(fileRow).join("")||'<tr><td colspan="8">該当する履歴はありません</td></tr>'}</table></div>
