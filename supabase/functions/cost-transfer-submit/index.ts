@@ -8,9 +8,9 @@
 //      サーバー側で必ず再計算する（改ざん防止。既存踏襲）
 //   4) cost_transfer_requests へ status:'pending' で1行INSERT（DB_PL相当のデータには一切触れない。
 //      承認は引き続き社長・本部がtori-dashboardの管理画面＝GAS経由で行う）
-//   5) 発注グループLINEへベストエフォートで通知（失敗しても申請自体は成功のまま。_shared/line.ts）
+//   5) （2026-12-12 停止）発注グループLINEへの通知は止めた（社長の指示。Slack の承認の通知に一本化）。戻すときは下の呼び出しを復活させる
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { linePushOrderGroup } from "../_shared/line.ts";
+// import { linePushOrderGroup } from "../_shared/line.ts";   // 2026-12-12 LINE 通知を停止（戻すときはこの行と下の呼び出しを復活）
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -94,7 +94,8 @@ Deno.serve(async (req) => {
       .single();
     if (error) return json({ ok: false, error: "保存に失敗しました: " + String(error.message ?? error) }, 500);
 
-    linePushOrderGroup(sb, { date, fromStore, toStore, items, note, requester: ru.name }).catch(() => {}); // ベストエフォート（失敗しても申請自体は成功のまま）
+    // 2026-12-12 発注グループ LINE への通知を停止（社長の指示。Slack の承認の通知に一本化）。戻すなら次の行を復活:
+    // linePushOrderGroup(sb, { date, fromStore, toStore, items, note, requester: ru.name }).catch(() => {});
 
     return json({ ok: true, id: inserted.id, total });
   } catch (e) {

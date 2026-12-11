@@ -14238,3 +14238,9 @@ Q5/Q6の回答を受け、設計メモ§9〜§10を確定し担当別指示書�
 - 確認: deno check 通過・テスト 14 件通過（表題・控えの鍵を追加）。氏名・ID・鍵の混入なし。
 - 順番: EF `exec-report-notify` 再配置 → SQL（部品＋登録）→ 次の日報が出たとき DM を確認。止め方: `update exec_report_dm_targets set is_active = false;`
 - 追記（2026-12-12 担当B・個人 DM の追加分）: 社長が EF 再配置と SQL（部品・差し込み・登録）を実行 → 登録 1 件（有効）・入口は main と同一を確認。本部の 1 名の直近の日報（12/11 付）を、登録どおりの表題・送り先（社長の個人 DM）で EF から送信 → 台帳は親・カードとも sent。親の控えは 12/11 分が役員チャット用と個人 DM 用で別々に 1 件ずつ。ボタンは本物の日報につながる（押すと実際の既読になる）。未確認: 日報が出たときの自動送信（`notify_report_lark` の末尾の差し込み）は、次の日報で確認する。
+
+## 2026-12-12 担当B: 仕入れ移動の発注グループ LINE 通知を停止（社長指示・★ 未デプロイ ★）
+- 依頼: 仕入れ移動は今 Slack と LINE の両方に出ているが、LINE はもう止めてよい。
+- 調べた結果: LINE に出るのは公開フォーム送信時の EF `cost-transfer-submit` が `linePushOrderGroup`（発注グループ）を呼ぶ 1 か所だけ（通知一覧 N17）。Slack は `approval_slack.cost_transfer = true` で承認の通知が出る。`line-webhook` の `push_order_group` は呼び出し元なし（汎用口として残置・触らない）。発注グループの登録確認（N18・Bot 招待時の返信）は別物なので止めない。
+- 変更: `supabase/functions/cost-transfer-submit/index.ts` の import と呼び出しをコメントアウト（戻すときは復活）。型確認通過。配置前に本番を取り直して main と同一を確認済み。
+- 配置（社長）: `cd ~/ns-portal-b && npx supabase functions deploy cost-transfer-submit --no-verify-jwt --project-ref uuvsxzhpxtghojoubjcc --yes`。確認: 次の仕入れ移動の申請で、Slack に出て LINE の発注グループに出ないこと。戻し: コメントを外して再配置。
