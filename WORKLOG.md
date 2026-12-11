@@ -7,6 +7,14 @@
 
 ---
 
+**2026-12-11（司令塔）画面のリアルタイム更新の方針を作成（管理ボード 19 番・本番の変更なし）**:
+- 社長指示（担当A 経由）を受けて方針書を追加: `docs/設計方針_画面のリアルタイム更新_2026-12-11.md`。
+- 読み取りだけで確認: Realtime は未使用（publication のテーブル 0 件）・各画面は公式ライブラリを読み込んでいない・`realtime.messages` はポリシー 0 件。
+- 方式: トリガーから中身のない合図だけを送り、画面は既存の RPC で取り直す。private チャンネル・受信はログイン済みのみ・合図の失敗で保存を止めない・入力中は再描画しない。
+- 分担: 土台とバッジ・タスク・申請＝担当F／請求書＝担当C／勤怠・人事変更＝担当D／別リポジトリは後。DB の変更は各担当の画面で社長の OK の後。
+
+---
+
 **2026-12-11 担当C** 銀行の取得履歴・CSV確認(bank-fetch-history.html)のプルダウンを検索形に: ns-form.js読込＋body data-ns-search、取得状況の絞り込みにdata-ns-search-all。担当Aの依頼(社長指示)。実画面は未確認。
 
 **2026-12-11（担当A・社長 OK）入金チェックの Slack 通知を新設（毎日 16:00・hq.keiri_kanshi）**: 前日分の現金売上とATM入金が、入金ルール（千円未満切り捨て・「その日の売上まで」か「前日までの売上」のどちらかに合う）に合わない店があるときだけ、1通にまとめて通知（正常時は無送信）。Edge Function `deposit-check`（読み取り専用・BQ_LOAD_TOKEN認証・`supabase/functions/deposit-check/`・試験 `calc.test.mjs`）＋対象店舗の表 `deposit_check_config`（初期は合う8店だけ。じんべぇ・エース・鶏武者川崎・伊達の宴は入金のやり方が違うため未登録＝やり方を聞いて追加）＋ tori-dashboard `.github/workflows/deposit-check.yml`（cron 16:00 JST（社長指定・全店舗の口座の取込後）・dedupe_key=日付・公開ログに金額は出さない）。繰越は kd_deposit_carry_v（開始残高 2026-11-30 以降の月が対象）＋レジ金差異。戻し方=workflow を止める／`drop table deposit_check_config`（対象0店で何も送らない）。
