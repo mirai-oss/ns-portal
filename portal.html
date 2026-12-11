@@ -1948,7 +1948,48 @@ document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==
 try{ if(window.NsRealtime){
   NsRealtime.on("ns:approvals",()=>refreshReqBadge_());
   NsRealtime.on("ns:notifications",async()=>{ if(!ME) return; await fetchNotifs(); refreshBell(); });
+  // 左メニュー・下部ナビの件数バッジ（請求書メール／請求書の承認待ち／自分のタスク／経費・個人情報・ID/PWの承認待ち）。
+  // 件数が変わったときだけ左メニューを作り直す（検索窓などは触らない）。入力中は後回し。
+  NsRealtime.on("ns:invoices",()=>refreshNavBadges_("inv"),{debounceMs:3000,minGapMs:10000,defer:()=>NsRealtime.typing()});
+  NsRealtime.on("ns:tasks",()=>refreshNavBadges_("tasks"),{defer:()=>NsRealtime.typing()});
+  NsRealtime.on("ns:approvals",()=>refreshNavBadges_("appr"),{defer:()=>NsRealtime.typing()});
 } }catch(e){}
+// 件数だけを数え直す（ホーム描画時の数え方と同じ問い合わせ。失敗したときは今の数字のまま）
+async function refreshNavBadges_(which){
+  const u=ME; if(!u) return;
+  let ch=false;
+  const len=(r,cur)=>(r&&r.ok&&Array.isArray(r.body))?r.body.length:cur;
+  try{
+    if(which==="inv"&&canSeeKey("invoices",u)){
+      const [em,rc,ap]=await Promise.all([
+        authed(`/rest/v1/invoice_emails?mail_status=in.(unread,read)&select=id`),
+        authed(`/rest/v1/ar_receivables?status=eq.pending&mf_journal_id=is.null&select=id`),
+        authed(`/rest/v1/invoices?current_stage=eq.ready_for_approval&mf_journal_id=is.null&and=(or(auto_mode.is.null,auto_mode.neq.manual),or(journal_draft->>kind.is.null,journal_draft->>kind.neq.sales_deposit))&select=id`)]);
+      const a=len(em,NAV_INV_CNT), b=len(rc,NAV_RECEIVABLE_CNT), c=len(ap,NAV_INV_APPROVE_CNT);
+      if(a!==NAV_INV_CNT||b!==NAV_RECEIVABLE_CNT||c!==NAV_INV_APPROVE_CNT){ NAV_INV_CNT=a; NAV_RECEIVABLE_CNT=b; NAV_INV_APPROVE_CNT=c; ch=true; }
+    }else if(which==="tasks"){
+      if(HUB.hqTasks===null) return;             // ホームをまだ開いていない → 開いたときに数える
+      await fetchHqTasks();
+      const n=(HUB.hqTasks||[]).filter(t=>{ const cur=currentStep(t); return cur&&cur.assignee_id===u.id; }).length;
+      if(n!==NAV_HQ_CNT){ NAV_HQ_CNT=n; ch=true; }
+    }else if(which==="appr"){
+      const ex=await authed(`/rest/v1/expense_requests?approver_id=eq.${u.id}&status=eq.pending&select=id`);
+      const n=len(ex,NAV_EXPENSE_CNT); if(n!==NAV_EXPENSE_CNT){ NAV_EXPENSE_CNT=n; ch=true; }
+      const [elig,pElig]=await Promise.all([
+        authed(`/rest/v1/rpc/is_credential_approver`,{method:"POST",body:"{}",headers:{"Accept-Profile":"info","Content-Profile":"info"}}),
+        authed(`/rest/v1/rpc/is_profile_approver`,{method:"POST",body:"{}"})]);
+      let cc=0, pc=0;
+      if(elig.ok&&elig.body===true){
+        const infoH={headers:{"Accept-Profile":"info"}};
+        const [cr,nr]=await Promise.all([authed(`/rest/v1/credential_change_requests?status=eq.pending&select=id`,infoH),authed(`/rest/v1/credential_new_requests?status=eq.pending&select=id`,infoH)]);
+        cc=len(cr,0)+len(nr,0);
+      }
+      if(pElig.ok&&pElig.body===true){ const pr=await authed(`/rest/v1/profile_change_requests?status=eq.pending&select=id`); pc=len(pr,0); }
+      if(pc!==NAV_PROFILE_APPROVAL_CNT||cc!==NAV_CRED_APPROVAL_CNT){ NAV_PROFILE_APPROVAL_CNT=pc; NAV_CRED_APPROVAL_CNT=cc; NAV_APPROVAL_CNT=cc+pc; ch=true; }
+    }
+  }catch(e){}
+  if(ch) refreshNavActive(u);
+}
 window.addEventListener("message",ev=>{ if(ev.origin==="https://mirai-oss.github.io"&&ev.data&&ev.data.type==="nsReqPendingChanged") refreshReqBadge_(); });
 async function renderHomeArea(u){
   const area=$("viewarea"); if(!area) return;

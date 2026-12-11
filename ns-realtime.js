@@ -43,6 +43,7 @@
   var ws = null, wsOpen = false, ref = 0, hbTimer = null, tokTimer = null, retryTimer = null, retryN = 0;
   var lastToken = null, started = false, stopped = false, everConnected = false;
   var joinRefs = {};   // topic -> ref
+  var lastError = "";   // 直近の参加失敗の理由（status().error）
   var listeners = [];  // 状態の変化を知りたい画面向け
 
   function opt(name) { return (root.NS_RT_CONFIG && root.NS_RT_CONFIG[name] != null) ? root.NS_RT_CONFIG[name] : DEFAULTS[name]; }
@@ -76,7 +77,7 @@
   function status() {
     var topics = Object.keys(handlers).filter(function (t) { return handlers[t].length; });
     var live = topics.length > 0 && topics.every(function (t) { return joined[t]; });
-    return { live: !!(wsOpen && live), connected: wsOpen, topics: topics };
+    return { live: !!(wsOpen && live), connected: wsOpen, topics: topics, error: lastError };
   }
 
   // ---- 合図の配達（まとめる・後回しにする）----
@@ -140,6 +141,9 @@
         }
       } else if (String(m.ref) === joinRefs[t]) { // join 拒否（権限なし・トークン不正など）→ 今までの定期取得に任せる
         joined[t] = false;
+        var why = safe(function () { return String(m.payload.response.reason || m.payload.status).slice(0, 200); }) || "refused";
+        lastError = t + ": " + why; // 原因調べ用（トークンなどの値は含まない）
+        safe(function () { root.console && root.console.warn("[NsRealtime] 参加できませんでした:", lastError); });
         emit();
       }
     } else if (m.event === "broadcast") {
