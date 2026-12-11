@@ -7,6 +7,13 @@
 
 ---
 
+**2026-12-12（司令塔）リアルタイム更新（19 番）: 土台の本番適用を確認し、各担当へ連絡**:
+- 読み取りで確認: 関数 ns_rt_signal・ns_rt_attach／受信ポリシー 1／ns_rt_ のトリガー 6／ns-realtime.js が main にあり Pages は built。
+- 社長の指示（司令塔の画面）で、担当C・D・A へ「土台ができたので進めてよい」を連絡。担当F へは、土台の完成を必ず司令塔へ共有するよう伝達済み（共有あり）。
+- 未確認: 本番での実接続（2 アカウントで数秒反映）は社長がこれから確認。利用枠の上限は担当F が確認中。
+
+---
+
 **2026-12-12（担当F）画面のリアルタイム更新（管理ボード19番）段0・段1: 本番DB適用＋公開（社長OK済み）**:
 - 方式: 中身のない合図（空のJSON）だけを private チャンネルで配り、受けた画面が既存の取り直しを呼ぶ。接続は公式ライブラリを使わず、Realtime公開仕様に沿った自作の部品 `ns-realtime.js`（外部取り込み・CDNなし）。使い方は `docs/使い方_ns-realtime_画面のリアルタイム更新_2026-12-12.md`。
 - 本番DB（適用前に本番で巻き戻しの予行演習→適用→確認）: 関数2（`ns_rt_signal`＝文単位・失敗しても保存は止めない／`ns_rt_attach`＝トリガーを付ける道具・postgresのみ実行可）・受信ポリシー1（authenticated・`ns:`で始まる話題のbroadcastのSELECTのみ。INSERTなし）・トリガー6（hq_tasks・hq_task_steps→ns:tasks／hq_notifications→ns:notifications／cost_transfer_requests・spot_labor_requests・hr_change_requests→ns:approvals）。既存の表・権限・ポリシーは変更なし。SQL: `supabase/2026-12-12_realtime_foundation.sql`・`..._stage1_triggers.sql`（各 ROLLBACK 付き。戻す順は段1→土台）。
