@@ -3104,6 +3104,14 @@
 
 
 
+
+## 2026-12-13 担当A: 目標をSupabase正本へ（スプレッドシート脱却・社長OK・SQL適用済み／dash-sync配置済み／tori v317）
+- SQL 2026-12-13_target_to_db.sql 適用（target_save / target_day_set / _target_can_edit・dash_sales_target_daily と dash_target_monthly に ns:target トリガー・匿名は実行不可）。戻し=_ROLLBACK.sql。
+- dash-sync: 目標のシート→DBの写しを停止（TARGETS_FROM_SHEET=false）。売上実績の同期は従来どおり。
+- tori v317: 目標保存・1日目標変更をRPCへ。保存後はkd(Supabase)を取り直し、他タブ反映(ns:target)もkd取り直しに変更。kdEditFresh_('target')は常にfalse（シートへ切り替えない）。
+- 注意: 古い画面(v316以前)で保存するとGAS(シート)に書かれDBに反映されない→全員 ⌘+Shift+R。
+- 残り(GAS書込): 広告費・広告売上・除外、単価、イベント、媒体費、週報、アカウント系。
+
 ## 2026-12-13 担当A: 社員人件費を月の全日に暦日割り（担当F依頼①・社長OK・keiei-kd-refresh 本番配置済み）
 - 変更: keiei-kd-refresh の dashboard_daily で、配分(sf_payroll_allocations)のある店舗は売上・シフトの無い日にも行を作り日割りを載せる（今日(JST)まで）。今日より先の日は社員分0・行も作らない（社長: A案）。アルバイト予定分は従来どおり。戻し: 変更前の index.ts（origin 前コミット）を --no-verify-jwt で再配置。
 - 確認（keiei-kd-hourly force=true・成功）: 10月13店・11月14店は全店「社員人件費＝配分×1.15＋通勤」と一致（配分なしは0）。12月は配分のある8店すべて「配分の12日分（12/12まで）」で一致。今日より先で社員分が入っている行 0件。

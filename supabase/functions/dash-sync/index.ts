@@ -189,9 +189,11 @@ async function runSync(sb: any, onlyTargets = false) {
     }
   }
   await chunkUpsert("dash_sales_daily", dailyUpserts, "store_id,biz_date");
-  await chunkUpsert("dash_sales_target_daily", targetUpserts, "store_id,biz_date");
-  await chunkUpsert("dash_target_monthly", targetMUpserts, "store_id,ym");
-  if (targetMExtra.length) {
+  // 2026-12-13: 目標の正本はSupabase（RPC target_save / target_day_set で直接保存）。シート→DBの写しは止める（古いシートの値でDBを上書きしないため）。
+  const TARGETS_FROM_SHEET = false;
+  if (TARGETS_FROM_SHEET) await chunkUpsert("dash_sales_target_daily", targetUpserts, "store_id,biz_date");
+  if (TARGETS_FROM_SHEET) await chunkUpsert("dash_target_monthly", targetMUpserts, "store_id,ym");
+  if (TARGETS_FROM_SHEET && targetMExtra.length) {
     try { await chunkUpsert("dash_target_monthly", targetMExtra, "store_id,ym"); } catch (_e) { extraOk = false; }
   }
 
