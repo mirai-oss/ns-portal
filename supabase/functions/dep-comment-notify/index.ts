@@ -16,9 +16,20 @@ function jwtRole(auth: string | null): string | null {
   } catch { return null; }
 }
 
+function sameSecret(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ ok: false, error: "POST only" }, 405);
-  if (jwtRole(req.headers.get("authorization")) !== "service_role") return json({ ok: false, error: "forbidden" }, 403);
+  // 認証: 呼び出し側の Bearer が、この関数の環境変数 SUPABASE_SERVICE_ROLE_KEY と完全一致（定数時間比較）、またはJWTの role が service_role。
+  // （seisan-api の鍵が JWT でない形式でも通すため。2026-12-13 担当C指摘の403の修正）
+  const bearer = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  const mine = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  if (!(sameSecret(bearer, mine) || jwtRole(req.headers.get("authorization")) === "service_role")) return json({ ok: false, error: "forbidden" }, 403);
   let id = "";
   try { id = String((await req.json())?.comment_id ?? ""); } catch { /* */ }
   if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ ok: false, error: "bad comment_id" }, 400);
