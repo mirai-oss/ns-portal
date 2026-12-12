@@ -367,3 +367,52 @@ test("受信を社内役職だけに絞る: 社内の有効な人は受け取れ
   await as("authenticated", U.PARTNER, "ns:presence:tasks", ins);
   await assert.rejects(as("authenticated", U.GONE, "ns:presence:tasks", ins));
 });
+
+test("入金管理の合図は社員以上だけ: AL・社外・無効は不可／他の話題はALも可／presence tasks は変わらない／ROLLBACKで元に戻る", async () => {
+  const db = await fresh();
+  const rd = (f) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), "utf8");
+  await db.exec(`grant insert on realtime.messages to authenticated; grant usage on all sequences in schema realtime to authenticated;
+    create schema auth; create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('t.uid', true),'')::uuid $$;
+    grant usage on schema auth to authenticated, anon; grant execute on function auth.uid() to authenticated, anon;
+    create table public.users (id uuid primary key, is_active bool, is_master bool default false, role text);
+    insert into public.users values
+      ('00000000-0000-0000-0000-000000000001', true,  false, 'CEO'),
+      ('00000000-0000-0000-0000-000000000002', true,  false, 'HQ'),
+      ('00000000-0000-0000-0000-000000000003', true,  false, 'TEAM'),
+      ('00000000-0000-0000-0000-000000000004', true,  false, 'TENCHO'),
+      ('00000000-0000-0000-0000-000000000005', true,  false, 'SHAIN'),
+      ('00000000-0000-0000-0000-000000000006', true,  false, 'AL'),
+      ('00000000-0000-0000-0000-000000000007', true,  true,  'AL'),         -- マスター
+      ('00000000-0000-0000-0000-000000000008', false, false, 'HQ'),         -- 無効
+      ('00000000-0000-0000-0000-000000000009', true,  false, 'PARTNER');    -- 社外
+    create function public._is_request_admin() returns boolean language sql stable security definer set search_path = public
+      as $$ select exists (select 1 from public.users u where u.id = auth.uid() and u.is_active and (u.is_master or u.role in ('CEO','HQ'))) $$;
+    grant select on public.users to authenticated;`);
+  await db.exec(rd("2026-12-13_realtime_presence_policies.sql"));
+  await db.exec(rd("2026-12-13_realtime_receive_internal_only.sql"));
+  await db.exec(`insert into realtime.messages(topic, extension, event, payload, private) values
+    ('ns:deposit','broadcast','changed','{}',true), ('ns:deposit_note','broadcast','changed','{}',true), ('ns:pl','broadcast','changed','{}',true)`);
+  const as = async (role, uid, topic, sql) => { await db.exec(`set role ${role}`); await db.exec(`select set_config('realtime.topic','${topic}',false), set_config('t.uid','${uid}',false)`);
+    try { return await db.query(sql); } finally { await db.exec(`reset role`); } };
+  const id = (n) => `00000000-0000-0000-0000-00000000000${n}`;
+  const seen = async (uid, topic) => (await as("authenticated", uid, topic, `select count(*)::int c from realtime.messages where extension='broadcast' and topic='${topic}'`)).rows[0].c;
+  // internal_only 適用直後: ALも入金の合図を受け取れる
+  assert.equal(await seen(id(6), "ns:deposit"), 1);
+  await db.exec(rd("2026-12-13_realtime_receive_deposit_staff_only.sql"));
+  await db.exec(rd("2026-12-13_realtime_receive_deposit_staff_only.sql")); // 二重適用OK
+  for (const n of [1,2,3,4,5,7]) {   // CEO/HQ/TEAM/TENCHO/SHAIN/マスター
+    assert.equal(await seen(id(n), "ns:deposit"), 1, `deposit role ${n}`);
+    assert.equal(await seen(id(n), "ns:deposit_note"), 1);
+  }
+  for (const n of [6,8,9]) {         // AL / 無効 / 社外
+    assert.equal(await seen(id(n), "ns:deposit"), 0, `deposit blocked ${n}`);
+    assert.equal(await seen(id(n), "ns:deposit_note"), 0);
+  }
+  assert.equal(await seen("", "ns:deposit"), 0);                  // 未ログイン
+  assert.equal(await seen(id(6), "ns:pl"), 1);                    // 他の話題はALも従来通り
+  assert.equal(await seen(id(9), "ns:pl"), 0);                    // 社外は他の話題も不可（前回の絞りのまま）
+  await as("authenticated", id(6), "ns:presence:tasks", `insert into realtime.messages(topic, extension) values ('ns:presence:tasks','presence')`); // presence tasks はALも可のまま
+  await db.exec(rd("2026-12-13_realtime_receive_deposit_staff_only_ROLLBACK.sql"));
+  assert.equal(await seen(id(6), "ns:deposit"), 1);               // 元に戻る
+  assert.equal(await seen(id(9), "ns:deposit"), 0);               // 社外はそのまま不可
+});
