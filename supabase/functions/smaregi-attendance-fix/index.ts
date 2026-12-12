@@ -121,7 +121,15 @@ Deno.serve(async (req) => {
           }
         }
       } catch (_) { /* 見つからない扱い */ }
-      if (!real) return await fail("no_real_id", "この打刻は、スマレジのAPIでは管理番号が取れないため自動で消せませんでした。スマレジのタイムカード管理画面で、この打刻を消してください（消すまでは、毎朝の同期で管理システムに戻ります）", { response: { synthetic_id: did } });
+      if (!real) {
+        // 管理システム側は「この打刻は取り込まない」目印を入れ、スマレジ側を手で消す本部タスクを作る（同じ申請では1件だけ）
+        let taskNote = "";
+        if (target.table === "sf_attendance_requests") {
+          const { data: tk, error: te } = await sb.rpc("sf_attendance_manual_delete_task", { p_request_id: target.id, p_shift_key: key, p_contract_id: contractId });
+          taskNote = te || !tk?.ok ? "（本部タスクを作れませんでした）" : "本部タスクを作りました。";
+        }
+        return await fail("no_real_id", `この打刻は、スマレジのAPIでは管理番号が取れないため自動で消せませんでした。スマレジのタイムカード管理画面で、この打刻を消してください。管理システムでは、この打刻を取り込まない設定を入れました。${taskNote}`, { response: { synthetic_id: did } });
+      }
       did = real;
     }
     const dres = await fetch(`${API_BASE}/${contractId}/timecard/shifts/${did}`, { method: "DELETE", headers: { Authorization: `Bearer ${dtoken}`, "Content-Type": "application/json" }, body: JSON.stringify({ division: "result" }) });

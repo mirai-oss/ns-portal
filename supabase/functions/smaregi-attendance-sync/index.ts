@@ -260,6 +260,12 @@ Deno.serve(async (req) => {
       // 2026-12-03: 同じ人・同じ店・同じ日・同じ出勤時刻の行（補いの重複を防ぐ／補いの合成IDを本物のIDに付け替えるため）
       for (const e of ex) if (e.clock_in) byClock.set(`${e.user_id}|${e.store_id}|${e.work_date}|${new Date(e.clock_in).getTime()}`, e);
     }
+    // 2026-12-12 「この打刻は無視する」目印（出勤取消の承認後も、スマレジの API では消せなかった打刻）。取り込まない。読めなくても今までどおり動く
+    const ignoredKeys = new Set<string>();
+    try {
+      const { data: ig } = await sb.from("sf_attendance_ignored_punches").select("shift_key").limit(5000);
+      for (const x of ig ?? []) if (x.shift_key) ignoredKeys.add(String(x.shift_key));
+    } catch (_) { /* 目印の表が読めなければ無し扱い */ }
 
     const smaregiChanges: any[] = [];
     // 2026-12-03: 試し実行（dry_run:true は何も書かない。取り直しの前に「何が増えるか」の一覧を出すため）／取り込まなかった勤務／補った勤務
@@ -293,8 +299,9 @@ Deno.serve(async (req) => {
               .catch((e) => { supplementErrors++; if (!supplementFirstError) supplementFirstError = `staff ${p.smaregi_staff_id} ${y}-${m}: ${String(e).slice(0, 120)}`; return [] as Rec[]; }),
           ]);
           const inRange = (r: Rec) => { const d = new Date(r.date); return !(d < dateFrom || d > dateTo); }; // 月単位取得なので範囲外は捨てる
-          const recs = mergeResults(dailyRecs, extra).filter(inRange);
+          const recs0 = mergeResults(dailyRecs, extra).filter(inRange);
           const keyOf = (r: Rec) => (c.is_default ? r.shiftResultId : `${c.contract_id}:${r.shiftResultId}`);
+          const recs = recs0.filter((r) => !ignoredKeys.has(keyOf(r)));   // 2026-12-12 「この打刻は無視する」目印（スマレジで消せない打刻）
           const clockKey = (r: Rec) => `${p.user_id}|${storeMap[r.storeIdSmaregi]}|${r.date}|${r.attendance ? new Date(r.attendance).getTime() : ""}`;
           const isKnown = (r: Rec) => existing.has(keyOf(r)) || byClock.has(clockKey(r));
           // 社長決定（2026-12-03）: 明らかにおかしい勤務（16時間超・退勤が出勤より前）と、同じ日の別の勤務と時間が重なるものは、取り込まないで知らせる
