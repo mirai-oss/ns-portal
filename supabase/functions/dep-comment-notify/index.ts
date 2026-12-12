@@ -46,7 +46,9 @@ Deno.serve(async (req) => {
   const { count } = await sb.from("settle_deposit_comments").select("id", { count: "exact", head: true })
     .eq("store_id", c.store_id).eq("comment_date", c.comment_date).eq("side", "client").is("resolved_at", null);
   const bucket = Math.floor(Date.now() / (5 * 60 * 1000));
-  const text = `💬 委託先から入金コメント: ${st?.name ?? "店舗"}・${date}（この日の未対応 ${count ?? 1}件）\n本部の入金管理で確認してください → ${DASHBOARD_URL}`;
+  // 入金管理タブで、その店舗・その月を開くリンク（店舗名と月だけ。本文は入れない）
+  const link = `${DASHBOARD_URL}?tab=deposit&store=${encodeURIComponent(st?.name ?? "")}&ym=${date.slice(0, 7)}`;
+  const text = `💬 委託先から入金コメント: ${st?.name ?? "店舗"}・${date}（この日の未対応 ${count ?? 1}件）\n本部の入金管理で確認してください → ${link}`;
   const r = await fetch(`${url}/functions/v1/notify-slack`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
