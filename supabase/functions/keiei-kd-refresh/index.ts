@@ -405,15 +405,30 @@ async function refreshDashboardDaily(sb: any, body: any) {
     try {
       const lsDates = parsed.map((p) => p.period_date).filter((d) => d >= LABOR_SPLIT_FROM).sort();
       if (lsDates.length) {
-        const ls = await fetchAll((f, t) => sb.rpc("labor_split_daily", { p_from: lsDates[0], p_to: lsDates[lsDates.length - 1] }).order("work_date").order("store_id").range(f, t));
+        const ls = await fetchAll((f, t) => sb.rpc("labor_split_daily", { p_from: lsDates[0], p_to: [lsDates[lsDates.length - 1], jstToday()].sort().pop()! }).order("work_date").order("store_id").range(f, t));
         const lsMap = new Map<string, any>();
         for (const r of (ls ?? []) as any[]) lsMap.set(`${r.store_id}|${String(r.work_date).slice(0, 10)}`, r);
+        // 2026-12-13（社長ルール・担当F依頼）: 社員の人件費は、シフトや売上のある日だけでなく「その月の全日」へ暦日割りで載せる。
+        //   売上・シフトの行が無い日（配分のある店舗）にも行を作り、月の合計を配分の登録額に合わせる。今日(JST)より先の日は社員分を出さない（行も作らない）。
+        const today = jstToday();
+        const have = new Set(parsed.map((p) => `${p.store_id}|${p.period_date}`));
+        const lo = parsed.map((p) => p.period_date).sort()[0];
+        for (const r of (ls ?? []) as any[]) {
+          const d = String(r.work_date).slice(0, 10);
+          const k = `${r.store_id}|${d}`;
+          if (d < LABOR_SPLIT_FROM || d > today || d < lo || have.has(k)) continue;
+          if (!(Number(r.emp_total) > 0)) continue;
+          parsed.push({ store_id: r.store_id, period_date: d, net_sales: 0, guests: 0, parties: 0, cost: 0, labor: 0, labor_pa: 0, labor_emp: 0,
+            cash: 0, employee_salary_bonus: 0, statutory_welfare: 0, commute_allowance: 0 });
+          have.add(k);
+        }
         for (const p of parsed) {
           if (p.period_date < LABOR_SPLIT_FROM) continue;
           const r = lsMap.get(`${p.store_id}|${p.period_date}`);
-          const pa = Number(r?.pa) || 0, emp = Number(r?.emp_total) || 0;
+          const futureDay = p.period_date > today;   // 今日より先の日: 社員分は出さない（アルバイトの予定分だけ従来どおり）
+          const pa = Number(r?.pa) || 0, emp = futureDay ? 0 : (Number(r?.emp_total) || 0);
           p.labor_pa = pa; p.labor_emp = emp; p.labor = pa + emp;
-          p.employee_salary_bonus = Number(r?.emp_salary) || 0; p.statutory_welfare = Number(r?.emp_statutory) || 0; p.commute_allowance = Number(r?.emp_commute) || 0;
+          p.employee_salary_bonus = futureDay ? 0 : (Number(r?.emp_salary) || 0); p.statutory_welfare = futureDay ? 0 : (Number(r?.emp_statutory) || 0); p.commute_allowance = futureDay ? 0 : (Number(r?.emp_commute) || 0);
         }
       }
     } catch (e) { console.error("labor_split_daily 失敗（BQ値のまま続行）:", String(e).slice(0, 200)); }
