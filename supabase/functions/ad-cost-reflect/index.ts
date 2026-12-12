@@ -6,8 +6,7 @@
 //     呼び出し前にinvoice_can_access()で権限確認。
 //     ①媒体名をtpl_media_alias（担当G・export系のraw_media→canonical_media正規化表）で正規化
 //     ②invoicesのad_cost_*列へ確定内容を保存（ad_cost_reflected_atがすでにあれば重複反映として拒否）
-//     ③経営ダッシュボードGAS（tori-dashboard・DASH_API_URL）の書き込みaction「writeAdCost」を呼び、
-//       広告費用対効果_管理シートの💾広告費DB＋BigQuery stg_ad_costへの二重書きを依頼する
+//     ③（廃止 2026-12-13）経営ダッシュボードGASへの書き込みaction「writeAdCost」の呼び出し。広告費DB(ad_costs)が正本
 //
 // 【2026-08-31時点の既知の制約】③のGAS側action「writeAdCost」はまだ存在しない（担当A・A-8が実装予定。
 // WORKLOGに依頼済み）。存在しない間はGAS呼び出しが失敗し、ad_cost_sheet_sync_errorにその旨を記録するが、
@@ -127,31 +126,10 @@ Deno.serve(async (req: Request) => {
         await db.from("invoice_audit_logs").insert({ entity_type: "invoice_email", entity_id: inv.email_id, action: "ad_cost_db_error", actor_type: "human", note: "広告費DBへの書き込みに失敗: " + dbError.slice(0, 200) });
       }
 
-      // ③: GAS側の書き込みaction（未実装の間は失敗するのが正常。エラーを記録して正直に返す）
-      let sheetSynced = false, sheetError: string | null = null;
-      try {
-        const tk = Deno.env.get("AD_COST_WRITE_TOKEN");
-        if (!tk) throw new Error("AD_COST_WRITE_TOKEN が未設定です（担当AのA-8実装後にSupabase秘密変数へ登録予定）");
-        const res = await fetch(DASH_API_URL, {
-          method: "POST",
-          headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify({
-            action: "writeAdCost", token: tk,
-            year_month: yearMonth.slice(0, 7), media,
-            allocations: allocations.map((a) => ({ store_name: a.store_name, amount: Number(a.amount) })),
-            source_invoice_id: invoiceId, vendor_name: inv.vendor_name,
-          }),
-        });
-        const text = await res.text();
-        let j: any;
-        try { j = JSON.parse(text); } catch { throw new Error("GASの応答を読めませんでした: " + text.slice(0, 200)); }
-        if (!j.ok) throw new Error(j.error || "GAS側で失敗しました");
-        sheetSynced = true;
-      } catch (e) {
-        sheetError = String((e as Error)?.message ?? e);
-      }
+      // ③（旧）経営ダッシュボードGAS（シート・BigQuery）への二重書きは廃止（2026-12-13・社長OK）。広告費は ad_costs（DB）が正本で、経営ダッシュボードは ad_source='db' でDBを読む。
+      const sheetSynced = false, sheetError: string | null = null;
 
-      if (sheetSynced || !dbError) {   // 広告費DB（正本）に書けていれば「反映済み」。シートの失敗は旧経路の話なので画面の状態には使わない
+      if (!dbError) {   // 広告費DB（正本）に書けていれば「反映済み」（シートへの書き込みは廃止）
         await db.from("invoices").update({ ad_cost_sheet_synced_at: new Date().toISOString(), ad_cost_sheet_sync_error: null }).eq("id", invoiceId);
       } else {
         await db.from("invoices").update({ ad_cost_sheet_sync_error: sheetError }).eq("id", invoiceId);
