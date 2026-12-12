@@ -3148,6 +3148,13 @@
 
 
 
+
+## 2026-12-13 担当A: 媒体手数料DB化・ウォークイン扱い・深夜予約の表示・委託先コメント（社長OK）
+- 媒体手数料設定: 表 media_fee_settings＋関数4＋ns:mediafee 適用／tori v320（初回自動移行 1件）。戻し=_ROLLBACK＋v319。
+- 予約の数え方（社長指示）: いちご屋・Ring-style・ウォークインは「予約」に数えずウォークインへ（予約件数/人数/当日予約/予約売上見込から除外・表記ゆれ対応）。画面 v321 公開・keiei-kd-refresh 配置・7/1〜12/13を14日ずつ作り直し（手動workflow keiei-kd-reservation-backfill.yml を追加。元データと完全一致を確認）。
+- 深夜の予約: 台帳は「予約日=営業日」で記録しているのに、画面が翌日0時台を足していて前日に混ざっていた→足す処理をやめた(v322)。BigQuery経路の作成日時が9時間ずれていた件も修正。未対応: 当日予約の判定(作成日=来店日)が深夜作成分を拾えない点。
+- 委託先の入金コメント（管理ボード21番・担当C連携）: ns:deposit の合図を表 settle_deposit_comments に付与／Edge Function dep-comment-notify 配置(verify_jwt・店舗名/日付/件数/リンクのみ・本文は出さない)／tori v323（入金管理に「委託先からのコメント」欄・返事・対応済み）。実地確認は確認用委託先アカウントができてから。
+
 ## 2026-12-13 担当A: 広告・設定単価のDB化 切替完了（社長OK）
 - 設定単価: SQL 2026-12-13_tanka_to_db.sql 適用（ad_unit_prices・tanka_list/save/delete/import・RLS・ns:tanka）。ダッシュボード v318 公開。社長の画面で初回自動移行20件（件数一致）。戻し=_ROLLBACK.sql＋tori v317。残: データ出力センター(export-run/export-preview)がまだシートの単価を読む→DB読みへ要変更（別途OK）。気になるデータ: 1行だけ平均人数が小数（シート由来・社長に確認依頼）。
 - 広告: 段階1(SQL)・段階2(keiei-kd-refresh ad_source)に続き、段階3/4を同日反映: keiei-api-pl-refresh（{ad:true}で広告→PLの順に再作成）配置／tori v319（広告費・売上・除外の保存をRPCへ。広告画面の「サンプル」誤表示も「データベースの実データ」表示に修正）公開／app_secrets.ad_source='db'＋force実行成功（kd_ad_monthly 943行・広告費合計がad_costsと一致）。担当Cの ad-cost-reflect はDB書き込み版が反映済み→シート二重書き停止を依頼。戻し=ad_source削除＋tori v318。
