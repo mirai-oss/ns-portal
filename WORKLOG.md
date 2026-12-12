@@ -7,6 +7,8 @@
 
 ---
 
+**2026-12-13 担当C** 精算ダッシュボードのリアルタイム更新(19番P4・社長OK済み・本番反映済み): ①DB: settle_payment_events / settle_lines / settle_issue_logs / settle_recurring_items / settle_store_periods の5表に ns_rt_attach で文単位の合図トリガー(話題 ns:settle)を付けた(予行演習で5本→ロールバックで0本を確認してから適用・適用後5本)。戻し=seisan-dashboard の supabase/2026-12-13_settle_realtime_triggers_ROLLBACK.sql。②画面(seisan-dashboard a55a352・Pages built): ポータルの ns-realtime.js を外から読み、合図で開いている月だけ静かに取り直す(入力中・窓・読み込み中・最新確認中・保存処理中は後回し・4秒まとめ/15秒あけ・catchUp:false)。委託先(ポータルのログイン無し)は今までどおり。実機の取り直し確認は未実施(許可された『社長（テスト）』等で0行更新の合図を使って確認する)。
+
 **2026-12-13（担当F）ns-realtime.js: タブ復帰の取り直しを軽くする・catchUp:false を追加・公開（社長OK済み）**:
 - 背景: 経営ダッシュボードで、合図の受信が起動の全体読み込みをやり直して遅くなり、担当Aが受信を緊急停止した件を受けた共通部品側の対策。
 - 変更: ①タブが表に戻ったときの取り直しは、裏に60秒以上いたときだけ（NS_RT_CONFIG.visibleRefetchMinHiddenMs・裏でも合図では取り直している）。②on(topic, fn, { catchUp:false })＝再接続・タブ復帰では取り直さず、本物の合図があったときだけ動く（重い画面用）。再接続時の取り直しは従来どおり。初回接続では取り直しは走らない（従来どおり）。
