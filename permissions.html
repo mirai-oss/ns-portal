@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>🔑 権限設定 — N-Styleグループ ポータル</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔑</text></svg>">
+<style>
+:root{--bg:#f5f4f1;--card:#fff;--ink:#26221e;--muted:#8a8377;--accent:#1f5fbf;--line:#e7e3dc;--ok:#2e7d32;--bad:#c62828;--soft:#f1f5f9}
+@media(prefers-color-scheme:dark){:root{--bg:#1d1b18;--card:#282521;--ink:#f0ece5;--muted:#a29a8c;--line:#3a362f;--soft:#33302a;--accent:#7fb0ff}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--ink);min-height:100vh}
+.wrap{max-width:900px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:19px;margin-bottom:4px}
+.sub0{font-size:13px;color:var(--muted);margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
+.sec-title{font-size:15px;font-weight:700;margin-top:6px}
+.sec-sub{font-size:12.5px;color:var(--muted);margin:4px 0 8px;line-height:1.6}
+.sec-title:not(:first-child){margin-top:22px}
+label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
+select{width:100%;padding:10px 12px;font-size:15px;border:1px solid var(--line);border-radius:8px;background:var(--soft);color:var(--ink);font-family:inherit}
+.btn{display:inline-block;padding:11px 20px;font-size:15px;font-weight:700;color:#fff;background:var(--accent);border:none;border-radius:10px;cursor:pointer;margin-top:14px}
+.btn:disabled{opacity:.5}
+.err{font-size:13px;color:var(--bad);min-height:18px}
+.err.msg-ok{color:var(--ok)}
+.pm-scroll{overflow-x:auto;margin-top:10px}
+table.pm{border-collapse:collapse;width:100%;font-size:13px}
+table.pm th,table.pm td{border:1px solid var(--line);padding:8px 6px;text-align:center;white-space:nowrap}
+table.pm th:first-child,table.pm td:first-child{text-align:left;padding-left:10px}
+table.pm th{background:var(--soft);font-weight:600;font-size:12px}
+table.pm input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent);cursor:pointer}
+.ov-row{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}
+.ov-row .nm{flex:1;min-width:120px;font-size:14px}
+.ov-row select{padding:8px 10px;font-size:14px;width:auto}
+.ov-row select.ovon{border-color:var(--ok);color:var(--ok);font-weight:600}
+.ov-row select.ovoff{border-color:var(--bad);color:var(--bad);font-weight:600}
+.back{font-size:13px;color:var(--accent);text-decoration:none}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="app"><div class="card" style="text-align:center;color:var(--muted)">読み込み中…</div></div></div>
+<script>
+/* 認証・セッションは portal.html / kintai.html と同一実装（nsportal_session_v1 の形式は変更しない）。
+   このページは従来ポータル(index.html)の「権限設定」をそのまま移したもの（2026-12-13・担当F）。読み書きする表は portal_permissions / portal_user_overrides だけ。 */
+const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
+const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
+const LS_KEY="nsportal_session_v1";
+const EMBED=new URLSearchParams(location.search).get("embed")==="1";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const sess={get:()=>{try{return JSON.parse(localStorage.getItem(LS_KEY))}catch(e){return null}},set:v=>localStorage.setItem(LS_KEY,JSON.stringify(v)),clear:()=>localStorage.removeItem(LS_KEY)};
+async function api(path,opt={},token){
+  const r=await fetch(path.startsWith("http")?path:SUPA_URL+path,{...opt,headers:{"apikey":SUPA_KEY,"Content-Type":"application/json",...(token?{"Authorization":"Bearer "+token}:{}),...(opt.headers||{})}});
+  let body=null;const tx=await r.text();try{body=tx?JSON.parse(tx):null}catch(e){}
+  return {ok:r.ok,status:r.status,body};
+}
+async function authed(path,opt={}){
+  const s=sess.get();if(!s)return {ok:false,status:401,body:null};
+  let r=await api(path,opt,s.at);
+  if(r.status===401){if(!await refresh())return r;r=await api(path,opt,sess.get().at);}
+  return r;
+}
+async function refresh(){
+  const s=sess.get();if(!s?.rt)return false;
+  const r=await api("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:s.rt})});
+  if(!r.ok){sess.clear();return false}
+  sess.set({at:r.body.access_token,rt:r.body.refresh_token,uid:r.body.user.id});return true;
+}
+async function fetchMe(){const s=sess.get();if(!s)return null;const r=await authed(`/rest/v1/users?id=eq.${s.uid}&select=id,name,role,is_active,is_master`);return (r.ok&&r.body?.[0])||null;}
+
+const ROLE_NAME={CEO:"社長",HQ:"本部",TEAM:"チーム長",TENCHO:"店長",SHAIN:"社員",AL:"アルバイト"};
+const ROLE_ORDER=["CEO","HQ","TEAM","TENCHO","SHAIN","AL"];
+/* 従来ポータル(index.html)の SYSTEMS と同じ7種（キー・名前・既定の役職）。新しい権限の仕組みは作らない */
+const SYSTEMS=[
+ {key:"hqtasks", ico:"📌", name:"本部タスク", roles:["TEAM","HQ","CEO"]},
+ {key:"keiei", ico:"📊", name:"経営ダッシュボード", roles:["TENCHO","TEAM","HQ","CEO"]},
+ {key:"seisan", ico:"🧾", name:"精算ダッシュボード", roles:["HQ","CEO"]},
+ {key:"joho", ico:"🗂️", name:"社内情報管理", roles:["TEAM","HQ","CEO"]},
+ {key:"nippo", ico:"📝", name:"日報・週報", roles:["AL","SHAIN","TENCHO","TEAM","HQ","CEO"]},
+ {key:"expenses", ico:"💴", name:"経費申請", roles:["AL","SHAIN","TENCHO","TEAM","HQ","CEO"]},
+ {key:"invoices", ico:"📨", name:"請求書管理", roles:["HQ","CEO"]},
+];
+let OVR_USER=null, OVR_MAP={};
+async function loadOvr(){
+  OVR_MAP={};
+  if(!OVR_USER)return;
+  const r=await authed(`/rest/v1/portal_user_overrides?user_id=eq.${OVR_USER}&select=system_key,allowed`);
+  if(r.ok&&Array.isArray(r.body))r.body.forEach(x=>{OVR_MAP[x.system_key]=x.allowed});
+}
+function ovListHtml(){
+  return SYSTEMS.map(sy=>{
+    const v=(sy.key in OVR_MAP)?(OVR_MAP[sy.key]?"on":"off"):"default";
+    return `<div class="ov-row"><span class="nm">${sy.ico} ${esc(sy.name)}</span>
+      <select data-sys="${sy.key}" class="${v==="on"?"ovon":v==="off"?"ovoff":""}">
+        <option value="default" ${v==="default"?"selected":""}>既定に従う</option>
+        <option value="on" ${v==="on"?"selected":""}>表示する</option>
+        <option value="off" ${v==="off"?"selected":""}>表示しない</option>
+      </select></div>`;
+  }).join("");
+}
+function wireOvSelects(){
+  document.querySelectorAll("#ovlist select").forEach(s=>{
+    s.onchange=()=>{s.className=s.value==="on"?"ovon":s.value==="off"?"ovoff":""};
+  });
+}
+function msg(html){ $("app").innerHTML=`<div class="card" style="text-align:center;line-height:1.8">${html}</div>`; }
+async function main(){
+  const u=await fetchMe();
+  if(!u){ msg(`ログインが必要です。<br><a class="back" href="${EMBED?"#":"portal.html"}" ${EMBED?'onclick="parent.location.reload();return false"':""}>ポータルからログインしてください</a>`); return; }
+  if(!u.is_master){ msg("この画面はマスターだけが使えます。"); return; }
+  const [p,us]=await Promise.all([
+    authed("/rest/v1/portal_permissions?select=role,system_key,allowed"),
+    authed("/rest/v1/users?select=id,name,role,is_active,is_master&order=name")
+  ]);
+  if(!p.ok){ msg(`権限データを読み込めませんでした（${p.status}）`); return; }
+  const pm={};
+  (p.body||[]).forEach(r=>{ (pm[r.role]=pm[r.role]||{})[r.system_key]=r.allowed; });
+  const users=(us.body||[]).filter(x=>x.is_active&&!x.is_master);
+  if(users.length) OVR_USER=users[0].id;
+  await loadOvr();
+  $("app").innerHTML=`${EMBED?"":`<a class="back" href="portal.html">← ポータルへ</a>`}
+  <h1>🔑 権限設定</h1><div class="sub0">どの役職・どの人に、どのシステムを見せるかを決めます（マスターだけの画面）。</div>
+  <div class="card">
+    <div class="sec-title">役割ごとの既定（チェック＝表示する）</div>
+    <div class="sec-sub">役割ごとに、ポータルに表示するシステムを設定します。マスターは常に全システムが見えます。</div>
+    <div class="pm-scroll"><table class="pm">
+      <tr><th>システム</th>${ROLE_ORDER.map(r=>`<th>${ROLE_NAME[r]}</th>`).join("")}</tr>
+      ${SYSTEMS.map(sy=>`<tr><td>${sy.ico} ${esc(sy.name)}</td>${ROLE_ORDER.map(r=>{
+        const on=pm[r]?.[sy.key]??sy.roles.includes(r);
+        return `<td><input type="checkbox" data-role="${r}" data-sys="${sy.key}" ${on?"checked":""}></td>`;
+      }).join("")}</tr>`).join("")}
+    </table></div>
+    <button class="btn" id="savepm">役割の既定を保存</button>
+    <div class="err" id="pmmsg" style="margin-top:8px"></div>
+
+    <div class="sec-title">個人ごとの例外</div>
+    <div class="sec-sub">特定の人だけ既定と変えたいときに使います。「既定に従う」に戻せば役割の設定に追従します。</div>
+    <label>対象者</label>
+    <select id="ovuser">${users.map(x=>`<option value="${x.id}" ${x.id===OVR_USER?"selected":""}>${esc(x.name)}（${ROLE_NAME[x.role]||x.role}）</option>`).join("")}</select>
+    <div id="ovlist">${ovListHtml()}</div>
+    <button class="btn" id="saveov">この人の例外を保存</button>
+    <div class="err" id="ovmsg" style="margin-top:8px"></div>
+  </div>`;
+  $("ovuser").onchange=async e=>{OVR_USER=e.target.value;await loadOvr();$("ovlist").innerHTML=ovListHtml();wireOvSelects()};
+  wireOvSelects();
+  $("savepm").onclick=async()=>{
+    const rows=[...document.querySelectorAll("table.pm input[type=checkbox]")].map(c=>({role:c.dataset.role,system_key:c.dataset.sys,allowed:c.checked}));
+    const m=$("pmmsg");m.className="err";m.textContent="保存中…";
+    const r=await authed("/rest/v1/portal_permissions",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(rows)});
+    m.className=r.ok?"err msg-ok":"err";
+    m.textContent=r.ok?"保存しました。次回のログイン/再読み込みから反映されます":"保存に失敗しました（"+r.status+"）";
+  };
+  $("saveov").onclick=async()=>{
+    const m=$("ovmsg");m.className="err";m.textContent="保存中…";
+    const sel=[...document.querySelectorAll("#ovlist select")];
+    const ups=[],dels=[];
+    sel.forEach(s=>{ if(s.value==="default")dels.push(s.dataset.sys); else ups.push({user_id:OVR_USER,system_key:s.dataset.sys,allowed:s.value==="on"}); });
+    let ok=true;
+    if(ups.length){ const r=await authed("/rest/v1/portal_user_overrides",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(ups)}); ok=ok&&r.ok; }
+    if(dels.length){ const r=await authed(`/rest/v1/portal_user_overrides?user_id=eq.${OVR_USER}&system_key=in.(${dels.join(",")})`,{method:"DELETE"}); ok=ok&&r.ok; }
+    m.className=ok?"err msg-ok":"err";
+    m.textContent=ok?"保存しました":"保存に失敗しました";
+  };
+}
+main();
+</script>
+</body>
+</html>

@@ -1204,7 +1204,7 @@ const NAV_SECTIONS=[
 ];
 const TOP_ITEMS=[
   {key:"home",ico:"🏠",label:"概要（ホーム）",type:"home",pinned:true},
-  {key:"notice",ico:"📣",label:"お知らせ",url:"index.html",countKey:"posts",pinned:true},
+  {key:"notice",ico:"📣",label:"お知らせ",url:"notices.html?embed=1",countKey:"posts",pinned:true},   // 2026-12-13: 従来ポータル(index.html)の掲示板を notices.html に移した
   // 2026-09-08 ユーザー指示: 本部タスクはホーム・お知らせと同じく、どのカテゴリタブを
   // 選んでいても常にサイドバー上部に見えるようにしてほしいとのこと。section指定を外し
   // pinned:trueにするだけで、ホーム・お知らせと全く同じ「タブ非依存」の扱いになる
@@ -1407,7 +1407,7 @@ const GROUPS=[
     // 2026-10-05(A): 申請履歴（退職申請・スポット人件費・仕入れ移動の いつ誰が申請しいつ誰が承認したか を月ごとに表示）。
     // tori-dashboardの新タブrequestLog（社長・本部のみ）をkeiei系と同じ経路で埋め込む
     {key:"admin-reqlog",   sysKey:"keiei", ico:"📜", label:"申請履歴", url:keieiTab("requestLog"), countKey:"reqpending", countLabel:"承認待ち", countTitle:"承認待ち（スポット人件費・仕入れ移動）"},
-    {key:"admin-perm",     ico:"🔑", label:"権限設定（従来ポータル）", legacyLink:true},
+    {key:"admin-perm",     ico:"🔑", label:"権限設定", url:"permissions.html?embed=1", roles:[]},   // 2026-12-13: 従来ポータルから permissions.html へ移した（マスターだけ）
     {key:"admin-notify",   ico:"🔔", label:"通知先（配信グループ管理）", url:nippoPage("admin")},
     {key:"admin-stores",   ico:"🏢", label:"マスタ：店舗管理", url:nippoPage("admin")},
     {key:"admin-corps",    ico:"🏢", label:"マスタ：法人管理", url:tasksPage("corps")},
@@ -1449,7 +1449,7 @@ const GROUPS=[
     {key:"ck-owners",    ico:"👥", label:"担当別",             url:"cockpit.html?embed=1&page=owners",    sysKey:"cockpit", roles:[]},
     {key:"ck-settings",  ico:"⚙️", label:"接続・設定",         url:"cockpit.html?embed=1&page=settings",  sysKey:"cockpit", roles:[]},
     {key:"ck-adminovr",  ico:"🎛️", label:"管理項目を見せる人を設定", type:"adminovr", roles:[]},
-    {key:"ck-permlink",  ico:"🔑", label:"権限・画面設定（従来ポータル）", legacyLink:true, roles:[]},
+    {key:"ck-permlink",  ico:"🔑", label:"権限設定", url:"permissions.html?embed=1", roles:[]},
   ]},
 ];
 function itemVisible(it,grp,u){
@@ -1532,6 +1532,33 @@ function toast(msg){
    既存の index.html 設定画面はこのキーを知らないため、ここに専用UIを用意した。
    新しい権限の"仕組み"は作らず、既存テーブルへの行の出し入れのみ行う）
    ============================================================ */
+/* 2026-12-13: 従来ポータル(index.html)のパスワード変更をそのまま移した（Supabase Auth の PUT /auth/v1/user）。日報・週報など統合アカウントを使う全システムが同時に変わる */
+function openPasswordModal(){
+  const bg=document.createElement("div");
+  bg.className="modal-bg";
+  bg.innerHTML=`<div class="modal">
+    <h3>🔑 パスワードを変更</h3>
+    <p class="desc">ここで変えると、日報・週報など統合アカウントを使う全システムのパスワードが変わります。</p>
+    <label style="display:block;font-size:13px;color:var(--muted);margin:6px 0 4px">新しいパスワード（8文字以上）</label>
+    <input type="password" id="npw" autocomplete="new-password" style="width:100%;padding:10px 12px;font-size:15px;border:1px solid var(--line);border-radius:8px;background:var(--soft);color:var(--ink)">
+    <button class="close" id="pwbtn" style="background:var(--accent);color:#fff;border:0;font-weight:700">変更する</button>
+    <button class="close" id="pwcancel" style="margin-top:8px">閉じる</button>
+    <div id="pwmsg" style="margin-top:8px;font-size:13px;color:#c62828;min-height:18px"></div>
+  </div>`;
+  document.body.appendChild(bg);
+  bg.onclick=e=>{ if(e.target===bg) bg.remove(); };
+  $("pwcancel").onclick=()=>bg.remove();
+  $("pwbtn").onclick=async()=>{
+    const pw=$("npw").value;
+    if(pw.length<8){ $("pwmsg").style.color="#c62828"; $("pwmsg").textContent="8文字以上にしてください"; return; }
+    $("pwbtn").disabled=true;
+    const r=await authed("/auth/v1/user",{method:"PUT",body:JSON.stringify({password:pw})});
+    $("pwbtn").disabled=false;
+    $("pwmsg").style.color=r.ok?"#2e7d32":"#c62828";
+    $("pwmsg").textContent=r.ok?"変更しました":"変更できませんでした: "+(r.body?.msg||r.status);
+    if(r.ok) $("npw").value="";
+  };
+}
 async function openAdminOverrideModal(){
   const bg=document.createElement("div");
   bg.className="modal-bg";
@@ -1682,7 +1709,7 @@ function sidebarHtml(u){
          window.parent.openAdminOverrideModal() を直接呼ぶ（関数はこのファイルに残置・削除しないこと） -->
     <div class="userbox">
       👤 ${esc(u.name)}${u.is_master?"（マスター）":`（${esc(ROLE_NAME[u.role]||u.role)}）`}
-      <button id="tolegacy">← 従来のポータルへ</button>
+      <button id="pwchg">🔑 パスワード変更</button>
       <button id="lout">ログアウト</button>
     </div>
   </aside>`;
@@ -1743,7 +1770,6 @@ function openItem(key,u,query){
   if(it.type==="home"){ VIEW="home"; CUR=null; CUR_IFRAME=null; CUR_IFRAME_SYSKEY=null; renderShellBody(u); return; }
   if(it.soon){ toast("準備中です"); return; }
   if(it.sso){ openJohoSso(it.ssoTo); return; }
-  if(it.legacyLink){ location.href="index.html"; return; } // F-6: 従来ポータルの権限設定タブへそのまま遷移（iframeにしない）
   if(it.type==="adminovr"){ openAdminOverrideModal(); return; } // 2026-08-31: AI開発コックピットグループ内から従来の設定モーダルを開く
   if(it.externalPlain){ window.open(it.url,"_blank","noopener"); closeMobileMore(); return; } // D-5a: 独立した静的ページを新しいタブでそのまま開く（iframeにしない）
   if(grp) OPEN_GROUP=grp.cap; // クリックした項目のグループだけを開いた状態にする
@@ -1849,7 +1875,7 @@ function wireNav(u){
   };
   const sc=$("sidebarCollapse"); if(sc) sc.onclick=()=>setCollapsed(true);
   const se=$("sidebarExpand"); if(se) se.onclick=()=>setCollapsed(false);
-  const tolegacy=$("tolegacy"); if(tolegacy) tolegacy.onclick=()=>{ location.href="index.html"; };
+  const pwchg=$("pwchg"); if(pwchg) pwchg.onclick=()=>openPasswordModal();
   const lout=$("lout"); if(lout) lout.onclick=async()=>{
     if(!confirm("ログアウトしますか？"))return;
     const s=sess.get(); if(s)await api("/auth/v1/logout",{method:"POST"},s.at).catch(()=>{});
@@ -2222,7 +2248,7 @@ function openFromQuery(u){
   if(!f) return;
   const it=f.it;
   // openByLink: メニューには出ない人（第一承認者など）も、リンクからは開ける。使える人の判定は中の画面とサーバーが行う
-  if(it.soon||it.sso||it.legacyLink||it.externalPlain||!(it.openByLink||itemVisible(it,f.grp,u))) return;
+  if(it.soon||it.sso||it.externalPlain||!(it.openByLink||itemVisible(it,f.grp,u))) return;
   openItem(key,u,/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id||"")?"id="+id:"");
 }
 // 2026-09-25: 売上入金の件数が中の画面（invoices.html）で変わったら、サイドバーのバッジも即座に更新する

@@ -633,7 +633,7 @@ function openPortalAdminOverrides(){
   }catch(e){}
   alert("この設定はポータルに埋め込んだ状態で使います。\nポータル → 管理 → 🛠️AI開発コックピット から開き直してください");
 }
-function openLegacyPerm(){ window.open("index.html","_blank","noopener"); }
+function openLegacyPerm(){ window.open("permissions.html","_blank","noopener"); }   // 2026-12-13: 従来ポータルの廃止に伴い権限設定の新ページへ
 
 /* 初期表示ページ（?page=）とポータルからの高速切替（nsPortalSetTab）に対応 */
 const PAGE_IDS=new Set(["dashboard","tasks","agents","prompts","history","jobs","owners","settings"]);

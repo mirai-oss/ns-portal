@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>📢 お知らせ — N-Styleグループ ポータル</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📢</text></svg>">
+<style>
+:root{--bg:#f5f4f1;--card:#fff;--ink:#26221e;--muted:#8a8377;--accent:#1f5fbf;--line:#e7e3dc;--ok:#2e7d32;--bad:#c62828;--soft:#f1f5f9}
+@media(prefers-color-scheme:dark){:root{--bg:#1d1b18;--card:#282521;--ink:#f0ece5;--muted:#a29a8c;--line:#3a362f;--soft:#33302a;--accent:#7fb0ff}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--ink);min-height:100vh}
+.wrap{max-width:760px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:19px;margin-bottom:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
+.sec-title{font-size:15px;font-weight:700}
+label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
+input,textarea{width:100%;padding:10px 12px;font-size:15px;border:1px solid var(--line);border-radius:8px;background:var(--soft);color:var(--ink);font-family:inherit}
+textarea{resize:vertical}
+.btn{display:inline-block;padding:11px 20px;font-size:15px;font-weight:700;color:#fff;background:var(--accent);border:none;border-radius:10px;cursor:pointer;margin-top:14px;width:100%}
+.btn.sub{background:var(--card);color:var(--accent);border:2px solid var(--line);margin-top:8px}
+.btn:disabled{opacity:.5}
+.err{font-size:13px;color:var(--bad);min-height:18px}
+.err.msg-ok{color:var(--ok)}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.post{padding:12px 16px;border-bottom:1px solid var(--line);position:relative}
+.post:last-child{border-bottom:0}
+.post b{font-size:14px}
+.post .pm{color:var(--muted);font-size:11.5px;margin-top:2px}
+.post .pb{margin:6px 0 0;font-size:13px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
+.post .plink{color:var(--accent);font-size:12.5px;word-break:break-all;display:inline-block;margin-top:6px}
+.ytwrap{position:relative;padding-top:56.25%;margin-top:8px;border-radius:8px;overflow:hidden}
+.ytwrap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.post .pact{position:absolute;top:12px;right:16px;display:flex;gap:8px}
+.post .pact button{color:var(--muted);font-size:11px;text-decoration:underline;background:none;border:0;cursor:pointer}
+.empty{padding:22px;color:var(--muted);text-align:center;font-size:13px}
+.back{font-size:13px;color:var(--accent);text-decoration:none}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="app"><div class="card" style="text-align:center;color:var(--muted)">読み込み中…</div></div></div>
+<script>
+/* 認証・セッションは portal.html / kintai.html と同一実装（nsportal_session_v1 の形式は変更しない）。
+   このページは従来ポータル(index.html)の「お知らせ（掲示板）」をそのまま移したもの（2026-12-13・担当F）。読み書きする表は portal_posts だけ。 */
+const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
+const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
+const LS_KEY="nsportal_session_v1";
+const EMBED=new URLSearchParams(location.search).get("embed")==="1";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const sess={get:()=>{try{return JSON.parse(localStorage.getItem(LS_KEY))}catch(e){return null}},set:v=>localStorage.setItem(LS_KEY,JSON.stringify(v)),clear:()=>localStorage.removeItem(LS_KEY)};
+async function api(path,opt={},token){
+  const r=await fetch(path.startsWith("http")?path:SUPA_URL+path,{...opt,headers:{"apikey":SUPA_KEY,"Content-Type":"application/json",...(token?{"Authorization":"Bearer "+token}:{}),...(opt.headers||{})}});
+  let body=null;const tx=await r.text();try{body=tx?JSON.parse(tx):null}catch(e){}
+  return {ok:r.ok,status:r.status,body};
+}
+async function authed(path,opt={}){
+  const s=sess.get();if(!s)return {ok:false,status:401,body:null};
+  let r=await api(path,opt,s.at);
+  if(r.status===401){if(!await refresh())return r;r=await api(path,opt,sess.get().at);}
+  return r;
+}
+async function refresh(){
+  const s=sess.get();if(!s?.rt)return false;
+  const r=await api("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:s.rt})});
+  if(!r.ok){sess.clear();return false}
+  sess.set({at:r.body.access_token,rt:r.body.refresh_token,uid:r.body.user.id});return true;
+}
+async function fetchMe(){const s=sess.get();if(!s)return null;const r=await authed(`/rest/v1/users?id=eq.${s.uid}&select=id,name,role,is_active,is_master`);return (r.ok&&r.body?.[0])||null;}
+
+const fmtDT=iso=>{ try{ return new Intl.DateTimeFormat("ja-JP",{year:"numeric",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",timeZone:"Asia/Tokyo"}).format(new Date(iso)); }catch(e){ return ""; } };
+const canPost=u=>!!(u&&(u.is_master||u.role==="CEO"||u.role==="HQ"));
+let POSTS=[], EDIT_ID=null, ME=null;
+async function fetchPosts(){
+  let r=await authed("/rest/v1/portal_posts?select=*,author:users(name)&order=pinned.desc,created_at.desc&limit=100");
+  if(!r.ok) r=await authed("/rest/v1/portal_posts?select=*&order=pinned.desc,created_at.desc&limit=100");
+  POSTS=(r.ok&&Array.isArray(r.body))?r.body:[];
+}
+function ytId(u){ const m=String(u||"").match(/(?:youtu\.be\/|[?&]v=|shorts\/|embed\/)([\w-]{11})/); return m?m[1]:null; }
+function postHtml(p,u){
+  const yid=ytId(p.url);
+  return `<div class="post" data-pid="${p.id}">
+    ${canPost(u)?`<div class="pact"><button data-edit="${p.id}">✏️ 編集</button><button data-del="${p.id}">削除</button></div>`:""}
+    <b>${p.pinned?'<span class="pin">📌 </span>':""}${esc(p.title)}</b>
+    <div class="pm">${fmtDT(p.created_at)}${p.author&&p.author.name?` ／ ${esc(p.author.name)}`:""}</div>
+    ${p.body?`<div class="pb">${esc(p.body)}</div>`:""}
+    ${yid?`<div class="ytwrap"><iframe src="https://www.youtube.com/embed/${yid}" title="動画" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>`
+        :(p.url&&/^https?:\/\//i.test(p.url)?`<a class="plink" href="${esc(p.url)}" target="_blank" rel="noopener">🔗 ${esc(p.url)}</a>`:"")}
+  </div>`;
+}
+function render(){
+  const u=ME;
+  const ep=EDIT_ID?(POSTS||[]).find(p=>p.id===EDIT_ID):null;
+  $("app").innerHTML=`${EMBED?"":`<a class="back" href="portal.html">← ポータルへ</a>`}
+    <h1>📢 お知らせ</h1>
+    ${canPost(u)?`<div class="card" style="${ep?"outline:2px solid var(--accent)":""}">
+      <div class="sec-title">${ep?"✏️ お知らせを編集":"新しいお知らせを投稿"}</div>
+      <label>タイトル</label><input id="np-title" placeholder="例: 8月の営業について" value="${ep?esc(ep.title):""}">
+      <label>本文</label><textarea id="np-body" rows="4">${ep?esc(ep.body||""):""}</textarea>
+      <label>リンク（任意。YouTubeのURLは動画として埋め込まれます）</label><input id="np-url" type="url" placeholder="https://www.youtube.com/watch?v=…" value="${ep?esc(ep.url||""):""}">
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:12px"><input type="checkbox" id="np-pin" ${ep&&ep.pinned?"checked":""} style="width:18px;height:18px;padding:0;accent-color:var(--accent)"> 📌 上部に固定する</label>
+      <button class="btn" id="np-send">${ep?"更新する":"投稿する"}</button>
+      ${ep?`<button class="btn sub" id="np-cancel">編集をやめる</button>`:""}
+      <div class="err" id="np-msg" style="margin-top:8px"></div>
+    </div>`:""}
+    <div class="panel" id="postlist">${(POSTS||[]).map(p=>postHtml(p,u)).join("")||'<div class="empty">まだお知らせはありません</div>'}</div>`;
+  document.querySelectorAll("[data-del]").forEach(b=>{
+    b.onclick=async()=>{
+      if(!confirm("この投稿を削除しますか？"))return;
+      const r=await authed(`/rest/v1/portal_posts?id=eq.${b.dataset.del}`,{method:"DELETE"});
+      if(r.ok){ if(EDIT_ID===b.dataset.del)EDIT_ID=null; await fetchPosts(); render(); }
+      else alert("削除できませんでした（"+r.status+"）");
+    };
+  });
+  document.querySelectorAll("[data-edit]").forEach(b=>{
+    b.onclick=()=>{ EDIT_ID=b.dataset.edit; render(); setTimeout(()=>{ const f=$("np-title"); if(f)f.scrollIntoView({behavior:"smooth"}); },50); };
+  });
+  if($("np-cancel"))$("np-cancel").onclick=()=>{EDIT_ID=null;render()};
+  if($("np-send"))$("np-send").onclick=async()=>{
+    const title=$("np-title").value.trim();
+    if(!title){$("np-msg").textContent="タイトルを入れてください";return}
+    $("np-send").disabled=true;$("np-msg").className="err";$("np-msg").textContent=EDIT_ID?"更新中…":"投稿中…";
+    const s=sess.get();
+    const payload={ title, body:$("np-body").value.trim(), url:$("np-url").value.trim()||null, pinned:$("np-pin").checked };
+    const r=EDIT_ID
+      ?await authed(`/rest/v1/portal_posts?id=eq.${EDIT_ID}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({...payload,updated_at:new Date().toISOString()})})
+      :await authed("/rest/v1/portal_posts",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({...payload,created_by:s?s.uid:null})});
+    $("np-send").disabled=false;
+    if(!r.ok){$("np-msg").textContent=(EDIT_ID?"更新":"投稿")+"できませんでした（"+r.status+"）";return}
+    EDIT_ID=null;
+    await fetchPosts(); render();
+  };
+}
+async function main(){
+  ME=await fetchMe();
+  if(!ME){ $("app").innerHTML=`<div class="card" style="text-align:center;line-height:1.8">ログインが必要です。<br><a class="back" href="portal.html">ポータルからログインしてください</a></div>`; return; }
+  await fetchPosts(); render();
+}
+main();
+</script>
+</body>
+</html>
