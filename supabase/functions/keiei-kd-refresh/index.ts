@@ -2198,9 +2198,18 @@ async function refreshEvents(sb: any) {
   const runId = await startRun(sb, "kd_events");
   const startedAt = new Date().toISOString();
   try {
-    const r = await dashAuthed(sb, "data", { keys: "イベント", months: 0 });
-    if (!r?.ok) throw new Error("GAS data(イベント) 失敗: " + (r?.error ?? ""));
-    const rows: any[][] = (r.sheets?.["イベント"] ?? []) as any[][];
+    // 2026-12-13: 元データの切替（app_secrets.events_source='db' で Supabase の dash_events、無ければ従来のシート）
+    const { data: swRow } = await sb.from("app_secrets").select("value").eq("key", "events_source").maybeSingle();
+    let rows: any[][];
+    if (swRow?.value === "db") {
+      const { data: evs, error: evErr } = await sb.from("dash_events").select("id,event_date,name,venue,stores,memo").order("event_date");
+      if (evErr) throw new Error("dash_events 読み込み失敗: " + evErr.message);
+      rows = [["ID", "日付", "イベント名", "会場", "対象店舗", "メモ"], ...((evs ?? []) as any[]).map((e) => [e.id, e.event_date, e.name, e.venue, e.stores, e.memo])];
+    } else {
+      const r = await dashAuthed(sb, "data", { keys: "イベント", months: 0 });
+      if (!r?.ok) throw new Error("GAS data(イベント) 失敗: " + (r?.error ?? ""));
+      rows = (r.sheets?.["イベント"] ?? []) as any[][];
+    }
     const H = (rows[0] ?? []).map((h: unknown) => String(h ?? "").trim());
     const col = (names: string[]) => H.findIndex((h: string) => names.includes(h));
     const iId = col(["ID", "id"]), iD = col(["日付"]), iN = col(["イベント名", "イベント"]), iV = col(["会場"]), iS = col(["対象店舗", "店舗"]), iM = col(["メモ"]);
