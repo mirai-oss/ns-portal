@@ -308,3 +308,62 @@ test("ns_rt_poke: 役職・話題の一覧・2秒の出しすぎ止め・anon不
   assert.equal((await db.query(`select count(*)::int c from pg_proc where proname='ns_rt_poke'`)).rows[0].c, 0);
   assert.equal((await db.query(`select to_regclass('public.ns_rt_poke_log') is null r`)).rows[0].r, true);
 });
+
+test("受信を社内役職だけに絞る: 社内の有効な人は受け取れる・社外/役職なし/無効/未ログインは受け取れない・presence tasks も同条件・ROLLBACKで元に戻る", async () => {
+  const db = await fresh();
+  const rd = (f) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), "utf8");
+  await db.exec(`grant insert on realtime.messages to authenticated; grant usage on all sequences in schema realtime to authenticated;
+    create schema auth; create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('t.uid', true),'')::uuid $$;
+    grant usage on schema auth to authenticated, anon; grant execute on function auth.uid() to authenticated, anon;
+    create table public.users (id uuid primary key, is_active bool, is_master bool default false, role text);
+    insert into public.users values
+      ('00000000-0000-0000-0000-00000000000a', true,  false, 'HQ'),
+      ('00000000-0000-0000-0000-00000000000b', true,  false, 'AL'),
+      ('00000000-0000-0000-0000-00000000000c', false, false, 'HQ'),        -- 無効
+      ('00000000-0000-0000-0000-00000000000d', true,  false, 'PARTNER'),   -- 社外（将来の委託先）
+      ('00000000-0000-0000-0000-00000000000e', true,  false, null),        -- 役職なし
+      ('00000000-0000-0000-0000-00000000000f', true,  true,  'X');         -- マスター
+    create function public._is_request_admin() returns boolean language sql stable security definer set search_path = public
+      as $$ select exists (select 1 from public.users u where u.id = auth.uid() and u.is_active and (u.is_master or u.role in ('CEO','HQ'))) $$;
+    grant select on public.users to authenticated;`);
+  await db.exec(rd("2026-12-13_realtime_presence_policies.sql"));
+  await db.exec(`insert into realtime.messages(topic, extension, event, payload, private) values ('ns:pl','broadcast','changed','{}',true)`);
+  const as = async (role, uid, topic, sql) => { await db.exec(`set role ${role}`); await db.exec(`select set_config('realtime.topic','${topic}',false), set_config('t.uid','${uid}',false)`);
+    try { return await db.query(sql); } finally { await db.exec(`reset role`); } };
+  const U = { HQ: "00000000-0000-0000-0000-00000000000a", AL: "00000000-0000-0000-0000-00000000000b", GONE: "00000000-0000-0000-0000-00000000000c",
+              PARTNER: "00000000-0000-0000-0000-00000000000d", NOROLE: "00000000-0000-0000-0000-00000000000e", MASTER: "00000000-0000-0000-0000-00000000000f" };
+  const seen = async (role, uid, topic = "ns:pl") => (await as(role, uid, topic, `select count(*)::int c from realtime.messages where extension='broadcast'`)).rows[0].c;
+  // 適用前: ログイン済みなら誰でも受け取れた
+  assert.equal(await seen("authenticated", U.PARTNER), 1);
+  await db.exec(rd("2026-12-13_realtime_receive_internal_only.sql"));
+  await db.exec(rd("2026-12-13_realtime_receive_internal_only.sql")); // 二重適用OK
+  assert.equal(await seen("authenticated", U.HQ), 1);
+  assert.equal(await seen("authenticated", U.AL), 1);
+  assert.equal(await seen("authenticated", U.MASTER), 1);
+  assert.equal(await seen("authenticated", U.PARTNER), 0);   // 社外
+  assert.equal(await seen("authenticated", U.NOROLE), 0);    // 役職なし
+  assert.equal(await seen("authenticated", U.GONE), 0);      // 無効
+  assert.equal(await seen("authenticated", ""), 0);          // 未ログイン（uid なし）
+  assert.equal(await seen("anon", U.HQ), 0);                 // anon
+  assert.equal(await seen("authenticated", U.HQ, "other:pl"), 0); // ns: 以外は従来どおり不可
+  // presence tasks も社内役職だけ
+  const ins = `insert into realtime.messages(topic, extension) values ('ns:presence:tasks','presence')`;
+  await as("authenticated", U.AL, "ns:presence:tasks", ins);
+  await assert.rejects(as("authenticated", U.PARTNER, "ns:presence:tasks", ins));
+  await assert.rejects(as("authenticated", U.GONE, "ns:presence:tasks", ins));
+  await as("authenticated", U.HQ, "ns:presence:invoices", `insert into realtime.messages(topic, extension) values ('ns:presence:invoices','presence')`); // invoices は従来どおり
+  await assert.rejects(as("authenticated", U.AL, "ns:presence:invoices", `insert into realtime.messages(topic, extension) values ('ns:presence:invoices','presence')`));
+  // ポリシー本数は変わらない（3本）
+  const pol = (await db.query(`select policyname from pg_policies where schemaname='realtime' order by 1`)).rows.map(r=>r.policyname);
+  assert.equal(JSON.stringify(pol), JSON.stringify(["ns_rt_presence_read","ns_rt_presence_write","ns_rt_receive_signals"]));
+  // 関数の権限: anon は実行不可・authenticated は可
+  const acl = (await db.query(`select (aclexplode(p.proacl)).grantee::regrole::text g from pg_proc p where p.proname='ns_rt_receive_allowed'`)).rows.map(r=>r.g);
+  assert.ok(acl.includes("authenticated")); assert.ok(!acl.includes("anon")); assert.ok(!acl.includes("-"));
+  // ROLLBACK: 元に戻る（社外も受け取れる状態＝従来）・関数が消える・presence tasks は有効な利用者なら入れる
+  await db.exec(rd("2026-12-13_realtime_receive_internal_only_ROLLBACK.sql"));
+  assert.equal(await seen("authenticated", U.PARTNER), 1);
+  assert.equal(await seen("authenticated", U.GONE), 1);
+  assert.equal((await db.query(`select count(*)::int c from pg_proc where proname='ns_rt_receive_allowed'`)).rows[0].c, 0);
+  await as("authenticated", U.PARTNER, "ns:presence:tasks", ins);
+  await assert.rejects(as("authenticated", U.GONE, "ns:presence:tasks", ins));
+});
