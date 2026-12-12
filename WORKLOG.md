@@ -3168,6 +3168,14 @@
 
 
 
+
+## 2026-12-13 担当A: スプレッドシート脱却の続き（データ出力センター・週報・アカウント第1段階）
+- データ出力センター: export-run/export-preview の広告費・単価・広告効果の読み先をシートからDB表(ad_costs/ad_unit_prices/ad_effects)へ（配置済み・実画面の確認は社長側）。
+- 週報: 使われていない（提出6件・最後は7月）ため機能ごと停止。tori v328（WEEKLY_OFF_・復活はこの旗を外す）。シートのデータは残す。
+- アカウント(第1段階・社長OKで実施): 表 dash_accounts / dash_invites（RLS・画面からは読めない・サービスロールのみ）を適用。tori-dashboard gas/accounts_db_block.gs をGAS Code.gs 末尾に貼付（同名関数は後勝ち）→ migrateAccountsToSupabase で17件(全員ハッシュ・メール7)＋招待15件をコピー→一致→新バージョン公開→スクリプトプロパティ ACCOUNTS_BACKEND=supabase でDB運用開始。ID/パスワード・メールのログイン確認済み。戻し=ACCOUNTS_BACKEND を削除（シートは残してある）。以後のアカウント変更はダッシュボードのアカウント画面から（シート直接編集は反映されない）。
+- 残(アカウント第2段階): ID/パスワードのみの10人(店舗・マネージャー)のメール(統合ログイン)移行→パスワードログイン廃止／DB_権限定義シート(役職の既定タブ・機能)のDB化／GAS側の旧アカウントシート参照の撤去。
+- 委託先入金: 開始日=2026-03-01(MostFun3店・FAM・トーホー)・2026-11-01(Refight)、委託先画面の表示開始は 06-01(黒霧屋05-01・伊達の宴11-01)に決定(担当C)。6店の口座は登録上すべて専用。突き合わせは有効化日から1か月(件数と差分のみ)。
+
 ## 2026-12-13 担当A: イベントのDB化 切替完了（社長OK）
 - 表 dash_events（正本）・event_venue_stores（会場→対象店舗）＋関数6(event_list/save/delete/arena_save/seed_from_kd/_can_edit)・ns:event 適用。既存245件を kd_events から移行。event_arena_save はサービスロール専用・会場と月を検査・その会場の自動行だけ消す。
 - Mac mini(ns-daily-import 43a9b03・Mac miniの画面が実施)が saveArenaEvents を DB書き込みに差し替え済み。手動1回ずつ: 横浜アリーナ upserted56/removed4(掲載名の変更による旧名行)・日産スタジアム 6/0。DBの件数と一致を確認。
