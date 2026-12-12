@@ -300,6 +300,23 @@ async function refresh(){
   sess.set({at:r.body.access_token,rt:r.body.refresh_token,uid:r.body.user.id});
   return true;
 }
+/* 別のアカウントで入り直したとき、組み込み画面（経営D・日報・精算D）が「前のログイン」を覚え続けないようにする（2026-12-13）。
+   これらの画面は、自分でログインを覚えていると、ポータルのログインより自分の記憶を優先するため、
+   マスターで入り直しても前の本部アカウントの権限のまま表示されることがあった。
+   ポータルの利用者（uid）が前回と変わったときだけ、組み込み画面の「ログインの記憶」を消す（消すとポータルのログインで入り直す）。
+   nsportal_session_v1 には触らない。 */
+const NS_APP_SESSION_KEYS=["toriSession","sd_token","sb-uuvsxzhpxtghojoubjcc-auth-token"];
+function nsReconcileAppSessions(uid){
+  try{
+    if(!uid) return;
+    if(localStorage.getItem("nsportal_last_uid")===uid) return;
+    NS_APP_SESSION_KEYS.forEach(k=>localStorage.removeItem(k));
+    localStorage.setItem("nsportal_last_uid",uid);
+  }catch(e){}
+}
+function nsClearAppSessions(){
+  try{ NS_APP_SESSION_KEYS.forEach(k=>localStorage.removeItem(k)); localStorage.removeItem("nsportal_last_uid"); }catch(e){}
+}
 async function fetchMe(){
   const s=sess.get(); if(!s) return null;
   const r=await authed(`/rest/v1/users?id=eq.${s.uid}&select=*`);
@@ -1836,7 +1853,7 @@ function wireNav(u){
   const lout=$("lout"); if(lout) lout.onclick=async()=>{
     if(!confirm("ログアウトしますか？"))return;
     const s=sess.get(); if(s)await api("/auth/v1/logout",{method:"POST"},s.at).catch(()=>{});
-    sess.clear(); renderLogin();
+    sess.clear(); nsClearAppSessions(); renderLogin();
   };
   wireBell();
   wireSearch(u);
@@ -2186,6 +2203,7 @@ async function main(){
   const u=await fetchMe();
   if(!u){sess.clear();renderLogin("セッションが切れました。もう一度ログインしてください。");return}
   if(u.is_active===false){sess.clear();renderLogin("このアカウントは無効化されています。本部までお問い合わせください。");return}
+  nsReconcileAppSessions(u.id);
   ME=u;
   await Promise.all([fetchPerms(),fetchPosts(),fetchNotifs(),fetchHomeLayouts()]);
   VIEW="home"; CUR=null;
