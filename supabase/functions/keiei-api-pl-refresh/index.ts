@@ -31,11 +31,16 @@ Deno.serve(async (req) => {
     if (running?.length) return json({ ok: true, started: false, reason: "更新中です。数秒後にもう一度呼んでください" }, 202);
 
     const url = `${Deno.env.get("SUPABASE_URL")}/functions/v1/keiei-kd-refresh`;
-    const call = fetch(url, {
+    const kick = (body: Record<string, unknown>) => fetch(url, {
       method: "POST",
       headers: { Authorization: `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ op: "pl_monthly", skipAuto: true }),
+      body: JSON.stringify(body),
     }).then((r) => r.text()).catch(() => "");
+    // 2026-12-13（広告のDB化）: 画面の広告保存の直後は {ad:true} で呼ぶ。先に kd_ad_monthly（広告）を作り直し、そのあとPL（媒体販促費(自動)）を作り直す。
+    let reqBody: any = {}; try { reqBody = await req.json(); } catch (_) { /* 本文なし＝従来のPL更新 */ }
+    const call = reqBody?.ad === true
+      ? kick({ op: "entries", kinds: ["ad"] }).then(() => kick({ op: "pl_monthly", skipAuto: true }))
+      : kick({ op: "pl_monthly", skipAuto: true });
     // deno-lint-ignore no-explicit-any
     (globalThis as any).EdgeRuntime?.waitUntil(call);
     return json({ ok: true, started: true }, 202);

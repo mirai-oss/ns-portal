@@ -3143,6 +3143,12 @@
 
 
 
+
+## 2026-12-13 担当A: 広告・設定単価のDB化 切替完了（社長OK）
+- 設定単価: SQL 2026-12-13_tanka_to_db.sql 適用（ad_unit_prices・tanka_list/save/delete/import・RLS・ns:tanka）。ダッシュボード v318 公開。社長の画面で初回自動移行20件（件数一致）。戻し=_ROLLBACK.sql＋tori v317。残: データ出力センター(export-run/export-preview)がまだシートの単価を読む→DB読みへ要変更（別途OK）。気になるデータ: 1行だけ平均人数が小数（シート由来・社長に確認依頼）。
+- 広告: 段階1(SQL)・段階2(keiei-kd-refresh ad_source)に続き、段階3/4を同日反映: keiei-api-pl-refresh（{ad:true}で広告→PLの順に再作成）配置／tori v319（広告費・売上・除外の保存をRPCへ。広告画面の「サンプル」誤表示も「データベースの実データ」表示に修正）公開／app_secrets.ad_source='db'＋force実行成功（kd_ad_monthly 943行・広告費合計がad_costsと一致）。担当Cの ad-cost-reflect はDB書き込み版が反映済み→シート二重書き停止を依頼。戻し=ad_source削除＋tori v318。
+- 残(スプレッドシート脱却): イベント・媒体費・週報・アカウント系。データ出力センターの広告効果/単価の読み先。
+
 ## 2026-12-13 担当A: 広告のDB化 段階1・2（社長OK・SQL適用済み／keiei-kd-refresh配置済み）— 画面・請求書はまだシート
 - 段階1: SQL 2026-12-13_ad_to_db.sql 適用（ad_costs/ad_effects/ad_exclusions・ad_fee_save/ad_sales_save/ad_exclude_set・RLS・ns:plの合図）。初期データ＝kd_ad_monthly(943行)から（広告費886キー・広告効果512・除外3店舗月）。戻し=_ROLLBACK.sql。
 - 段階2: keiei-kd-refresh に refreshAdMonthlyFromDb（app_secrets.ad_source='db' のときだけ3表から集計。未設定=従来のシート）。
