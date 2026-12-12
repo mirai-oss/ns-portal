@@ -191,39 +191,25 @@ type AdCostRow = { ym: string; storeName: string; media: string; cost: number };
 function colIndexOf(header: string[], name: string): number {
   return header.findIndex((h) => String(h ?? "").indexOf(name) >= 0);
 }
-async function fetchAdCostRows(token: string): Promise<AdCostRow[]> {
-  const res = await dashCall({ action: "data", token, keys: "広告" });
-  if (!res.ok) throw new Error("広告DB取得に失敗: " + (res.error ?? ""));
-  const rows: any[][] = res.sheets?.["広告"] ?? [];
-  if (!rows.length) return [];
-  let hi = -1;
-  for (let i = 0; i < Math.min(rows.length, 12); i++) {
-    const line = rows[i].map((x) => String(x ?? "")).join(",");
-    if (/広告費|広告|費用|金額/.test(line) && /年月|日付|店舗/.test(line)) { hi = i; break; }
+async function dbAll_(sb: any, table: string, cols: string): Promise<any[]> {
+  const out: any[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.from(table).select(cols).range(from, from + 999);
+    if (error) throw new Error(`${table}取得に失敗: ${error.message}`);
+    out.push(...(data ?? []));
+    if (!data || data.length < 1000) break;
   }
-  if (hi < 0) hi = 0;
-  const header = rows[hi].map((h) => String(h ?? "").trim());
-  const iD = colIndexOf(header, "日付") >= 0 ? colIndexOf(header, "日付") : colIndexOf(header, "年月");
-  const iS = colIndexOf(header, "店舗");
-  const iM = colIndexOf(header, "媒体");
-  let iC = colIndexOf(header, "広告費");
-  if (iC < 0) iC = colIndexOf(header, "広告");
-  if (iC < 0) iC = colIndexOf(header, "費用");
-  if (iC < 0) iC = colIndexOf(header, "金額");
-  if (iD < 0 || iC < 0) return []; // 列が見つからない＝広告DB未設定（app.js側と同じ扱い）
+  return out;
+}
+// 2026-12-13: スプレッドシート(GAS)ではなく Supabase の表 ad_costs から読む（brand_name=広告DBの店舗表記）。
+async function fetchAdCostRows(sb: any): Promise<AdCostRow[]> {
+  const rows = await dbAll_(sb, "ad_costs", "brand_name,year_month,media_name,amount");
   const out: AdCostRow[] = [];
-  for (let i = hi + 1; i < rows.length; i++) {
-    const r = rows[i];
-    const ym = normalizeYm(r[iD]);
-    if (!ym) continue;
-    const cost = Number(r[iC] ?? 0);
-    if (!cost) continue;
-    out.push({
-      ym,
-      storeName: String(iS >= 0 ? r[iS] ?? "" : "").trim(),
-      media: String(iM >= 0 ? r[iM] ?? "" : "").trim(),
-      cost,
-    });
+  for (const r of rows) {
+    const ym = normalizeYm(r.year_month);
+    const cost = Number(r.amount ?? 0);
+    if (!ym || !cost) continue;
+    out.push({ ym, storeName: String(r.brand_name ?? "").trim(), media: String(r.media_name ?? "").trim(), cost });
   }
   return out;
 }
@@ -257,36 +243,16 @@ async function fetchMediaSales(token: string): Promise<AdSalesRow[]> {
 // ⚙単価設定（店舗×媒体の設定単価・平均1組人数・電話CV）
 type UnitPriceRow = { storeName: string; media: string; unitPrice: number; avgParty: number; phoneCv: number };
 
-async function fetchUnitPriceSettings(token: string): Promise<UnitPriceRow[]> {
-  const res = await dashCall({ action: "data", token, keys: "単価設定" });
-  if (!res.ok) return []; // 未設定（タブ未作成等）でも予想売上=0として広告実績の出力自体は続行する
-  const rows: any[][] = res.sheets?.["単価設定"] ?? [];
-  if (!rows.length) return [];
-  let header = rows[0].map((h: any) => String(h ?? "").trim());
-  let iS = colIndexOf(header, "店舗"), iM = colIndexOf(header, "媒体");
-  let iV = colIndexOf(header, "設定単価");
-  if (iV < 0) iV = colIndexOf(header, "客単価");
-  if (iV < 0) iV = colIndexOf(header, "単価");
-  let iAvg = colIndexOf(header, "平均1組人数");
-  if (iAvg < 0) iAvg = colIndexOf(header, "組人数");
-  let iCv = colIndexOf(header, "電話CV");
-  if (iCv < 0) iCv = colIndexOf(header, "電話成約");
-  let start = 1;
-  if (iV < 0) { iS = 0; iM = 1; iV = 2; start = 0; iAvg = -1; iCv = -1; } // 見出しなし＝A:店舗 B:媒体 C:単価とみなす（既存運用と同じ）
+async function fetchUnitPriceSettings(sb: any): Promise<UnitPriceRow[]> {
+  // 2026-12-13: Supabase の表 ad_unit_prices から読む（旧: シート「単価設定」）
+  const rows = await dbAll_(sb, "ad_unit_prices", "store_name,media_name,price,avg_people,phone_cv");
   const out: UnitPriceRow[] = [];
-  for (let i = start; i < rows.length; i++) {
-    const r = rows[i];
-    const unitPrice = Number(r[iV] ?? 0);
+  for (const r of rows) {
+    const unitPrice = Number(r.price ?? 0);
     if (!(unitPrice > 0)) continue;
-    let phoneCv = iCv >= 0 ? Number(r[iCv] ?? 0) : 0;
+    let phoneCv = Number(r.phone_cv ?? 0);
     if (phoneCv >= 1) phoneCv = phoneCv / 100; // 「30%」でも「0.3」でもOK（既存の運用ルール）
-    out.push({
-      storeName: String(iS >= 0 ? r[iS] ?? "" : "").trim(),
-      media: String(iM >= 0 ? r[iM] ?? "" : "").trim(),
-      unitPrice,
-      avgParty: iAvg >= 0 ? Number(r[iAvg] ?? 0) : 0,
-      phoneCv,
-    });
+    out.push({ storeName: String(r.store_name ?? "").trim(), media: String(r.media_name ?? "").trim(), unitPrice, avgParty: Number(r.avg_people ?? 0), phoneCv });
   }
   return out;
 }
@@ -294,37 +260,16 @@ async function fetchUnitPriceSettings(token: string): Promise<UnitPriceRow[]> {
 // 広告効果（💾売上DB／広告効果タブ）: 年月×店舗×媒体のアクセス数・ネット予約組数/人数・電話数
 type AdEffectRow = { ym: string; storeName: string; media: string; ppl: number; tel: number };
 
-async function fetchAdEffect(token: string): Promise<AdEffectRow[]> {
-  const res = await dashCall({ action: "data", token, keys: "広告効果" });
-  if (!res.ok) return [];
-  const rows: any[][] = res.sheets?.["広告効果"] ?? [];
-  if (!rows.length) return [];
-  let hi = -1;
-  for (let i = 0; i < Math.min(rows.length, 12); i++) {
-    const line = rows[i].map((x) => String(x ?? "")).join(",");
-    if (/アクセス/.test(line) && /予約|組数/.test(line)) { hi = i; break; }
-  }
-  if (hi < 0) hi = 0;
-  const header = rows[hi].map((h) => String(h ?? "").trim());
-  const iD = colIndexOf(header, "年月") >= 0 ? colIndexOf(header, "年月") : colIndexOf(header, "日付");
-  const iS = colIndexOf(header, "店舗");
-  const iM = colIndexOf(header, "媒体");
-  let iG = -1;
-  for (const c of ["ネット予約組数", "予約組数", "NET件数", "NET組数", "ネット予約件数", "予約件数", "組数"]) { iG = colIndexOf(header, c); if (iG >= 0) break; }
-  let iP = -1;
-  for (const c of ["ネット予約人数", "予約人数", "NET人数"]) { iP = colIndexOf(header, c); if (iP >= 0) break; }
-  if (iP < 0) { const x = colIndexOf(header, "人数"); if (x >= 0 && x !== iG) iP = x; }
-  let iT = -1;
-  for (const c of ["電話数", "電話"]) { iT = colIndexOf(header, c); if (iT >= 0) break; }
-  if (iD < 0) return [];
+async function fetchAdEffect(sb: any): Promise<AdEffectRow[]> {
+  // 2026-12-13: Supabase の表 ad_effects から読む（旧: シート「広告効果」）
+  const rows = await dbAll_(sb, "ad_effects", "brand_name,year_month,media_name,net_people,tel_count");
   const out: AdEffectRow[] = [];
-  for (let i = hi + 1; i < rows.length; i++) {
-    const r = rows[i];
-    const ym = normalizeYm(r[iD]);
+  for (const r of rows) {
+    const ym = normalizeYm(r.year_month);
     if (!ym) continue;
-    const ppl = iP >= 0 ? Number(r[iP] ?? 0) : 0, tel = iT >= 0 ? Number(r[iT] ?? 0) : 0;
+    const ppl = Number(r.net_people ?? 0), tel = Number(r.tel_count ?? 0);
     if (!ppl && !tel) continue; // 予想売上の算出に使わない行（アクセス・組数のみ）は不要
-    out.push({ ym, storeName: String(iS >= 0 ? r[iS] ?? "" : "").trim(), media: String(iM >= 0 ? r[iM] ?? "" : "").trim(), ppl, tel });
+    out.push({ ym, storeName: String(r.brand_name ?? "").trim(), media: String(r.media_name ?? "").trim(), ppl, tel });
   }
   return out;
 }
@@ -1037,8 +982,8 @@ Deno.serve(async (req) => {
       }
     } else if (isAd) {
       const [allCostRows, allSalesRows, mediaAliasMap, allUnitPriceRows, allEffectRows] = await Promise.all([
-        fetchAdCostRows(login.token!), fetchMediaSales(login.token!), fetchMediaAliasMap(sb),
-        fetchUnitPriceSettings(login.token!), fetchAdEffect(login.token!),
+        fetchAdCostRows(sb), fetchMediaSales(login.token!), fetchMediaAliasMap(sb),
+        fetchUnitPriceSettings(sb), fetchAdEffect(sb),
       ]);
       // 広告DBの店舗名（サブブランド表記あり）をresolveAdStore()で正規化してから対象期間・対象店舗に絞る。
       // 媒体名はtpl_media_aliasの手動登録を優先しつつcanonMedia()で正規化する。
