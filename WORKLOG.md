@@ -7,6 +7,12 @@
 
 ---
 
+**2026-12-13（担当F）リアルタイム更新: コックピット(マスター)と精算ダッシュボードの実機確認（データ中立の合図）**:
+- コックピット（社長本人=マスターのアカウント・2タブでなく1画面）: 接続は ns:cockpit のみ・LIVE。ck_tasks への0行更新の合図で、15秒ごとの定期取得とは別のタイミング（合図の約2〜3秒後）に ck_* の取り直しが動くことを確認（2回）。
+- 精算ダッシュボード（担当Cの実装・本部のアカウント）: 接続は ns:settle のみ・LIVE。settle_lines への0行更新の合図の約4〜6秒後（debounce4秒）に、開いている月の sd_getDashboard の取り直しが動くことを確認。入力中・窓・読み込み中などの後回し条件はすべて偽の状態で確認。
+- 注意（試験のやり方）: settle_lines.id は GENERATED ALWAYS の識別列のため `set id = id` は失敗する。0行更新の合図は `set store_key = store_key where false` のように通常の列を使う。
+- 読み取り確認: settle 5表の ns_rt トリガー有効・realtime.messages のポリシーは3本（受信・presence読み・presence書き）。
+
 **2026-12-13 担当C** 精算ダッシュボードのリアルタイム更新(19番P4・社長OK済み・本番反映済み): ①DB: settle_payment_events / settle_lines / settle_issue_logs / settle_recurring_items / settle_store_periods の5表に ns_rt_attach で文単位の合図トリガー(話題 ns:settle)を付けた(予行演習で5本→ロールバックで0本を確認してから適用・適用後5本)。戻し=seisan-dashboard の supabase/2026-12-13_settle_realtime_triggers_ROLLBACK.sql。②画面(seisan-dashboard a55a352・Pages built): ポータルの ns-realtime.js を外から読み、合図で開いている月だけ静かに取り直す(入力中・窓・読み込み中・最新確認中・保存処理中は後回し・4秒まとめ/15秒あけ・catchUp:false)。委託先(ポータルのログイン無し)は今までどおり。実機の取り直し確認は未実施(許可された『社長（テスト）』等で0行更新の合図を使って確認する)。
 
 **2026-12-13（担当F）ns-realtime.js: タブ復帰の取り直しを軽くする・catchUp:false を追加・公開（社長OK済み）**:
