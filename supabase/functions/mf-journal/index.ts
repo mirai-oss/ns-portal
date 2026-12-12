@@ -681,8 +681,9 @@ Deno.serve(async (req: Request) => {
         let callerId: string | null = null;
         try { const { data: au0 } = await uc.auth.getUser((req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "")); callerId = au0?.user?.id ?? null; } catch (_) { /* 取れなくても②で守る */ }
         if (inv.email_id && callerId) {
-          const { data: em0 } = await dbc.from("invoice_emails").select("processing_user_id, lock_expires_at").eq("id", inv.email_id).maybeSingle();
-          if (em0?.processing_user_id && em0.processing_user_id !== callerId && (!em0.lock_expires_at || new Date(em0.lock_expires_at).getTime() > Date.now())) {
+          const { data: em0 } = await dbc.from("invoice_emails").select("processing_user_id, lock_expires_at, mail_status").eq("id", inv.email_id).maybeSingle();
+          // 「処理中」の鍵だけを見る（完了・対象外のあとに鍵の持ち主の記録が残っているだけのメールでは断らない＝2026-12-12 実際に社長が登録できなかった件の修正）
+          if (em0?.mail_status === "processing" && em0.processing_user_id && em0.processing_user_id !== callerId && (!em0.lock_expires_at || new Date(em0.lock_expires_at).getTime() > Date.now())) {
             const { data: hu } = await dbc.from("users").select("name").eq("id", em0.processing_user_id).maybeSingle();
             return json({ error: `${hu?.name ?? "他の方"}さんがこのメールを処理中のため、登録できません。` }, 409);
           }
