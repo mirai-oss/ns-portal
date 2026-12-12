@@ -1684,7 +1684,77 @@ async function bqGetAdCostRows(): Promise<any[][]> {
   throw new Error("bqGetAdCostの応答を読めませんでした: " + lastText.slice(0, 120));
 }
 
+// 2026-12-13（スプレッドシート脱却・広告 段階2）: 元データを Supabase の ad_costs / ad_effects / ad_exclusions にした。
+// 切替スイッチ app_secrets.ad_source = 'db' のとき、シート(BQミラー・GAS)を使わずこの3表から kd_ad_monthly を作る。未設定・その他は従来どおり（シート）。
+async function refreshAdMonthlyFromDb(sb: any) {
+  const runId = await startRun(sb, "kd_ad_monthly");
+  try {
+    const { corpByStoreId } = await loadStoreMaps(sb);
+    const aliasCache = new Map<string, string>();
+    type Fx = { access: number; net_groups: number; net_people: number; tel: number; tGrp: number; tPpl: number; tSales: number; fee: number };
+    type B = { store_id: string; ym: string; media: string; brand: string; cost: number | null; plan: Record<string, number>; fx: Fx | null; n: number };
+    const byKey = new Map<string, B>();
+    const getB = (storeId: string, ym: string, media: string, brand = ""): B => {
+      const key = `${storeId}|${ym}|${media}|${brand}`;
+      let b = byKey.get(key);
+      if (!b) { b = { store_id: storeId, ym, media, brand, cost: null, plan: {}, fx: null, n: 0 }; byKey.set(key, b); }
+      return b;
+    };
+    const costs = await fetchAll((f, t) => sb.from("ad_costs").select("store_id,brand_name,year_month,media_name,plan_name,amount").order("year_month").order("store_id").order("media_name").order("plan_name").range(f, t));
+    for (const r of (costs ?? []) as any[]) {
+      const media = await resolveMediaName(sb, aliasCache, String(r.media_name ?? "").trim() || "（媒体未指定）");
+      const b = getB(r.store_id, r.year_month, media, r.brand_name ?? "");
+      const amt = Number(r.amount) || 0;
+      b.cost = (b.cost ?? 0) + amt; b.n++;
+      const plan = String(r.plan_name ?? "").trim();
+      if (plan) b.plan[plan] = (b.plan[plan] ?? 0) + amt;
+    }
+    const fxs = await fetchAll((f, t) => sb.from("ad_effects").select("*").order("year_month").order("store_id").order("media_name").range(f, t));
+    for (const r of (fxs ?? []) as any[]) {
+      const media = await resolveMediaName(sb, aliasCache, String(r.media_name ?? "").trim() || "（媒体未指定）");
+      const b = getB(r.store_id, r.year_month, media, r.brand_name ?? "");
+      const cur = b.fx ?? { access: 0, net_groups: 0, net_people: 0, tel: 0, tGrp: 0, tPpl: 0, tSales: 0, fee: 0 };
+      cur.access += Number(r.access_count) || 0; cur.net_groups += Number(r.net_groups) || 0; cur.net_people += Number(r.net_people) || 0; cur.tel += Number(r.tel_count) || 0;
+      cur.tGrp += Number(r.total_groups) || 0; cur.tPpl += Number(r.total_people) || 0; cur.tSales += Number(r.total_sales) || 0; cur.fee += Number(r.acquisition_fee) || 0;
+      b.fx = cur;
+    }
+    const excluded = new Set<string>();
+    const exs = await fetchAll((f, t) => sb.from("ad_exclusions").select("store_id,year_month").order("year_month").order("store_id").range(f, t));
+    for (const r of (exs ?? []) as any[]) excluded.add(`${r.store_id}|${r.year_month}`);
+    for (const key of excluded) {
+      const [storeId, ym] = key.split("|");
+      if (![...byKey.values()].some((b) => b.store_id === storeId && b.ym === ym)) getB(storeId, ym, "（広告除外設定のみ）");
+    }
+    const upserts = [...byKey.values()].map((b) => ({
+      store_id: b.store_id, corporation_id: corpByStoreId.get(b.store_id, b.ym) ?? null, year_month: b.ym, media_name: b.media, brand_name: b.brand,
+      ad_cost: b.cost, plan_breakdown: b.plan,
+      access_count: b.fx?.access ?? null, net_groups: b.fx?.net_groups ?? null, net_people: b.fx?.net_people ?? null, tel_count: b.fx?.tel ?? null,
+      total_groups: b.fx?.tGrp ?? null, total_people: b.fx?.tPpl ?? null, total_sales: b.fx?.tSales ?? null, acquisition_fee: b.fx?.fee ?? null,
+      pl_excluded: excluded.has(`${b.store_id}|${b.ym}`),
+      source_updated_at: new Date().toISOString(), computed_at: new Date().toISOString(), source_count: b.n, sync_run_id: runId,
+    }));
+    for (let i = 0; i < upserts.length; i += 500) {
+      const { error: upErr } = await sb.from("kd_ad_monthly").upsert(upserts.slice(i, i + 500), { onConflict: "store_id,year_month,media_name,brand_name" });
+      if (upErr) throw new Error("upsert失敗: " + upErr.message);
+    }
+    const sweep = await sweepStale(sb, "kd_ad_monthly", runId, upserts.length);
+    await finishRun(sb, runId, true, upserts.length, sweep.deleted ? `古い行${sweep.deleted}件を洗い替え削除` : undefined);
+    return { ok: true, job: "ad_monthly", source: "db", rows: upserts.length, excluded_months: excluded.size, swept: sweep, sync_run_id: runId };
+  } catch (e) {
+    await finishRun(sb, runId, false, 0, String(e), "kd_ad_monthly");
+    return { ok: false, error: String(e) };
+  }
+}
+
 async function refreshAdMonthly(sb: any) {
+  try {
+    const { data: sw } = await sb.from("app_secrets").select("value").eq("key", "ad_source").maybeSingle();
+    if (String(sw?.value ?? "").trim() === "db") return await refreshAdMonthlyFromDb(sb);
+  } catch (_) { /* スイッチを読めなければ従来どおり（シート）で続行 */ }
+  return await refreshAdMonthlyFromSheet(sb);
+}
+
+async function refreshAdMonthlyFromSheet(sb: any) {
   const runId = await startRun(sb, "kd_ad_monthly");
   try {
     const maps = await loadStoreMaps(sb);

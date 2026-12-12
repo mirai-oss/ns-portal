@@ -3113,6 +3113,14 @@
 
 
 
+
+## 2026-12-13 担当A: 広告のDB化 段階1・2（社長OK・SQL適用済み／keiei-kd-refresh配置済み）— 画面・請求書はまだシート
+- 段階1: SQL 2026-12-13_ad_to_db.sql 適用（ad_costs/ad_effects/ad_exclusions・ad_fee_save/ad_sales_save/ad_exclude_set・RLS・ns:plの合図）。初期データ＝kd_ad_monthly(943行)から（広告費886キー・広告効果512・除外3店舗月）。戻し=_ROLLBACK.sql。
+- 段階2: keiei-kd-refresh に refreshAdMonthlyFromDb（app_secrets.ad_source='db' のときだけ3表から集計。未設定=従来のシート）。
+- 突き合わせ（ad_source=db で force 実行→控えと全項目比較）: 943行・片側だけ0・差2行＝金額0のプラン名（業務サポート等の0円キー）がplan_breakdownから消えただけで広告費・効果・除外・法人は全一致。
+- 確認後、ad_source は削除して従来(シート)に戻し済み（画面の保存と請求書の自動入力がまだシートに書くため）。控えの表は削除。
+- 次: 段階3(画面の保存3つをRPCへ)＋段階4(担当C ad-cost-reflect をDBへ)を同じ日に続けて反映し、ad_source='db' に切り替える。
+
 ## 2026-12-13 担当A: 目標をSupabase正本へ（スプレッドシート脱却・社長OK・SQL適用済み／dash-sync配置済み／tori v317）
 - SQL 2026-12-13_target_to_db.sql 適用（target_save / target_day_set / _target_can_edit・dash_sales_target_daily と dash_target_monthly に ns:target トリガー・匿名は実行不可）。戻し=_ROLLBACK.sql。
 - dash-sync: 目標のシート→DBの写しを停止（TARGETS_FROM_SHEET=false）。売上実績の同期は従来どおり。
