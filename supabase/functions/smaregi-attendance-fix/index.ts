@@ -127,6 +127,18 @@ Deno.serve(async (req) => {
         if (target.table === "sf_attendance_requests") {
           const { data: tk, error: te } = await sb.rpc("sf_attendance_manual_delete_task", { p_request_id: target.id, p_shift_key: key, p_contract_id: contractId });
           taskNote = te || !tk?.ok ? "（本部タスクを作れませんでした）" : "本部タスクを作りました。";
+          // 2026-12-12 社長指示: タスクができたら Slack（#勤怠確認）にもすぐ知らせる（同じ申請では1回だけ）
+          if (!te && tk?.ok && !tk.existing && tk.task_id) {
+            try {
+              const { data: tt } = await sb.from("hq_tasks").select("title,description").eq("id", tk.task_id).maybeSingle();
+              const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+              const text = `📌 本部タスクを作りました｜${tt?.title ?? "スマレジの打刻を手で消す"}\n${tt?.description ?? ""}\n▶ https://mirai-oss.github.io/ns-portal/tasks.html?task=${tk.task_id}`;
+              await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/notify-slack`, {
+                method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}`, apikey: key },
+                body: JSON.stringify({ action: "send", notification_id: crypto.randomUUID(), channel_key: "kintai.check", text, dedupe_key: `sf_att_del_task:${target.id}`, event: "attendance.manual_delete_task", source: "smaregi-attendance-fix", ref: { table: "hq_tasks", id: tk.task_id } }),
+              });
+            } catch (_) { /* 通知に失敗しても、目印とタスクはできている */ }
+          }
         }
         return await fail("no_real_id", `この打刻は、スマレジのAPIでは管理番号が取れないため自動で消せませんでした。スマレジのタイムカード管理画面で、この打刻を消してください。管理システムでは、この打刻を取り込まない設定を入れました。${taskNote}`, { response: { synthetic_id: did } });
       }
