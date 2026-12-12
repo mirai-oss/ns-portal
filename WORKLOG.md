@@ -14310,3 +14310,5 @@ Q5/Q6の回答を受け、設計メモ§9〜§10を確定し担当別指示書�
 - 変更: `supabase/functions/cost-transfer-submit/index.ts` の import と呼び出しをコメントアウト（戻すときは復活）。型確認通過。配置前に本番を取り直して main と同一を確認済み。
 - 配置（社長）: `cd ~/ns-portal-b && npx supabase functions deploy cost-transfer-submit --no-verify-jwt --project-ref uuvsxzhpxtghojoubjcc --yes`。確認: 次の仕入れ移動の申請で、Slack に出て LINE の発注グループに出ないこと。戻し: コメントを外して再配置。
 - 追記（2026-12-12 担当B）: 社長が `cost-transfer-submit` を配置 → 本番を取り直して main と同一（LINE の import・呼び出しなし）を確認。実際の申請で LINE に出ないことは、次の仕入れ移動の申請で確認する。
+
+**2026-12-12 担当B（社長依頼）日報を再送（12/11分・店舗別8店＋全店舗日報）／最初に「【再送】…」の一文を付ける仕組みを追加**: ダッシュボードの数字変更を受けて再送。tori-dashboard affcc89: 手動実行の入力 `resend_note`（true で最初に「【再送】数字にズレがあったため更新して再送しております。」を付ける・通常の定時配信は変わらない）を追加（lark-report.yml・scripts/lark-report.workflow.yml・daily-report-card.mjs・all-stores-report-card.mjs）。実行 run 48935010383（kind=daily・`:resend1`・resend_note=true）: 店舗別8店とも成功、全店舗日報は直営8/8で親投稿＋月次スレッド返信とも成功。前回の投稿は残る（消すなら Slack で手動）。再送の手順: `gh workflow run lark-report.yml --repo mirai-oss/tori-dashboard -f kind=daily -f dedupe_suffix=:resendN -f resend_note=true`（2回目以降は N を増やす）。未確認: Slack 上での一文の見え方（社長の目視待ち）。
