@@ -188,6 +188,13 @@ function lookupStore(maps: { idByName: Map<string, string>; listingByName: Map<s
   return null;
 }
 
+// 受付窓口がウォークイン扱いか（画面 app.js の rsvWalkinCh_ と同じ判定。表記ゆれ: Ring-style/Ringstyle/Ring style/RING-STYLE/リングスタイル・いちご屋）
+function isWalkinChannel(raw: string): boolean {
+  const ch = String(raw ?? "").trim().normalize("NFKC");
+  if (/ウォークイン|walk-?in/i.test(ch)) return true;
+  if (/^ring[\s\-_–—ー]*style$/i.test(ch) || ch === "リングスタイル" || /いちご屋|イチゴヤ|苺屋/.test(ch)) return true;
+  return false;
+}
 // ============== op=reservation_daily: kd_reservation_daily_summary ==============
 async function refreshReservationDaily(sb: any, body: any) {
   const from = typeof body.from === "string" ? body.from : addDays(jstToday(), -1); // 既定=前日分（当日分の後追い変化も拾うため翌回で上書きされる）
@@ -237,15 +244,19 @@ async function refreshReservationDaily(sb: any, body: any) {
         const cur = d.cancel[kind] ?? { count: 0, party: 0 };
         cur.count++; cur.party += party; d.cancel[kind] = cur;
       } else {
-        d.reservation_count++;
-        d.party_size_sum += party;
-        const createdDate = r.created_at_source ? String(r.created_at_source).slice(0, 10) : null;
-        if (createdDate && createdDate === r.visit_date) { d.same_day_count++; d.same_day_party += party; }
         const channel = String(r.channel_raw || "").trim();
         if (channel) {
           const cur = d.channel[channel] ?? { count: 0, party: 0 };
           cur.count++; cur.party += party; d.channel[channel] = cur;
-          if (channel.includes("ウォークイン")) { d.walkin_count++; d.walkin_party += party; }
+        }
+        if (isWalkinChannel(channel)) {
+          // 2026-12-13 社長指示: いちご屋／Ring-style／ウォークインは「予約」に数えず、ウォークインとして数える（予約件数・予約人数・当日予約・予約売上見込に入れない）
+          d.walkin_count++; d.walkin_party += party;
+        } else {
+          d.reservation_count++;
+          d.party_size_sum += party;
+          const createdDate = r.created_at_source ? String(r.created_at_source).slice(0, 10) : null;
+          if (createdDate && createdDate === r.visit_date) { d.same_day_count++; d.same_day_party += party; }
         }
       }
       byKey.set(key, d);
