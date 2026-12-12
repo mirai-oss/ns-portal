@@ -638,7 +638,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-12-v225";
+const BUILD_TAG="2026-12-13-v226";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -7796,7 +7796,7 @@ function wireDetailActions(u){
     const ym=(invoice.ad_cost_year_month||"").slice(0,7);
     box.innerHTML=`<div class="adcost-box">
       <h3>📢 広告費 <span class="hq-pill green">✅ 反映済み（${esc(ym)}・${esc(invoice.ad_cost_media||"")}）</span></h3>
-      <div class="adcost-badge-row">${fmtDT(invoice.ad_cost_reflected_at)}　${a.length}店舗に按分　合計${yen(a.reduce((s,x)=>s+(Number(x.amount)||0),0))}${invoice.ad_cost_sheet_synced_at?"　✅シート反映済み":"　⚠️シートへの反映は未完了（担当Aの対応待ち）"}</div>
+      <div class="adcost-badge-row">${fmtDT(invoice.ad_cost_reflected_at)}　${a.length}店舗に按分　合計${yen(a.reduce((s,x)=>s+(Number(x.amount)||0),0))}${invoice.ad_cost_sheet_synced_at?"　✅広告費に反映済み":"　⚠️広告費への書き込みが未完了"}</div>
     </div>`;
   }
   async function adcostRenderPanel(){
@@ -7986,7 +7986,7 @@ function wireDetailActions(u){
     const j=await r.json().catch(()=>({}));
     if(!r.ok){ msg.textContent=j.error||"反映に失敗しました"; $("adcost-confirm").disabled=false; return; }
     msg.className="err msg-ok";
-    msg.textContent=j.sheet_synced?"広告費に反映しました（スプレッドシート・BigQueryにも書き込み済みです）":"反映内容を記録しました。スプレッドシートへの書き込みは担当Aの対応後に有効になります（今は記録のみです）";
+    msg.textContent=j.db_saved?"広告費に反映しました（広告費のデータベースに保存しました）":"反映内容は記録しましたが、広告費への書き込みでエラーが出ています："+(j.db_error||"");
     setTimeout(()=>{ reloadDetail(); },1200);
   }
   adcostInit();

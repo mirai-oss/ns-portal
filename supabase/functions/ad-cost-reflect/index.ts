@@ -95,6 +95,38 @@ Deno.serve(async (req: Request) => {
         note: `広告費へ反映（媒体: ${media}／対象: ${yearMonth.slice(0, 7)}／合計: ${total.toLocaleString()}円／${allocations.length}店舗）`,
       });
 
+      // ②b（2026-12-13・社長の「スプレッドシート脱却」・担当Aの広告DB化 段階4）: 広告費の正本 ad_costs へ書く。
+      // キー=(店舗ID・看板名''・年月・媒体・プラン'請求書')。同じ店舗・月・媒体の請求書が複数あれば金額を足す
+      // （手入力＝プラン'一式'の行には触らない。反映済みの請求書は上の確認で2回目を断るので、二重に足されない）。
+      // 失敗しても②の確定記録は残し、エラーを返して画面に見せる。成功したら集計表とPLの更新を裏で呼ぶ
+      let dbError: string | null = null;
+      try {
+        const ym = yearMonth.slice(0, 7);
+        let byId: string | null = null;
+        try { const { data: au } = await uc.auth.getUser((req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "")); byId = au?.user?.id ?? null; } catch (_) { /* 取れなくても書く */ }
+        const sum = new Map<string, number>();   // 同じ店舗が割り振りに複数行あっても1行にまとめる
+        for (const a of allocations) sum.set(String(a.store_id), (sum.get(String(a.store_id)) ?? 0) + Number(a.amount));
+        for (const [storeId, amt] of sum) {
+          const keyF = { store_id: storeId, brand_name: "", year_month: ym, media_name: media.slice(0, 40), plan_name: "請求書" };
+          const { data: cur, error: rErr } = await db.from("ad_costs").select("amount").match(keyF).maybeSingle();
+          if (rErr) throw new Error(rErr.message);
+          const { error: wErr } = await db.from("ad_costs").upsert(
+            { ...keyF, amount: Number(cur?.amount ?? 0) + amt, memo: "請求書から自動反映", source: "請求書", updated_by: byId, updated_at: nowIso },
+            { onConflict: "store_id,brand_name,year_month,media_name,plan_name" });
+          if (wErr) throw new Error(wErr.message);
+        }
+        const kurl = `${Deno.env.get("SUPABASE_URL")}/functions/v1/keiei-kd-refresh`;
+        const kh = { Authorization: `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`, "Content-Type": "application/json" };
+        const kick = fetch(kurl, { method: "POST", headers: kh, body: JSON.stringify({ op: "entries", kinds: ["ad"] }) })
+          .then((r) => r.text()).catch(() => "")
+          .then(() => fetch(kurl, { method: "POST", headers: kh, body: JSON.stringify({ op: "pl_monthly", skipAuto: true }) }).then((r) => r.text()).catch(() => ""));
+        // deno-lint-ignore no-explicit-any
+        (globalThis as any).EdgeRuntime?.waitUntil(kick);
+      } catch (e) {
+        dbError = String((e as Error)?.message ?? e);
+        await db.from("invoice_audit_logs").insert({ entity_type: "invoice_email", entity_id: inv.email_id, action: "ad_cost_db_error", actor_type: "human", note: "広告費DBへの書き込みに失敗: " + dbError.slice(0, 200) });
+      }
+
       // ③: GAS側の書き込みaction（未実装の間は失敗するのが正常。エラーを記録して正直に返す）
       let sheetSynced = false, sheetError: string | null = null;
       try {
@@ -119,15 +151,17 @@ Deno.serve(async (req: Request) => {
         sheetError = String((e as Error)?.message ?? e);
       }
 
-      if (sheetSynced) {
+      if (sheetSynced || !dbError) {   // 広告費DB（正本）に書けていれば「反映済み」。シートの失敗は旧経路の話なので画面の状態には使わない
         await db.from("invoices").update({ ad_cost_sheet_synced_at: new Date().toISOString(), ad_cost_sheet_sync_error: null }).eq("id", invoiceId);
       } else {
         await db.from("invoices").update({ ad_cost_sheet_sync_error: sheetError }).eq("id", invoiceId);
       }
+      if (dbError) await db.from("invoices").update({ ad_cost_sheet_sync_error: ("DB書き込み失敗: " + dbError + (sheetError ? " / シート: " + sheetError : "")).slice(0, 500) }).eq("id", invoiceId);
 
       return json({
         success: true, media, year_month: yearMonth, total,
         sheet_synced: sheetSynced, sheet_error: sheetError,
+        db_saved: !dbError, db_error: dbError,
       });
     }
 
