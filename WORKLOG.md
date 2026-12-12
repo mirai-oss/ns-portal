@@ -3159,6 +3159,14 @@
 
 
 
+
+## 2026-12-13 担当A: イベントのDB化 切替完了（社長OK）
+- 表 dash_events（正本）・event_venue_stores（会場→対象店舗）＋関数6(event_list/save/delete/arena_save/seed_from_kd/_can_edit)・ns:event 適用。既存245件を kd_events から移行。event_arena_save はサービスロール専用・会場と月を検査・その会場の自動行だけ消す。
+- Mac mini(ns-daily-import 43a9b03・Mac miniの画面が実施)が saveArenaEvents を DB書き込みに差し替え済み。手動1回ずつ: 横浜アリーナ upserted56/removed4(掲載名の変更による旧名行)・日産スタジアム 6/0。DBの件数と一致を確認。
+- tori v327（イベントの読み書きをRPCへ）公開／keiei-kd-refresh op=events を app_secrets.events_source='db' で dash_events から kd_events へ（255件一致・削除4）。戻し=events_source削除＋tori v326＋Mac miniのsaveArenaEvents復元。GAS側の saveEvent/deleteEvent/saveArenaEvents は確認が済むまで残す。
+- 残(スプレッドシート脱却): 週報・アカウント系、データ出力センターの単価/広告効果の読み先。
+- 通知リンク: dep-comment-notify のリンクを入金管理の店舗・月つきに／tori v325（?tab=deposit&store=&ym=）。委託先コメント本部画面 v326（返事表示・説明・状態の印・日本時間）。
+
 ## 2026-12-13 担当A: 媒体手数料DB化・ウォークイン扱い・深夜予約の表示・委託先コメント（社長OK）
 - 媒体手数料設定: 表 media_fee_settings＋関数4＋ns:mediafee 適用／tori v320（初回自動移行 1件）。戻し=_ROLLBACK＋v319。
 - 予約の数え方（社長指示）: いちご屋・Ring-style・ウォークインは「予約」に数えずウォークインへ（予約件数/人数/当日予約/予約売上見込から除外・表記ゆれ対応）。画面 v321 公開・keiei-kd-refresh 配置・7/1〜12/13を14日ずつ作り直し（手動workflow keiei-kd-reservation-backfill.yml を追加。元データと完全一致を確認）。
