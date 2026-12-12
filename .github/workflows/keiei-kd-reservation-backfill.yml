@@ -1,0 +1,41 @@
+name: kd_予約日次の期間つくり直し（手動・担当A）
+
+# 2026-12-13 社長指示（いちご屋/Ring-style/ウォークインを予約に数えない）の過去分反映用。手動実行のみ。
+# keiei-kd-refresh op=reservation_daily を from〜to の範囲で呼び直す。予約売上見込(expected_sales)は
+# 1回の呼び出しが「店舗×日」200組以内のときだけ計算されるため、14日ずつに区切って呼ぶ。
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: '開始日 YYYY-MM-DD'
+        required: true
+        type: string
+      to:
+        description: '終了日 YYYY-MM-DD'
+        required: true
+        type: string
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: 14日ずつ呼び直す
+        env:
+          SR_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          FROM: ${{ github.event.inputs.from }}
+          TO: ${{ github.event.inputs.to }}
+        run: |
+          U="https://uuvsxzhpxtghojoubjcc.supabase.co/functions/v1/keiei-kd-refresh"
+          case "$FROM$TO" in *[!0-9-]*) echo "::error::日付の形式が不正"; exit 1;; esac
+          S="$FROM"; FAILED=0
+          while [ "$(date -u -d "$S" +%s)" -le "$(date -u -d "$TO" +%s)" ]; do
+            E=$(date -u -d "$S + 13 days" +%F)
+            if [ "$(date -u -d "$E" +%s)" -gt "$(date -u -d "$TO" +%s)" ]; then E="$TO"; fi
+            RES=$(curl -s -m 280 -w "\n%{http_code}" -X POST "$U" -H "Authorization: Bearer $SR_KEY" -H "Content-Type: application/json" -d "{\"op\":\"reservation_daily\",\"from\":\"$S\",\"to\":\"$E\"}")
+            CODE=$(echo "$RES" | tail -1); BODY=$(echo "$RES" | sed '$d')
+            echo "== $S 〜 $E (HTTP $CODE): $(echo "$BODY" | cut -c1-200)"
+            [ "$CODE" = "200" ] || FAILED=1
+            S=$(date -u -d "$E + 1 day" +%F)
+          done
+          [ "$FAILED" = "0" ] || { echo "::error::失敗した区間あり"; exit 1; }
