@@ -73,8 +73,10 @@ returns jsonb language plpgsql security definer set search_path to 'public' as $
 declare v_venue text := coalesce(nullif(trim(p_venue),''), '横浜アリーナ'); v_stores text; v_up int := 0; v_rm int := 0; e jsonb; v_id text; v_ids text[] := '{}';
 begin
   if coalesce(auth.role(), '') <> 'service_role' then raise exception 'forbidden' using errcode = '42501'; end if;
-  select coalesce(s.stores,'') into v_stores from public.event_venue_stores s where s.venue = v_venue;
-  v_stores := coalesce(v_stores, '');
+  -- 会場は対応表（event_venue_stores）にある名前だけ受ける。月は YYYY-MM の形だけ。p_months が空なら何も消さない。
+  select s.stores into v_stores from public.event_venue_stores s where s.venue = v_venue;
+  if not found then raise exception '会場が対応表にありません: %', v_venue; end if;
+  if exists (select 1 from jsonb_array_elements_text(coalesce(p_months,'[]'::jsonb)) m where m !~ '^\d{4}-(0[1-9]|1[0-2])$') then raise exception '月の形式が不正です'; end if;
   for e in select * from jsonb_array_elements(coalesce(p_events,'[]'::jsonb)) loop
     if (e->>'date') !~ '^\d{4}-\d{2}-\d{2}$' or trim(coalesce(e->>'name','')) = '' then continue; end if;
     v_id := 'ya_' || replace(e->>'date','-','') || '_' || left(md5(e->>'name'), 6);
@@ -117,7 +119,7 @@ select k.event_id, k.event_date, k.event_name, coalesce(k.venue_name,''), array_
        case when k.event_id like 'ya\_%' escape '\' or k.memo = '自動取得' then 'auto' else 'manual' end, '移行'
   from public.kd_events k on conflict (id) do nothing;
 revoke all on function public._event_can_edit(), public.event_list(), public.event_save(text,date,text,text,text,text), public.event_delete(text),
-  public.event_arena_save(text,jsonb,jsonb), public.event_seed_from_kd() from public, anon;
+  public.event_arena_save(text,jsonb,jsonb), public.event_seed_from_kd() from public, anon, authenticated;
 grant execute on function public._event_can_edit(), public.event_list(), public.event_save(text,date,text,text,text,text), public.event_delete(text), public.event_seed_from_kd() to authenticated;
 grant execute on function public.event_arena_save(text,jsonb,jsonb) to service_role;
 select public.ns_rt_attach('public.dash_events', 'ns:event');
