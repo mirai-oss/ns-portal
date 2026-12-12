@@ -707,7 +707,7 @@ function shellHtml(u,bodyHtml){
   return `
   <div class="topbar">
     <h1>💴 経費申請</h1>
-    <div class="who">👤 ${esc(u.name)} ／ <a href="index.html">← ポータルへ</a></div>
+    <div class="who">👤 ${esc(u.name)} ／ <a href="portal.html">← ポータルへ</a></div>
   </div>
   <div class="tabrow">${tabs.filter(t=>t.show).map(t=>`<button class="${VIEW===t.key?"active":""}" data-tab="${t.key}">${t.label}${t.cnt?`<span class="cnt">${t.cnt}</span>`:""}</button>`).join("")}</div>
   ${bodyHtml}`;
@@ -729,7 +729,7 @@ function wireShell(u){
 function renderLogin(){
   $("app").innerHTML=`<div class="card">
     <p style="margin-bottom:10px">ログインが必要です。ポータルからアクセスしてください。</p>
-    <a class="btn" href="index.html">← ポータルへ</a>
+    <a class="btn" href="portal.html">← ポータルへ</a>
   </div>`;
 }
 async function main(){

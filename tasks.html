@@ -971,7 +971,7 @@ function renderBoard(u){
     <div class="who">
       <button class="linkbtn" id="bellbtn" style="position:relative">🔔${NOTIF_UNREAD?` <span class="tag" style="background:var(--accent);color:#fff;border-color:var(--accent)">${NOTIF_UNREAD}</span>`:""}</button>
       ${ASSIGNABLE_ROLES.includes(u.role)?`<button class="linkbtn" id="mycwbtn">🟢 Chatwork ID</button>`:""}
-      👤 ${esc(u.name)}${EMBED?"":` ／ <a href="index.html">← ポータルへ</a>`}
+      👤 ${esc(u.name)}${EMBED?"":` ／ <a href="portal.html">← ポータルへ</a>`}
     </div>
   </div>
   ${(!CW_NUDGE_DISMISSED&&ASSIGNABLE_ROLES.includes(u.role)&&!(MY_CHATWORK&&MY_CHATWORK.room_id))?`<div class="notes-box" style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
@@ -4317,7 +4317,7 @@ function renderPerms(u){
 function renderLogin(err){
   $("app").innerHTML=`<div class="card">
     <p style="margin-bottom:10px">ログインが必要です。ポータルからアクセスしてください。</p>
-    <a class="btn" href="index.html">← ポータルへ</a>
+    <a class="btn" href="portal.html">← ポータルへ</a>
     <div class="err">${esc(err||"")}</div>
   </div>`;
 }

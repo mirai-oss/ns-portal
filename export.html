@@ -127,14 +127,14 @@ const currentReport=()=>REPORTS.find(r=>r.key===SEL.report_key)||REPORTS[0];
 function renderLogin(err){
   $("app").innerHTML=`<div class="card">
     <p style="margin-bottom:10px">ログインが必要です。ポータルからアクセスしてください。</p>
-    <a class="btn" href="index.html">← ポータルへ</a>
+    <a class="btn" href="portal.html">← ポータルへ</a>
     <div class="err">${esc(err||"")}</div>
   </div>`;
 }
 function renderForbidden(){
   $("app").innerHTML=`<div class="card">
     <p>データ出力センターへのアクセス権限がありません（対象: マスター／社長／本部／チーム長／店長）。</p>
-    <a class="btn" href="index.html">← ポータルへ</a>
+    <a class="btn" href="portal.html">← ポータルへ</a>
   </div>`;
 }
 
@@ -178,7 +178,7 @@ function renderMain(u){
   $("app").innerHTML=`
     <div class="topbar">
       <h1>📤 データ出力センター</h1>
-      <div class="who">👤 ${esc(u.name)} ${EMBED?"":'／ <a href="index.html">← ポータルへ</a>'}</div>
+      <div class="who">👤 ${esc(u.name)} ${EMBED?"":'／ <a href="portal.html">← ポータルへ</a>'}</div>
     </div>
 
     <div class="card">

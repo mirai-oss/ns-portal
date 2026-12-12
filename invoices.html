@@ -3809,7 +3809,7 @@ function shellHtml(u){
     <h1>📨 請求書メール</h1>
     <div class="who" style="display:flex;align-items:center;gap:10px">
       <button class="hq-btn primary" id="compose-open">✏️ 新規作成</button>
-      <span>👤 ${esc(u.name)} ／ <a href="index.html">← ポータルへ</a></span>
+      <span>👤 ${esc(u.name)} ／ <a href="portal.html">← ポータルへ</a></span>
     </div>
   </div>`}
   <div class="mail-shell">
@@ -17574,7 +17574,7 @@ async function renderSettingsAutomation(){
 function renderLogin(){
   $("app").innerHTML=`<div class="card" style="padding:20px;margin-top:20px">
     <p style="margin-bottom:10px">ログインが必要です。ポータルからアクセスしてください。</p>
-    ${EMBED?"":'<a class="hq-btn primary" href="index.html" style="text-decoration:none;display:inline-block">← ポータルへ</a>'}
+    ${EMBED?"":'<a class="hq-btn primary" href="portal.html" style="text-decoration:none;display:inline-block">← ポータルへ</a>'}
   </div>`;
 }
 async function main(){
