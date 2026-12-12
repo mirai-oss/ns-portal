@@ -48,6 +48,7 @@ type Target = {
   table: "sf_attendance_alerts" | "sf_attendance_requests"; id: string; kind: "fix" | "add" | "delete";
   deleted_key?: string | null;   // 2026-11-08 打刻削除: 承認時に消した行の smaregi_shift_result_id（'sdm155v1:123' 形式あり）
   user_id: string; store_id: string; work_date: string; labor_cost_daily_id: string | null;
+  before_in?: string | null;   // 2026-12-12 取消の申請の「取り消した打刻の出勤時刻」（合成ID の行の照合に使う）
   clock_in: string; clock_out: string; b1s: string | null; b1e: string | null; b2s: string | null; b2e: string | null;
 };
 const stripContract = (key: string | null | undefined, contractId: string) => (key ?? "").startsWith(contractId + ":") ? String(key).slice(contractId.length + 1) : String(key ?? "");
@@ -70,11 +71,11 @@ Deno.serve(async (req) => {
     t = { table: "sf_attendance_alerts", id: a.id, kind: a.request_kind === "delete" ? "delete" : "fix", deleted_key: a.deleted_shift_result_id ?? null, user_id: a.user_id, store_id: a.store_id, work_date: a.work_date, labor_cost_daily_id: a.labor_cost_daily_id,
       clock_in: a.proposed_clock_in, clock_out: a.proposed_clock_out, b1s: a.proposed_break_start_1, b1e: a.proposed_break_end_1, b2s: a.proposed_break_start_2, b2e: a.proposed_break_end_2 };
   } else if (/^[0-9a-f-]{36}$/.test(String(body.request_id ?? ""))) {
-    const { data: r } = await sb.from("sf_attendance_requests").select("id,kind,before_meta,status,user_id,store_id,work_date,labor_cost_daily_id,clock_in,clock_out,break_start_1,break_end_1,break_start_2,break_end_2,smaregi_sync_status").eq("id", body.request_id).maybeSingle();
+    const { data: r } = await sb.from("sf_attendance_requests").select("id,kind,before_meta,before,status,user_id,store_id,work_date,labor_cost_daily_id,clock_in,clock_out,break_start_1,break_end_1,break_start_2,break_end_2,smaregi_sync_status").eq("id", body.request_id).maybeSingle();
     if (!r) return json({ ok: false, error: "申請が見つかりません" }, 404);
     if (r.status !== "approved") return json({ ok: false, code: "not_approved", error: `承認済みではありません（${r.status}）` }, 409);
     if (r.smaregi_sync_status === "synced") return json({ ok: true, code: "already_synced" });
-    t = { table: "sf_attendance_requests", id: r.id, kind: r.kind === "add" ? "add" : r.kind === "delete" ? "delete" : "fix", deleted_key: r.kind === "delete" ? (r.before_meta?.smaregi_shift_result_id ?? null) : null, user_id: r.user_id, store_id: r.store_id, work_date: r.work_date, labor_cost_daily_id: r.labor_cost_daily_id,
+    t = { table: "sf_attendance_requests", id: r.id, kind: r.kind === "add" ? "add" : r.kind === "delete" ? "delete" : "fix", deleted_key: r.kind === "delete" ? (r.before_meta?.smaregi_shift_result_id ?? null) : null, user_id: r.user_id, store_id: r.store_id, work_date: r.work_date, labor_cost_daily_id: r.labor_cost_daily_id, before_in: r.before?.clock_in ?? null,
       clock_in: r.clock_in, clock_out: r.clock_out, b1s: r.break_start_1, b1e: r.break_end_1, b2s: r.break_start_2, b2e: r.break_end_2 };
   } else {
     return json({ ok: false, error: "alert_id か request_id が必要です" }, 400);
@@ -101,7 +102,28 @@ Deno.serve(async (req) => {
     }
     let dtoken: string;
     try { dtoken = await getContractToken(contractId, SCOPES); } catch (e) { return await fail("auth", "スマレジ認証に失敗: " + String(e).slice(0, 200)); }
-    const did = stripContract(key, contractId);
+    let did = stripContract(key, contractId);
+    // 2026-12-12 修正: 打刻一覧の取得口から補った行の ID は「R<スタッフID>_<出勤の日時14桁>」という合成 ID で、スマレジには存在しない。
+    //   そのまま DELETE すると 404 になり、下の「404＝もう無い」で成功扱いになっていた（実際は消えておらず、翌朝の同期で戻ってきた）。
+    //   → 日別の取得口に同じ出勤時刻の行があれば本物の番号を使う。見つからなければ「消せなかった」として失敗にする（成功にしない）。
+    if (/^R\d+_\d{14}$/.test(did)) {
+      let real: string | null = null;
+      try {
+        const sm = await staffIdsByUser(sb, contractId, [target.user_id], target.work_date);
+        const sid = sm[target.user_id];
+        const want = target.before_in ? Date.parse(target.before_in) : NaN;
+        if (sid && !Number.isNaN(want)) {
+          const [yy, mm] = String(target.work_date).split("-");
+          const rr = await fetch(`${API_BASE}/${contractId}/timecard/shifts/staffs/${sid}/daily?division=result&year=${yy}&month=${mm}`, { headers: { Authorization: `Bearer ${dtoken}` } });
+          const bb = rr.ok ? await rr.json() : null;
+          for (const byStore of Object.values<any>(bb?.shiftDaily ?? {})) for (const entry of Object.values<any>(byStore ?? {})) for (const rec of Object.values<any>(entry ?? {})) {
+            if (rec?.shiftResultId && rec?.attendance && Date.parse(rec.attendance) === want) real = String(rec.shiftResultId);
+          }
+        }
+      } catch (_) { /* 見つからない扱い */ }
+      if (!real) return await fail("no_real_id", "この打刻は、スマレジのAPIでは管理番号が取れないため自動で消せませんでした。スマレジのタイムカード管理画面で、この打刻を消してください（消すまでは、毎朝の同期で管理システムに戻ります）", { response: { synthetic_id: did } });
+      did = real;
+    }
     const dres = await fetch(`${API_BASE}/${contractId}/timecard/shifts/${did}`, { method: "DELETE", headers: { Authorization: `Bearer ${dtoken}`, "Content-Type": "application/json" }, body: JSON.stringify({ division: "result" }) });
     const dj = await dres.json().catch(() => null);
     if (!dres.ok && dres.status !== 404) {
