@@ -16,7 +16,8 @@
  *     （この部品は何も壊さない。今までの定期取得は画面側にそのまま残すこと）。
  *   - 未ログインのときは何もしない（接続しない）。
  *   - 合図はまとめる（同じ話題は debounceMs(0.3秒)待って1回・前回から minGapMs(1.5秒)あける）。
- *   - 裏のタブも合図で取り直す（切り替えたときに最新）。再接続したとき・タブが表に戻ったときは、取りこぼし防止に各話題で1回取り直す。
+ *   - 裏のタブも合図で取り直す（切り替えたときに最新）。再接続したとき・タブが60秒以上裏にいて表に戻ったときは、取りこぼし防止に各話題で1回取り直す
+ *     （60秒未満なら取り直さない＝visibleRefetchMinHiddenMs）。on() に { catchUp:false } を付けると、この取り直しの対象外（重い取り直しの画面用。本物の合図だけで動く）。
  *   - ログインのトークンは画面側が localStorage に保存したものを読む（更新に追従する）。自分では更新しない。
  *
  * 接続: Supabase Realtime の公開仕様（Phoenix チャンネル over WebSocket・private チャンネル）に沿った
@@ -32,6 +33,7 @@
     debounceMs: 300,
     minGapMs: 1500,
     deferRetryMs: 2000,
+    visibleRefetchMinHiddenMs: 60000,   // タブが表に戻ったとき、裏にいた時間がこれ未満なら取り直さない（裏でも合図で取り直しているため）。時間が分からないときは取り直す
     heartbeatMs: 25000,
     tokenCheckMs: 30000,
     backoffMs: [1000, 2000, 5000, 10000, 30000, 60000]
@@ -42,6 +44,7 @@
   var joined = {};     // topic -> true（サーバーが join を受け付けた）
   var ws = null, wsOpen = false, ref = 0, hbTimer = null, tokTimer = null, retryTimer = null, retryN = 0;
   var lastToken = null, started = false, stopped = false, everConnected = false;
+  var hiddenAt = 0;
   var joinRefs = {};   // topic -> ref
   var pres = {};       // topic -> {key, state, raw:{key:[metas]}, subs:[]}（Presence＝いま誰が何をしているか）
   var lastError = "";   // 直近の参加失敗の理由（status().error）
@@ -110,10 +113,15 @@
     var list = handlers[topic] || [];
     for (var i = 0; i < list.length; i++) schedule(list[i], false);
   }
+  // 取りこぼし防止の取り直し（再接続・タブが表に戻ったとき）。on() に { catchUp:false } を付けた受け手は対象外
+  // （重い取り直しを、本物の合図があったときだけにしたい画面用）。
   function refetchAll(immediate) {
     for (var t in handlers) {
       var list = handlers[t];
-      for (var i = 0; i < list.length; i++) schedule(list[i], immediate);
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].opt && list[i].opt.catchUp === false) continue;
+        schedule(list[i], immediate);
+      }
     }
   }
 
@@ -277,9 +285,11 @@
     started = true;
     if (root.document && root.document.addEventListener) {
       root.document.addEventListener("visibilitychange", function () {
-        if (root.document.hidden) return;
-        // 表に戻った: 保留中・取りこぼしの可能性があるものを1回取り直す。つながっていなければ再接続も試す。
-        refetchAll(false);
+        if (root.document.hidden) { hiddenAt = now(); return; }
+        // 表に戻った: 裏にいた時間が短ければ取り直さない（裏でも合図で取り直し済み）。長い・分からないときは1回取り直す。
+        // つながっていなければ再接続も試す。
+        var hiddenFor = hiddenAt ? now() - hiddenAt : -1; hiddenAt = 0;
+        if (hiddenFor < 0 || hiddenFor >= opt("visibleRefetchMinHiddenMs")) refetchAll(false);
         if (!ws) { retryN = 0; if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; } connect(); }
       });
     }

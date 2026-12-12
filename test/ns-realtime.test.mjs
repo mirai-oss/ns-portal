@@ -318,3 +318,29 @@ test("sessionFn: 画面が渡したトークンを使う（localStorage が空�
   w.advance(10);
   assert.equal(w.sockets.length, 1);
 });
+
+test("タブが表に戻ったとき: 裏にいた時間が短ければ取り直さない・長ければ取り直す", () => {
+  const w = world(); let n = 0;
+  w.root.NsRealtime.on("ns:tasks", () => n++);
+  const ws = w.sockets[0]; ws.open(); join(w, ws, "ns:tasks");
+  w.setHidden(true); w.docL.visibilitychange(); w.advance(20_000);
+  w.setHidden(false); w.docL.visibilitychange(); w.advance(3000);
+  assert.equal(n, 0);                              // 20秒だけ裏 → 取り直さない
+  w.setHidden(true); w.docL.visibilitychange(); w.advance(70_000);
+  w.setHidden(false); w.docL.visibilitychange(); w.advance(3000);
+  assert.equal(n, 1);                              // 70秒裏 → 取り直す
+});
+
+test("catchUp:false の受け手は、再接続・タブ復帰では取り直さず、本物の合図だけで取り直す", () => {
+  const w = world(); let heavy = 0, light = 0;
+  w.root.NsRealtime.on("ns:pl", () => heavy++, { catchUp: false });
+  w.root.NsRealtime.on("ns:tasks", () => light++);
+  let ws = w.sockets[0]; ws.open(); join(w, ws, "ns:pl"); join(w, ws, "ns:tasks");
+  w.setHidden(true); w.docL.visibilitychange(); w.advance(70_000);
+  w.setHidden(false); w.docL.visibilitychange(); w.advance(3000);
+  assert.equal(heavy, 0); assert.equal(light, 1);  // 復帰: 軽い方だけ
+  ws.drop(); w.advance(1100); ws = w.sockets[1]; ws.open(); join(w, ws, "ns:pl"); join(w, ws, "ns:tasks"); w.advance(3000);
+  assert.equal(heavy, 0); assert.equal(light, 2);  // 再接続: 軽い方だけ
+  ws.recv({ topic: "realtime:ns:pl", event: "broadcast", payload: {} }); w.advance(1000);
+  assert.equal(heavy, 1);                          // 本物の合図は受ける
+});
