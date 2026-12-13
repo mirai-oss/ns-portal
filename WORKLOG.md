@@ -7,6 +7,11 @@
 
 ---
 
+**2026-12-13（担当F・従来ポータル専用の古いレイアウト設定を本番から削除）**
+- 社長OKのうえ、`portal_layouts` の旧エリア（kpi/main/side/wide）24行を削除。統合ポータルが使う `home`（18行）は無変更。削除前に戻し用SQLを作り、巻き戻し付きの予行で「削除→復元で同じ24行に戻る」ことを確認してから本番実行
+- 戻し方: `supabase/2026-12-13_portal_layouts_legacy_cleanup_ROLLBACK.sql`（実行SQL: 同名で `_ROLLBACK` なし）
+- これで従来ポータル廃止に伴う後始末は完了
+
 **2026-12-13 担当F** 従来のポータルの入口(index.html)を削除して閉じた（社長OK済み・ns-portal 1348dff／fb1fe3b）: ①index.html を削除→ `/` と `/index.html` は 404 になり、404.html が『従来のポータルは廃止しました→統合ポータルを開く』を表示 ②他の画面の『← ポータルへ』(expenses/export/invoices/requests/tasks の計10か所)を portal.html に直した ③README.md が入口として表示されてしまったため _config.yml で公開から外した。確認: 本番で / と /index.html が404・404ページに案内文・portal.html は200。戻し方=1348dff を git revert（redirect版の index.html に戻る）。注意: 古いブックマーク・ホーム画面のショートカットは開けなくなる（案内ページから portal.html へ）。
 
 **2026-12-13 担当F** 従来のポータル(index.html)を統合ポータル(portal.html)に一本化して公開（社長OK済み・ns-portal 7fe5418）: 従来にしか無かった3機能を移した=①権限設定(役職ごとの既定＋個人の例外・マスターだけ)→permissions.html ②お知らせ(投稿・編集・削除。リンクは http(s) のみ許可に)→notices.html ③パスワード変更→portal.html 左下のボタン。メニュー『お知らせ』『権限設定』は新ページを表示、cockpit.html の権限設定の遷移先も permissions.html。index.html は portal.html への自動案内(query/hash を引き継ぐ)だけにした=古いブックマーク・ホーム画面・各画面の『← ポータルへ』は生きたまま。調査: 通知やDBに保存されたリンクで従来の入口を指すものは0件／お知らせの投稿は0件・権限は42件＋例外1件・ホームのレイアウトは既に統合側(area=home)。確認: 社長ログインのローカル画面で権限表のチェック数(25)がDBと一致・お知らせ画面・パスワード変更の画面と8文字未満の検証・自動案内・本番公開後の入口の自動案内。DB変更なし。戻し方=7fe5418 を git revert（旧index.htmlは履歴に残る）。他担当の各画面の『← ポータルへ』は index.html のまま（自動案内で動く・直したい担当は portal.html に変えてよい）。
