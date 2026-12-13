@@ -14418,3 +14418,5 @@ Q5/Q6の回答を受け、設計メモ§9〜§10を確定し担当別指示書�
 - 追記（2026-12-12 担当B）: 社長が `cost-transfer-submit` を配置 → 本番を取り直して main と同一（LINE の import・呼び出しなし）を確認。実際の申請で LINE に出ないことは、次の仕入れ移動の申請で確認する。
 
 **2026-12-12 担当B（社長依頼）日報を再送（12/11分・店舗別8店＋全店舗日報）／最初に「【再送】…」の一文を付ける仕組みを追加**: ダッシュボードの数字変更を受けて再送。tori-dashboard affcc89: 手動実行の入力 `resend_note`（true で最初に「【再送】数字にズレがあったため更新して再送しております。」を付ける・通常の定時配信は変わらない）を追加（lark-report.yml・scripts/lark-report.workflow.yml・daily-report-card.mjs・all-stores-report-card.mjs）。実行 run 48935010383（kind=daily・`:resend1`・resend_note=true）: 店舗別8店とも成功、全店舗日報は直営8/8で親投稿＋月次スレッド返信とも成功。前回の投稿は残る（消すなら Slack で手動）。再送の手順: `gh workflow run lark-report.yml --repo mirai-oss/tori-dashboard -f kind=daily -f dedupe_suffix=:resendN -f resend_note=true`（2回目以降は N を増やす）。未確認: Slack 上での一文の見え方（社長の目視待ち）。
+
+**2026-12-13 担当B（社長依頼）役員日報のSlack通知が途中で途切れる→全文表示に修正（反映待ち＝exec-report-notify の再配置）**: 原因は本文が欠けていたのではなく、Slack が長い文章を「もっと見る」で畳んでいたこと（記録上の本文は全文・500〜700文字）。本文ブロックに `expand: true`（畳まない指定）を追加（`_shared/exec-report.ts`）。全店舗日報は以前から同じ指定済み・店舗別日報は画像のため対象外。テスト14/14・型検査OK。**配置は社長**: `exec-report-notify` のみ（slack-interact は集計の更新だけで本文を作り直さないため不要）。すでに投稿済みのカードは畳まれたまま（「もっと見る」で全文は読める）。未確認: 配置後の実際の表示（次の日報で確認）。

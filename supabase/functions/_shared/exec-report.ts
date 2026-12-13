@@ -60,7 +60,8 @@ export function cardBlocks(o: CardOpts): unknown[] {
   const value = JSON.stringify({ report_id: o.reportId, notification_id: o.notificationId });
   const chunks = bodyChunks(esc(o.body)).slice(0, 12);
   return [
-    ...chunks.map((c) => ({ type: "section", text: { type: "mrkdwn", text: c } })),
+    // expand: true = Slack が長い文章を「もっと見る」で畳まない指定（日報の全文をそのまま見せる）
+    ...chunks.map((c) => ({ type: "section", expand: true, text: { type: "mrkdwn", text: c } })),
     { type: "context", elements: [{ type: "mrkdwn", text: tallyLine(o.tally) }] },
     { type: "actions", block_id: "execreport_actions", elements: [
       { type: "button", text: { type: "plain_text", text: "✅ 既読にする", emoji: true }, action_id: AI_READ, value },
