@@ -41,7 +41,7 @@ Deno.serve(async (req: Request) => {
     if (error || ok !== true) return json({ error: "権限がありません" }, 403);
   }
 
-  const { data: inv } = await db.from("invoices").select("id, vendor_id, corporation_id, store_id, lines_check, intake_source").eq("id", body.invoice_id).maybeSingle();
+  const { data: inv } = await db.from("invoices").select("id, vendor_id, corporation_id, store_id, lines_check, intake_source, target_year_month, journal_draft").eq("id", body.invoice_id).maybeSingle();
   if (!inv) return json({ error: "請求書が見つかりません" }, 404);
   const { data: lines } = await db.from("invoice_lines").select("id, line_no, store_text, store_code, brand_text, resolved_by").eq("invoice_id", inv.id).order("line_no");
   if (!lines?.length) return json({ success: true, resolved: 0, note: "明細行がありません" });
@@ -64,8 +64,24 @@ Deno.serve(async (req: Request) => {
   // インフォマートから取り込んだ請求書（intake_source='infomart'）の店舗コードは、取引先に行ルールが無くても必ずインフォマートのコードとして解決する（06/08がハブのstore_noと逆）
   if (inv.intake_source === "infomart") isInfomartVendor = true;
 
+  // 2026-12-15: 店舗の運営法人が時期で変わる店舗（黒霧屋 新横浜など）のため、請求書の対象月の末日を p_as_of に渡す（担当Fの期間対応 resolve_store）。
+  // 対象月も取引日も無い・読めないときは渡さない（今までどおり＝今の運営法人）。
+  let asOf: string | null = null;
+  {
+    const m = String(inv.target_year_month ?? "").match(/^(\d{4})-(\d{2})/);
+    if (m) {
+      const y = Number(m[1]), mo = Number(m[2]);
+      if (mo >= 1 && mo <= 12) asOf = new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10);
+    }
+    // 対象月が無い請求書は、仕訳下書きの取引日（YYYY-MM-DD）があればそれを使う
+    if (!asOf) {
+      const td = String((inv as any).journal_draft?.transaction_date ?? "");
+      if (/^\d{4}-\d{2}-\d{2}$/.test(td) && !Number.isNaN(Date.parse(td))) asOf = td;
+    }
+  }
   const cache = new Map<string, any>();
-  const callResolve = async (args: Record<string, unknown>) => {
+  const callResolve = async (args0: Record<string, unknown>) => {
+    const args = asOf ? { ...args0, p_as_of: asOf } : args0;
     const key = JSON.stringify(args);
     if (cache.has(key)) return cache.get(key);
     const { data, error } = await db.rpc("resolve_store", args);
