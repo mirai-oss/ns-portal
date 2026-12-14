@@ -9,6 +9,8 @@ type Deps = {
   openModal: (triggerId: string, view: unknown, responseUrl?: string) => Promise<Response>;
   waitUntil: (p: Promise<unknown>) => void;
   sendSlack: (b: Record<string, unknown>) => Promise<unknown>;
+  resolveActor: (sb: any, slackUserId: string) => Promise<Actor | null>;
+  updateView: (viewId: string, view: unknown) => Promise<void>;
 };
 // deno-lint-ignore no-explicit-any
 type Ctx = { sb: any; payload: any; actor: Actor; value: any };
@@ -21,6 +23,9 @@ export function normalizeCode(v: unknown): string | null {
 }
 export const canOperateGmo = (actor: Actor) => actor.role === "CEO";
 const DENY = "GMO の取り込みは社長だけが操作できます";
+
+const view = (msg: string) => ({ type: "modal", title: { type: "plain_text", text: "GMO 確認コード" }, close: { type: "plain_text", text: "閉じる" }, blocks: [{ type: "section", text: { type: "plain_text", text: msg } }] });
+export const SENDING = "⏳ 送っています。少しだけお待ちください。";
 
 export function gmoOtpHandlers(d: Deps) {
   return {
@@ -55,18 +60,25 @@ export function gmoOtpHandlers(d: Deps) {
         blocks: [{ type: "input", block_id: "code", label: { type: "plain_text", text: "メールに届いた確認コード" }, element: { type: "plain_text_input", action_id: "code", max_length: 20 } }],
       }, ru);
     },
-    "gmo.otp.submit": async ({ sb, payload, actor }: Ctx): Promise<Response> => {
+    // Slack は 3 秒以内の返事が必要（遅いと「接続できません」と出る）。形だけ確かめて先に返し、操作者の確認と保存は後ろで行って、同じ窓に結果を出す
+    "gmo.otp.submit": async ({ sb, payload }: Ctx): Promise<Response> => {
       const fail = (m: string) => d.json({ response_action: "errors", errors: { code: m } });
-      if (!canOperateGmo(actor)) return fail(DENY);
       let id = "";
       try { id = String(JSON.parse(payload.view?.private_metadata ?? "{}").id ?? ""); } catch { /* 下で弾く */ }
       const code = normalizeCode(payload.view?.state?.values?.code?.code?.value);
       if (!UUID.test(id)) return fail("この入力は使えません。閉じてください。");
       if (!code) return fail("英数字のコードを入れてください");
-      const { data, error } = await sb.from("gmo_otp").update({ code, status: "submitted", submitted_by: actor.user_id })
-        .eq("id", id).eq("status", "waiting").gt("expires_at", new Date().toISOString()).select("id");
-      if (error || !data?.length) return fail("締め切られています。閉じて［取り込みを開始］を押し直してください。");
-      return d.json({ response_action: "clear" });
+      d.waitUntil((async () => {
+        const actor = await d.resolveActor(sb, String(payload.user?.id ?? ""));
+        let msg = DENY;
+        if (actor && canOperateGmo(actor)) {
+          const { data, error } = await sb.from("gmo_otp").update({ code, status: "submitted", submitted_by: actor.user_id })
+            .eq("id", id).eq("status", "waiting").gt("expires_at", new Date().toISOString()).select("id");
+          msg = error || !data?.length ? "⚠️ この入力は締め切られています。閉じて、新しい投稿のボタンから入れ直してください。" : "✅ コードを受け取りました。閉じて大丈夫です。状況は取り込みの投稿に表示されます。";
+        }
+        await d.updateView(String(payload.view?.id ?? ""), view(msg));
+      })().catch(() => d.updateView(String(payload.view?.id ?? ""), view("⚠️ 送れませんでした。閉じて、もう一度入れてください。"))));
+      return d.json({ response_action: "update", view: view(SENDING) });
     },
   };
 }

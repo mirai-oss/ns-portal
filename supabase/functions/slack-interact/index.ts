@@ -822,7 +822,7 @@ async function recruitOpenFast(payload: any, build: () => Promise<RecruitOutcome
 Object.assign(handlers, approvalHandlers({ text, json, openModal, waitUntil }));   // 2026-12-01 担当F: approval.*
 Object.assign(handlers, execReportHandlers({ text, json, ephemeral, openModal, waitUntil, sendSlack }));   // 2026-12-12 担当B: execreport.*（役員日報の既読・リアクション・コメント）
 
-Object.assign(handlers, gmoOtpHandlers({ text, json, ephemeral, openModal, waitUntil, sendSlack }));   // 2026-12-14: gmo.start / gmo.otp.*（社長だけ）
+Object.assign(handlers, gmoOtpHandlers({ text, json, ephemeral, openModal, waitUntil, sendSlack, resolveActor, updateView }));   // 2026-12-14: gmo.start / gmo.otp.*（社長だけ）
 
 // ---- 4. Slack 応答のヘルパー ----
 // ボタン押下（block_actions）への HTTP 応答本文は Slack に無視されるため、response_url があればそこへ送る（本人だけに見える）。
@@ -837,6 +837,12 @@ function ephemeral(msg: string, responseUrl?: string) {
 async function ephemeralLater(msg: string, responseUrl?: string) {
   if (!responseUrl) return;
   await fetch(responseUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ response_type: "ephemeral", replace_original: false, text: msg }) }).catch(() => {});
+}
+async function updateView(viewId: string, view: unknown) {
+  await fetch("https://slack.com/api/views.update", {
+    method: "POST", headers: { "Content-Type": "application/json; charset=utf-8", Authorization: `Bearer ${Deno.env.get("SLACK_BOT_TOKEN")}` },
+    body: JSON.stringify({ view_id: viewId, view }),
+  }).then((r) => r.body?.cancel()).catch(() => {});
 }
 async function openModal(triggerId: string, view: unknown, responseUrl?: string) {
   const token = Deno.env.get("SLACK_BOT_TOKEN"); // views.open は Bot Token が要る。secrets はプロジェクト共通なので notify-slack と同じ値が入る（2026-11-07 確認）
@@ -1058,6 +1064,10 @@ Deno.serve(async (req) => {
       await handlers[payload.actions[0].action_id]?.({ sb, payload, actor: who, notificationId: null, value: v });
     })().catch(async (e) => { await ephemeralLater("処理に失敗しました。" + String(e).slice(0, 80), payload.response_url); }));
     return text("");
+  }
+  // 確認コードの送信も、DB を読む前に返す（操作者の確認は handler の中で、返事のあとに行う）
+  if (payload.type === "view_submission" && payload.view?.callback_id === "gmo.otp.submit") {
+    return await handlers["gmo.otp.submit"]({ sb, payload, actor: null as unknown as Actor, notificationId: null, value: null });
   }
   const actor = await resolveActor(sb, payload.user?.id ?? "");
   if (!actor) return ephemeral("あなたの Slack アカウントは管理システムに紐付いていません。本部に連絡してください。", payload.response_url);
