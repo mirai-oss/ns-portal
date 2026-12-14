@@ -111,6 +111,9 @@ async function syncTravel(token: string, base: string, mainId: string, v: any, b
 }
 
 // ---- 経路の所要時間（Googleの経路検索 Routes API。鍵はサーバーだけが持つ。画面・戻り値・ログに出さない）----
+// 共有の権限（Googleの共有ルールと同じ）: freeBusyReader=予定ありだけ（中身は見えない）／reader=予定の中身も見られる／writer=編集もできる。ownerは付けない
+const SHARE_ROLES = ["freeBusyReader", "reader", "writer"];
+const DETAIL_ROLES = ["reader", "writer"];   // 予定の中身（場所など）を送るSlack通知は、中身を見られる人だけ
 const PLACE_ID_RE = /^[A-Za-z0-9_-]{10,300}$/;
 function routePoint(x: any): any | null {
   const pid = String(x?.placeId ?? ""); if (pid && PLACE_ID_RE.test(pid)) return { placeId: pid };
@@ -156,7 +159,7 @@ async function travelNotifyTick(sb: Sb) {
     if (!travels.length) continue;
     // いま実際に共有している相手だけ（Google側で共有を外していたら送らない）
     const ar = await gcal(token, "/calendars/primary/acl");
-    const shared = new Set<string>((ar.ok ? (ar.body.items ?? []) : []).filter((x: any) => x.scope?.type === "user").map((x: any) => String(x.scope.value).toLowerCase()));
+    const shared = new Set<string>((ar.ok ? (ar.body.items ?? []) : []).filter((x: any) => x.scope?.type === "user" && DETAIL_ROLES.includes(x.role)).map((x: any) => String(x.scope.value).toLowerCase()));   // 「予定ありだけ」の人には中身を送らない
     const { data: ow } = await sb.from("users").select("name").eq("id", owner).maybeSingle();
     for (const t of travels) {
       const mainId = t.extendedProperties?.private?.nsTravelFor; if (!mainId) continue;
@@ -397,8 +400,9 @@ Deno.serve(async (req: Request) => {
     const { data: tl } = await sb.from("google_calendar_links").select("google_email").eq("user_id", uid).maybeSingle();
     if (!tl || uid === caller.id || !(await userStillAllowed(sb, uid))) return jsonRes(req, { error: "その人には設定できません" }, 400);
     const ar = await gcal(token, `${base}/acl`);
-    const shared = ar.ok && (ar.body.items ?? []).some((x: any) => x.scope?.type === "user" && String(x.scope.value).toLowerCase() === String(tl.google_email).toLowerCase());
-    if (!shared) return jsonRes(req, { error: "先に、この人に予定表を共有してください" }, 400);
+    const rule = ar.ok ? (ar.body.items ?? []).find((x: any) => x.scope?.type === "user" && String(x.scope.value).toLowerCase() === String(tl.google_email).toLowerCase()) : null;
+    if (!rule) return jsonRes(req, { error: "先に、この人に予定表を共有してください" }, 400);
+    if (!DETAIL_ROLES.includes(rule.role)) return jsonRes(req, { error: "「予定ありだけ」の人には、予定の中身（場所など）を含む通知は送れません。権限を「予定の中身も見られる」以上にしてください" }, 400);
     const { data: sl } = await sb.from("user_slack").select("user_id").eq("user_id", uid).maybeSingle();
     if (!sl) return jsonRes(req, { error: "この人はまだSlackと紐付いていないため、通知を送れません" }, 400);
     await sb.from("google_calendar_travel_notify").upsert({ owner_user_id: caller.id, target_user_id: uid });
@@ -415,7 +419,7 @@ Deno.serve(async (req: Request) => {
       if (!tl || !(await userStillAllowed(sb, uid))) return jsonRes(req, { error: "その人にはまだ共有できません" }, 400);
       email = String(tl.google_email).toLowerCase(); targetUserId = uid;
     }
-    if (!["reader", "writer"].includes(role)) return jsonRes(req, { error: "権限は「見るだけ」か「編集もできる」から選んでください" }, 400);
+    if (!SHARE_ROLES.includes(role)) return jsonRes(req, { error: "権限は「予定ありだけ」「予定の中身も見られる」「編集もできる」から選んでください" }, 400);
     if (!emailAllowed(email)) return jsonRes(req, { error: "会社のメールアドレス以外には共有できません" }, 400);
     if (email === String(link.google_email).toLowerCase()) return jsonRes(req, { error: "自分には共有できません" }, 400);
     // 共有先は、有効なポータル利用者のメールだけ
@@ -426,12 +430,30 @@ Deno.serve(async (req: Request) => {
     if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
     await audit(sb, caller.id, "acl_add", { calendar: which, target_domain: domainOf(email), target_user: target.id, role });
     let notifyNote = "";
-    if (b.notify && which === "primary") {   // 共有と同時に「移動前にSlackで知らせる」を選んだ場合
+    if (b.notify && which === "primary" && DETAIL_ROLES.includes(role)) {   // 共有と同時に「移動前にSlackで知らせる」を選んだ場合
       const { data: sl } = await sb.from("user_slack").select("user_id").eq("user_id", target.id).maybeSingle();
       if (sl) { await sb.from("google_calendar_travel_notify").upsert({ owner_user_id: caller.id, target_user_id: target.id }); await audit(sb, caller.id, "notify_on", { target_user: target.id }); }
       else notifyNote = "この人はまだSlackと紐付いていないため、移動前の通知は設定できませんでした";
     }
     return jsonRes(req, { ok: true, notifyNote });
+  }
+  // 共有の権限を変える（ownerへの変更・ownerの変更は不可）
+  if (action === "acl_update") {
+    const rid = String(b.ruleId ?? ""), role = String(b.role ?? "");
+    if (!/^user:[^\s/]{3,200}$/.test(rid)) return jsonRes(req, { error: "共有設定が正しくありません" }, 400);
+    if (!SHARE_ROLES.includes(role)) return jsonRes(req, { error: "権限が正しくありません" }, 400);
+    const cur = await gcal(token, `${base}/acl/${encodeURIComponent(rid)}`);
+    if (!cur.ok) { const e = gErr(cur); return jsonRes(req, { error: e.msg }, e.status); }
+    if (cur.body?.role === "owner" || cur.body?.scope?.type !== "user") return jsonRes(req, { error: "この共有は変更できません" }, 400);
+    const r = await gcal(token, `${base}/acl/${encodeURIComponent(rid)}`, { method: "PATCH", body: JSON.stringify({ role }) });
+    if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
+    if (!DETAIL_ROLES.includes(role)) {   // 中身が見えない権限にしたら、その人への移動前通知も止める
+      const em = rid.slice(5).toLowerCase();
+      const { data: tl3 } = await sb.from("google_calendar_links").select("user_id").ilike("google_email", em.replace(/[\\%_]/g, "\\$&")).maybeSingle();
+      if (tl3) await sb.from("google_calendar_travel_notify").delete().eq("owner_user_id", caller.id).eq("target_user_id", tl3.user_id);
+    }
+    await audit(sb, caller.id, "acl_update", { calendar: which, role });
+    return jsonRes(req, { ok: true });
   }
   if (action === "acl_remove") {
     const rid = String(b.ruleId ?? "");

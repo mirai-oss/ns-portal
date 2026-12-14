@@ -7,6 +7,9 @@
 
 ---
 
+**2026-12-14（担当F・カレンダー: 共有の権限3段階（予定ありだけ/中身も/編集）を実装（本番反映はOK待ち））**
+- 社長依頼: 予定表ごとに「中身も見られる／編集できる」などを選べるように。実装: 権限3段階（freeBusyReader/reader/writer）・既存共有の権限変更 `acl_update`・Slack通知は中身が見える権限の人だけ（権限を下げると通知も停止）。擬似データで検証。設計書v0.9 §13。コードのみ・DB変更なし
+
 **2026-12-14（担当F・カレンダー: 移動前のSlack通知・移動時間の予測を本番反映）**
 - 社長OK後に反映: SQL（表 `google_calendar_travel_notify`＋cron `google-calendar-travel-notify` 5分ごと。先に本番で巻き戻しの予行→適用。RLS有効・anon/authenticated不可を確認）／EF `google-calendar-api` 再デプロイ（travel_notify_tick・notify_set・route_estimate・acl_listの拡張）／`calendar.html` 公開
 - 社長の追加指示を同日反映: 移動時間は**車のみ**（電車・バスなし）・**高速を使う／使わない**を並べて選択（高速料金は含まない）。設計書v0.8 §12.3
