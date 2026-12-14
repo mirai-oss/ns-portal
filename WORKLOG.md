@@ -7,6 +7,10 @@
 
 ---
 
+**2026-12-14（担当F・カレンダー: 共有された人から持ち主へ予定追加＋🔔を予定ありだけの人にも を本番反映）**
+- 社長OK後に反映: 表 `google_calendar_add_grants` 追加（リハーサル→本番。RLS有効・anon/authenticated権限なし・service_roleのみ）／EF `google-calendar-api` 再デプロイ／`calendar.html` 公開。戻し: 画面=git revert・EF=前版・表=_ROLLBACK.sql（空の表のみ）
+- 次: 社長依頼=出発地→目的地→帰宅地を予定ごとに設定（設計中）
+
 **2026-12-14（担当F・カレンダー: 共有された人から持ち主のカレンダーへ予定追加＋🔔を予定ありだけの人にも（反映はOK待ち））**
 - 社長依頼: 青山から社長のカレンダーに予定を入れられる（家族共有のGoogleカレンダーにもそのまま出る・追加はSlack通知）。実装（ローカル・未公開）: 許可表 `google_calendar_add_grants`（新規・要SQL）／`peer_create_event`／共有行に「📝予定の追加を許可」／「＋予定を追加」。移動前Slack通知（🔔）が、共有が「予定ありだけ」の人に出ていなかった不具合も直した。擬似データで検証。設計書v1.5 §19。SQL: supabase/2026-12-14_google_calendar_add_grants.sql（戻し_ROLLBACK）
 - 本番反映は、社長OKの後（SQL→EF→画面の順）
