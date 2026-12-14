@@ -98,14 +98,23 @@ async function fetchMe(){const s=sess.get();if(!s)return null;const r=await auth
 const call=(action,extra={})=>authed(FN+"google-calendar-api",{method:"POST",body:JSON.stringify({action,...extra})});
 
 /* ---- 状態 ---- */
+/* 時刻はすべて日本時間で扱う（海外にいても、予定は日本時間で表示・入力する）。
+   画面の中では「日本時間の壁時計」を、この端末の時刻の部品に写した Date で持つ（getHours などが日本時間の値を返す） */
+function jstWall(ms){const d=new Date(ms+9*3600000);return new Date(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate(),d.getUTCHours(),d.getUTCMinutes(),d.getUTCSeconds());}
+function fromWall(dt){return Date.UTC(dt.getFullYear(),dt.getMonth(),dt.getDate(),dt.getHours(),dt.getMinutes(),dt.getSeconds())-9*3600000;}
+const NOW=()=>jstWall(Date.now());
+const wallIso=dt=>new Date(fromWall(dt)).toISOString();
 const COLORS={primary:"var(--c-primary)",shift:"var(--c-shift)",peer:"var(--c-peer)"};
 /* Googleの予定の色（colorId）。仕事=赤、移動=黄 のように、予定ごとに選べる */
 const EVCOL={"1":["ラベンダー","#7986cb"],"2":["セージ","#33b679"],"3":["ブドウ","#8e24aa"],"4":["フラミンゴ","#e67c73"],"5":["バナナ（黄）","#f6bf26"],"6":["ミカン（橙）","#f4511e"],"7":["ピーコック（水色）","#039be5"],"8":["グラファイト（灰）","#616161"],"9":["ブルーベリー（青）","#3f51b5"],"10":["バジル（緑）","#0b8043"],"11":["トマト（赤）","#d50000"]};
 const LIGHT=new Set(["5"]);   // 明るい色は文字を黒にする
+/* よく使う予定の色（お任せ）: 運動=緑／食事=橙／通院=赤／家族=ピンク／出張・旅行=紫／移動=黄（移動の予定は、自動で黄色）。細かくは決めない */
+const AUTOCOL=[{id:"10",re:/ジム|キックボクシング|キック|ボクシング|トレーニング|パーソナル|筋トレ|ヨガ|ピラティス|ランニング|ジョギング|ゴルフ|テニス|水泳|スイミング|サウナ/},{id:"6",re:/食事|ランチ|ディナー|会食|飲み会|懇親会/},{id:"11",re:/病院|通院|歯医者|クリニック|健診/},{id:"4",re:/家族|子ども|子供|学校|保育園|幼稚園|参観/},{id:"3",re:/出張|旅行|フライト|飛行機|ホテル|宿泊/},{id:"5",re:/^(🚗\s*)?移動/}];
+const autoColor=t=>{const r=AUTOCOL.find(x=>x.re.test(String(t||"")));return r?r.id:"";};
 const evColor=e=>EVCOL[e.colorId]?EVCOL[e.colorId][1]:COLORS[e.cal];
 const evInk=e=>LIGHT.has(e.colorId)?"#202124":"#fff";
 const CALNAME={primary:"メインの予定表",shift:"N-Styleシフト"};
-let REAUTH=false,ME=null,ST=null,VIEW=localStorage.getItem("nscal_view")||"month",CUR=new Date(),VIS={primary:true,shift:true},EVENTS=[],ACL=[],CANNOTIFY=false,TARGETS=[],WHO="me",SHARECAL="primary",MSG="",ERR="",LASTLOAD=0,LOADED_KEY="";
+let REAUTH=false,ME=null,ST=null,VIEW=localStorage.getItem("nscal_view")||"month",CUR=NOW(),VIS={primary:true,shift:true},EVENTS=[],ACL=[],CANNOTIFY=false,TARGETS=[],WHO="me",SHARECAL="primary",MSG="",ERR="",LASTLOAD=0,LOADED_KEY="";
 const pad=n=>String(n).padStart(2,"0");
 const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const WD=["日","月","火","水","木","金","土"];
@@ -175,10 +184,10 @@ function render(){
     <div class="chips" id="chips"></div><div id="msgs"></div><div id="view"></div></div>
     <div class="card" id="share"></div>`;
   $("disc").onclick=disconnect;
-  $("today").onclick=()=>{CUR=new Date();changeRange()};
+  $("today").onclick=()=>{CUR=NOW();changeRange()};
   $("prev").onclick=()=>step(-1);$("next").onclick=()=>step(1);
   $("reload").onclick=()=>{MSG=ERR="";loadEvents()};
-  $("add").onclick=()=>{const n=new Date();n.setMinutes(0,0,0);n.setHours(n.getHours()+1);openForm(null,{start:sameDay(CUR,new Date())?n:new Date(CUR.getFullYear(),CUR.getMonth(),CUR.getDate(),9),...(WHO!=="me"?{peerEdit:true}:{})})};
+  $("add").onclick=()=>{const n=NOW();n.setMinutes(0,0,0);n.setHours(n.getHours()+1);openForm(null,{start:sameDay(CUR,NOW())?n:new Date(CUR.getFullYear(),CUR.getMonth(),CUR.getDate(),9),...(WHO!=="me"?{peerEdit:true}:{})})};
   document.querySelectorAll("#seg button").forEach(b=>b.onclick=()=>{VIEW=b.dataset.v;localStorage.setItem("nscal_view",VIEW);changeRange()});
   drawWho();drawChips();
 }
@@ -209,14 +218,14 @@ async function loadEvents(){
   const [a,b]=viewRange();const key=ymd(a)+"|"+ymd(b);
   drawWho();drawChips();
   if(WHO!=="me"){
-    const [r,es]=await Promise.all([call("list_peer_events",{userId:WHO,timeMin:a.toISOString(),timeMax:b.toISOString()}),call("peer_edit_status",{userId:WHO})]);
+    const [r,es]=await Promise.all([call("list_peer_events",{userId:WHO,timeMin:wallIso(a),timeMax:wallIso(b)}),call("peer_edit_status",{userId:WHO})]);
     const was=PEERCAN,wasA=PEERADD;PEERCAN=!!(r.ok&&(r.body.events||[]).some(e=>e.editable));PEERADD=!!(es.ok&&es.body.canAdd);if(was!==PEERCAN||wasA!==PEERADD){drawChips();drawWho();}
     EVENTS=r.ok?(r.body.events||[]).map(e=>({...e,cal:"peer",summary:(e.editable?"✏️ ":"")+e.summary})):[];VIS.peer=true;
     ERR=r.ok?"":(r.body?.error||"予定を読めませんでした");REAUTH=!!(r.body&&r.body.reauth);
     LOADED_KEY=key;LASTLOAD=Date.now();drawView();if($("share"))$("share").innerHTML="";return;
   }
   const cals=calList();
-  const res=await Promise.all(cals.map(c=>call("list_events",{calendar:c,timeMin:a.toISOString(),timeMax:b.toISOString()})));
+  const res=await Promise.all(cals.map(c=>call("list_events",{calendar:c,timeMin:wallIso(a),timeMax:wallIso(b)})));
   EVENTS=[];
   res.forEach((r,i)=>{
     if(r.status===409){ST={connected:false};renderConnect();return;}
@@ -232,7 +241,7 @@ async function loadAcl(){const [r,t]=await Promise.all([call("acl_list",{calenda
 /* ---- 予定の整形 ---- */
 function norm(e){   // 画面用: {allDay, s:Date, e:Date}（終日はeを含む最終日の翌日0時）
   if(e.start?.date){return {allDay:true,s:new Date(e.start.date+"T00:00:00"),e:new Date(e.end.date+"T00:00:00")};}
-  return {allDay:false,s:new Date(e.start.dateTime),e:new Date(e.end.dateTime)};
+  return {allDay:false,s:jstWall(Date.parse(e.start.dateTime)),e:jstWall(Date.parse(e.end.dateTime))};
 }
 const isOnline=e=>e&&(e.mode==="online"||(!e.mode&&isUrl(e.location)));
 const hm=d=>`${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -248,7 +257,7 @@ function drawView(){
 
 /* ---- 月 ---- */
 function drawMonth(v){
-  const [a]=viewRange();const today=new Date();let cells="";
+  const [a]=viewRange();const today=NOW();let cells="";
   for(let i=0;i<42;i++){
     const d=addD(a,i);const list=eventsOnDay(d);const MAX=3;
     cells+=`<div class="mcell ${d.getMonth()!==CUR.getMonth()?"other":""}" data-d="${ymd(d)}"><div style="text-align:center"><span class="dn ${sameDay(d,today)?"today":dayCls(d)}">${d.getDate()}</span></div>
@@ -264,7 +273,7 @@ const findEv=(id,cal)=>{const e=EVENTS.find(x=>x.id===id&&x.cal===cal);return e&
 
 /* ---- 週・日（時間の目盛り）---- */
 function drawTime(v){
-  const [a,b]=viewRange();const n=VIEW==="day"?1:7;const days=Array.from({length:n},(_,i)=>addD(a,i));const today=new Date();
+  const [a,b]=viewRange();const n=VIEW==="day"?1:7;const days=Array.from({length:n},(_,i)=>addD(a,i));const today=NOW();
   const cols=`56px repeat(${n},minmax(0,1fr))`;
   const head=`<div class="tg-head" style="grid-template-columns:${cols}"><div class="hc"></div>${days.map(d=>`<div class="hc" data-d="${ymd(d)}"><div class="${dayCls(d)}">${WD[d.getDay()]}</div><span class="dn ${sameDay(d,today)?"today":dayCls(d)}">${d.getDate()}</span></div>`).join("")}</div>`;
   const allRow=`<div class="tg-all" style="grid-template-columns:${cols}"><div class="ac" style="font-size:11px;color:var(--muted);padding-top:6px;text-align:right;padding-right:6px">終日</div>${days.map(d=>`<div class="ac" data-d="${ymd(d)}">${eventsOnDay(d).filter(x=>x.n.allDay).map(x=>`<span class="mev all" data-id="${esc(x.e.id)}" data-cal="${x.e.cal}" style="background:${evColor(x.e)};color:${evInk(x.e)}">${esc(x.e.summary)}</span>`).join("")}</div>`).join("")}</div>`;
@@ -345,18 +354,18 @@ function openForm(ev,preset={}){
   PEERMODE=!!(preset&&preset.peerEdit);
   const nv=ev?norm(ev):null;
   const allDay=ev?nv.allDay:!!preset.allDay;
-  const st=ev?nv.s:(preset.start||new Date()),en=ev?nv.e:new Date(st.getTime()+3600000);
+  const st=ev?nv.s:(preset.start||NOW()),en=ev?nv.e:new Date(st.getTime()+3600000);
   const s=allDay?ymd(st):toLocalInput(st);
   const e=allDay?(ev?ymd(addD(nv.e,-1)):ymd(st)):toLocalInput(en);
   const tv=ev?travelOf(ev):{before:0,after:0};
-  let color=ev?(ev.colorId||""):"";
+  let color=ev?(ev.colorId||""):"";let colorTouched=!!ev,colorAuto=false;
   let placeId=ev?(ev.placeId||""):"";let mode=null;const mode0=ev?(ev.mode==="online"||(!ev.mode&&isUrl(ev.location))?"online":"inperson"):"inperson";
   const opt=(v,cur)=>TRAVEL_OPTS.map(m=>`<option value="${m}" ${m===cur?"selected":""}>${m?m+"分":"なし"}</option>`).join("")+(TRAVEL_OPTS.includes(cur)?"":`<option value="${cur}" selected>${cur}分</option>`);
   const bg=document.createElement("div");bg.className="modal-bg";
   bg.innerHTML=`<div class="modal"><h2>${ev?"予定を直す":"予定を追加"}</h2>
     <label>タイトル</label><input id="f-sum" maxlength="200" value="${esc(ev?.summary||"")}">
     ${ev?"":`<label>予定表</label><select id="f-cal">${calList().map(c=>`<option value="${c}">${CALNAME[c]}</option>`).join("")}</select>`}
-    <label>色</label><div class="sw" id="f-color"></div>
+    <label>色</label><div class="sw" id="f-color"></div><div class="sub" id="f-col-note"></div>
     <div class="chk"><input type="checkbox" id="f-all" ${allDay?"checked":""}><label style="margin:0">終日</label></div>
     <label>開始</label><input id="f-s" type="${allDay?"date":"datetime-local"}" value="${esc(s)}">
     <div id="f-dur-row" style="${allDay?"display:none":""}"><label>所要時間（開始＋所要時間で、終了が自動で入ります）</label><select id="f-dur"></select></div>
@@ -377,8 +386,9 @@ function openForm(ev,preset={}){
     <div class="row" style="margin-top:14px"><button class="btn" id="f-ok">保存</button><button class="btn sec" id="f-cancel">やめる</button>${ev?`<span class="grow"></span><button class="btn bad sm" id="f-del">削除</button>`:""}</div></div>`;
   document.body.appendChild(bg);
   const close=()=>bg.remove();
-  const drawSw=()=>{$("f-color").innerHTML=`<button type="button" class="def ${color===""?"on":""}" data-c="">予定表の色</button>`+Object.keys(EVCOL).map(k=>`<button type="button" class="${color===k?"on":""}" data-c="${k}" title="${esc(EVCOL[k][0])}" style="background:${EVCOL[k][1]}"></button>`).join("");$("f-color").querySelectorAll("button").forEach(b=>b.onclick=()=>{color=b.dataset.c;drawSw();});};
+  const drawSw=()=>{$("f-color").innerHTML=`<button type="button" class="def ${color===""?"on":""}" data-c="">予定表の色</button>`+Object.keys(EVCOL).map(k=>`<button type="button" class="${color===k?"on":""}" data-c="${k}" title="${esc(EVCOL[k][0])}" style="background:${EVCOL[k][1]}"></button>`).join("");$("f-color").querySelectorAll("button").forEach(b=>b.onclick=()=>{color=b.dataset.c;colorTouched=true;colorAuto=false;drawSw();});if($("f-col-note"))$("f-col-note").textContent=colorAuto?"タイトルから、色を自動で選びました（変えられます）":"";};
   drawSw();
+  $("f-sum").addEventListener("input",()=>{if(colorTouched)return;const c=autoColor($("f-sum").value);if(c!==color||colorAuto!==!!c){color=c;colorAuto=!!c;drawSw();}});   // 新しい予定は、タイトルから色を自動で選ぶ（手で選んだら、そちらを優先）
   /* 開催方法（対面/オンライン） */
   mode=mode0;
   $("f-vis").value=ev?(ev.visibility==="confidential"?"private":(ev.visibility||"default")):"default";
