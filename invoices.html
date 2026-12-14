@@ -3948,7 +3948,7 @@ function nsCorpInit_(){
     }
   }catch(e){}
 }
-const NSCORP_GATED_TABS=["unified","transfers"];   // 処理する画面。見る画面（ダッシュボード等）は「全グループ」でも動く
+const NSCORP_GATED_TABS=["unified","transfers","receivableSoon"];   // 処理する画面。見る画面（ダッシュボード等）は「全グループ」でも動く
 function nsCorpNeedPick_(){ return NSCORP.embedded&&NSCORP.mode!=="corp"&&NSCORP_GATED_TABS.includes(TAB); }
 window.addEventListener("message",e=>{
   if(e.origin!==location.origin||!e.data||e.data.type!=="ns-active-corp") return;
@@ -3963,6 +3963,12 @@ function nsCorpPickHtml_(){
 function nsCorpFilterRows_(rows){
   if(!NSCORP.embedded||NSCORP.mode!=="corp"||!NSCORP.corporation_id) return rows;
   return NSCORP.unsetOnly?rows.filter(r=>!r.corporation_id):rows.filter(r=>r.corporation_id===NSCORP.corporation_id);
+}
+async function nsCorpFilterOverdue_(d){
+  if(!NSCORP.embedded||NSCORP.mode!=="corp"||!NSCORP.corporation_id) return d;
+  try{ await ensureCorpStoreCache(); }catch(e){}
+  const ok=cid=>NSCORP.unsetOnly?!cid:cid===NSCORP.corporation_id;
+  return {...d,pay:d.pay.filter(r=>ok(r.corporation_id||null)),rec:d.rec.filter(r=>ok(receivableCorpId(r)))};
 }
 function nsCorpBannerHtml_(){
   if(!NSCORP.embedded||NSCORP.mode!=="corp") return "";
@@ -4184,7 +4190,8 @@ async function renderReceivableTab(u){
 async function receivableLoad(){
   const ym=RECEIVABLE_STATE.yearMonth;
   const r=await authed(`/rest/v1/ar_receivables?year_month=eq.${encodeURIComponent(ym)}&select=*&order=expected_date.asc.nullslast&limit=500`);
-  const receivables=(r.ok&&Array.isArray(r.body))?r.body:[];
+  let receivables=(r.ok&&Array.isArray(r.body))?r.body:[];
+  if(NSCORP.embedded&&NSCORP.mode==="corp"&&NSCORP.corporation_id){ try{ await ensureCorpStoreCache(); }catch(e){} receivables=receivables.filter(x=>NSCORP.unsetOnly?!receivableCorpId(x):receivableCorpId(x)===NSCORP.corporation_id); }   // 2026-12-15: 選んだ法人の分だけ
   RECEIVABLE_STATE.receivables=receivables;
   { // 2026-10-16: 月末日を-31固定にすると30日の月（4・6・9・11月）で不正な日付になり取得に失敗していた→「翌月1日より前」で絞る
     const [yy,mm]=String(ym).split("-").map(Number); const nextFirst=mm===12?`${yy+1}-01-01`:`${yy}-${String(mm+1).padStart(2,"0")}-01`;
@@ -10366,7 +10373,7 @@ async function overdueFetch_(force){
   const since=new Date(Date.now()-130*86400e3).toISOString().slice(0,7);
   const [pr,ar]=await Promise.all([
     authed(`/rest/v1/invoices?mf_journal_id=not.is.null&payment_status=in.(wait,csv,processing)&due_date=lt.${today}&select=id,vendor_id,corporation_id,store_id,pay_override,amount,due_date,vendor:vendors(name)&order=due_date.asc&limit=300`),
-    authed(`/rest/v1/ar_receivables?mf_journal_id=not.is.null&source_name=neq.${encodeURIComponent("現金売上")}&expected_amount=gt.0&year_month=gte.${since}&select=id,source_name,year_month,expected_amount,expected_date&limit=500`),
+    authed(`/rest/v1/ar_receivables?mf_journal_id=not.is.null&source_name=neq.${encodeURIComponent("現金売上")}&expected_amount=gt.0&year_month=gte.${since}&select=id,source_name,year_month,expected_amount,expected_date,corporation_id,store_id&limit=500`),
   ]);
   const pay=(pr.ok&&Array.isArray(pr.body))?pr.body:[];
   // 2026-10-21: 引き落としの請求書には、引き落とし元のMF口座を付ける（どの口座のMF入力が止まっているかの判断用）
@@ -10382,7 +10389,7 @@ async function overdueFetch_(force){
 }
 async function overdueAlertRender_(){
   const host=$("overdue-alert"); if(!host) return;
-  let d; try{ d=await overdueFetch_(); }catch(e){ return; }
+  let d; try{ d=await overdueFetch_(); d=await nsCorpFilterOverdue_(d); }catch(e){ return; }   // 2026-12-15: 選んだ法人の分だけ出す
   if(!$("overdue-alert")) return;
   if(!d.pay.length&&!d.rec.length){ host.innerHTML=""; return; }
   const over=due=>Math.max(1,Math.round((Date.parse(d.today)-Date.parse(due))/86400e3));
