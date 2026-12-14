@@ -37,7 +37,17 @@ function calId(link: any, which: string): string | null {
   if (which === "shift") return link.shift_calendar_id ?? null;
   return null; // 任意のカレンダーIDは受け付けない
 }
-const gErr = (r: { status: number; body: any }) => ({ status: r.status === 404 ? 404 : r.status >= 500 ? 502 : 400, msg: String(r.body?.error?.message ?? "Googleがエラーを返しました").slice(0, 200) });
+const gErr = (r: { status: number; body: any }) => {
+  const er = r.body?.error, e0 = er?.errors?.[0];
+  const hint = e0 ? `（原因の記号: ${String(e0.reason ?? "").slice(0, 40)}${e0.location ? " / " + String(e0.location).slice(0, 40) : ""}）` : "";   // 画面に出して原因を調べやすくする（鍵や個人情報は含まない）
+  return { status: r.status === 404 ? 404 : r.status >= 500 ? 502 : 400, msg: (String(er?.message ?? "Googleがエラーを返しました").slice(0, 160) + hint).slice(0, 240) };
+};
+// 更新で「消す」(null) を送るのは、その項目が今の予定にあるときだけ（無いのにnullを送ると、Googleが400 Requiredを返す場合があるため）
+function pruneNulls(body: any, cur: any) {
+  if (body.colorId === null && !cur?.colorId) delete body.colorId;
+  const pr = body.extendedProperties?.private;
+  if (pr && pr.nsPlaceId === null && !cur?.extendedProperties?.private?.nsPlaceId) delete pr.nsPlaceId;
+}
 
 const s200 = (v: unknown, n: number) => String(v ?? "").slice(0, n);
 function eventBody(b: any): { ok: true; v: any } | { ok: false; msg: string } {
@@ -469,7 +479,7 @@ Deno.serve(async (req: Request) => {
     const eb = eventBody(b); if (!eb.ok) return jsonRes(req, { error: eb.msg }, 400);
     const nv = eb.v; delete nv.visibility;   // 公開範囲は、持ち主だけが変えられる
     nv.visibility = cur.visibility ?? "default";
-    const body = { ...nv }; delete body.visibility;
+    const body = { ...nv }; delete body.visibility; pruneNulls(body, cur);
     const r = await gcal(ctx.token, `${ctx.base}/events/${encodeURIComponent(eid)}`, { method: "PATCH", body: JSON.stringify(body) });
     if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
     const timed = !!nv.start?.dateTime;
@@ -518,7 +528,8 @@ Deno.serve(async (req: Request) => {
     const upd = action === "update_event";
     if (upd && !/^[A-Za-z0-9_-]{5,1024}$/.test(String(b.eventId ?? ""))) return jsonRes(req, { error: "予定が正しくありません" }, 400);
     const body = { ...eb.v }; if (!upd && body.colorId === null) delete body.colorId;
-    if (!upd && body.extendedProperties.private.nsPlaceId === null) delete body.extendedProperties.private.nsPlaceId;   // 新規では空の項目を送らない（更新のnullは「消す」）
+    if (!upd && body.extendedProperties.private.nsPlaceId === null) delete body.extendedProperties.private.nsPlaceId;   // 新規では空の項目を送らない
+    if (upd) { const cr = await gcal(token, `${base}/events/${encodeURIComponent(b.eventId)}`); if (cr.ok) pruneNulls(body, cr.body); }
     // 予定ごとの「中身を見せて、編集もできる人」: 参加者として追加（メールの招待は送らない）。ポータルの利用者として管理するのは、この指定の人だけ（他の参加者はそのまま残す）
     if (which === "primary" && Array.isArray(b.editors)) {
       const want = [...new Set(b.editors.map((x: any) => String(x)).filter((x: string) => /^[0-9a-f-]{36}$/.test(x) && x !== caller.id))].slice(0, 10) as string[];
