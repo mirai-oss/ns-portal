@@ -7,6 +7,12 @@
 
 ---
 
+**2026-12-14（Mac mini の画面・GMOの確認コードを Slack で受け取る。社長OK・本番反映済み）**
+- GMOあおぞらは 12/13 からメールの確認コードが必須。15:00 は Slack に［取り込みを開始］を出すだけにし、社長が押すと Mac mini が実行、確認コードを Slack の入力窓で受け取る。操作は社長(CEO)だけ
+- 本番: `supabase/2026-12-14_gmo_otp.sql` を適用（戻しは同名 `_rollback`）。`slack-interact` を v69 で反映（`gmo.start` / `gmo.otp.open` / `gmo.otp.submit`・`_shared/gmo-otp.ts`）
+- ⚠️ 反映したソースは「本番 v68 の中身＋GMOの追加」。`_shared/exec-report.ts` はリポジトリが本番より新しい（expand・表題の変更）ので、今回は含めていない。担当Bが次に slack-interact を反映するときに入る
+- ⚠️ Mac mini の `scripts/apply_sql.py` 用のアクセストークンは無効（401）。今回は `supabase db query --remote` で適用
+
 **2026-12-13（担当F・従来ポータル専用の古いレイアウト設定を本番から削除）**
 - 社長OKのうえ、`portal_layouts` の旧エリア（kpi/main/side/wide）24行を削除。統合ポータルが使う `home`（18行）は無変更。削除前に戻し用SQLを作り、巻き戻し付きの予行で「削除→復元で同じ24行に戻る」ことを確認してから本番実行
 - 戻し方: `supabase/2026-12-13_portal_layouts_legacy_cleanup_ROLLBACK.sql`（実行SQL: 同名で `_ROLLBACK` なし）
