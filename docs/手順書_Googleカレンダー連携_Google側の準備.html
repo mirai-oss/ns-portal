@@ -6,49 +6,48 @@ a{color:#1a73e8;word-break:break-all}li{margin:4px 0}strong{color:#c5221f}</styl
 <h1>手順書: Googleカレンダー連携 — Google側の準備（社長の作業）</h1>
 <p>所要時間の目安: 15〜20分。<strong>秘密の文字列（クライアントシークレット）は、チャットや作業記録に貼らないでください。</strong> Supabaseの画面に直接入れます。</p>
 <h2>作業前に（確認）</h2>
-<p>会社のメール（@ns0314.com）が <strong>Google Workspace</strong> のものか確認: <a href="https://admin.google.com" target="_blank" rel="noopener">https://admin.google.com</a> を開いて、会社の管理者アカウントで入れればWorkspaceです。入れない/個人Gmailのみの場合は、手順4で「外部」を選ぶことになります（私に相談してください）。</p>
+<p>会社のメール（社長が普段使っている会社のアドレス）が <strong>Google Workspace</strong> のものか確認: <a href="https://admin.google.com" target="_blank" rel="noopener">https://admin.google.com</a> を開いて、会社の管理者アカウントで入れればWorkspaceです。入れない/個人Gmailのみの場合は、手順4で「外部」を選ぶことになります（私に相談してください）。</p>
 <h2>手順1. プロジェクトを作る</h2>
-<ol><li><a href="https://console.cloud.google.com" target="_blank" rel="noopener">https://console.cloud.google.com</a> を開く（会社のGoogleアカウントでログイン）。
+<ol start="1"><li><a href="https://console.cloud.google.com" target="_blank" rel="noopener">https://console.cloud.google.com</a> を開く（会社のGoogleアカウントでログイン）。
 </li><li>左上のプロジェクト名 → 「新しいプロジェクト」。
 </li><li>名前: <code>NStyle-Portal</code> → 作成。作成後、左上でそのプロジェクトが選ばれていることを確認。
 </li></ol>
 <h2>手順2. カレンダーAPIを有効にする</h2>
-<ol><li><a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener">https://console.cloud.google.com/apis/library/calendar-json.googleapis.com</a> を開く。
+<ol start="1"><li><a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener">https://console.cloud.google.com/apis/library/calendar-json.googleapis.com</a> を開く。
 </li><li>「有効にする」を押す。
 </li></ol>
 <h2>手順3. 同意画面（Google Auth Platform）</h2>
-<ol><li><a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">https://console.cloud.google.com/auth/overview</a> を開き「始める」。
+<ol start="1"><li><a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">https://console.cloud.google.com/auth/overview</a> を開き「始める」。
 </li><li>アプリ名: <code>N-Styleポータル</code>／ユーザーサポートメール: 社長のメール。
 </li><li>対象: <strong>「内部」</strong>（Workspaceの場合）を選ぶ。「内部」が選べない場合は「外部」を選び、私に連絡。
 </li><li>連絡先メール: 社長のメール → 同意して作成。
 </li></ol>
-<h2>手順4. 許可範囲（スコープ）を追加（3つだけ）</h2>
-<ol><li><a href="https://console.cloud.google.com/auth/scopes" target="_blank" rel="noopener">https://console.cloud.google.com/auth/scopes</a> を開く。
-</li><li>「スコープを追加または削除」→ 検索欄に <code>calendar</code> と入れて、次の <strong>3つだけ</strong> にチェック（「すべてのカレンダー…完全な削除」の <code>.../auth/calendar</code> は選ばない）:
+<h2>手順4. 許可範囲（スコープ）を追加（カレンダー3つ＋確認用2つ）</h2>
+<ol start="1"><li><a href="https://console.cloud.google.com/auth/scopes" target="_blank" rel="noopener">https://console.cloud.google.com/auth/scopes</a> を開く。
+</li><li>「スコープを追加または削除」→ 検索欄に <code>calendar</code> と入れて、次の <strong>カレンダー関連の3つ＋確認用の2つ</strong> にチェック（「すべてのカレンダー…完全な削除」の <code>.../auth/calendar</code> は選ばない）:
 <ul><li><code>.../auth/calendar.events.owned</code>（自分が所有するカレンダーの予定の表示・作成・変更・削除）
 </li><li><code>.../auth/calendar.app.created</code>（副カレンダーの作成と、その上の予定の操作）
 </li><li><code>.../auth/calendar.acls</code>（自分が所有するカレンダーの共有設定の表示・変更）
+</li><li>「接続の確認用」に、次の2つも選びます（カレンダーの中身は読みません）: <code>openid</code>（「個人情報とGoogleを関連付ける」）と <code>.../auth/userinfo.email</code>（「プライマリ Google アカウントのメールアドレスの表示」）
 </li></ul>
 </li><li>更新 → 保存。この画面で3つの横に「機微」などの表示が出るか見て、あれば教えてください。
 </li></ol>
 <h2>手順5. OAuthクライアントを作る</h2>
-<ol><li><a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">https://console.cloud.google.com/auth/clients</a> を開く →「クライアントを作成」。
+<ol start="1"><li><a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">https://console.cloud.google.com/auth/clients</a> を開く →「クライアントを作成」。
 </li><li>アプリケーションの種類: <strong>ウェブ アプリケーション</strong>／名前: <code>portal-calendar</code>。
 </li><li>「承認済みのリダイレクトURI」に、次の1行を追加（コピーして貼る）:
-</li></ol>
 <pre><code>https://uuvsxzhpxtghojoubjcc.supabase.co/functions/v1/google-calendar-oauth-callback</code></pre>
-<ol start="4"><li>作成。表示される <strong>クライアントID</strong> と <strong>クライアントシークレット</strong> は、このあと手順6で使います（画面を閉じても、クライアントの詳細画面からまた見られます）。
+</li><li>作成。表示される <strong>クライアントID</strong> と <strong>クライアントシークレット</strong> は、このあと手順6で使います（画面を閉じても、クライアントの詳細画面からまた見られます）。
 </li></ol>
 <h2>手順6. Supabaseに登録（秘密はここだけ）</h2>
-<ol><li>先に、暗号化用の鍵を作ります。ターミナルに次の1行を貼って実行すると、鍵が自動でコピーされます（画面には出ません）:
-</li></ol>
+<ol start="1"><li>先に、暗号化用の鍵を作ります。ターミナルに次の1行を貼って実行すると、鍵が自動でコピーされます（画面には出ません）:
 <pre><code>openssl rand -base64 32 | pbcopy</code></pre>
-<ol start="2"><li><a href="https://supabase.com/dashboard/project/uuvsxzhpxtghojoubjcc/functions/secrets" target="_blank" rel="noopener">https://supabase.com/dashboard/project/uuvsxzhpxtghojoubjcc/functions/secrets</a> を開く。
+</li><li><a href="https://supabase.com/dashboard/project/uuvsxzhpxtghojoubjcc/functions/secrets" target="_blank" rel="noopener">https://supabase.com/dashboard/project/uuvsxzhpxtghojoubjcc/functions/secrets</a> を開く。
 </li><li>「Add new secret」で、次の4つを追加:
 <ul><li>名前 <code>GOOGLE_CALENDAR_TOKEN_KEY</code> ／ 値: 上でコピーした鍵（貼り付け）
 </li><li>名前 <code>GOOGLE_CALENDAR_CLIENT_ID</code> ／ 値: クライアントID
 </li><li>名前 <code>GOOGLE_CALENDAR_CLIENT_SECRET</code> ／ 値: クライアントシークレット
-</li><li>名前 <code>GOOGLE_CALENDAR_ALLOWED_DOMAINS</code> ／ 値: <code>ns0314.com</code>（接続できるGoogleアカウントの会社ドメイン。複数ならカンマ区切り）
+</li><li>名前 <code>GOOGLE_CALENDAR_ALLOWED_DOMAINS</code> ／ 値: 会社のドメイン（社長の会社メールアドレスの「@」より後ろの部分。例: メールが「abc@example.com」なら「example.com」。複数ならカンマ区切り）
 </li></ul>
 </li><li>保存。<strong>鍵は後から見えません。失くすと全員が接続し直しになるので、他に控えは不要ですが、勝手に作り直さないでください。</strong>
 </li></ol>
