@@ -3931,6 +3931,53 @@ async function openComposeModal(u){
     setTimeout(()=>history.back(),1200);
   };
 }
+/* 2026-12-15（担当A依頼・社長OK）処理画面を「選んだ法人」で絞る（第1段階＝画面だけ。サーバー側の確認は第2段階）
+   ポータルの法人切り替え（window.parent.getActiveCorp() / postMessage ns-active-corp）を読む。ポータルの外（単独で開いたとき）は絞らない。 */
+const NSCORP={embedded:false,mode:"all",corporation_id:null,corp_code:null,name:null,unsetOnly:false};
+function nsCorpApply_(c){
+  if(!c||typeof c!=="object") return;
+  NSCORP.mode=c.mode==="corp"?"corp":"all"; NSCORP.corporation_id=c.corporation_id||null; NSCORP.corp_code=c.corp_code||null; NSCORP.name=c.name||null;
+  if(NSCORP.mode!=="corp") NSCORP.unsetOnly=false;
+}
+function nsCorpInit_(){
+  try{
+    if(window.parent&&window.parent!==window){
+      NSCORP.embedded=true;
+      if(typeof window.parent.getActiveCorp==="function") nsCorpApply_(window.parent.getActiveCorp());
+      window.parent.postMessage({type:"ns-active-corp-request"},location.origin);
+    }
+  }catch(e){}
+}
+const NSCORP_GATED_TABS=["unified","transfers"];   // 処理する画面。見る画面（ダッシュボード等）は「全グループ」でも動く
+function nsCorpNeedPick_(){ return NSCORP.embedded&&NSCORP.mode!=="corp"&&NSCORP_GATED_TABS.includes(TAB); }
+window.addEventListener("message",e=>{
+  if(e.origin!==location.origin||!e.data||e.data.type!=="ns-active-corp") return;
+  const before=NSCORP.mode+"|"+NSCORP.corporation_id;
+  nsCorpApply_(e.data.corp);
+  if(before!==NSCORP.mode+"|"+NSCORP.corporation_id&&typeof ME!=="undefined"&&ME&&NSCORP_GATED_TABS.includes(TAB)) renderTabBody(ME);
+});
+function nsCorpPickHtml_(){
+  return `<div class="card" style="text-align:center;padding:36px 16px"><div style="font-size:16px;font-weight:700;margin-bottom:8px">法人を選んでください</div><div class="meta" style="font-size:13px">この画面は、法人ごとに処理します。画面の上の「法人切り替え」で、処理する法人を選ぶと表示されます。</div></div>`;
+}
+// 一覧を、選んだ法人で絞る。法人が未設定の請求書は「法人未設定」の別枠（切り替えボタン）に出す
+function nsCorpFilterRows_(rows){
+  if(!NSCORP.embedded||NSCORP.mode!=="corp"||!NSCORP.corporation_id) return rows;
+  return NSCORP.unsetOnly?rows.filter(r=>!r.corporation_id):rows.filter(r=>r.corporation_id===NSCORP.corporation_id);
+}
+function nsCorpBannerHtml_(){
+  if(!NSCORP.embedded||NSCORP.mode!=="corp") return "";
+  const n=UNIFIED_STATE.unsetCount||0;
+  return `<div class="card" style="margin-bottom:10px;padding:8px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px">
+    <span>表示中の法人：<b>${esc(NSCORP.name||"")}</b></span>
+    <button class="hq-btn" id="nscorp-toggle-unset">${NSCORP.unsetOnly?"← "+esc(NSCORP.name||"法人")+"の請求書に戻る":"法人未設定の請求書を見る（"+n+"件）"}</button>
+    ${NSCORP.unsetOnly?'<span class="meta">法人が決まっていない請求書です。行の「法人」から選べます。</span>':""}
+  </div>`;
+}
+function nsCorpBannerWire_(u){
+  const b=document.getElementById("nscorp-toggle-unset");
+  if(b) b.onclick=()=>{ NSCORP.unsetOnly=!NSCORP.unsetOnly; renderTabBody(u); };
+}
+nsCorpInit_();
 async function renderTabBody(u){
   // 2026-09-08追加：ユーザー報告「予期しないエラーが発生しました: Cannot set properties of null
   // (setting 'innerHTML')」対策。#tabbodyはアプリの持続的な土台要素で通常は必ず存在するが、
@@ -3938,6 +3985,7 @@ async function renderTabBody(u){
   // 呼ばれるケースがある。他の描画関数（plfeeInit等）と同じく、要素が無ければ何もせず抜ける
   // 防御的なガードを入れて、少なくとも「真っ赤なエラーバナー」で処理が止まって見えることは防ぐ
   const tb=$("tabbody"); if(!tb) return;
+  if(nsCorpNeedPick_()){ tb.innerHTML=nsCorpPickHtml_(); return; }
   tb.innerHTML='<div class="spin">読み込み中…</div>';
   updateMailSummaryBar();
   if(TAB==="dashboard") await renderAccountingDashboardTab(u);
@@ -9328,7 +9376,9 @@ async function renderUnifiedInvoiceTab(u){
     if(aids.length){ const ur=await authed(`/rest/v1/users?id=in.(${aids.join(",")})&select=id,name`); UNIFIED_STATE.userNames=new Map((ur.ok&&Array.isArray(ur.body))?ur.body.map(x=>[x.id,x.name]):[]); }
     else UNIFIED_STATE.userNames=new Map();
   }
-  UNIFIED_STATE.rows=raw.filter(row=>!row.email||!row.email.mail_kind||row.email.mail_kind==="invoice"); // 売上入金メールの自動処理分は「売上入金」タブの「📧メールの売上入金」に出す（2026-10-15）
+  UNIFIED_STATE.rows=raw.filter(row=>!row.email||!row.email.mail_kind||row.email.mail_kind==="invoice");
+  UNIFIED_STATE.unsetCount=UNIFIED_STATE.rows.filter(x=>!x.corporation_id&&x.invoice_status!=="cancelled").length;   // 法人未設定の件数（絞る前）
+  UNIFIED_STATE.rows=nsCorpFilterRows_(UNIFIED_STATE.rows); // 売上入金メールの自動処理分は「売上入金」タブの「📧メールの売上入金」に出す（2026-10-15）
   UNIFIED_STATE.corporations=corpCache.corporations;
   // 2026-10-19: 期限超過のバナーの「振込待ちを開く」や、サイドバー・URLから振込待ち／PL未反映のサブタブを直接開いたとき、そのデータを読み込まずに描画していたため
   // 件数は出るのに一覧が空（該当する請求書はありません）になっていた。サブタブを開く入口がどれでも、先にデータを取得する
@@ -9483,7 +9533,7 @@ async function unifiedDeleteInvoice(u,invoiceId){
   await renderUnifiedInvoiceTab(u);
 }
 function unifiedRender(u){
-  setTimeout(()=>{ overdueAlertRender_(); },0);   // 期日超過のアラート（描画のあとで表示）
+  setTimeout(()=>{ overdueAlertRender_(); nsCorpBannerWire_(u); },0);   // 期日超過のアラート（描画のあとで表示）
   const list=unifiedFilteredRows();
   const counts={};
   // 2026-09-10修正：タブの件数バッジも、一覧本体と同じく給与関連（is_payroll_related）を
@@ -9516,6 +9566,7 @@ function unifiedRender(u){
   const isPayment=UNIFIED_STATE.subTab==="payment"; const isPlp=UNIFIED_STATE.subTab==="plpending";
   $("tabbody").innerHTML=`
     <section class="invoice-list active">
+      ${nsCorpBannerHtml_()}
       <div id="overdue-alert"></div>
       ${dupBannerHtml_("invoice")}
       <div class="kpis kpis6" style="margin-bottom:14px">
