@@ -32,6 +32,7 @@ test("開始は社長だけ", async () => {
   await h["gmo.start"]({ sb, payload: {}, actor: { user_id: "u", role: "TENCHO" } });
   await h["gmo.start"]({ sb, payload: { message: { ts: "1.2" }, channel: { id: "C1" }, user: { id: "U1" } }, actor: { user_id: "u", role: "CEO" } });
   assert.deepEqual(ref, { kind: "gmo", thread_ts: "1.2", slack_user: "U1", parent_id: "p1" });
-  assert.equal(sent[0].thread_ts, "1.2");
+  assert.equal(sent[0].action, "update");
+  assert.equal(sent[0].notification_id, "p1");
   assert.equal(n, 1);
 });

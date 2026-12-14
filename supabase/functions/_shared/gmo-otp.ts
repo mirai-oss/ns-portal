@@ -37,20 +37,18 @@ export function gmoOtpHandlers(d: Deps) {
         notify_ref: { kind: "gmo", thread_ts: threadTs, slack_user: slackUser, parent_id: parent?.id ?? null },
       });
       if (error) return d.ephemeral(String(error.code) === "23505" ? "すでに取り込みを依頼中です。このまま少しお待ちください。" : "依頼を出せませんでした。", ru);
-      if (!parent?.channel_key || !threadTs) return d.ephemeral("受け付けました。まもなく［確認コードを入力］ボタンが出ます。", ru);
-      d.waitUntil(d.sendSlack({
-        action: "send", channel_key: parent.channel_key, thread_ts: threadTs, source: "slack-interact", event: "gmo_otp",
-        text: `<@${slackUser}> ▶ 受け付けました。30秒ほどで、ここに［確認コードを入力］ボタンが出ます。`,
-      }).catch(() => {}));
+      if (!parent?.id) return d.ephemeral("受け付けました。まもなく［確認コードを入力］ボタンが出ます。", ru);
+      // 親の投稿を「受け付けました」に書き換える（ボタンは消える）。このあとの状況は Mac mini が同じ投稿に出す
+      const now = new Date().toLocaleTimeString("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit" });
+      d.waitUntil(d.sendSlack({ action: "update", notification_id: parent.id, text: `🏦 *GMOの入出金明細の取り込み*\n⏳ 受け付けました。30秒ほどで、スレッドに［確認コードを入力］ボタンが出ます（${now}）` }).catch(() => {}));
       return d.text("");
     },
-    "gmo.otp.open": async ({ sb, payload, actor, value }: Ctx): Promise<Response> => {
+    "gmo.otp.open": async ({ payload, actor, value }: Ctx): Promise<Response> => {
       const ru: string | undefined = payload.response_url;
       if (!canOperateGmo(actor)) return d.ephemeral(DENY, ru);
       const id = String(value?.id ?? "");
       if (!UUID.test(id)) return d.ephemeral("このボタンは使えません。", ru);
-      const { data } = await sb.from("gmo_otp").select("status,expires_at").eq("id", id).maybeSingle();
-      if (!data || data.status !== "waiting" || Date.parse(data.expires_at) <= Date.now()) return d.ephemeral("この入力は締め切られています。必要なら［取り込みを開始］を押し直してください。", ru);
+      // ここでは DB を読まない（窓を開ける合図は押してから 3 秒で切れる）。締め切りの確認は送信のときに行う
       return await d.openModal(payload.trigger_id, {
         type: "modal", callback_id: "gmo.otp.submit", private_metadata: JSON.stringify({ id }),
         title: { type: "plain_text", text: "GMO 確認コード" }, submit: { type: "plain_text", text: "送る" }, close: { type: "plain_text", text: "閉じる" },
