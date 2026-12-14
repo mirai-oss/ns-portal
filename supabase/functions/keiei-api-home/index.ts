@@ -11,7 +11,7 @@
 //   2026-10-03: dataDate=売上のある最新営業日（通常は前日）。todaySales等・mtd*・目標達成率はdataDate基準（スナップショット経路のみ。フォールバック経路は従来どおり）
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { isServiceRoleRequest, verifiedUid } from "../_shared/auth-verify.ts";
-import { corpScopeEcho, NO_CORP_RESTRICTION, resolveCorpScope, type CorpScope } from "../_shared/corp-scope.ts";
+import { corpScopeEcho, NO_CORP_RESTRICTION, resolveCorpScope, storeIdsAt, type CorpScope } from "../_shared/corp-scope.ts";
 
 const cors: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -158,7 +158,10 @@ Deno.serve(async (req) => {
     let storesQ = sb.from("stores").select("id,name,dash_store_name,sort_order,is_active").eq("is_active", true).order("sort_order");
     if (restrictedStoreIds) storesQ = storesQ.in("id", restrictedStoreIds);
     // 法人を限定された人: 許可された法人の店舗だけ（以降の集計はすべて、ここで決まった storeIds で読む）
-    if (corp.storeIds) storesQ = storesQ.in("id", corp.storeIds);
+    {
+      const at = storeIdsAt(corp, asOf);   // 基準日(asOf)にその法人に属している店舗（店舗の法人が途中で変わっても、基準日の所属で決まる）
+      if (at) storesQ = storesQ.in("id", at);
+    }
     const { data: storesData, error: storesError } = await storesQ;
     if (storesError) return json({ ok: false, error: "店舗一覧の取得に失敗しました: " + storesError.message }, 500);
     const stores = (storesData ?? []) as StoreRow[];

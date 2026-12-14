@@ -287,7 +287,7 @@ Deno.serve(async (req) => {
             : q.in("store_id", restrictedStoreIds);
         }
         // 法人を限定された人: 法人の列がある表は corporation_id、無い表は店舗（許可された法人に属する店舗）で絞る。制限なしなら何もしない。
-        q = applyCorpFilter(q, corp, { storeCol: "store_id", corpCol: def.corpCol });
+        q = applyCorpFilter(q, corp, { storeCol: "store_id", corpCol: def.corpCol, dateCol: def.periodCol, dateKind: def.periodKind });
         if (body.store_id && typeof body.store_id === "string") q = q.eq("store_id", body.store_id);
         if (kind === "media" && typeof body.media_name === "string" && body.media_name) q = q.eq("media_name", body.media_name);
         if (kind === "ad" && typeof body.media_name === "string" && body.media_name) q = q.eq("media_name", body.media_name);
