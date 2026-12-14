@@ -66,10 +66,11 @@ async function fetchMe(){const s=sess.get();if(!s)return null;const r=await auth
 const call=(action,extra={})=>authed(FN+"google-calendar-api",{method:"POST",body:JSON.stringify({action,...extra})});
 
 /* ---- 状態 ---- */
-let ME=null,ST=null,CAL="primary",MONTH=new Date(),EVENTS=[],ACL=[],MSG="",ERR="";
+let ME=null,ST=null,CAL="primary",MONTH=new Date(),EVENTS=[],ACL=[],TARGETS=[],MSG="",ERR="",LASTLOAD=0;
 const pad=n=>String(n).padStart(2,"0");
 const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const WD=["日","月","火","水","木","金","土"];
+const ROLE_NAME={CEO:"社長",HQ:"本部",TEAM:"チーム長"};
 const monthRange=()=>{const a=new Date(MONTH.getFullYear(),MONTH.getMonth(),1),b=new Date(MONTH.getFullYear(),MONTH.getMonth()+1,1);return [a,b]};
 const iso=(d)=>d.toISOString();   // timeMin/timeMax はUTC表記でよい（Googleが解釈）
 
@@ -129,7 +130,7 @@ async function loadEvents(){
   if(!r.ok){ERR=r.body?.error||"予定を読めませんでした";if(r.status===409){ST={connected:false};render();return;}}
   EVENTS=r.body?.events||[]; await loadAcl(); drawBody();
 }
-async function loadAcl(){const r=await call("acl_list",{calendar:CAL});ACL=r.ok?r.body.rules:[];}
+async function loadAcl(){const [r,t]=await Promise.all([call("acl_list",{calendar:CAL}),call("share_targets")]);ACL=r.ok?r.body.rules:[];TARGETS=t.ok?t.body.targets:[];LASTLOAD=Date.now();}
 function evTimes(e){
   if(e.start?.date)return "終日";
   const s=new Date(e.start.dateTime),t=new Date(e.end.dateTime);return `${pad(s.getHours())}:${pad(s.getMinutes())}〜${pad(t.getHours())}:${pad(t.getMinutes())}`;
@@ -139,19 +140,22 @@ function drawBody(){
   if(!$("body")||(CAL==="shift"&&!ST.has_shift_calendar))return;
   const days={};EVENTS.forEach(e=>{(days[evDay(e)]=days[evDay(e)]||[]).push(e)});
   const keys=Object.keys(days).sort();
-  $("body").innerHTML=`<div class="row"><button class="btn sec sm" id="prev">◀</button><b class="grow" style="text-align:center">${MONTH.getFullYear()}年${MONTH.getMonth()+1}月</b><button class="btn sec sm" id="next">▶</button><button class="btn sm" id="add">＋予定を追加</button></div>
+  $("body").innerHTML=`<div class="row"><button class="btn sec sm" id="prev">◀</button><b class="grow" style="text-align:center">${MONTH.getFullYear()}年${MONTH.getMonth()+1}月</b><button class="btn sec sm" id="next">▶</button><button class="btn sec sm" id="reload" title="Googleカレンダーの最新を読み込む">↻</button><button class="btn sm" id="add">＋予定を追加</button></div>
     ${ERR?`<div class="msg-err">${esc(ERR)}</div>`:""}${MSG?`<div class="msg-ok">${esc(MSG)}</div>`:""}
     ${keys.length?keys.map(k=>{const d=new Date(k+"T00:00:00");return `<div class="day"><div class="dayh">${d.getMonth()+1}/${d.getDate()}（${WD[d.getDay()]}）</div>${days[k].map(e=>`<div class="ev" data-id="${esc(e.id)}"><div class="t">${esc(evTimes(e))}</div><div><div class="s">${esc(e.summary)}</div>${e.location?`<div class="l">📍${esc(e.location)}</div>`:""}</div></div>`).join("")}</div>`}).join(""):`<p class="sub" style="margin:14px 0">この月の予定はありません。</p>`}
     <h2 style="margin-top:22px">この予定表を見せる相手（共有）</h2>
     <div>${ACL.length?ACL.map(r=>`<div class="acl"><span class="grow">${esc(r.email)}</span><span>${r.role==="writer"?"編集もできる":r.role==="reader"?"見るだけ":esc(r.role)}</span>${r.role==="owner"?"":`<button class="btn sec sm" data-rm="${esc(r.id)}">外す</button>`}</div>`).join(""):`<p class="sub">まだ誰にも共有していません。</p>`}</div>
-    <div class="row" style="margin-top:10px"><input class="grow" id="sh-email" type="email" placeholder="共有する人の会社のメールアドレス"><select id="sh-role" style="width:auto"><option value="reader">見るだけ</option><option value="writer">編集もできる</option></select><button class="btn sm" id="sh-add">共有する</button></div>
-    <p class="sub">共有できるのは、ポータルに登録されている会社のメールアドレスだけです。</p>`;
+    <div class="row" style="margin-top:10px"><select class="grow" id="sh-who"><option value="">共有する人を選ぶ…</option>${TARGETS.map(t=>`<option value="${esc(t.userId)}">${esc(t.name)}（${esc(ROLE_NAME[t.role]||t.role)}）</option>`).join("")}<option value="__mail">メールアドレスで指定する…</option></select><select id="sh-role" style="width:auto"><option value="reader">見るだけ</option><option value="writer">編集もできる</option></select><button class="btn sm" id="sh-add">共有する</button></div>
+    <div id="sh-mailrow" style="display:none;margin-top:8px"><input id="sh-email" type="email" placeholder="共有する人の会社のメールアドレス"></div>
+    <p class="sub">${TARGETS.length?"選べるのは、カレンダーをつないでいる人です。":"まだ、ほかにカレンダーをつないでいる人がいません。"}メールアドレスで指定できるのは、ポータルに登録されている会社のメールアドレスだけです。</p>`;
   $("prev").onclick=()=>{MONTH=new Date(MONTH.getFullYear(),MONTH.getMonth()-1,1);MSG=ERR="";loadEvents()};
   $("next").onclick=()=>{MONTH=new Date(MONTH.getFullYear(),MONTH.getMonth()+1,1);MSG=ERR="";loadEvents()};
+  $("reload").onclick=()=>{MSG=ERR="";loadEvents()};
   $("add").onclick=()=>openForm(null);
   document.querySelectorAll(".ev").forEach(el=>el.onclick=()=>openForm(EVENTS.find(x=>x.id===el.dataset.id)));
   document.querySelectorAll("[data-rm]").forEach(el=>el.onclick=async()=>{if(!confirm("この共有を外します。よろしいですか？"))return;const r=await call("acl_remove",{calendar:CAL,ruleId:el.dataset.rm});MSG=r.ok?"共有を外しました。":"";ERR=r.ok?"":(r.body?.error||"外せませんでした");await loadAcl();drawBody();});
-  $("sh-add").onclick=async()=>{const r=await call("acl_add",{calendar:CAL,email:$("sh-email").value,role:$("sh-role").value});MSG=r.ok?"共有しました。":"";ERR=r.ok?"":(r.body?.error||"共有できませんでした");await loadAcl();drawBody();};
+  $("sh-who").onchange=()=>{$("sh-mailrow").style.display=$("sh-who").value==="__mail"?"block":"none";};
+  $("sh-add").onclick=async()=>{const w=$("sh-who").value;if(!w){ERR="共有する人を選んでください。";MSG="";drawBody();return;}const r=await call("acl_add",{calendar:CAL,...(w==="__mail"?{email:$("sh-email").value}:{userId:w}),role:$("sh-role").value});MSG=r.ok?"共有しました。":"";ERR=r.ok?"":(r.body?.error||"共有できませんでした");await loadAcl();drawBody();};
 }
 function toLocalInput(o){if(!o?.dateTime)return "";const d=new Date(o.dateTime);return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;}
 function openForm(ev){
@@ -186,6 +190,9 @@ function openForm(ev){
   if(ev)$("f-del").onclick=async()=>{if(!confirm("この予定を削除します。よろしいですか？"))return;const r=await call("delete_event",{calendar:CAL,eventId:ev.id});if(!r.ok){$("f-err").innerHTML=`<div class="msg-err">${esc(r.body?.error||"削除できませんでした")}</div>`;return;}close();MSG="削除しました。";ERR="";await loadEvents();};
 }
 function addDay(d,n){const x=new Date(d+"T00:00:00Z");x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);}
+/* Googleカレンダー側で入れた予定も反映する: 画面に戻ってきたとき・開いている間は1分ごとに読み直す（入力中のモーダルがあるときは読み直さない） */
+function refreshIfIdle(){ if(document.hidden||!ST||!ST.connected||document.querySelector(".modal-bg")||Date.now()-LASTLOAD<20000)return; loadEvents(); }
+document.addEventListener("visibilitychange",refreshIfIdle);window.addEventListener("focus",refreshIfIdle);setInterval(refreshIfIdle,60000);
 boot();
 </script>
 </body>

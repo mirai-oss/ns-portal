@@ -152,19 +152,37 @@ Deno.serve(async (req: Request) => {
   }
 
   // ---- 共有 ----
+  // 共有先の候補: カレンダーをつないでいる、有効な対象ロールの人（本人は除く）。メールは返さない（名前と役職だけ）
+  if (action === "share_targets") {
+    const { data: links } = await sb.from("google_calendar_links").select("user_id").neq("user_id", caller.id);
+    const ids = (links ?? []).map((l: any) => l.user_id);
+    if (!ids.length) return jsonRes(req, { targets: [] });
+    const { data: us } = await sb.from("users").select("id,name,role,is_active,is_master").in("id", ids);
+    const targets = (us ?? []).filter((u: any) => u.is_active && (u.is_master || ["CEO", "HQ", "TEAM"].includes(u.role)))
+      .map((u: any) => ({ userId: u.id, name: u.name, role: u.role })).sort((a: any, b: any) => String(a.name).localeCompare(String(b.name), "ja"));
+    return jsonRes(req, { targets });
+  }
   if (action === "acl_list") {
     const r = await gcal(token, `${base}/acl`);
     if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
     return jsonRes(req, { rules: (r.body.items ?? []).filter((x: any) => x.scope?.type === "user").map((x: any) => ({ id: x.id, email: x.scope.value, role: x.role })) });
   }
   if (action === "acl_add") {
-    const email = String(b.email ?? "").trim().toLowerCase();
+    let email = String(b.email ?? "").trim().toLowerCase();
     const role = String(b.role ?? "");
+    let targetUserId: string | null = null;
+    if (b.userId) {   // 名前から選んだ場合: その人がカレンダーをつないでいるGoogleアカウントへ共有する（有効な対象者に限る）
+      const uid = String(b.userId);
+      const { data: tl } = await sb.from("google_calendar_links").select("google_email").eq("user_id", uid).maybeSingle();
+      if (!tl || !(await userStillAllowed(sb, uid))) return jsonRes(req, { error: "その人にはまだ共有できません" }, 400);
+      email = String(tl.google_email).toLowerCase(); targetUserId = uid;
+    }
     if (!["reader", "writer"].includes(role)) return jsonRes(req, { error: "権限は「見るだけ」か「編集もできる」から選んでください" }, 400);
     if (!emailAllowed(email)) return jsonRes(req, { error: "会社のメールアドレス以外には共有できません" }, 400);
     if (email === String(link.google_email).toLowerCase()) return jsonRes(req, { error: "自分には共有できません" }, 400);
     // 共有先は、有効なポータル利用者のメールだけ
-    const { data: target } = await sb.from("users").select("id").ilike("email", email.replace(/[\\%_]/g, "\\$&")).eq("is_active", true).maybeSingle();
+    const target = targetUserId ? { id: targetUserId }
+      : (await sb.from("users").select("id").ilike("email", email.replace(/[\\%_]/g, "\\$&")).eq("is_active", true).maybeSingle()).data;
     if (!target) return jsonRes(req, { error: "ポータルの利用者として登録されているメールアドレスだけに共有できます" }, 400);
     const r = await gcal(token, `${base}/acl`, { method: "POST", body: JSON.stringify({ role, scope: { type: "user", value: email } }) });
     if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
