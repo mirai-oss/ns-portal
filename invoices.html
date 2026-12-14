@@ -638,7 +638,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-13-v226";
+const BUILD_TAG="2026-12-15-v227";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -3954,7 +3954,13 @@ window.addEventListener("message",e=>{
   if(e.origin!==location.origin||!e.data||e.data.type!=="ns-active-corp") return;
   const before=NSCORP.mode+"|"+NSCORP.corporation_id;
   nsCorpApply_(e.data.corp);
-  if(before!==NSCORP.mode+"|"+NSCORP.corporation_id&&typeof ME!=="undefined"&&ME&&NSCORP_GATED_TABS.includes(TAB)) renderTabBody(ME);
+  if(before!==NSCORP.mode+"|"+NSCORP.corporation_id){
+    // 法人が変わったら、前の法人の分で読み込んでいた集計（期限超過・現金売上照合・売上入金のバッジ）を捨てて、読み直す
+    try{ OVERDUE_CACHE={at:0,data:null}; }catch(_){}
+    try{ CASHRECON_STATE.ym=null; }catch(_){}
+    try{ loadAcBadgeCounts().catch(()=>{}); }catch(_){}
+    if(typeof ME!=="undefined"&&ME&&NSCORP_GATED_TABS.includes(TAB)) renderTabBody(ME);
+  }
 });
 function nsCorpPickHtml_(){
   return `<div class="card" style="text-align:center;padding:36px 16px"><div style="font-size:16px;font-weight:700;margin-bottom:8px">法人を選んでください</div><div class="meta" style="font-size:13px">この画面は、法人ごとに処理します。画面の上の「法人切り替え」で、処理する法人を選ぶと表示されます。</div></div>`;
@@ -3983,6 +3989,11 @@ function nsCorpBannerHtml_(){
     <button class="hq-btn" id="nscorp-toggle-unset">${NSCORP.unsetOnly?"← "+esc(NSCORP.name||"法人")+"の請求書に戻る":"法人未設定の請求書を見る（"+n+"件）"}</button>
     ${NSCORP.unsetOnly?'<span class="meta">法人が決まっていない請求書です。行の「法人」から選べます。</span>':""}
   </div>`;
+}
+function nsCorpSimpleBanner_(){
+  if(!NSCORP.embedded) return "";
+  const nm=NSCORP.mode==="corp"?esc(NSCORP.name||""):"（法人が選ばれていません＝絞り込みなし）";
+  return `<div class="card" style="margin-bottom:10px;padding:8px 12px;font-size:13px">表示中の法人：<b>${nm}</b>${NSCORP.unsetOnly?"（法人未設定の分）":""}<span class="meta" style="margin-left:10px;font-size:11px">法人絞り込み v3（${esc(NSCORP.mode)}）</span></div>`;
 }
 function nsCorpBannerWire_(u){
   const b=document.getElementById("nscorp-toggle-unset");
@@ -4791,6 +4802,7 @@ function receivableRender(u){
   const tab=(k,label)=>`<button class="mail-tab ${view===k?"active":""}" data-rcv-view="${k}">${label}</button>`;
   $("tabbody").innerHTML=`
     <section class="invoice-list active">
+      ${nsCorpSimpleBanner_()}
       <div id="overdue-alert"></div>
       ${dupBannerHtml_("sales")}
       <div class="card" style="padding:16px">
