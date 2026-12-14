@@ -14592,3 +14592,11 @@ Q5/Q6の回答を受け、設計メモ§9〜§10を確定し担当別指示書�
 - 差が出た日だけ Slack #本部-人事・入社 に件数のみ通知（自動修正はしない）。Slack送信そのものは初回の差が出る朝が初めて。
 - 戻し方: `2026-12-14_user_corporations_daily_check_ROLLBACK.sql`。
 - 次: hq_corps の一本化（別承認）／段階2（RLSを関数に切り替え・表ごとに承認・日報・シフトから）。
+
+---
+
+**★2026-12-14（担当A）法人一覧の一本化: hq_corps を corporations を映すビューに差し替え（社長承認）**:
+- 事前確認: hq_corps を使うプログラムは無し（tasks.html はコメントのみ・8/17に corporations へ切替済み）／DB側の依存なし／画面からの書き込み経路なし。
+- 適用: `2026-12-14_user_corporations_hq_corps_view.sql`。確認: hq_corps=ビュー（4件・corporations と4/4一致）／旧表は hq_corps_old_20261214 として4件のまま保管／authenticated・ai_reader は読める・anon は不可。
+- 戻し方: `2026-12-14_user_corporations_ROLLBACK.sql` の hq_corps 部分（名前を戻す）。旧表の削除は1か月後（2027-01-14以降）に社長確認のうえ。
+- 次: 段階2（RLSを法人の関数に切り替え・表ごとに承認・日報・シフトから）の設計。
