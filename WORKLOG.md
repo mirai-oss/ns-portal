@@ -7,6 +7,11 @@
 
 ---
 
+**2026-12-14（担当F・カレンダー: よく使う場所・よく行く場所・出発地の候補を本番反映）**
+- 社長OK後に反映: SQL（表 `google_calendar_saved_places`。先に本番で巻き戻しの予行→適用。RLS有効・anon/authenticated不可を確認）→初期データ1件（非公開側ファイルから登録）→EF `google-calendar-api` 再デプロイ（saved_places_list/add/delete・frequent_places・経路検索の専用鍵`GOOGLE_ROUTES_API_KEY`対応）→`calendar.html` 公開
+- 戻し: SQL=`supabase/2026-12-14_google_calendar_saved_places_ROLLBACK.sql`／画面=git revert／EF=前版を再デプロイ
+- 未了: 経路検索の専用の鍵の作成・Supabase Secrets登録（社長の手順書）
+
 **2026-12-14（担当F・カレンダー: よく使う場所・よく行く場所・出発地の候補を実装（反映はOK待ち））**
 - 社長依頼: 出発地も名前で候補／事務所を初期登録（「事務所」で出る）／定期的に行く場所を自動登録して候補に。実装（ローカル・未公開）: 表 `google_calendar_saved_places`（会社共有・登録/削除UI）＋EF `saved_places_list/saved_place_add/saved_place_delete/frequent_places`（自動集計・DB保存なし）＋画面の候補（⭐🕘📍）。初期データ（事務所）は非公開側の別ファイルで登録（公開側に住所は書かない）
 - 経路検索は理由コード ACCESS_DENIED のまま→専用の鍵 `GOOGLE_ROUTES_API_KEY` を使える形にした（社長が鍵を作りSecretsへ登録する手順書を作成）。設計書v1.1 §15
