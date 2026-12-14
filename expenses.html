@@ -259,6 +259,17 @@ function corpForStore(storeId){
   const hq=CORPS.find(c=>c.corp_code==="nstyle"); // 未設定店舗は本社=N-Styleへフォールバック
   return hq?hq.id:(CORPS[0]?CORPS[0].id:null);
 }
+// 利用日の時点の法人（店舗の運営法人が途中で変わった店舗は、遡った申請でも当時の法人にする・24番 12/15）。
+// 取れなかったとき・期間が無い店舗は、従来どおり今の法人（corpForStore）へ戻す
+async function corpForStoreOn(storeId,useDate){
+  const fb=corpForStore(storeId);
+  if(!storeId||!/^\d{4}-\d{2}-\d{2}$/.test(useDate||"")) return fb;
+  try{
+    const r=await authed("/rest/v1/rpc/store_corporation_on",{method:"POST",body:JSON.stringify({p_store:storeId,p_date:useDate})});
+    if(r.ok&&typeof r.body==="string"&&r.body) return r.body;
+  }catch(e){}
+  return fb;
+}
 
 /* ============================================================
    申請3ステップ（金額→写真→用途）
@@ -360,7 +371,7 @@ async function saveWizard(u,submit){
   const btn=submit?$("wz-submit"):$("wz-savedraft");
   btn.disabled=true; msg.className=""; msg.textContent=submit?"申請中…":"保存中…";
   try{
-    const corpId=WIZ.store_id?corpForStore(WIZ.store_id):null;
+    const corpId=WIZ.store_id?await corpForStoreOn(WIZ.store_id,WIZ.use_date):null;
     const payload={
       applicant_id:ME.id, use_date:WIZ.use_date, amount:+WIZ.amount, purpose:WIZ.purpose.trim(),
       category_id:WIZ.category_id||null, store_id:WIZ.store_id||null, corporation_id:corpId, memo:WIZ.memo.trim()||null,
