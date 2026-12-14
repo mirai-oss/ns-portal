@@ -1606,12 +1606,14 @@ function renderLogin(err,okMsg){
       <label>メールアドレス</label><input type="email" id="lemail" autocomplete="username" inputmode="email">
       <label>パスワード</label><input type="password" id="lpw" autocomplete="current-password">
       <button class="abtn" id="lbtn">ログイン</button>
+      <button class="abtn" id="lgoogle" style="display:none;margin-top:10px;background:#fff;color:#3c4043;border:1px solid var(--line)">Googleでログイン</button>
       <div class="aerr">${esc(err||"")}</div>
       ${okMsg?`<div style="color:#2e7d32;font-size:13px;margin-top:8px;text-align:center">${esc(okMsg)}</div>`:""}
       <div class="anote"><a href="#" id="lforgot" style="color:var(--accent)">パスワードを忘れた方はこちら</a><br><br>日報・週報システムと同じメールアドレス＋パスワードです。<br>アカウントが無い方は本部までご連絡ください。</div>
     </div>
   </div>`;
   $("lforgot").onclick=e=>{ e.preventDefault(); renderForgot($("lemail").value.trim()); };
+  googleEnabled_().then(on=>{ const b=$("lgoogle"); if(on&&b){ b.style.display=""; b.onclick=()=>{ location.href=SUPA_URL+"/auth/v1/authorize?provider=google&redirect_to="+encodeURIComponent(portalBackUrl_()); }; } });
   const go=async()=>{
     $("lbtn").disabled=true;$("lbtn").textContent="ログイン中…";
     try{await login($("lemail").value.trim(),$("lpw").value);await main()}
@@ -1627,6 +1629,30 @@ function renderLogin(err,okMsg){
    ②メールのリンクで戻ってきたら（#type=recovery）新しいパスワードを決める
    ※メールの有無は教えない（登録のない人にも同じ表示）。リンクの期限・一回限りはSupabase側の仕様
    ============================================================ */
+/* ---- Googleログイン（2026-12-14 担当A） ----
+ * 「連携済みの人だけ」: Supabase側で新規登録を止めてあるので、登録のメールと同じGoogleアカウントの人だけ入れる
+ * （同じメールのアカウントには初回に自動でGoogleが紐付く）。Supabaseで有効になるまでボタンは出ない。 */
+async function googleEnabled_(){
+  try{ const r=await api("/auth/v1/settings"); return !!(r.ok&&r.body?.external?.google); }catch(e){ return false; }
+}
+// Googleから戻ったとき: 成功(#access_token…)ならログイン完了、失敗(error)ならやさしい文言でログイン画面へ
+async function handleOAuthReturn_(){
+  const h=new URLSearchParams(location.hash?location.hash.slice(1):""), qs=new URLSearchParams(location.search);
+  const at=h.get("access_token"), rt=h.get("refresh_token");
+  const errCode=h.get("error_code")||qs.get("error_code")||h.get("error")||qs.get("error");
+  if(at&&rt&&h.get("type")!=="recovery"){
+    history.replaceState(null,"",location.pathname);
+    const u=await api("/auth/v1/user",{},at);
+    if(!u.ok||!u.body?.id){ renderLogin("Googleでのログインに失敗しました。もう一度お試しください。"); return true; }
+    sess.set({at,rt,uid:u.body.id}); await main(); return true;
+  }
+  if(errCode&&(h.get("error_description")||qs.get("error_description")||h.get("error")||qs.get("error"))&&!/otp_expired/.test(errCode)){
+    history.replaceState(null,"",location.pathname);
+    renderLogin("このGoogleアカウントは、管理システムに登録されていません。登録のメールアドレスと同じGoogleアカウントでログインするか、本部までご連絡ください。");
+    return true;
+  }
+  return false;
+}
 function portalBackUrl_(){ return location.origin+location.pathname; }
 function renderForgot(prefill,msg){
   document.getElementById("root").innerHTML=`
@@ -2338,7 +2364,7 @@ window.addEventListener("message",e=>{
   if(e.data.approve!=null&&Number.isFinite(a)&&a!==NAV_INV_APPROVE_CNT){ NAV_INV_APPROVE_CNT=a; changed=true; }
   if(changed) refreshNavActive(ME);
 });
-if(!handleRecoveryHash_()) main();
+if(!handleRecoveryHash_()) handleOAuthReturn_().then(done=>{ if(!done) main(); });
 </script>
 </body>
 </html>
