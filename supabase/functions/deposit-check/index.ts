@@ -36,7 +36,7 @@ Deno.serve(async (req) => {
     if (!ids.length) return json({ ok: true, date, checked: 0, alerts: [], text: "" });
 
     const [st, carry, daily, vars, opening] = await Promise.all([
-      sb.from("stores").select("id, name").in("id", ids),
+      sb.from("stores").select("id, name, corporation_id").in("id", ids),
       sb.from("kd_deposit_carry_v").select("store_id, carry").eq("month_start", monthStart).in("store_id", ids),
       sb.from("kd_deposit_daily_v").select("store_id, date, cash_sales, deposit_amount").gte("date", monthStart).lte("date", date).in("store_id", ids).order("date"),
       sb.from("deposit_variances").select("store_id, variance_date, amount").lte("variance_date", date).in("store_id", ids),
@@ -48,6 +48,8 @@ Deno.serve(async (req) => {
     const carryOf = new Map((carry.data ?? []).map((c: any) => [c.store_id, Number(c.carry) || 0]));
     const asOf = new Map((opening.data ?? []).map((o: any) => [o.store_id, o.as_of_date]));
 
+    const corpOf = new Map((st.data ?? []).map((x: any) => [x.id, x.corporation_id]));
+    const logRows: any[] = [];
     const alerts: { store: string; r: any }[] = [];
     const skipped: string[] = [];
     let checked = 0;
@@ -64,9 +66,17 @@ Deno.serve(async (req) => {
       const res = checkStoreMonth((carryOf.get(sid) ?? 0) + vrBefore, days);
       const last = res.find((r) => r.date === date);
       if (last && last.mismatch) alerts.push({ store: name.get(sid) ?? "", r: last });
+      // 結果を表に残す（本部の未処理ダッシュボードが「最新の要確認の店舗数」を法人別に数えるため・2026-12-15）
+      if (last) logRows.push({ check_date: date, store_id: sid, corporation_id: corpOf.get(sid) ?? null, mismatch: last.mismatch, deposit: last.dep, expected: last.expected, gap: last.gap });
+    }
+    // 記録に失敗しても、通知（要確認の一覧）は止めない
+    let logged = 0, logError: string | null = null;
+    if (logRows.length) {
+      const up = await sb.from("deposit_check_log").upsert(logRows, { onConflict: "check_date,store_id" });
+      if (up.error) logError = up.error.message; else logged = logRows.length;
     }
     alerts.sort((a, b) => a.store.localeCompare(b.store, "ja"));
-    return json({ ok: true, date, checked, skipped: skipped.length, alerts: alerts.map((a) => ({ store: a.store, ...a.r })), text: alerts.length ? buildText(date, alerts) : "" });
+    return json({ ok: true, date, checked, skipped: skipped.length, logged, logError, alerts: alerts.map((a) => ({ store: a.store, ...a.r })), text: alerts.length ? buildText(date, alerts) : "" });
   } catch (e) {
     return json({ ok: false, error: String(e) }, 500);
   }
