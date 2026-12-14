@@ -309,7 +309,7 @@ function drawShare(){
 function toLocalInput(d){return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;}
 function addDay(d,n){const x=new Date(d+"T00:00:00Z");x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);}
 let HOME=localStorage.getItem("nscal_home")||"";
-let SAVED=[],FREQ=[],PLACESAT=0;
+let SAVED=[],FREQ=[],PLACESAT=0,PREVFIX=null;
 const savedValue=p=>p.address.startsWith(p.name)?p.address:`${p.name}, ${p.address}`;
 let PLACESP=null;
 function loadPlaces(force){if(!force&&PLACESP&&Date.now()-PLACESAT<600000)return PLACESP;PLACESAT=Date.now();
@@ -331,6 +331,7 @@ function openPeerView(ev){   // 他の人の予定は見るだけ
   document.body.appendChild(bg);bg.onclick=e=>{if(e.target===bg)bg.remove()};$("p-close").onclick=()=>bg.remove();
 }
 function openForm(ev,preset={}){
+  PREVFIX=null;
   if(WHO!=="me"){ if(ev)openPeerView(ev); return; }
   const nv=ev?norm(ev):null;
   const allDay=ev?nv.allDay:!!preset.allDay;
@@ -428,16 +429,19 @@ function openForm(ev,preset={}){
     out.textContent="調べています…";$("f-est-btn").disabled=true;$("f-est-pick").style.display="none";
     const dest={text:loc,placeId},bk={text:back,placeId:(nb.next&&nb.next.placeId)||""};
     const q=(avoidHighways)=>Promise.all([call("route_estimate",{from:{text:from},to:dest,avoidHighways,arriveAt:$("f-s").value}),call("route_estimate",{from:dest,to:bk,avoidHighways,departAt:$("f-e").value})]);
-    const [[ha,hb],[la,lb]]=await Promise.all([q(false),q(true)]);   // 高速を使う／使わない の両方
+    const [[ha,hb0],[la,lb0]]=await Promise.all([q(false),q(true)]);   // 高速を使う／使わない の両方
+    /* 途中の予定: 次の予定（場所つき）が同じ日にあるときは、帰りの移動は次の予定の「前」で入れるので、この予定の「後」は入れない。逆に、前の予定に「後」の移動が入っていたら、重なるので保存時に「なし」にする */
+    const hasNext=!!(nb.next&&nb.next.location);const hb=hasNext?{ok:false,body:{}}:hb0,lb=hasNext?{ok:false,body:{}}:lb0;
+    PREVFIX=(nb.prev&&nb.prev.id&&travelOf(nb.prev).after>0)?nb.prev:null;
     $("f-est-btn").disabled=false;
     const any=[ha,hb,la,lb].find(x=>x.ok);
     if(!any){const e=[ha,hb,la,lb][0];out.textContent=(e.body?.code==="routes_off"?"移動時間の予測は、Googleの設定（経路検索の有効化）が済むと使えます。":(e.body?.error||"調べられませんでした。"))+(e.body?.reason?`（Googleの返答の理由コード: ${e.body.reason}）`:"");if(e.body?.gmsg){const d=document.createElement("div");d.className="sub";d.style.marginTop="4px";d.textContent="Googleの説明: "+e.body.gmsg;out.appendChild(d);}return;}
     const opts=[{k:"hw",label:"🛣 高速を使う",a:ha,b:hb},{k:"lo",label:"🛤 高速を使わない（一般道）",a:la,b:lb}].filter(o=>o.a.ok||o.b.ok);
     const mm=r=>r.ok?r.body.minutes+"分":"—";
-    const apply=o=>{if(o.a.ok)setSel($("f-tb"),o.a.body.minutes);if(o.b.ok)setSel($("f-ta"),o.b.body.minutes);};
-    out.innerHTML=`行き: ${esc(from)} → この場所<br>帰り: この場所 → ${esc(back)}${nb.next&&nb.next.location?"（次の予定）":""}`;
+    const apply=o=>{if(o.a.ok)setSel($("f-tb"),o.a.body.minutes);if(o.b.ok)setSel($("f-ta"),o.b.body.minutes);else if(hasNext)setSel($("f-ta"),0);};
+    out.innerHTML=`行き: ${esc(from)} → この場所<br>${hasNext?`帰り: 次の予定があるので、この予定の「後」は入れません（次の予定の「前」で入れます）`:`帰り: この場所 → ${esc(back)}`}${PREVFIX?`<br>前の予定「${esc(PREVFIX.summary)}」の移動（後）は、重なるので、保存すると自動で「なし」にします。`:""}`;
     const pk=$("f-est-pick");pk.style.display="block";
-    pk.innerHTML=opts.map((o,i)=>`<label class="chk" style="margin:2px 0"><input type="radio" name="f-route" value="${o.k}" ${i===0?"checked":""}> ${o.label}　行き ${mm(o.a)}／帰り ${mm(o.b)}</label>`).join("")+`<div class="sub" style="margin-top:4px">${[ha,hb,la,lb].some(x=>x.ok&&x.body.approx)?"※ 過去の日時のため、同じ曜日・時刻のふだんの混み具合で予測しています。":"※ その日その時間の混み具合の予測です。実際で変わります。"}高速料金は含みません。5分単位に切り上げ。選ぶと、上の「移動時間」に入ります（手でも直せます）。</div>`;
+    pk.innerHTML=opts.map((o,i)=>`<label class="chk" style="margin:2px 0"><input type="radio" name="f-route" value="${o.k}" ${i===0?"checked":""}> ${o.label}　行き ${mm(o.a)}${hasNext?"":"／帰り "+mm(o.b)}</label>`).join("")+`<div class="sub" style="margin-top:4px">${[ha,hb,la,lb].some(x=>x.ok&&x.body.approx)?"※ 過去の日時のため、同じ曜日・時刻のふだんの混み具合で予測しています。":"※ その日その時間の混み具合の予測です。実際で変わります。"}高速料金は含みません。5分単位に切り上げ。選ぶと、上の「移動時間」に入ります（手でも直せます）。</div>`;
     apply(opts[0]);
     pk.querySelectorAll("input").forEach(r=>r.onchange=()=>apply(opts.find(o=>o.k===r.value)));};
   $("f-cancel").onclick=close; bg.onclick=ev2=>{if(ev2.target===bg)close()};
@@ -451,7 +455,8 @@ function openForm(ev,preset={}){
     $("f-ok").disabled=true;
     const r=await call(ev?"update_event":"create_event",body);
     if(!r.ok){$("f-err").innerHTML=`<div class="msg-err">${esc(r.body?.error||"保存できませんでした")}</div>`;$("f-ok").disabled=false;return;}
-    close();MSG=r.body?.travelOk===false?"保存しました（移動の予定は入れられませんでした）。":"保存しました。";ERR="";await loadEvents();
+    let fixNote="";if(PREVFIX&&body.travelBefore>0){const f=await call("travel_set",{calendar:"primary",eventId:PREVFIX.id,travelAfter:0});if(f.ok)fixNote=`前の予定「${PREVFIX.summary}」の移動（後）は、重なるので「なし」にしました。`;}PREVFIX=null;
+    close();MSG=r.body?.travelOk===false?"保存しました（移動の予定は入れられませんでした）。":"保存しました。"+(fixNote?" "+fixNote:"");ERR="";await loadEvents();
   };
   if(ev)$("f-del").onclick=async()=>{if(!confirm("この予定を削除します。"+((tv.before||tv.after)?"（連動している移動の予定も消えます）":"")+"よろしいですか？"))return;const r=await call("delete_event",{calendar:ev.cal,eventId:ev.id});if(!r.ok){$("f-err").innerHTML=`<div class="msg-err">${esc(r.body?.error||"削除できませんでした")}</div>`;return;}close();MSG="削除しました。";ERR="";await loadEvents();};
 }

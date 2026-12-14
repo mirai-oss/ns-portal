@@ -416,6 +416,21 @@ Deno.serve(async (req: Request) => {
     await audit(sb, caller.id, upd ? "event_update" : "event_create", { calendar: which });
     return jsonRes(req, { ok: true, id: r.body.id, travelOk });
   }
+  // 既存の予定の「移動時間」だけを直す（中身は変えない）。途中の予定の「後」を、次の予定の「前」と重ならないように「なし」にするときなどに使う
+  if (action === "travel_set") {
+    const eid = String(b.eventId ?? "");
+    if (which !== "primary" || !/^[A-Za-z0-9_-]{5,1024}$/.test(eid)) return jsonRes(req, { error: "予定が正しくありません" }, 400);
+    const mr = await gcal(token, `${base}/events/${encodeURIComponent(eid)}`);
+    if (!mr.ok) { const e = gErr(mr); return jsonRes(req, { error: e.msg }, e.status); }
+    const m = mr.body;
+    if (m.extendedProperties?.private?.nsTravelFor || !m.start?.dateTime) return jsonRes(req, { error: "この予定の移動時間は変えられません" }, 400);
+    const cur: Record<string, number> = { before: 0, after: 0 };
+    for (const t of await travelEvents(token, base, eid)) { const k = t.extendedProperties?.private?.nsTravelKind; if ((k === "before" || k === "after") && t.start?.dateTime && t.end?.dateTime) cur[k] = Math.round((Date.parse(t.end.dateTime) - Date.parse(t.start.dateTime)) / 60000); }
+    const ok = await syncTravel(token, base, eid, { summary: m.summary ?? "(予定あり)", start: m.start, end: m.end, visibility: m.visibility ?? "default" },
+      b.travelBefore === undefined ? cur.before : mins(b.travelBefore), b.travelAfter === undefined ? cur.after : mins(b.travelAfter));
+    await audit(sb, caller.id, "travel_set", { calendar: which });
+    return jsonRes(req, { ok: true, travelOk: ok });
+  }
   if (action === "delete_event") {
     if (!/^[A-Za-z0-9_-]{5,1024}$/.test(String(b.eventId ?? ""))) return jsonRes(req, { error: "予定が正しくありません" }, 400);
     for (const t of await travelEvents(token, base, String(b.eventId))) await gcal(token, `${base}/events/${encodeURIComponent(t.id)}`, { method: "DELETE" }); // 連動する移動の予定も消す

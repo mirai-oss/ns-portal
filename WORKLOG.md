@@ -7,6 +7,10 @@
 
 ---
 
+**2026-12-14（担当F・カレンダー: 途中の予定の移動時間の自動調整を実装（反映はOK待ち））**
+- 社長依頼: 事務所→A→B→事務所のように回るとき、移動の二重入力を自動で避ける。実装（ローカル・未公開）: 次の予定があれば「後」を自動で「なし」／前の予定に「後」があれば保存時に自動で「なし」（新操作 `travel_set`）。擬似データで検証。設計書v1.2 §16。DB変更なし
+- 移動前のSlack通知の実機テスト: 前提（相手がカレンダー接続済み・Slack紐付け済み）を確認済み。社長の画面で共有→通知オン→テスト予定の作成が必要
+
 **2026-12-14（担当F・カレンダー: よく使う場所・よく行く場所・出発地の候補を本番反映）**
 - 社長OK後に反映: SQL（表 `google_calendar_saved_places`。先に本番で巻き戻しの予行→適用。RLS有効・anon/authenticated不可を確認）→初期データ1件（非公開側ファイルから登録）→EF `google-calendar-api` 再デプロイ（saved_places_list/add/delete・frequent_places・経路検索の専用鍵`GOOGLE_ROUTES_API_KEY`対応）→`calendar.html` 公開
 - 戻し: SQL=`supabase/2026-12-14_google_calendar_saved_places_ROLLBACK.sql`／画面=git revert／EF=前版を再デプロイ
