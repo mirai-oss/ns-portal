@@ -99,7 +99,6 @@ function render(){
   const [a]=monthRange();
   $("app").innerHTML=`<div class="card"><div class="row"><div class="grow"><h1>📅 カレンダー</h1><div class="sub">つながっているGoogleアカウント: ${esc(ST.google_email)}</div></div>
       <button class="btn sec sm" id="disc">つなぎを解除</button></div>
-    ${MSG?`<div class="msg-ok">${esc(MSG)}</div>`:""}${ERR?`<div class="msg-err">${esc(ERR)}</div>`:""}
     <div class="tabs"><button data-c="primary" class="${CAL==="primary"?"on":""}">メインの予定表</button><button data-c="shift" class="${CAL==="shift"?"on":""}">N-Styleシフト</button></div>
     <div id="body"></div></div>`;
   document.querySelectorAll(".tabs button").forEach(b=>b.onclick=async()=>{CAL=b.dataset.c;MSG=ERR="";if(CAL==="shift"&&!ST.has_shift_calendar){renderShiftIntro();return;}render();await loadEvents();});

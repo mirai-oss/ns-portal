@@ -68,7 +68,10 @@ Deno.serve(async (req: Request) => {
   if (action === "cleanup") {
     const key = (Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "").trim();
     const auth = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
-    if (!key || auth !== key) return jsonRes(req, { error: "forbidden" }, 403);
+    const secret = (Deno.env.get("NOTIFY_SLACK_SECRET") ?? "").trim();   // cronからは既存の x-notify-secret で呼ぶ（pending-reminders と同じ方式）
+    const hdr = (req.headers.get("x-notify-secret") ?? "").trim();
+    const same = (a: string, b: string) => a.length === b.length && a.length > 0 && [...a].reduce((r, c, i) => r | (c.charCodeAt(0) ^ b.charCodeAt(i)), 0) === 0;
+    if (!(same(auth, key) || same(hdr, secret))) return jsonRes(req, { error: "forbidden" }, 403);
     const { data: links } = await sb.from("google_calendar_links").select("user_id,token_cipher,key_version");
     let removed = 0;
     for (const l of links ?? []) {
