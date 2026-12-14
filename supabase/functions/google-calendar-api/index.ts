@@ -165,10 +165,18 @@ function futureMs(ms: number): { ms: number; approx: boolean } {
 const esc2 = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const jp = (d: Date, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", ...o }).format(d);
 const hmJp = (d: Date) => jp(d, { hour: "2-digit", minute: "2-digit", hour12: false });
+// 出社中か（スマレジの打刻: 今日の出勤打刻があり退勤前／またはシフトの時間内）。打刻は1時間おきに取り込まれる
+async function atWork(sb: Sb, userId: string, now = Date.now()): Promise<boolean> {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date(now));
+  const { data } = await sb.from("attendance_records").select("clock_in,clock_out,shift_start,shift_end").eq("user_id", userId).eq("work_date", today);
+  return (data ?? []).some((r: any) => (r.clock_in && (!r.clock_out || Date.parse(r.clock_out) > now)) || (r.shift_start && r.shift_end && Date.parse(r.shift_start) <= now && now <= Date.parse(r.shift_end)));
+}
 async function travelNotifyTick(sb: Sb) {
-  const { data: rows } = await sb.from("google_calendar_travel_notify").select("owner_user_id,target_user_id");
+  const { data: rows } = await sb.from("google_calendar_travel_notify").select("owner_user_id,target_user_id,only_at_work");
   const byOwner = new Map<string, string[]>();
-  for (const r of rows ?? []) byOwner.set(r.owner_user_id, [...(byOwner.get(r.owner_user_id) ?? []), r.target_user_id]);
+  const onlyWork = new Set<string>();
+  for (const r of rows ?? []) { byOwner.set(r.owner_user_id, [...(byOwner.get(r.owner_user_id) ?? []), r.target_user_id]); if (r.only_at_work !== false) onlyWork.add(`${r.owner_user_id}:${r.target_user_id}`); }
+  const workCache = new Map<string, boolean>();
   let sent = 0, checked = 0;
   for (const [owner, targets] of byOwner) {
     if (!(await userStillAllowed(sb, owner))) continue;
@@ -207,6 +215,10 @@ async function travelNotifyTick(sb: Sb) {
         const { data: tl } = await sb.from("google_calendar_links").select("google_email").eq("user_id", tu).maybeSingle();
         if (!tl || !shared.has(String(tl.google_email).toLowerCase())) continue;
         if (!(await userStillAllowed(sb, tu))) continue;
+        if (onlyWork.has(`${owner}:${tu}`)) {   // 「出社中だけ」の相手は、出社していないときは送らない
+          if (!workCache.has(tu)) workCache.set(tu, await atWork(sb, tu));
+          if (!workCache.get(tu)) continue;
+        }
         const ok = await slackPost(sb, `user:${tu}`, text, { event: "calendar_travel", source: "google-calendar-api", dedupe_key: `gcal-travel:${owner}:${tu}:${t.id}:${tStart.toISOString()}` });
         if (ok) { sent++; await audit(sb, owner, "travel_notify", { target_user: tu }); }
       }
@@ -617,12 +629,12 @@ Deno.serve(async (req: Request) => {
     const { data: ls } = await sb.from("google_calendar_links").select("user_id,google_email");
     const uidOf = new Map<string, string>((ls ?? []).map((l: any) => [String(l.google_email).toLowerCase(), l.user_id]));
     const ids = items.map((x: any) => uidOf.get(String(x.scope.value).toLowerCase())).filter(Boolean) as string[];
-    const { data: nt } = ids.length ? await sb.from("google_calendar_travel_notify").select("target_user_id").eq("owner_user_id", caller.id).in("target_user_id", ids) : { data: [] };
+    const { data: nt } = ids.length ? await sb.from("google_calendar_travel_notify").select("target_user_id,only_at_work").eq("owner_user_id", caller.id).in("target_user_id", ids) : { data: [] };
     const { data: sl } = ids.length ? await sb.from("user_slack").select("user_id").in("user_id", ids) : { data: [] };
     const { data: ag } = ids.length ? await sb.from("google_calendar_add_grants").select("target_user_id").eq("owner_user_id", caller.id).in("target_user_id", ids) : { data: [] };
     const aset = new Set((ag ?? []).map((x: any) => x.target_user_id));
     const nset = new Set((nt ?? []).map((x: any) => x.target_user_id)), sset = new Set((sl ?? []).map((x: any) => x.user_id));
-    return jsonRes(req, { canNotify: which === "primary", rules: items.map((x: any) => { const uid = uidOf.get(String(x.scope.value).toLowerCase()); return { id: x.id, email: x.scope.value, role: x.role, userId: uid ?? null, slack: !!uid && sset.has(uid), notify: !!uid && nset.has(uid), canAdd: !!uid && aset.has(uid) }; }) });
+    return jsonRes(req, { canNotify: which === "primary", rules: items.map((x: any) => { const uid = uidOf.get(String(x.scope.value).toLowerCase()); return { id: x.id, email: x.scope.value, role: x.role, userId: uid ?? null, slack: !!uid && sset.has(uid), notify: !!uid && nset.has(uid), onlyAtWork: !!uid && (nt ?? []).some((x: any) => x.target_user_id === uid && x.only_at_work !== false), canAdd: !!uid && aset.has(uid) }; }) });
   }
   // 移動前のSlack通知の相手を選ぶ（メインの予定表を共有している人で、Slackと紐付いている人だけ）
   if (action === "notify_set") {
@@ -636,9 +648,12 @@ Deno.serve(async (req: Request) => {
     if (!rule) return jsonRes(req, { error: "先に、この人に予定表を共有してください" }, 400);
     const { data: sl } = await sb.from("user_slack").select("user_id").eq("user_id", uid).maybeSingle();
     if (!sl) return jsonRes(req, { error: "この人はまだSlackと紐付いていないため、通知を送れません" }, 400);
-    await sb.from("google_calendar_travel_notify").upsert({ owner_user_id: caller.id, target_user_id: uid });
-    await audit(sb, caller.id, "notify_on", { target_user: uid });
-    return jsonRes(req, { ok: true });
+    const onlyAtWork = b.onlyAtWork !== false;
+    await sb.from("google_calendar_travel_notify").upsert({ owner_user_id: caller.id, target_user_id: uid, only_at_work: onlyAtWork });
+    await audit(sb, caller.id, "notify_on", { target_user: uid, only_at_work: onlyAtWork });
+    let note = "";
+    if (onlyAtWork) { const since = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10); const { data: ar0 } = await sb.from("attendance_records").select("work_date").eq("user_id", uid).gte("work_date", since).limit(1); if (!(ar0 ?? []).length) note = "この人は、最近のスマレジの打刻の記録が見つからないため、「出社中だけ」だと通知が出ない可能性があります"; }
+    return jsonRes(req, { ok: true, note });
   }
   // 「この人は、私のカレンダーに予定を追加できる」の許可（共有している人だけ・持ち主だけが変えられる）
   if (action === "add_grant_set") {
@@ -677,7 +692,7 @@ Deno.serve(async (req: Request) => {
     let notifyNote = "";
     if (b.notify && which === "primary") {   // 共有と同時に「移動前にSlackで知らせる」を選んだ場合
       const { data: sl } = await sb.from("user_slack").select("user_id").eq("user_id", target.id).maybeSingle();
-      if (sl) { await sb.from("google_calendar_travel_notify").upsert({ owner_user_id: caller.id, target_user_id: target.id }); await audit(sb, caller.id, "notify_on", { target_user: target.id }); }
+      if (sl) { await sb.from("google_calendar_travel_notify").upsert({ owner_user_id: caller.id, target_user_id: target.id, only_at_work: true }); await audit(sb, caller.id, "notify_on", { target_user: target.id }); }
       else notifyNote = "この人はまだSlackと紐付いていないため、移動前の通知は設定できませんでした";
     }
     return jsonRes(req, { ok: true, notifyNote });
