@@ -1598,7 +1598,7 @@ async function openAdminOverrideModal(){
 /* ============================================================
    画面: ログイン（index.htmlと同一デザイン）
    ============================================================ */
-function renderLogin(err){
+function renderLogin(err,okMsg){
   document.getElementById("root").innerHTML=`
   <div class="authwrap">
     <header><div class="logo">🐔</div><h1>N-Styleグループ 統合ポータル</h1><p>統合アカウントで各システムへ</p></header>
@@ -1607,9 +1607,11 @@ function renderLogin(err){
       <label>パスワード</label><input type="password" id="lpw" autocomplete="current-password">
       <button class="abtn" id="lbtn">ログイン</button>
       <div class="aerr">${esc(err||"")}</div>
-      <div class="anote">日報・週報システムと同じメールアドレス＋パスワードです。<br>アカウントが無い方は本部までご連絡ください。</div>
+      ${okMsg?`<div style="color:#2e7d32;font-size:13px;margin-top:8px;text-align:center">${esc(okMsg)}</div>`:""}
+      <div class="anote"><a href="#" id="lforgot" style="color:var(--accent)">パスワードを忘れた方はこちら</a><br><br>日報・週報システムと同じメールアドレス＋パスワードです。<br>アカウントが無い方は本部までご連絡ください。</div>
     </div>
   </div>`;
+  $("lforgot").onclick=e=>{ e.preventDefault(); renderForgot($("lemail").value.trim()); };
   const go=async()=>{
     $("lbtn").disabled=true;$("lbtn").textContent="ログイン中…";
     try{await login($("lemail").value.trim(),$("lpw").value);await main()}
@@ -1617,6 +1619,80 @@ function renderLogin(err){
   };
   $("lbtn").onclick=go;
   $("lpw").onkeydown=e=>{if(e.key==="Enter")go()};
+}
+
+/* ============================================================
+   パスワード再設定（2026-12-14 担当A）
+   ①ログイン画面の「忘れた方」→メール入力→Supabase Auth がリンク付きメールを送る
+   ②メールのリンクで戻ってきたら（#type=recovery）新しいパスワードを決める
+   ※メールの有無は教えない（登録のない人にも同じ表示）。リンクの期限・一回限りはSupabase側の仕様
+   ============================================================ */
+function portalBackUrl_(){ return location.origin+location.pathname; }
+function renderForgot(prefill,msg){
+  document.getElementById("root").innerHTML=`
+  <div class="authwrap">
+    <header><div class="logo">🐔</div><h1>パスワードの再設定</h1><p>登録のメールアドレスに、再設定のリンクを送ります</p></header>
+    <div class="acard">
+      <label>メールアドレス</label><input type="email" id="femail" autocomplete="username" inputmode="email" value="${esc(prefill||"")}">
+      <button class="abtn" id="fbtn">再設定のメールを送る</button>
+      <div class="aerr" id="fmsg" style="${msg?"color:#2e7d32":""}">${esc(msg||"")}</div>
+      <div class="anote"><a href="#" id="fback" style="color:var(--accent)">ログイン画面にもどる</a><br><br>メールが届かないときは、迷惑メールフォルダも見てください。<br>それでも届かないときは本部までご連絡ください。</div>
+    </div>
+  </div>`;
+  $("fback").onclick=e=>{ e.preventDefault(); renderLogin(); };
+  const go=async()=>{
+    const email=$("femail").value.trim();
+    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ $("fmsg").style.color="#c62828"; $("fmsg").textContent="メールアドレスを入力してください"; return; }
+    $("fbtn").disabled=true; $("fbtn").textContent="送信中…";
+    const r=await api("/auth/v1/recover?redirect_to="+encodeURIComponent(portalBackUrl_()),{method:"POST",body:JSON.stringify({email})});
+    $("fbtn").disabled=false; $("fbtn").textContent="再設定のメールを送る";
+    if(r.status===429||r.body?.error_code==="over_email_send_rate_limit"){ $("fmsg").style.color="#c62828"; $("fmsg").textContent="短い時間に何度も送れません。少し待ってからやり直してください"; return; }
+    $("fmsg").style.color="#2e7d32";
+    $("fmsg").textContent="登録のあるアドレスには、再設定のメールを送りました。メールのリンクを開いてください（リンクは一度だけ・時間がたつと使えなくなります）";
+  };
+  $("fbtn").onclick=go;
+  $("femail").onkeydown=e=>{if(e.key==="Enter")go()};
+}
+function renderNewPw(token){
+  document.getElementById("root").innerHTML=`
+  <div class="authwrap">
+    <header><div class="logo">🐔</div><h1>新しいパスワード</h1><p>これから使うパスワードを決めてください</p></header>
+    <div class="acard">
+      <label>新しいパスワード（8文字以上）</label><input type="password" id="npw1" autocomplete="new-password">
+      <label>もう一度</label><input type="password" id="npw2" autocomplete="new-password">
+      <button class="abtn" id="nbtn">パスワードを変更する</button>
+      <div class="aerr" id="nmsg"></div>
+      <div class="anote">変更すると、日報・週報など統合アカウントを使う全システムのパスワードが変わります。</div>
+    </div>
+  </div>`;
+  const go=async()=>{
+    const a=$("npw1").value, b=$("npw2").value;
+    if(a.length<8){ $("nmsg").textContent="8文字以上にしてください"; return; }
+    if(a!==b){ $("nmsg").textContent="2つのパスワードが一致しません"; return; }
+    $("nbtn").disabled=true;
+    const r=await api("/auth/v1/user",{method:"PUT",body:JSON.stringify({password:a})},token);
+    $("nbtn").disabled=false;
+    if(!r.ok){ $("nmsg").textContent=(r.body?.error_code==="same_password")?"今までと同じパスワードは使えません":"変更できませんでした（リンクの期限が切れた可能性があります）: "+(r.body?.msg||r.status); return; }
+    sess.clear();
+    renderLogin("","パスワードを変更しました。新しいパスワードでログインしてください。");
+  };
+  $("nbtn").onclick=go;
+  $("npw2").onkeydown=e=>{if(e.key==="Enter")go()};
+}
+// メールのリンクで戻ってきたときの入口。見つけたらアドレスのトークンはすぐ消す
+function handleRecoveryHash_(){
+  const h=location.hash?location.hash.slice(1):""; if(!h) return false;
+  const q=new URLSearchParams(h);
+  if(q.get("type")==="recovery"&&q.get("access_token")){
+    const tk=q.get("access_token"); history.replaceState(null,"",location.pathname+location.search);
+    renderNewPw(tk); return true;
+  }
+  if(q.get("error_code")==="otp_expired"||q.get("error")==="access_denied"){
+    history.replaceState(null,"",location.pathname+location.search);
+    renderForgot("","このリンクは使えません（期限切れか、すでに使われています）。もう一度メールを送ってください。");
+    $("fmsg").style.color="#c62828"; return true;
+  }
+  return false;
 }
 
 /* ============================================================
@@ -2262,7 +2338,7 @@ window.addEventListener("message",e=>{
   if(e.data.approve!=null&&Number.isFinite(a)&&a!==NAV_INV_APPROVE_CNT){ NAV_INV_APPROVE_CNT=a; changed=true; }
   if(changed) refreshNavActive(ME);
 });
-main();
+if(!handleRecoveryHash_()) main();
 </script>
 </body>
 </html>
