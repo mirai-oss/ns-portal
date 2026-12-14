@@ -4465,8 +4465,8 @@ function receivableSourceChipsHtml(){
    ============================================================ */
 async function mlsLoad_(){
   const S=RECEIVABLE_STATE;
-  const r=await authed(`/rest/v1/invoices?select=id,vendor_name,amount,due_date,target_year_month,current_stage,blocked_reason,mf_journal_id,mf_journal_number,payment_status,payment_verified_at,journal_draft,corp:corporations(name)&journal_draft->>kind=eq.sales_deposit&order=created_at.desc&limit=500`);
-  S.mailSales=(r.ok&&Array.isArray(r.body))?r.body:[];
+  const r=await authed(`/rest/v1/invoices?select=id,vendor_name,amount,due_date,target_year_month,current_stage,blocked_reason,mf_journal_id,mf_journal_number,payment_status,payment_verified_at,journal_draft,corporation_id,corp:corporations(name)&journal_draft->>kind=eq.sales_deposit&order=created_at.desc&limit=500`);
+  S.mailSales=nsCorpFilterRows_((r.ok&&Array.isArray(r.body))?r.body:[]);   // 2026-12-15: 選んだ法人の分だけ
   S.mls=S.mls||{sel:new Set(),ok:new Set(),res:{},log:""}; if(!S.mls.pay) S.mls.pay=new Set();
 }
 // 2026-11-26: ①対象月の絞り込みが効かず別の月（10月・11月分）も出ていた→ここで対象月（画面上部の「対象月」）に揃える。
