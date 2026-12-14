@@ -56,6 +56,7 @@ input,select,textarea{width:100%;padding:9px 11px;font-size:15px;border:1px soli
 .chk{display:flex;align-items:center;gap:8px;font-size:14px;margin-top:8px}.chk input{width:auto}
 .sw{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}.sw button{width:26px;height:26px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}.sw button.on{border-color:var(--ink);box-shadow:0 0 0 2px var(--card) inset}
 .sw button.def{background:var(--card)!important;border:2px dashed var(--line);font-size:10px;color:var(--muted);width:auto;padding:0 8px;border-radius:13px}.sw button.def.on{border-color:var(--ink)}
+.sug{border:1px solid var(--line);border-radius:8px;background:var(--card);margin-top:2px;max-height:240px;overflow:auto}.sug div{padding:8px 10px;cursor:pointer;font-size:14px;border-bottom:1px solid var(--line)}.sug div:last-child{border-bottom:none}.sug div:hover{background:var(--soft)}.sug small{display:block;color:var(--muted);font-size:12px}
 .who{display:flex;align-items:center;gap:6px;font-size:13px}.who select{width:auto;padding:6px 10px;font-size:13px;border-radius:18px}
 .peerbar{background:#fef7e0;color:#5f4300;border-radius:8px;padding:8px 12px;font-size:13px;margin-bottom:10px}
 @media(prefers-color-scheme:dark){.peerbar{background:#4a3f1c;color:#fde293}}
@@ -327,7 +328,7 @@ function openForm(ev,preset={}){
   const e=allDay?(ev?ymd(addD(nv.e,-1)):ymd(st)):toLocalInput(en);
   const tv=ev?travelOf(ev):{before:0,after:0};
   let color=ev?(ev.colorId||""):"";
-  let mode=null;const mode0=ev?(ev.mode==="online"||(!ev.mode&&isUrl(ev.location))?"online":"inperson"):"inperson";
+  let placeId=ev?(ev.placeId||""):"";let mode=null;const mode0=ev?(ev.mode==="online"||(!ev.mode&&isUrl(ev.location))?"online":"inperson"):"inperson";
   const opt=(v,cur)=>TRAVEL_OPTS.map(m=>`<option value="${m}" ${m===cur?"selected":""}>${m?m+"分":"なし"}</option>`).join("")+(TRAVEL_OPTS.includes(cur)?"":`<option value="${cur}" selected>${cur}分</option>`);
   const bg=document.createElement("div");bg.className="modal-bg";
   bg.innerHTML=`<div class="modal"><h2>${ev?"予定を直す":"予定を追加"}</h2>
@@ -340,7 +341,7 @@ function openForm(ev,preset={}){
     <label>終了</label><input id="f-e" type="${allDay?"date":"datetime-local"}" value="${esc(e)}">
     <div id="f-travel" style="${allDay?"display:none":""}"><div class="row" style="margin-top:6px"><div class="grow"><label>🚗 移動時間（前）</label><select id="f-tb">${opt("b",tv.before)}</select></div><div class="grow"><label>🚗 移動時間（後）</label><select id="f-ta">${opt("a",tv.after)}</select></div></div><p class="sub" style="margin-top:4px">選ぶと、予定の前後に黄色い「移動」の予定が自動で入ります。</p></div>
     <label>開催方法</label><div class="seg" id="f-mode" style="display:inline-flex"><button type="button" data-m="inperson">🏢 対面</button><button type="button" data-m="online">💻 オンライン</button></div>
-    <div id="f-loc-row"><label>場所</label><input id="f-loc" maxlength="300" value="${esc(mode0==="online"?"":ev?.location||"")}"></div>
+    <div id="f-loc-row"><label>場所（店名や住所を入れると、Googleの地図と同じ候補が出ます）</label><input id="f-loc" maxlength="300" autocomplete="off" value="${esc(mode0==="online"?"":ev?.location||"")}"><div class="sug" id="f-sug" style="display:none"></div><div id="f-map" class="sub" style="margin-top:4px"></div></div>
     <div id="f-url-row" style="display:none"><label>会議のURL（Zoom・Google Meet・Teams など）</label><input id="f-url" type="url" maxlength="500" placeholder="https://" value="${esc(mode0==="online"?ev?.location||"":"")}"></div>
     <label>メモ</label><textarea id="f-desc" rows="3" maxlength="4000">${esc(ev?.description||"")}</textarea>
     <div id="f-err"></div>
@@ -353,6 +354,18 @@ function openForm(ev,preset={}){
   mode=mode0;
   const drawMode=()=>{$("f-mode").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.m===mode));$("f-loc-row").style.display=mode==="inperson"?"":"none";$("f-url-row").style.display=mode==="online"?"":"none";};
   $("f-mode").querySelectorAll("button").forEach(b=>b.onclick=()=>{mode=b.dataset.m;drawMode();});drawMode();
+  /* 場所の候補（Googleの地図と同じ）。選ぶと「店名, 住所」が入る。候補を使わず自由に書いてもよい */
+  const sessTok=()=>Math.random().toString(36).slice(2)+Date.now().toString(36);let st2=sessTok(),sugTimer=null,sugSeq=0;
+  const mapLink=()=>{const v=$("f-loc").value.trim();$("f-map").innerHTML=v?`<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(v)}${placeId?"&query_place_id="+encodeURIComponent(placeId):""}" target="_blank" rel="noopener noreferrer">🗺 地図で見る</a>`:"";};
+  mapLink();
+  $("f-loc").oninput=()=>{placeId="";mapLink();clearTimeout(sugTimer);const q=$("f-loc").value.trim();if(q.length<2){$("f-sug").style.display="none";return;}
+    sugTimer=setTimeout(async()=>{const my=++sugSeq;const r=await call("place_suggest",{query:q,sessionToken:st2});if(my!==sugSeq)return;
+      const list=r.ok?(r.body.suggestions||[]):[];if(!list.length){$("f-sug").style.display="none";return;}
+      $("f-sug").style.display="block";$("f-sug").innerHTML=list.map((x,i)=>`<div data-i="${i}">${esc(x.main)}<small>${esc(x.secondary)}</small></div>`).join("");
+      $("f-sug").querySelectorAll("div").forEach(d=>d.onclick=async()=>{const x=list[+d.dataset.i];$("f-sug").style.display="none";
+        const g=await call("place_pick",{placeId:x.placeId,sessionToken:st2});st2=sessTok();
+        if(g.ok){placeId=g.body.placeId;$("f-loc").value=g.body.address?`${g.body.name}, ${g.body.address}`:g.body.name;}else{$("f-loc").value=`${x.main}${x.secondary?", "+x.secondary:""}`;}
+        mapLink();});},300);};
   /* 所要時間 ⇔ 終了時刻（開始か所要時間を変えると終了が入る。終了を直接直すと所要時間が合わせて変わる） */
   const toMs=v=>new Date(v).getTime();
   const fillDur=(min)=>{const known=DUR_OPTS.includes(min);$("f-dur").innerHTML=DUR_OPTS.map(m=>`<option value="${m}" ${m===min?"selected":""}>${durText(m)}</option>`).join("")+(known||!(min>0)?"":`<option value="${min}" selected>${durText(min)}</option>`);};
@@ -368,7 +381,7 @@ function openForm(ev,preset={}){
   const calOf=()=>ev?ev.cal:$("f-cal").value;
   $("f-ok").onclick=async()=>{
     const a=$("f-all").checked;
-    const body={calendar:calOf(),summary:$("f-sum").value,mode,meetingUrl:mode==="online"?$("f-url").value:"",location:mode==="online"?"":$("f-loc").value,description:$("f-desc").value,allDay:a,colorId:color,travelBefore:a?0:+$("f-tb").value,travelAfter:a?0:+$("f-ta").value};
+    const body={calendar:calOf(),summary:$("f-sum").value,mode,meetingUrl:mode==="online"?$("f-url").value:"",location:mode==="online"?"":$("f-loc").value,placeId:mode==="online"?"":placeId,description:$("f-desc").value,allDay:a,colorId:color,travelBefore:a?0:+$("f-tb").value,travelAfter:a?0:+$("f-ta").value};
     if(a){body.startDate=$("f-s").value;body.endDate=addDay($("f-e").value,1);}else{body.start=$("f-s").value;body.end=$("f-e").value;}
     if(ev)body.eventId=ev.id;
     $("f-ok").disabled=true;

@@ -53,7 +53,9 @@ function eventBody(b: any): { ok: true; v: any } | { ok: false; msg: string } {
     if (!/^https?:\/\/[^\s]{4,500}$/.test(url)) return { ok: false, msg: "オンライン会議のURL（https://…）を入れてください" };
     v.location = url;
   }
-  v.extendedProperties = { private: { nsMode: mode } };
+  const pid = String(b.placeId ?? "");
+  if (pid && !/^[A-Za-z0-9_-]{10,300}$/.test(pid)) return { ok: false, msg: "場所の情報が正しくありません" };
+  v.extendedProperties = { private: { nsMode: mode, nsPlaceId: mode === "inperson" && pid ? pid : null } };   // 場所の候補から選んだときのGoogleのPlace ID（次の移動先の通知などで使う）
   const dt = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/;
   const d = /^\d{4}-\d{2}-\d{2}$/;
   if (b.allDay) {
@@ -158,6 +160,36 @@ Deno.serve(async (req: Request) => {
     return jsonRes(req, { ok: true });
   }
 
+  // ---- 場所の候補（Googleの地図と同じ候補・Places API(新)。APIキーはサーバーだけが持ち、画面・戻り値・ログに出さない）----
+  if (action === "place_suggest" || action === "place_pick") {
+    const key = (Deno.env.get("GOOGLE_PLACES_API_KEY") ?? "").trim();
+    if (!key) return jsonRes(req, { error: "場所の候補はまだ使えません" }, 503);
+    const tok = String(b.sessionToken ?? "");
+    const sessionToken = /^[A-Za-z0-9_-]{8,64}$/.test(tok) ? tok : undefined;   // 入力→選択までを1つの課金単位にまとめる
+    if (action === "place_suggest") {
+      const q = String(b.query ?? "").trim().slice(0, 100);
+      if (q.length < 2) return jsonRes(req, { suggestions: [] });
+      const r = await fetch("https://places.googleapis.com/v1/places:autocomplete", {
+        method: "POST", headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key },
+        body: JSON.stringify({ input: q, languageCode: "ja", regionCode: "JP", ...(sessionToken ? { sessionToken } : {}) }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return jsonRes(req, { error: "場所の候補を取得できませんでした" }, 502);
+      const out = (j.suggestions ?? []).filter((x: any) => x.placePrediction).slice(0, 6).map((x: any) => {
+        const pp = x.placePrediction;
+        return { placeId: pp.placeId, main: pp.structuredFormat?.mainText?.text ?? pp.text?.text ?? "", secondary: pp.structuredFormat?.secondaryText?.text ?? "" };
+      });
+      return jsonRes(req, { suggestions: out });
+    }
+    const pid = String(b.placeId ?? "");
+    if (!/^[A-Za-z0-9_-]{10,300}$/.test(pid)) return jsonRes(req, { error: "場所が正しくありません" }, 400);
+    const q = new URLSearchParams({ languageCode: "ja", ...(sessionToken ? { sessionToken } : {}) });
+    const r = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(pid)}?${q}`, { headers: { "X-Goog-Api-Key": key, "X-Goog-FieldMask": "displayName,formattedAddress" } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return jsonRes(req, { error: "場所の情報を取得できませんでした" }, 502);
+    return jsonRes(req, { placeId: pid, name: j.displayName?.text ?? "", address: String(j.formattedAddress ?? "").replace(/^日本、?\s*/, "") });
+  }
+
   const p = await prepare(sb, caller.id);
   if (p.err) return jsonRes(req, { error: p.err.msg }, p.err.status);
   const { link, token } = p as { link: any; token: string };
@@ -201,13 +233,14 @@ Deno.serve(async (req: Request) => {
     const q = new URLSearchParams({ timeMin: tmin, timeMax: tmax, singleEvents: "true", orderBy: "startTime", maxResults: "250" });
     const r = await gcal(token, `${base}/events?${q}`);
     if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
-    return jsonRes(req, { events: (r.body.items ?? []).map((e: any) => ({ id: e.id, summary: e.summary ?? "(無題)", description: e.description ?? "", location: e.location ?? "", start: e.start, end: e.end, status: e.status, colorId: e.colorId ?? "", mode: e.extendedProperties?.private?.nsMode ?? "", travelFor: e.extendedProperties?.private?.nsTravelFor ?? "", travelKind: e.extendedProperties?.private?.nsTravelKind ?? "" })) });
+    return jsonRes(req, { events: (r.body.items ?? []).map((e: any) => ({ id: e.id, summary: e.summary ?? "(無題)", description: e.description ?? "", location: e.location ?? "", start: e.start, end: e.end, status: e.status, colorId: e.colorId ?? "", mode: e.extendedProperties?.private?.nsMode ?? "", placeId: e.extendedProperties?.private?.nsPlaceId ?? "", travelFor: e.extendedProperties?.private?.nsTravelFor ?? "", travelKind: e.extendedProperties?.private?.nsTravelKind ?? "" })) });
   }
   if (action === "create_event" || action === "update_event") {
     const eb = eventBody(b); if (!eb.ok) return jsonRes(req, { error: eb.msg }, 400);
     const upd = action === "update_event";
     if (upd && !/^[A-Za-z0-9_-]{5,1024}$/.test(String(b.eventId ?? ""))) return jsonRes(req, { error: "予定が正しくありません" }, 400);
     const body = { ...eb.v }; if (!upd && body.colorId === null) delete body.colorId;
+    if (!upd && body.extendedProperties.private.nsPlaceId === null) delete body.extendedProperties.private.nsPlaceId;   // 新規では空の項目を送らない（更新のnullは「消す」）
     const r = await gcal(token, upd ? `${base}/events/${encodeURIComponent(b.eventId)}` : `${base}/events`, { method: upd ? "PATCH" : "POST", body: JSON.stringify(body) });
     if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
     let travelOk = true;
