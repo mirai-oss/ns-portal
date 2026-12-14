@@ -100,6 +100,14 @@ a{color:inherit}
 .topsec-btn.active .count{background:rgba(255,255,255,.35)}
 .topbar-main{min-height:70px;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 26px;flex-wrap:wrap}
 .top-actions{display:flex;gap:9px;align-items:center;margin:10px 0;position:relative}
+.corpsw{position:relative}
+.corpsw-btn{display:flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--bg);border-radius:11px;padding:9px 12px;color:var(--ink);font-size:13px;cursor:pointer}
+.corpsw-btn.is-corp{background:#e8f0fe;border-color:#9bb8f0;color:#1a4aa8}
+.corpsw-menu{position:absolute;top:calc(100% + 6px);left:0;min-width:210px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);overflow:hidden;z-index:30;padding:5px}
+.corpsw-menu button{display:flex;gap:8px;align-items:center;width:100%;text-align:left;padding:9px 11px;border-radius:8px;font-size:13px;color:var(--ink)}
+.corpsw-menu button:hover{background:var(--bg)}
+.corpsw-menu button.on{background:#e8f0fe;color:#1a4aa8}
+.corpsw-menu button.sub{padding-left:30px}
 .search{border:1px solid var(--line);background:var(--bg);border-radius:11px;padding:10px 13px;min-width:280px;color:var(--ink)}
 .searchdrop{position:absolute;top:calc(100% + 6px);left:0;right:74px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);overflow:hidden;z-index:20;max-height:60vh;overflow-y:auto}
 .searchdrop button{display:block;width:100%;text-align:left;padding:11px 14px;border-bottom:1px solid var(--line);font-size:13px;color:var(--ink)}
@@ -1841,6 +1849,7 @@ function moreSheetHtml(u){
 }
 function topActionsHtml(){
   return `<div class="top-actions" id="topactions">
+    <span class="corpsw" id="corpsw"></span>
     <label style="position:relative;display:block"><input class="search" id="q" type="search" placeholder="🔍 タスク・お知らせ・機能を検索"><div class="searchdrop" id="qdrop" style="display:none"></div></label>
     <span id="bellwrap">${bellHtml()}</span>
   </div>`;
@@ -2319,9 +2328,61 @@ async function markReportFeedbackSeen(u){
   NAV_REPORT_FEEDBACK_CNT=0; refreshNavActive(u);
 }
 
+/* 2026-12-15 法人切り替え 段階2（担当A）: 画面の上のスイッチ。表示と保存だけ（処理画面の動きは変えない）。
+   選んだ法人は「このタブ」の値（sessionStorage）。サーバーには「次回ログイン時の初期値」として保存する（active_corp_set）。
+   各画面は window.getActiveCorp() で今の法人を読める。切り替えると iframe にも postMessage({type:"ns-active-corp"}) で知らせる。
+   設計書: docs/設計書_法人切り替えと本部の横断画面_2026-12-15.md */
+let NS_ACTIVE_CORP=null; // {mode:"all"|"corp", corporation_id, corp_code, name}
+window.getActiveCorp=()=>NS_ACTIVE_CORP;
+async function initCorpSwitch(){
+  const host=$("corpsw"); if(!host) return;
+  try{
+    const [g,l]=await Promise.all([
+      authed("/rest/v1/rpc/active_corp_get",{method:"POST",body:"{}"}),
+      authed("/rest/v1/rpc/my_switchable_corps",{method:"POST",body:"{}"})]);
+    if(!g.ok||!l.ok||!g.body) return;
+    const corps=(l.body||[]), canAll=!!g.body.can_select_all;
+    if(corps.length<2&&!canAll) { NS_ACTIVE_CORP=g.body; return; } // 法人が1つだけの人にはスイッチを出さない
+    const byId=Object.fromEntries(corps.map(c=>[c.corporation_id,c]));
+    let cur=g.body; // サーバーの初期値
+    try{
+      const t=sessionStorage.getItem("ns_active_corp_tab"); // このタブで選んだ値があれば優先
+      if(t==="all"&&canAll) cur={mode:"all",name:"全グループ"};
+      else if(t&&byId[t]) cur={mode:"corp",corporation_id:t,corp_code:byId[t].corp_code,name:byId[t].name};
+    }catch(e){}
+    NS_ACTIVE_CORP=cur;
+    const label=c=>c.mode==="all"?"全グループ":(c.name||"法人");
+    const paint=()=>{
+      const isCorp=NS_ACTIVE_CORP.mode==="corp";
+      host.innerHTML=`<button type="button" class="corpsw-btn${isCorp?" is-corp":""}" id="corpswBtn" aria-haspopup="true">🏢 <b>${esc(label(NS_ACTIVE_CORP))}</b> ▾</button>`;
+      $("corpswBtn").onclick=e=>{ e.stopPropagation(); toggle(); };
+    };
+    const close=()=>{ const m=$("corpswMenu"); if(m) m.remove(); };
+    const toggle=()=>{
+      if($("corpswMenu")){ close(); return; }
+      const items=[]; 
+      if(canAll) items.push(`<button type="button" data-id="all" class="${NS_ACTIVE_CORP.mode==="all"?"on":""}">${NS_ACTIVE_CORP.mode==="all"?"✓":"　"} 全グループ</button>`);
+      corps.forEach(c=>items.push(`<button type="button" data-id="${esc(c.corporation_id)}" class="${canAll?"sub ":""}${NS_ACTIVE_CORP.corporation_id===c.corporation_id?"on":""}">${NS_ACTIVE_CORP.corporation_id===c.corporation_id?"✓ ":""}${esc(c.name)}</button>`));
+      const m=document.createElement("div"); m.className="corpsw-menu"; m.id="corpswMenu"; m.innerHTML=items.join("");
+      host.appendChild(m);
+      m.querySelectorAll("button").forEach(b=>b.onclick=async e=>{
+        e.stopPropagation(); const id=b.dataset.id; close();
+        const r=await authed("/rest/v1/rpc/active_corp_set",{method:"POST",body:JSON.stringify({p_corporation_id:id==="all"?null:id})});
+        if(!r.ok){ toast("法人を切り替えられませんでした"); return; }
+        NS_ACTIVE_CORP=id==="all"?{mode:"all",name:"全グループ"}:{mode:"corp",corporation_id:id,corp_code:byId[id].corp_code,name:byId[id].name};
+        try{ sessionStorage.setItem("ns_active_corp_tab",id); }catch(e){}
+        paint();
+        document.querySelectorAll("iframe").forEach(fr=>{ try{ fr.contentWindow.postMessage({type:"ns-active-corp",corp:NS_ACTIVE_CORP},"*"); }catch(e){} });
+      });
+    };
+    document.addEventListener("click",close);
+    paint();
+  }catch(e){ /* スイッチが出せなくても、ポータルは今までどおり使える */ }
+}
 function renderShellBody(u){
   document.getElementById("root").innerHTML=shellHtml(u);
   wireNav(u);
+  initCorpSwitch();
   if(VIEW==="home") renderHomeArea(u);
 }
 
