@@ -36,8 +36,10 @@ create trigger store_lease_periods_guard_trg before insert or update or delete o
 -- その日の賃貸借契約法人（無ければ null。運営法人のように店舗マスターへは戻らない）
 create or replace function public.store_lease_corporation_on(p_store uuid, p_date date) returns uuid
 language sql stable security definer set search_path to 'public' as $$
+  -- 呼んだ人の確認（司令塔の指摘 12/15）: 台帳の管理者か、サーバー（service_role）だけに返す。それ以外（アルバイト等）は null
   select p.corporation_id from public.store_lease_corporation_periods p
-   where p.store_id = p_store and p.valid_from <= p_date and (p.valid_to is null or p.valid_to >= p_date)
+   where (public.bank_ledger_admin() or coalesce(auth.role(), '') = 'service_role')
+     and p.store_id = p_store and p.valid_from <= p_date and (p.valid_to is null or p.valid_to >= p_date)
    order by p.valid_from desc limit 1
 $$;
 
