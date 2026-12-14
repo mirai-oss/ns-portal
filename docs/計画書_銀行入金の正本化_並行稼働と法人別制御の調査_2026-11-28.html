@@ -114,13 +114,13 @@ li{margin:3px 0}
 <ul>
 <li><code>info.can_access_corp(法人ID)</code>：マスターは全法人／ユーザー個別の法人リスト（<code>info.user_corporations</code>）があればその法人だけ／なければ役割の法人リスト（<code>info.role_corporations</code>）／どちらも無ければ全法人。<code>info.has_perm('カテゴリ')</code> と組み合わせて、銀行口座・契約などの表のRLSに使われている（例：<code>info.bank_accounts</code> の閲覧＝権限カテゴリ「bank」かつその法人にアクセス可）。</li>
 <li>この仕組みの対象ユーザー（<code>info.profiles</code>・9人）は、<b>public.users と同じID</b>。社長1・本部4（全員が info に登録済み）が含まれる。</li>
-<li><b>実際の設定</b>：本部4人のうち、<b>1人は2法人（LiveGate・委託先D）に限定</b>されている。残りの本部3人・社長（マスター）は全法人。</li>
+<li><b>実際の設定</b>：本部4人のうち、<b>1人は2法人（LiveGate・トーホーエージェンシー）に限定</b>されている。残りの本部3人・社長（マスター）は全法人。</li>
 </ul>
 <h3>6-3. 不足点</h3>
 <div class="tbl"><table>
 <tr><th>#</th><th>不足</th><th>影響</th></tr>
 <tr><td>1</td><td>銀行台帳の権限判定が、法人を一切見ていない</td><td>法人を限定されている本部ユーザー（上の1人）が、<b>台帳では全法人（N-Styleの口座・明細・原本まで）を見られる</b>。既存の法人情報システムの設定より広い</td></tr>
-<tr><td>2</td><td>2つの法人マスタの<b>IDが別物</b>（<code>info.corporations</code> と <code>public.corporations</code>。名前も「有限会社委託先D」と「トーホー」など表記が違う）</td><td>そのままでは <code>info.can_access_corp()</code> を台帳に使えない。対応表（または <code>public.corporation_aliases</code> の別名）で結ぶ必要がある</td></tr>
+<tr><td>2</td><td>2つの法人マスタの<b>IDが別物</b>（<code>info.corporations</code> と <code>public.corporations</code>。名前も「有限会社トーホーエージェンシー」と「トーホー」など表記が違う）</td><td>そのままでは <code>info.can_access_corp()</code> を台帳に使えない。対応表（または <code>public.corporation_aliases</code> の別名）で結ぶ必要がある</td></tr>
 <tr><td>3</td><td>社長・マスターの「全法人」と、本部の「法人限定」を分ける属性が、public.users に無い（ユーザーの法人の持ち物は info 側にだけ）</td><td>台帳の関数は info 側を参照する必要がある（info の更新が台帳の権限に効く）</td></tr>
 <tr><td>4</td><td>原本CSV（Storage）・取込ジョブ（サービスロール）・原本のパスに法人の概念がない</td><td>法人別に原本を分ける場合は、パスに法人を含める／読み取りのポリシーで法人を判定する設計が要る。取込ジョブは1つのログインで2法人にまたがる</td></tr>
 <tr><td>5</td><td>bank_reconcile・差異・承認の記録も、法人で絞れない</td><td>法人別の本部が承認する場合、他法人の差異を見て承認できてしまう</td></tr>

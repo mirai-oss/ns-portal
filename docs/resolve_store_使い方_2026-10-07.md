@@ -10,7 +10,7 @@ resolve_store(
   p_external_id text default null,-- 外部システム上の店舗ID（スマレジ店舗ID等）
   p_code        text default null,-- 外部システム上の店舗コード
   p_name        text default null,-- 外部システム上に書かれた店舗名（請求書の店舗名・部門名・事業所名など）
-  p_corp_hint   text default null,-- 法人の手がかり（corp_code / 正式名 / 表示名 / 別名。例 'toho'・'有限会社委託先D'）
+  p_corp_hint   text default null,-- 法人の手がかり（corp_code / 正式名 / 表示名 / 別名。例 'toho'・'有限会社トーホーエージェンシー'）
   p_log         boolean default true -- false にすると未解決を隔離表に記録しない（検証・比較用）
 ) returns table (store_id uuid, brand_id uuid, corporation_id uuid, confidence text, matched_by text)
 ```
