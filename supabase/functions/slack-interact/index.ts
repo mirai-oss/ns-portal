@@ -41,6 +41,7 @@ import { assigneeOpen, assigneeSubmit, ASSIGNEE_ACTION, ASSIGNEE_MODAL, statusOp
 import { inviteOpen } from "../_shared/recruit-invite.ts";
 import { INVITE_ACTION, NIPPO_URL } from "../_shared/recruit-notice.ts";
 import { execReportHandlers } from "../_shared/exec-report-interact.ts";
+import { gmoOtpHandlers } from "../_shared/gmo-otp.ts";   // 2026-12-14: gmo.*（GMOの取り込みの開始と確認コード）
 
 const svc = () => createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const text = (s: string, status = 200) => new Response(s, { status, headers: { "Content-Type": "text/plain; charset=utf-8" } });
@@ -820,6 +821,8 @@ async function recruitOpenFast(payload: any, build: () => Promise<RecruitOutcome
 
 Object.assign(handlers, approvalHandlers({ text, json, openModal, waitUntil }));   // 2026-12-01 担当F: approval.*
 Object.assign(handlers, execReportHandlers({ text, json, ephemeral, openModal, waitUntil, sendSlack }));   // 2026-12-12 担当B: execreport.*（役員日報の既読・リアクション・コメント）
+
+Object.assign(handlers, gmoOtpHandlers({ text, json, ephemeral, openModal }));   // 2026-12-14: gmo.start / gmo.otp.*（社長だけ）
 
 // ---- 4. Slack 応答のヘルパー ----
 // ボタン押下（block_actions）への HTTP 応答本文は Slack に無視されるため、response_url があればそこへ送る（本人だけに見える）。
