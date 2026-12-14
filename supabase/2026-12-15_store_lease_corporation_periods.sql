@@ -71,4 +71,8 @@ end $$;
 revoke all on function public.store_lease_corporation_change(uuid, uuid, date, text) from public, anon;
 grant execute on function public.store_lease_corporation_change(uuid, uuid, date, text) to authenticated;
 
+-- 初期データ: 黒霧屋 新横浜の賃貸借契約法人 = N-Style（社長確認 12/15「最初から」＝開始日は 2000-01-01 扱い）。他店は今回は登録しない
+insert into public.store_lease_corporation_periods (store_id, corporation_id, valid_from, note)
+values ('1cbb4844-8583-494d-bbbc-d4f68a4a13fb', 'a8754755-622d-4954-b34c-40ee9442bd27', date '2000-01-01', '賃貸借契約書の名義=N-Style（社長確認 12/15・24番。最初から）');
+
 commit;
