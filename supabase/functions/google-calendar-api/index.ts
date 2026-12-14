@@ -46,7 +46,7 @@ const gErr = (r: { status: number; body: any }) => {
 function pruneNulls(body: any, cur: any) {
   if (body.colorId === null && !cur?.colorId) delete body.colorId;
   const pr = body.extendedProperties?.private;
-  if (pr && pr.nsPlaceId === null && !cur?.extendedProperties?.private?.nsPlaceId) delete pr.nsPlaceId;
+  if (pr) for (const k of Object.keys(pr)) if (pr[k] === null && !cur?.extendedProperties?.private?.[k]) delete pr[k];
 }
 
 const s200 = (v: unknown, n: number) => String(v ?? "").slice(0, n);
@@ -70,7 +70,8 @@ function eventBody(b: any): { ok: true; v: any } | { ok: false; msg: string } {
   v.visibility = vis;
   const pid = String(b.placeId ?? "");
   if (pid && !/^[A-Za-z0-9_-]{10,300}$/.test(pid)) return { ok: false, msg: "場所の情報が正しくありません" };
-  v.extendedProperties = { private: { nsMode: mode, nsPlaceId: mode === "inperson" && pid ? pid : null } };   // 場所の候補から選んだときのGoogleのPlace ID（次の移動先の通知などで使う）
+  const ft = s200(b.fromText, 300).trim(), ht = s200(b.homeText, 300).trim();   // 予定ごとの出発地・帰宅地（この予定だけの設定。ほかの予定には影響しない）
+  v.extendedProperties = { private: { nsMode: mode, nsPlaceId: mode === "inperson" && pid ? pid : null, nsFrom: mode === "inperson" && ft ? ft : null, nsHome: mode === "inperson" && ht ? ht : null } };   // 場所の候補から選んだときのGoogleのPlace ID（次の移動先の通知などで使う）
   const dt = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/;
   const d = /^\d{4}-\d{2}-\d{2}$/;
   if (b.allDay) {
@@ -248,6 +249,9 @@ function diffLines(cur: any, nv: any, curTv: { before: number; after: number }, 
   const m0 = modeOf(cur), m1 = modeOf(nv);
   if (m0 !== m1) out.push(`• 開催方法: ${m0 === "online" ? "オンライン" : "対面"} → ${m1 === "online" ? "オンライン" : "対面"}`);
   if ((cur.location ?? "") !== (nv.location ?? "")) out.push(`• ${m1 === "online" ? "会議のURL" : "場所"}: ${slackT(cur.location || "(なし)", 120)} → ${slackT(nv.location || "(なし)", 120)}`);
+  const pf0 = cur.extendedProperties?.private ?? {}, pf1 = nv.extendedProperties?.private ?? {};
+  if ((pf0.nsFrom ?? "") !== (pf1.nsFrom ?? "")) out.push(`• 出発地: ${slackT(pf0.nsFrom || "(なし)", 100)} → ${slackT(pf1.nsFrom || "(なし)", 100)}`);
+  if ((pf0.nsHome ?? "") !== (pf1.nsHome ?? "")) out.push(`• 帰宅地: ${slackT(pf0.nsHome || "(なし)", 100)} → ${slackT(pf1.nsHome || "(なし)", 100)}`);
   if ((cur.description ?? "") !== (nv.description ?? "")) out.push(`• メモ: ${slackT(cur.description || "(なし)", 60)} → ${slackT(nv.description || "(なし)", 60)}`);
   if ((cur.colorId ?? "") !== (nv.colorId ?? "")) out.push("• 色を変更");
   if (curTv.before !== newTv.before) out.push(`• 移動（前）: ${curTv.before ? curTv.before + "分" : "なし"} → ${newTv.before ? newTv.before + "分" : "なし"}`);
@@ -460,7 +464,7 @@ Deno.serve(async (req: Request) => {
       if (!ctx.grant) return jsonRes(req, { error: "この人のカレンダーへの予定の追加は、許可されていません（持ち主が「予定の追加を許可」にすると使えます）" }, 403);
       const eb = eventBody(b); if (!eb.ok) return jsonRes(req, { error: eb.msg }, 400);
       const nv = eb.v; nv.visibility = "default"; nv.extendedProperties.private.nsCreatedBy = caller.id;
-      const body = { ...nv }; if (body.colorId === null) delete body.colorId; if (body.extendedProperties.private.nsPlaceId === null) delete body.extendedProperties.private.nsPlaceId;
+      const body = { ...nv }; pruneNulls(body, null);
       const r = await gcal(ctx.token, `${ctx.base}/events?sendUpdates=none`, { method: "POST", body: JSON.stringify(body) });
       if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
       const timed = !!nv.start?.dateTime;
@@ -481,7 +485,7 @@ Deno.serve(async (req: Request) => {
     const curTv = await currentTravel(ctx.token, ctx.base, eid);
     if (action === "peer_event") {
       const pr = cur.extendedProperties?.private ?? {};
-      return jsonRes(req, { event: { id: cur.id, summary: cur.summary ?? "", description: cur.description ?? "", location: cur.location ?? "", start: cur.start, end: cur.end, colorId: cur.colorId ?? "", mode: pr.nsMode ?? "", placeId: pr.nsPlaceId ?? "", visibility: cur.visibility ?? "default", __tv: curTv }, ownerName: ctx.ownerName });
+      return jsonRes(req, { event: { id: cur.id, summary: cur.summary ?? "", description: cur.description ?? "", location: cur.location ?? "", start: cur.start, end: cur.end, colorId: cur.colorId ?? "", mode: pr.nsMode ?? "", placeId: pr.nsPlaceId ?? "", fromText: pr.nsFrom ?? "", homeText: pr.nsHome ?? "", visibility: cur.visibility ?? "default", __tv: curTv }, ownerName: ctx.ownerName });
     }
     if (action === "peer_travel_set") {
       if (!cur.start?.dateTime) return jsonRes(req, { error: "終日の予定には移動時間を入れられません" }, 400);
@@ -538,14 +542,14 @@ Deno.serve(async (req: Request) => {
     if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
     const emailToUid = new Map<string, string>();
     if ((r.body.items ?? []).some((e: any) => e.attendees?.length)) { const { data: tl } = await sb.from("google_calendar_links").select("user_id,google_email"); for (const l of tl ?? []) emailToUid.set(String(l.google_email).toLowerCase(), l.user_id); }
-    return jsonRes(req, { events: (r.body.items ?? []).map((e: any) => ({ editors: (e.attendees ?? []).filter((x: any) => !x.self && !x.organizer && emailToUid.has(String(x.email ?? "").toLowerCase())).map((x: any) => emailToUid.get(String(x.email).toLowerCase())), id: e.id, summary: e.summary ?? "(無題)", description: e.description ?? "", location: e.location ?? "", start: e.start, end: e.end, status: e.status, colorId: e.colorId ?? "", mode: e.extendedProperties?.private?.nsMode ?? "", placeId: e.extendedProperties?.private?.nsPlaceId ?? "", visibility: e.visibility ?? "default", travelFor: e.extendedProperties?.private?.nsTravelFor ?? "", travelKind: e.extendedProperties?.private?.nsTravelKind ?? "" })) });
+    return jsonRes(req, { events: (r.body.items ?? []).map((e: any) => ({ editors: (e.attendees ?? []).filter((x: any) => !x.self && !x.organizer && emailToUid.has(String(x.email ?? "").toLowerCase())).map((x: any) => emailToUid.get(String(x.email).toLowerCase())), id: e.id, summary: e.summary ?? "(無題)", description: e.description ?? "", location: e.location ?? "", start: e.start, end: e.end, status: e.status, colorId: e.colorId ?? "", mode: e.extendedProperties?.private?.nsMode ?? "", placeId: e.extendedProperties?.private?.nsPlaceId ?? "", fromText: e.extendedProperties?.private?.nsFrom ?? "", homeText: e.extendedProperties?.private?.nsHome ?? "", visibility: e.visibility ?? "default", travelFor: e.extendedProperties?.private?.nsTravelFor ?? "", travelKind: e.extendedProperties?.private?.nsTravelKind ?? "" })) });
   }
   if (action === "create_event" || action === "update_event") {
     const eb = eventBody(b); if (!eb.ok) return jsonRes(req, { error: eb.msg }, 400);
     const upd = action === "update_event";
     if (upd && !/^[A-Za-z0-9_-]{5,1024}$/.test(String(b.eventId ?? ""))) return jsonRes(req, { error: "予定が正しくありません" }, 400);
     const body = { ...eb.v }; if (!upd && body.colorId === null) delete body.colorId;
-    if (!upd && body.extendedProperties.private.nsPlaceId === null) delete body.extendedProperties.private.nsPlaceId;   // 新規では空の項目を送らない
+    if (!upd) pruneNulls(body, null);   // 新規では空の項目を送らない
     if (upd) { const cr = await gcal(token, `${base}/events/${encodeURIComponent(b.eventId)}`); if (cr.ok) pruneNulls(body, cr.body); }
     // 予定ごとの「中身を見せて、編集もできる人」: 参加者として追加（メールの招待は送らない）。ポータルの利用者として管理するのは、この指定の人だけ（他の参加者はそのまま残す）
     if (which === "primary" && Array.isArray(b.editors)) {
