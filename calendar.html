@@ -269,7 +269,8 @@ function drawMonth(v){
   v.querySelectorAll("[data-more]").forEach(el=>el.onclick=ev=>{ev.stopPropagation();CUR=new Date(el.dataset.more+"T00:00:00");VIEW="day";localStorage.setItem("nscal_view",VIEW);changeRange();});
   v.querySelectorAll(".mcell").forEach(el=>el.onclick=()=>openForm(null,{start:new Date(el.dataset.d+"T09:00:00")}));
 }
-const findEv=(id,cal)=>{const e=EVENTS.find(x=>x.id===id&&x.cal===cal);return e&&e.travelFor?(EVENTS.find(x=>x.id===e.travelFor&&x.cal===cal)||e):e;};   // 移動の予定を押したら本体の予定を開く
+const adj=(m,t)=>{const a=norm(m),b=norm(t);return t.travelKind==="before"?b.e.getTime()===a.s.getTime():b.s.getTime()===a.e.getTime();};   // 移動の予定が、その回の予定の直前／直後か（繰り返しの予定用）
+const findEv=(id,cal)=>{const e=EVENTS.find(x=>x.id===id&&x.cal===cal);return e&&e.travelFor?(EVENTS.find(x=>x.id===e.travelFor&&x.cal===cal)||EVENTS.find(x=>x.cal===cal&&x.recurringEventId===e.travelFor&&adj(x,e))||e):e;};   // 移動の予定を押したら本体の予定を開く
 
 /* ---- 週・日（時間の目盛り）---- */
 function drawTime(v){
@@ -333,7 +334,7 @@ const durText=m=>m%60===0?`${m/60}時間`:m>60?`${Math.floor(m/60)}時間${m%60}
 function travelOf(ev){   // この予定に連動している「移動」の分数（前・後）
   if(ev.__tv)return {before:ev.__tv.before,after:ev.__tv.after};
   const out={before:0,after:0};
-  EVENTS.filter(x=>x.cal===ev.cal&&x.travelFor===ev.id).forEach(t=>{const n=norm(t);out[t.travelKind]=Math.round((n.e-n.s)/60000);});
+  EVENTS.filter(x=>x.cal===ev.cal&&(x.travelFor===ev.id||(ev.recurringEventId&&x.travelFor===ev.recurringEventId&&adj(ev,x)))).forEach(t=>{const n=norm(t);out[t.travelKind]=Math.round((n.e-n.s)/60000);});
   return out;
 }
 async function openPeerEdit(ev){   // 共有された人が、持ち主の予定を編集する（持ち主の最新の内容を読み直してから開く）
@@ -358,6 +359,8 @@ function openForm(ev,preset={}){
   const s=allDay?ymd(st):toLocalInput(st);
   const e=allDay?(ev?ymd(addD(nv.e,-1)):ymd(st)):toLocalInput(en);
   const tv=ev?travelOf(ev):{before:0,after:0};
+  const isInst=!!(ev&&ev.recurringEventId&&ev.cal==="primary"&&!(preset&&preset.peerEdit));   // 繰り返しの予定の1回分
+  const origS=ev&&!nv.allDay?toLocalInput(nv.s):"",origE=ev&&!nv.allDay?toLocalInput(nv.e):"",origD=ev?ymd(nv.s):"";
   let color=ev?(ev.colorId||""):"";let colorTouched=!!ev,colorAuto=false;
   let placeId=ev?(ev.placeId||""):"";let mode=null;const mode0=ev?(ev.mode==="online"||(!ev.mode&&isUrl(ev.location))?"online":"inperson"):"inperson";
   const opt=(v,cur)=>TRAVEL_OPTS.map(m=>`<option value="${m}" ${m===cur?"selected":""}>${m?m+"分":"なし"}</option>`).join("")+(TRAVEL_OPTS.includes(cur)?"":`<option value="${cur}" selected>${cur}分</option>`);
@@ -370,6 +373,17 @@ function openForm(ev,preset={}){
     <label>開始</label><input id="f-s" type="${allDay?"date":"datetime-local"}" value="${esc(s)}">
     <div id="f-dur-row" style="${allDay?"display:none":""}"><label>所要時間（開始＋所要時間で、終了が自動で入ります）</label><select id="f-dur"></select></div>
     <label>終了</label><input id="f-e" type="${allDay?"date":"datetime-local"}" value="${esc(e)}">
+    <div id="f-rec-row">
+      ${isInst?`<div class="chk" style="display:block"><label>🔁 これは、繰り返しの予定です。どこまで直しますか？</label><select id="f-scope"><option value="this">この予定だけ</option><option value="following">これ以降のすべての予定</option><option value="all">すべての予定</option></select><div class="sub" id="f-scope-note"></div></div>`:""}
+      <div id="f-rep-box"><label>🔁 繰り返し</label><select id="f-rep">${isInst?"":`<option value="">繰り返さない</option>`}<option value="DAILY">毎日</option><option value="WEEKLY">毎週（曜日を選べます）</option><option value="MONTHLY">毎月</option><option value="YEARLY">毎年</option></select>
+      <div id="f-rep-det" style="display:none;margin-top:6px">
+        <div style="display:flex;align-items:center;gap:6px"><input id="f-rep-n" type="number" min="1" max="99" value="1" style="width:70px"><span><span id="f-rep-unit">週</span>ごと</span></div>
+        <div id="f-rep-wd" style="margin-top:6px"></div>
+        <div id="f-rep-mm" style="margin-top:6px;display:none"></div>
+        <label>終わり</label><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><select id="f-rep-end"><option value="never">終わりなし</option><option value="until">この日まで</option><option value="count">回数で終わる</option></select><input id="f-rep-until" type="date" style="display:none"><span id="f-rep-cntw" style="display:none"><input id="f-rep-cnt" type="number" min="1" max="999" value="10" style="width:80px"> 回</span></div>
+        <div class="sub" id="f-rep-sum" style="margin-top:6px"></div>
+      </div></div>
+    </div>
     <label>開催方法</label><div class="seg" id="f-mode" style="display:inline-flex"><button type="button" data-m="inperson">🏢 対面</button><button type="button" data-m="online">💻 オンライン</button></div>
     <div id="f-from-row"><label>① 出発地（ここから、目的地へ向かいます）</label><input id="f-from" maxlength="300" autocomplete="off" placeholder="例: 中目黒事務所（名前や住所を入れると、候補が出ます）" value="${esc(ev?.fromText||"")}"><div class="sug" id="f-fsug" style="display:none"></div></div>
     <div id="f-loc-row"><label>② 目的地＝場所（店名や住所を入れると、Googleの地図と同じ候補が出ます）</label><input id="f-loc" maxlength="300" autocomplete="off" value="${esc(mode0==="online"?"":ev?.location||"")}"><div class="sug" id="f-sug" style="display:none"></div><div id="f-map" class="sub" style="margin-top:4px"></div></div>
@@ -388,6 +402,32 @@ function openForm(ev,preset={}){
   const close=()=>bg.remove();
   const drawSw=()=>{$("f-color").innerHTML=`<button type="button" class="def ${color===""?"on":""}" data-c="">予定表の色</button>`+Object.keys(EVCOL).map(k=>`<button type="button" class="${color===k?"on":""}" data-c="${k}" title="${esc(EVCOL[k][0])}" style="background:${EVCOL[k][1]}"></button>`).join("");$("f-color").querySelectorAll("button").forEach(b=>b.onclick=()=>{color=b.dataset.c;colorTouched=true;colorAuto=false;drawSw();});if($("f-col-note"))$("f-col-note").textContent=colorAuto?"タイトルから、色を自動で選びました（変えられます）":"";};
   drawSw();
+  /* ---- 繰り返し（定期予定）---- */
+  const WDJ=["日","月","火","水","木","金","土"],WDC=["SU","MO","TU","WE","TH","FR","SA"];
+  const startD=()=>{const v=String($("f-s").value||"").slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(v)?new Date(+v.slice(0,4),+v.slice(5,7)-1,+v.slice(8,10)):new Date();};
+  let wdSel=new Set(),repTouched=false,SERIES=null,repInit="";
+  const repUnit={DAILY:"日",WEEKLY:"週",MONTHLY:"か月",YEARLY:"年"};
+  const drawWd=()=>{$("f-rep-wd").innerHTML=`<div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">`+WDJ.map((w,i)=>`<button type="button" class="btn sec sm ${wdSel.has(WDC[i])?"on":""}" data-d="${WDC[i]}" style="min-width:36px;${wdSel.has(WDC[i])?"background:var(--c-primary);color:#fff":""}">${w}</button>`).join("")+`<button type="button" class="btn sec sm" id="f-rep-wk">平日（月〜金）</button></div>`;
+    $("f-rep-wd").querySelectorAll("button[data-d]").forEach(b=>b.onclick=()=>{repTouched=true;wdSel.has(b.dataset.d)?wdSel.delete(b.dataset.d):wdSel.add(b.dataset.d);drawWd();repSum();});
+    $("f-rep-wk").onclick=()=>{repTouched=true;wdSel=new Set(["MO","TU","WE","TH","FR"]);drawWd();repSum();};};
+  const drawMm=cur=>{const d=startD(),day=d.getDate(),nth=day>28?"最終":"第"+Math.ceil(day/7);$("f-rep-mm").innerHTML=`<label style="font-weight:normal"><input type="radio" name="f-mm" value="day" ${cur!=="nth"?"checked":""}> 毎月 ${day}日</label> <label style="font-weight:normal;margin-left:10px"><input type="radio" name="f-mm" value="nth" ${cur==="nth"?"checked":""}> 毎月 ${nth}${WDJ[d.getDay()]}曜日</label>`;$("f-rep-mm").querySelectorAll("input").forEach(i=>i.onchange=()=>{repTouched=true;repSum();});};
+  const readRep=()=>{const f=$("f-rep").value;if(!f)return null;const o={freq:f,interval:Math.max(1,Math.min(99,Math.floor(+$("f-rep-n").value||1)))};if(f==="WEEKLY")o.byDay=[...wdSel];if(f==="MONTHLY")o.monthMode=(bg.querySelector('input[name="f-mm"]:checked')||{}).value||"day";const en=$("f-rep-end").value;o.end=en==="until"?{type:"until",until:$("f-rep-until").value}:en==="count"?{type:"count",count:Math.floor(+$("f-rep-cnt").value||1)}:{type:"never"};return o;};
+  const repSum=()=>{const o=readRep();if(!o){$("f-rep-sum").textContent="";return;}const n=o.interval>1?o.interval+(o.freq==="MONTHLY"?"か月":o.freq==="WEEKLY"?"週間":o.freq==="YEARLY"?"年":"日")+"ごと":"";let t=o.freq==="DAILY"?(n||"毎日"):o.freq==="WEEKLY"?(n?n+" ":"毎週 ")+(o.byDay.length?o.byDay.map(c=>WDJ[WDC.indexOf(c)]).join("・")+"曜日":"（曜日を選んでください）"):o.freq==="MONTHLY"?(n?n+" ":"毎月 ")+(o.monthMode==="nth"?"同じ曜日":"同じ日"):(n||"毎年");t+=o.end.type==="until"?`、${o.end.until||"（日付を選んでください）"}まで`:o.end.type==="count"?`、${o.end.count}回で終わり`:"、終わりなし";$("f-rep-sum").textContent="➡ "+t;};
+  const applyRep=o=>{   // 画面に反映
+    $("f-rep").value=o.freq;$("f-rep-n").value=o.interval||1;wdSel=new Set(o.byDay||[]);$("f-rep-end").value=o.end?.type||"never";if(o.end?.type==="until")$("f-rep-until").value=o.end.until;if(o.end?.type==="count")$("f-rep-cnt").value=o.end.count;showRep(o.monthMode);};
+  const showRep=mm=>{const f=$("f-rep").value;$("f-rep-det").style.display=f?"":"none";if(!f)return;$("f-rep-unit").textContent=repUnit[f];$("f-rep-wd").style.display=f==="WEEKLY"?"":"none";$("f-rep-mm").style.display=f==="MONTHLY"?"":"none";if(f==="WEEKLY"){if(!wdSel.size)wdSel=new Set([WDC[startD().getDay()]]);drawWd();}if(f==="MONTHLY")drawMm(mm);const en=$("f-rep-end").value;$("f-rep-until").style.display=en==="until"?"":"none";$("f-rep-cntw").style.display=en==="count"?"":"none";if(en==="until"&&!$("f-rep-until").value){const d=startD();d.setMonth(d.getMonth()+3);$("f-rep-until").value=ymd(d);}repSum();};
+  ["f-rep","f-rep-n","f-rep-end","f-rep-until","f-rep-cnt"].forEach(id=>{$(id).addEventListener("change",()=>{repTouched=true;showRep((bg.querySelector('input[name="f-mm"]:checked')||{}).value);});$(id).addEventListener("input",()=>repSum());});
+  $("f-s").addEventListener("change",()=>{if(!repTouched&&$("f-rep").value==="WEEKLY"){wdSel=new Set([WDC[startD().getDay()]]);drawWd();}if($("f-rep").value==="MONTHLY")drawMm((bg.querySelector('input[name="f-mm"]:checked')||{}).value);repSum();});
+  const scopeNow=()=>isInst?$("f-scope").value:"this";
+  if(PEERMODE||(ev&&!isInst))$("f-rec-row").style.display="none";   // 他の人のカレンダー・繰り返しでない既存の予定では、繰り返しは出さない
+  if(isInst){
+    const sync=()=>{const sc=scopeNow();$("f-rep-box").style.display=sc==="this"||!SERIES||SERIES.custom?"none":"";$("f-ed-row")&&(sc!=="this"?$("f-ed-row").style.display="none":($("f-ed-row").style.display=""));
+      $("f-scope-note").textContent=sc==="this"?"":sc==="all"?"最初の回から、すべての回に反映します（日付は変わらず、時刻・中身が変わります）。":"この回から先のすべての回に反映します。前の回は、そのままです。";
+      if(SERIES&&SERIES.custom&&sc!=="this")$("f-scope-note").textContent+=" ※この繰り返しは複雑なため、ここでは繰り返しの形は変えられません（中身は直せます）。";};
+    $("f-scope").onchange=sync;
+    call("event_series",{calendar:ev.cal,masterId:ev.recurringEventId}).then(r=>{if(!r.ok||!document.body.contains(bg))return;SERIES={...r.body,custom:!!(r.body.repeat&&r.body.repeat.custom)};if(r.body.notMine){const o=$("f-scope");o.querySelector('[value="following"]').remove();o.querySelector('[value="all"]').remove();$("f-scope-note").textContent="他の人が主催の繰り返しの予定は、この予定だけ直せます。";return;}if(r.body.repeat&&!r.body.repeat.custom){applyRep(r.body.repeat);repInit=JSON.stringify(readRep());repTouched=false;}sync();});
+    sync();
+  }
   $("f-sum").addEventListener("input",()=>{if(colorTouched)return;const c=autoColor($("f-sum").value);if(c!==color||colorAuto!==!!c){color=c;colorAuto=!!c;drawSw();}});   // 新しい予定は、タイトルから色を自動で選ぶ（手で選んだら、そちらを優先）
   /* 開催方法（対面/オンライン） */
   mode=mode0;
@@ -477,16 +517,20 @@ function openForm(ev,preset={}){
     const body={calendar:calOf(),summary:$("f-sum").value,visibility:$("f-vis").value,mode,meetingUrl:mode==="online"?$("f-url").value:"",location:mode==="online"?"":$("f-loc").value,fromText:mode==="online"?"":$("f-from").value.trim(),homeText:mode==="online"?"":(($("f-home").value.trim())||(+$("f-ta").value>0?$("f-loc").value.trim():"")),placeId:mode==="online"?"":placeId,description:$("f-desc").value,allDay:a,colorId:color,travelBefore:a?0:+$("f-tb").value,travelAfter:a?0:+$("f-ta").value};
     if(a){body.startDate=$("f-s").value;body.endDate=addDay($("f-e").value,1);}else{body.start=$("f-s").value;body.end=$("f-e").value;}
     if(ev)body.eventId=ev.id;
+    let action=ev?"update_event":"create_event";
+    if(!ev&&!PEERMODE){const ro=readRep();if(ro){if(ro.freq==="WEEKLY"&&!ro.byDay.length){$("f-err").innerHTML=`<div class="msg-err">繰り返す曜日を、1つ以上選んでください</div>`;return;}if(ro.end.type==="until"&&!ro.end.until){$("f-err").innerHTML=`<div class="msg-err">繰り返しを終わらせる日を選んでください</div>`;return;}body.repeat=ro;}}
+    if(isInst){body.masterId=ev.recurringEventId;body.instanceStart=origS;body.instanceEnd=origE;body.instanceDate=origD;
+      const sc=scopeNow();if(sc!=="this"){action="update_series";body.scope=sc;delete body.eventId;delete body.editors;delete body.viewers;const ro=readRep();if(ro&&SERIES&&!SERIES.custom&&JSON.stringify(ro)!==repInit){if(ro.freq==="WEEKLY"&&!ro.byDay.length){$("f-err").innerHTML=`<div class="msg-err">繰り返す曜日を、1つ以上選んでください</div>`;return;}body.repeat=ro;}}}
     if(!PEERMODE&&calOf()==="primary"){const acc=[...document.querySelectorAll(".f-acc")];body.editors=acc.filter(x=>x.value==="edit").map(x=>x.dataset.u);body.viewers=acc.filter(x=>x.value==="view").map(x=>x.dataset.u);}
     $("f-ok").disabled=true;
-    const peer=PEERMODE;const r=peer?await call(ev?"peer_update_event":"peer_create_event",{...body,userId:WHO}):await call(ev?"update_event":"create_event",body);
+    const peer=PEERMODE;const r=peer?await call(ev?"peer_update_event":"peer_create_event",{...body,userId:WHO}):await call(action,body);
     if(!r.ok){$("f-err").innerHTML=`<div class="msg-err">${esc(r.body?.error||"保存できませんでした")}</div>`;$("f-ok").disabled=false;return;}
     let fixNote="";if(!peer&&PREVFIX&&body.travelBefore>0){const f=await call("travel_set",{calendar:"primary",eventId:PREVFIX.id,travelAfter:0});if(f.ok)fixNote=`前の予定「${PREVFIX.summary}」の移動（後）は、重なるので「なし」にしました。`;}PREVFIX=null;
     close();MSG=r.body?.travelOk===false?"保存しました（移動の予定は入れられませんでした）。":"保存しました。"+(fixNote?" "+fixNote:"")+(peer?(r.body?.changed===0?" （変更がなかったため、通知は送っていません）":(r.body?.notified?` ${r.body.ownerName||"持ち主"}さんのSlackに、${ev?"変更内容":"追加した内容"}を通知しました。`:" （Slackへの通知は送れませんでした。直接お伝えください）")):"");ERR="";await loadEvents();
   };
   if(PEERMODE&&!ev){const fc=$("f-cal");if(fc){fc.previousElementSibling.style.display="none";fc.style.display="none";}}
   if(PEERMODE){const dv=$("f-del");if(dv)dv.style.display="none";$("f-vis-row").style.display="none";$("f-ed-row").style.display="none";$("f-ok").insertAdjacentHTML("afterend","");const tt=bg.querySelector("h2");if(tt){const pt=TARGETS.find(x=>x.userId===WHO);tt.textContent=ev?"予定を直す（共有されている予定）":"予定を追加（"+(pt?pt.name:"")+"さんのカレンダー）";}}
-  if(ev)$("f-del").onclick=async()=>{if(!confirm("この予定を削除します。"+((tv.before||tv.after)?"（連動している移動の予定も消えます）":"")+"よろしいですか？"))return;const r=await call("delete_event",{calendar:ev.cal,eventId:ev.id});if(!r.ok){$("f-err").innerHTML=`<div class="msg-err">${esc(r.body?.error||"削除できませんでした")}</div>`;return;}close();MSG="削除しました。";ERR="";await loadEvents();};
+  if(ev)$("f-del").onclick=async()=>{const sc=scopeNow();const tvNote=(tv.before||tv.after)?"（連動している移動の予定も消えます）":"";const msg=isInst?(sc==="this"?"この予定だけを削除します。":sc==="all"?"繰り返しの予定を、すべて削除します。":"この回から先の、繰り返しの予定を削除します。（前の回は残ります）"):"この予定を削除します。";if(!confirm(msg+tvNote+"よろしいですか？"))return;const dl={calendar:ev.cal,eventId:ev.id};if(isInst){dl.masterId=ev.recurringEventId;dl.scope=sc;dl.instanceStart=origS;dl.instanceEnd=origE;dl.instanceDate=origD;dl.allDay=nv.allDay;}const r=await call("delete_event",dl);if(!r.ok){$("f-err").innerHTML=`<div class="msg-err">${esc(r.body?.error||"削除できませんでした")}</div>`;return;}close();MSG="削除しました。";ERR="";await loadEvents();};
 }
 /* Googleカレンダー側で入れた予定も反映する: 画面に戻ってきたとき・開いている間は1分ごとに読み直す（入力中のモーダルがあるときは読み直さない） */
 function refreshIfIdle(){ if(document.hidden||!ST||!ST.connected||document.querySelector(".modal-bg")||Date.now()-LASTLOAD<20000)return; loadEvents(); }

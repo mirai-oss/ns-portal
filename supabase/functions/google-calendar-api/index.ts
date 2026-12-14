@@ -93,13 +93,55 @@ function shiftLocal(t: string, m: number): string { // "YYYY-MM-DDTHH:MM(:SS)" �
   const d = new Date(t.slice(0, 16) + ":00Z"); d.setUTCMinutes(d.getUTCMinutes() + m);
   return d.toISOString().slice(0, 16) + ":00";
 }
-function travelBody(kind: "before" | "after", mainId: string, title: string, start: string, end: string, m: number, visibility = "default") {
+// ---- 繰り返し（定期予定）----
+// 画面からは、構造（頻度・間隔・曜日・終わり）だけを受け取り、サーバーでRRULEを組み立てる（任意の文字列は通さない）
+const WD = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+const pad2 = (n: number) => String(n).padStart(2, "0");
+function untilStr(date: string, allDay: boolean): string { const d = date.replace(/-/g, ""); return allDay ? d : `${d}T145959Z`; }   // 日本時間のその日の終わり（=UTC 14:59:59）まで
+function buildRrule(rep: any, startDate: string, allDay: boolean): { ok: true; rule: string } | { ok: false; msg: string } {
+  const freq = String(rep?.freq ?? "");
+  if (!["DAILY", "WEEKLY", "MONTHLY", "YEARLY"].includes(freq)) return { ok: false, msg: "繰り返しの種類が正しくありません" };
+  const interval = Math.floor(Number(rep.interval ?? 1)); if (!(interval >= 1 && interval <= 99)) return { ok: false, msg: "繰り返しの間隔は1〜99にしてください" };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) return { ok: false, msg: "日付が正しくありません" };
+  const sd = new Date(startDate + "T00:00:00Z");
+  const parts = [`FREQ=${freq}`]; if (interval > 1) parts.push(`INTERVAL=${interval}`);
+  if (freq === "WEEKLY") { const days = [...new Set((Array.isArray(rep.byDay) ? rep.byDay : []).map(String).filter((x: string) => WD.includes(x)))] as string[]; parts.push(`BYDAY=${(days.length ? days : [WD[sd.getUTCDay()]]).join(",")}`); }
+  if (freq === "MONTHLY" && rep.monthMode === "nth") { const day = sd.getUTCDate(); parts.push(`BYDAY=${day > 28 ? -1 : Math.ceil(day / 7)}${WD[sd.getUTCDay()]}`); }   // 第◯◯曜日（29日以降は最終◯曜日）
+  const en = rep.end ?? { type: "never" };
+  if (en.type === "count") { const c = Math.floor(Number(en.count)); if (!(c >= 1 && c <= 999)) return { ok: false, msg: "回数は1〜999にしてください" }; parts.push(`COUNT=${c}`); }
+  else if (en.type === "until") { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(en.until ?? "")) || String(en.until) < startDate) return { ok: false, msg: "繰り返しの終了日は、開始日以降にしてください" }; parts.push(`UNTIL=${untilStr(String(en.until), allDay)}`); }
+  return { ok: true, rule: "RRULE:" + parts.join(";") };
+}
+function parseRrule(rules: any): any {   // 画面に戻す用。単純な形だけ構造にし、複雑なものは custom で返す
+  const line = (Array.isArray(rules) ? rules : []).find((x: any) => String(x).startsWith("RRULE:"));
+  if (!line || (rules as any[]).length > 1) return Array.isArray(rules) && rules.length ? { custom: true, text: String(rules[0]).slice(0, 100) } : null;
+  const kv: Record<string, string> = {}; for (const p of String(line).slice(6).split(";")) { const [k, v] = p.split("="); kv[k] = v; }
+  const known = ["FREQ", "INTERVAL", "BYDAY", "COUNT", "UNTIL"];
+  if (Object.keys(kv).some((k) => !known.includes(k)) || !["DAILY", "WEEKLY", "MONTHLY", "YEARLY"].includes(kv.FREQ)) return { custom: true, text: String(line).slice(0, 100) };
+  const out: any = { freq: kv.FREQ, interval: Number(kv.INTERVAL ?? 1) || 1, end: { type: "never" } };
+  if (kv.BYDAY) { if (kv.FREQ === "WEEKLY") out.byDay = kv.BYDAY.split(","); else if (kv.FREQ === "MONTHLY" && /^-?\d[A-Z]{2}$/.test(kv.BYDAY)) out.monthMode = "nth"; else return { custom: true, text: String(line).slice(0, 100) }; }
+  if (kv.COUNT) out.end = { type: "count", count: Number(kv.COUNT) };
+  else if (kv.UNTIL) { const u = kv.UNTIL; out.end = { type: "until", until: u.includes("T") ? new Date(Date.parse(`${u.slice(0, 4)}-${u.slice(4, 6)}-${u.slice(6, 8)}T${u.slice(9, 11)}:${u.slice(11, 13)}:${u.slice(13, 15)}Z`) + 9 * 3600000).toISOString().slice(0, 10) : `${u.slice(0, 4)}-${u.slice(4, 6)}-${u.slice(6, 8)}` }; }
+  return out;
+}
+// 「これ以降」用: 今の繰り返しを、指定の時刻の直前で終わらせる（回数指定・複雑な繰り返しは不可）
+function endBefore(rules: any, instStart: string, allDay: boolean): { ok: true; rules: string[] } | { ok: false; msg: string } {
+  const arr = Array.isArray(rules) ? rules.map(String) : [];
+  if (arr.length !== 1 || !arr[0].startsWith("RRULE:")) return { ok: false, msg: "この繰り返しは複雑なため、「これ以降」は使えません。「この予定だけ」か「すべて」を選んでください" };
+  const parts = arr[0].slice(6).split(";");
+  if (parts.some((x) => x.startsWith("COUNT="))) return { ok: false, msg: "回数を決めた繰り返しは、「これ以降」は使えません。「この予定だけ」か「すべて」を選んでください" };
+  const u = allDay ? new Date(Date.parse(instStart.slice(0, 10) + "T00:00:00Z") - 86400000).toISOString().slice(0, 10).replace(/-/g, "")
+    : new Date(Date.parse(instStart.slice(0, 16) + ":00+09:00") - 1000).toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z";
+  return { ok: true, rules: ["RRULE:" + [...parts.filter((x) => !x.startsWith("UNTIL=")), `UNTIL=${u}`].join(";")] };
+}
+function travelBody(kind: "before" | "after", mainId: string, title: string, start: string, end: string, m: number, visibility = "default", rec?: string[]) {
   const st = kind === "before" ? shiftLocal(start, -m) : end.slice(0, 16) + ":00";   // 前=開始のm分前から開始まで／後=終了からm分間
   const en = kind === "before" ? start.slice(0, 16) + ":00" : shiftLocal(end, m);
   return {
     summary: `🚗 移動（${title}${kind === "before" ? "へ" : "から"}）`, colorId: TRAVEL_COLOR, visibility,   // 移動の予定は、本体と同じ公開範囲（非公開の予定のタイトルが移動の予定から漏れないように）
     start: { dateTime: st, timeZone: "Asia/Tokyo" }, end: { dateTime: en, timeZone: "Asia/Tokyo" },
     extendedProperties: { private: { nsTravelFor: mainId, nsTravelKind: kind } },
+    ...(rec && rec.length ? { recurrence: rec } : {}),   // 繰り返しの予定の移動も、同じ繰り返しにする
   };
 }
 async function travelEvents(token: string, base: string, mainId: string): Promise<any[]> {
@@ -107,14 +149,14 @@ async function travelEvents(token: string, base: string, mainId: string): Promis
   const r = await gcal(token, `${base}/events?${q}`);
   return r.ok ? (r.body.items ?? []) : [];
 }
-async function syncTravel(token: string, base: string, mainId: string, v: any, before: number, after: number): Promise<boolean> {
+async function syncTravel(token: string, base: string, mainId: string, v: any, before: number, after: number, rec?: string[]): Promise<boolean> {
   let ok = true;
   const existing = await travelEvents(token, base, mainId);
   for (const kind of ["before", "after"] as const) {
     const m = kind === "before" ? before : after;
     const cur = existing.find((e: any) => e.extendedProperties?.private?.nsTravelKind === kind);
     if (m > 0 && v.start?.dateTime) {
-      const body = travelBody(kind, mainId, v.summary, v.start.dateTime, v.end.dateTime, m, v.visibility ?? "default");
+      const body = travelBody(kind, mainId, v.summary, v.start.dateTime, v.end.dateTime, m, v.visibility ?? "default", rec);
       const r = cur ? await gcal(token, `${base}/events/${encodeURIComponent(cur.id)}`, { method: "PATCH", body: JSON.stringify(body) })
         : await gcal(token, `${base}/events`, { method: "POST", body: JSON.stringify(body) });
       if (!r.ok) ok = false;
@@ -269,6 +311,34 @@ function diffLines(cur: any, nv: any, curTv: { before: number; after: number }, 
   if (curTv.before !== newTv.before) out.push(`• 移動（前）: ${curTv.before ? curTv.before + "分" : "なし"} → ${newTv.before ? newTv.before + "分" : "なし"}`);
   if (curTv.after !== newTv.after) out.push(`• 移動（後）: ${curTv.after ? curTv.after + "分" : "なし"} → ${newTv.after ? newTv.after + "分" : "なし"}`);
   return out;
+}
+// 繰り返しの予定の「この予定だけ」: 同じ回の移動の予定（繰り返しの1回）だけを直す／消す
+async function travelInstanceFor(token: string, base: string, tid: string, kind: "before" | "after", oldStart: string, oldEnd: string): Promise<any | null> {
+  const t0 = Date.parse(oldStart.slice(0, 16) + ":00+09:00"), t1 = Date.parse(oldEnd.slice(0, 16) + ":00+09:00");
+  const q = new URLSearchParams({ timeMin: new Date(t0 - 8 * 3600000).toISOString(), timeMax: new Date(t1 + 8 * 3600000).toISOString() });
+  const r = await gcal(token, `${base}/events/${encodeURIComponent(tid)}/instances?${q}`);
+  for (const i of r.ok ? (r.body.items ?? []) : []) {
+    if (kind === "before" && Date.parse(i.end?.dateTime ?? "") === t0) return i;
+    if (kind === "after" && Date.parse(i.start?.dateTime ?? "") === t1) return i;
+  }
+  return null;
+}
+async function syncTravelInstance(token: string, base: string, masterId: string, instId: string, v: any, before: number, after: number, oldStart: string, oldEnd: string): Promise<boolean> {
+  let ok = true;
+  const series = await travelEvents(token, base, masterId);
+  for (const kind of ["before", "after"] as const) {
+    const m = kind === "before" ? before : after;
+    const ts = series.find((e: any) => e.extendedProperties?.private?.nsTravelKind === kind);
+    const inst = ts ? await travelInstanceFor(token, base, ts.id, kind, oldStart, oldEnd) : null;
+    if (m > 0 && v.start?.dateTime) {
+      const body = travelBody(kind, instId, v.summary, v.start.dateTime, v.end.dateTime, m, v.visibility ?? "default");
+      if (inst) { delete (body as any).extendedProperties; const r = await gcal(token, `${base}/events/${encodeURIComponent(inst.id)}`, { method: "PATCH", body: JSON.stringify(body) }); if (!r.ok) ok = false; }
+      else { const r = await gcal(token, `${base}/events`, { method: "POST", body: JSON.stringify(body) }); if (!r.ok) ok = false; }   // その回に移動がまだ無ければ、その回だけの移動として作る
+    } else if (inst) {
+      await gcal(token, `${base}/events/${encodeURIComponent(inst.id)}`, { method: "DELETE" });
+    }
+  }
+  return ok;
 }
 async function currentTravel(token: string, base: string, eid: string): Promise<{ before: number; after: number }> {
   const cur = { before: 0, after: 0 };
@@ -557,13 +627,19 @@ Deno.serve(async (req: Request) => {
     if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
     const emailToUid = new Map<string, string>();
     if ((r.body.items ?? []).some((e: any) => e.attendees?.length)) { const { data: tl } = await sb.from("google_calendar_links").select("user_id,google_email"); for (const l of tl ?? []) emailToUid.set(String(l.google_email).toLowerCase(), l.user_id); }
-    return jsonRes(req, { events: (r.body.items ?? []).map((e: any) => ({ editors: (e.attendees ?? []).filter((x: any) => !x.self && !x.organizer && emailToUid.has(String(x.email ?? "").toLowerCase())).map((x: any) => emailToUid.get(String(x.email).toLowerCase())), id: e.id, summary: e.summary ?? "(無題)", description: e.description ?? "", location: e.location ?? "", start: e.start, end: e.end, status: e.status, colorId: e.colorId ?? "", mode: e.extendedProperties?.private?.nsMode ?? "", placeId: e.extendedProperties?.private?.nsPlaceId ?? "", notMine: !!e.organizer && !e.organizer.self, viewers: String(e.extendedProperties?.private?.nsViewers ?? "").split(",").filter((x: string) => /^[0-9a-f-]{36}$/.test(x)), fromText: e.extendedProperties?.private?.nsFrom ?? "", homeText: e.extendedProperties?.private?.nsHome ?? "", visibility: e.visibility ?? "default", travelFor: e.extendedProperties?.private?.nsTravelFor ?? "", travelKind: e.extendedProperties?.private?.nsTravelKind ?? "" })) });
+    return jsonRes(req, { events: (r.body.items ?? []).map((e: any) => ({ editors: (e.attendees ?? []).filter((x: any) => !x.self && !x.organizer && emailToUid.has(String(x.email ?? "").toLowerCase())).map((x: any) => emailToUid.get(String(x.email).toLowerCase())), id: e.id, summary: e.summary ?? "(無題)", description: e.description ?? "", location: e.location ?? "", start: e.start, end: e.end, status: e.status, colorId: e.colorId ?? "", mode: e.extendedProperties?.private?.nsMode ?? "", placeId: e.extendedProperties?.private?.nsPlaceId ?? "", recurringEventId: e.recurringEventId ?? "", originalStart: e.originalStartTime?.dateTime ?? e.originalStartTime?.date ?? "", notMine: !!e.organizer && !e.organizer.self, viewers: String(e.extendedProperties?.private?.nsViewers ?? "").split(",").filter((x: string) => /^[0-9a-f-]{36}$/.test(x)), fromText: e.extendedProperties?.private?.nsFrom ?? "", homeText: e.extendedProperties?.private?.nsHome ?? "", visibility: e.visibility ?? "default", travelFor: e.extendedProperties?.private?.nsTravelFor ?? "", travelKind: e.extendedProperties?.private?.nsTravelKind ?? "" })) });
   }
   if (action === "create_event" || action === "update_event") {
     const eb = eventBody(b); if (!eb.ok) return jsonRes(req, { error: eb.msg }, 400);
     const upd = action === "update_event";
     if (upd && !/^[A-Za-z0-9_-]{5,1024}$/.test(String(b.eventId ?? ""))) return jsonRes(req, { error: "予定が正しくありません" }, 400);
     const body = { ...eb.v }; if (!upd && body.colorId === null) delete body.colorId;
+    let rec: string[] | undefined;
+    if (!upd && b.repeat && b.repeat.freq && b.repeat.freq !== "NONE") {   // 繰り返し（定期予定）として作る
+      const rr = buildRrule(b.repeat, b.allDay ? String(b.startDate ?? "") : String(b.start ?? "").slice(0, 10), !!b.allDay);
+      if (!rr.ok) return jsonRes(req, { error: rr.msg }, 400);
+      rec = [rr.rule]; body.recurrence = rec;
+    }
     // 「中身だけ見せる（見るだけ）」の相手: 持ち主のその予定のコピーに、非公開プロパティ nsViewers として保存（他の人が主催の予定でも付けられる）
     if (which === "primary" && Array.isArray(b.viewers)) {
       const { data: vl } = await sb.from("google_calendar_links").select("user_id");
@@ -602,7 +678,9 @@ Deno.serve(async (req: Request) => {
     if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
     let travelOk = true;
     if (b.travelBefore !== undefined || b.travelAfter !== undefined) {
-      travelOk = await syncTravel(token, base, r.body.id, eb.v, eb.v.start?.dateTime ? mins(b.travelBefore) : 0, eb.v.start?.dateTime ? mins(b.travelAfter) : 0);
+      if (upd && /^[A-Za-z0-9_-]{5,1024}$/.test(String(b.masterId ?? "")) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(String(b.instanceStart ?? "")) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(String(b.instanceEnd ?? ""))) {
+        travelOk = await syncTravelInstance(token, base, String(b.masterId), r.body.id, eb.v, eb.v.start?.dateTime ? mins(b.travelBefore) : 0, eb.v.start?.dateTime ? mins(b.travelAfter) : 0, String(b.instanceStart), String(b.instanceEnd));
+      } else travelOk = await syncTravel(token, base, r.body.id, eb.v, eb.v.start?.dateTime ? mins(b.travelBefore) : 0, eb.v.start?.dateTime ? mins(b.travelAfter) : 0, rec);
     }
     await audit(sb, caller.id, upd ? "event_update" : "event_create", { calendar: which });
     return jsonRes(req, { ok: true, id: r.body.id, travelOk });
@@ -622,11 +700,109 @@ Deno.serve(async (req: Request) => {
     await audit(sb, caller.id, "travel_set", { calendar: which });
     return jsonRes(req, { ok: true, travelOk: ok });
   }
+  // ---- 繰り返しの予定: もとの予定（シリーズ）を読む／すべて・これ以降を直す ----
+  if (action === "event_series") {
+    const mid = String(b.masterId ?? ""); if (!/^[A-Za-z0-9_-]{5,1024}$/.test(mid)) return jsonRes(req, { error: "予定が正しくありません" }, 400);
+    const mr = await gcal(token, `${base}/events/${encodeURIComponent(mid)}`);
+    if (!mr.ok) { const e = gErr(mr); return jsonRes(req, { error: e.msg }, e.status); }
+    return jsonRes(req, { masterId: mid, repeat: parseRrule(mr.body.recurrence), start: mr.body.start, end: mr.body.end, notMine: !!mr.body.organizer && !mr.body.organizer.self });
+  }
+  if (action === "update_series") {
+    const mid = String(b.masterId ?? ""), scope = String(b.scope ?? "");
+    if (!/^[A-Za-z0-9_-]{5,1024}$/.test(mid) || !["all", "following"].includes(scope)) return jsonRes(req, { error: "予定が正しくありません" }, 400);
+    const eb = eventBody(b); if (!eb.ok) return jsonRes(req, { error: eb.msg }, 400);
+    const mr = await gcal(token, `${base}/events/${encodeURIComponent(mid)}`);
+    if (!mr.ok) { const e = gErr(mr); return jsonRes(req, { error: e.msg }, e.status); }
+    const m = mr.body, allDay = !!b.allDay, v = eb.v;
+    if (m.organizer && !m.organizer.self) return jsonRes(req, { error: "他の人が主催の繰り返しの予定は、まとめては直せません（「この予定だけ」を選んでください）" }, 400);
+    const mStartDate = String(m.start?.dateTime ?? m.start?.date ?? "").slice(0, 10);
+    const instStart = String(allDay ? b.instanceDate ?? "" : b.instanceStart ?? "");   // いま開いている回の、もとの開始（日本時間）
+    let effScope = scope;
+    if (scope === "following" && instStart.slice(0, 10) <= mStartDate) effScope = "all";   // 最初の回から先は、すべてと同じ
+    const delRepeat = b.repeat && b.repeat.freq === "NONE";
+    if (delRepeat) return jsonRes(req, { error: "繰り返しをやめるには、予定を削除してください（「これ以降」「すべて」の削除が使えます）" }, 400);
+    // 新しい開始・終了: 「すべて」は、もとの予定の開始日のまま、時刻と長さだけ反映。「これ以降」は、この回の日付から
+    let start: any, end: any;
+    if (allDay) {
+      const days = Math.round((Date.parse(String(b.endDate) + "T00:00:00Z") - Date.parse(String(b.startDate) + "T00:00:00Z")) / 86400000);
+      const sdt = effScope === "all" ? mStartDate : String(b.startDate);
+      start = { date: sdt }; end = { date: new Date(Date.parse(sdt + "T00:00:00Z") + days * 86400000).toISOString().slice(0, 10) };
+    } else {
+      const dur = Math.round((Date.parse(String(b.end).slice(0, 16) + ":00Z") - Date.parse(String(b.start).slice(0, 16) + ":00Z")) / 60000);
+      const sdt = (effScope === "all" ? mStartDate : String(b.start).slice(0, 10)) + "T" + String(b.start).slice(11, 16) + ":00";
+      start = { dateTime: sdt, timeZone: "Asia/Tokyo" }; end = { dateTime: shiftLocal(sdt, dur), timeZone: "Asia/Tokyo" };
+    }
+    const startDateOnly = String(start.date ?? start.dateTime).slice(0, 10);
+    let recNew: string[] | undefined;
+    if (b.repeat && b.repeat.freq) { const rr = buildRrule(b.repeat, startDateOnly, allDay); if (!rr.ok) return jsonRes(req, { error: rr.msg }, 400); recNew = [rr.rule]; }
+    const body: any = { ...v, start, end }; delete body.visibility; body.visibility = v.visibility;
+    pruneNulls(body, m);
+    const tb = b.travelBefore === undefined ? undefined : mins(b.travelBefore), ta = b.travelAfter === undefined ? undefined : mins(b.travelAfter);
+    const curTv = await currentTravel(token, base, mid);
+    if (effScope === "all") {
+      if (recNew) body.recurrence = recNew;
+      const r = await gcal(token, `${base}/events/${encodeURIComponent(mid)}`, { method: "PATCH", body: JSON.stringify(body) });
+      if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
+      const tOk = await syncTravel(token, base, mid, { summary: v.summary, start, end, visibility: v.visibility }, start.dateTime ? (tb ?? curTv.before) : 0, start.dateTime ? (ta ?? curTv.after) : 0, recNew ?? m.recurrence);
+      await audit(sb, caller.id, "series_update", { scope: "all" });
+      return jsonRes(req, { ok: true, id: mid, travelOk: tOk });
+    }
+    // これ以降: いまの繰り返しを、この回の直前で終わらせて、この回からの新しい繰り返しを作る
+    const cut = endBefore(m.recurrence, instStart, allDay); if (!cut.ok) return jsonRes(req, { error: cut.msg }, 400);
+    const nb2: any = { ...body, recurrence: recNew ?? m.recurrence };
+    if (m.attendees?.length) { nb2.attendees = m.attendees.filter((x: any) => !x.self && !x.organizer).map((x: any) => ({ email: x.email })); nb2.guestsCanModify = !!m.guestsCanModify; }
+    const mv = m.extendedProperties?.private?.nsViewers; if (mv) nb2.extendedProperties = { private: { ...nb2.extendedProperties?.private, nsViewers: mv } };
+    if (nb2.extendedProperties?.private) for (const k of Object.keys(nb2.extendedProperties.private)) if (nb2.extendedProperties.private[k] === null) delete nb2.extendedProperties.private[k];
+    if (nb2.colorId === null) delete nb2.colorId;
+    const cr = await gcal(token, `${base}/events${nb2.attendees?.length ? "?sendUpdates=none" : ""}`, { method: "POST", body: JSON.stringify(nb2) });
+    if (!cr.ok) { const e = gErr(cr); return jsonRes(req, { error: e.msg }, e.status); }
+    const pr = await gcal(token, `${base}/events/${encodeURIComponent(mid)}`, { method: "PATCH", body: JSON.stringify({ recurrence: cut.rules }) });
+    if (!pr.ok) { await gcal(token, `${base}/events/${encodeURIComponent(cr.body.id)}`, { method: "DELETE" }); const e = gErr(pr); return jsonRes(req, { error: e.msg }, e.status); }
+    for (const t of await travelEvents(token, base, mid)) await gcal(token, `${base}/events/${encodeURIComponent(t.id)}`, { method: "PATCH", body: JSON.stringify({ recurrence: cut.rules }) });   // 前の移動も、同じ日で終わらせる
+    const tOk = await syncTravel(token, base, cr.body.id, { summary: v.summary, start, end, visibility: v.visibility }, start.dateTime ? (tb ?? curTv.before) : 0, start.dateTime ? (ta ?? curTv.after) : 0, nb2.recurrence);
+    await audit(sb, caller.id, "series_update", { scope: "following" });
+    return jsonRes(req, { ok: true, id: cr.body.id, travelOk: tOk });
+  }
   if (action === "delete_event") {
-    if (!/^[A-Za-z0-9_-]{5,1024}$/.test(String(b.eventId ?? ""))) return jsonRes(req, { error: "予定が正しくありません" }, 400);
-    for (const t of await travelEvents(token, base, String(b.eventId))) await gcal(token, `${base}/events/${encodeURIComponent(t.id)}`, { method: "DELETE" }); // 連動する移動の予定も消す
-    const r = await gcal(token, `${base}/events/${encodeURIComponent(b.eventId)}`, { method: "DELETE" });
-    if (!r.ok && r.status !== 410) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
+    const eid = String(b.eventId ?? ""), scope = String(b.scope ?? "this"), mid = String(b.masterId ?? "");
+    if (!/^[A-Za-z0-9_-]{5,1024}$/.test(eid)) return jsonRes(req, { error: "予定が正しくありません" }, 400);
+    if (mid && !/^[A-Za-z0-9_-]{5,1024}$/.test(mid)) return jsonRes(req, { error: "予定が正しくありません" }, 400);
+    const delOk = async (r: any) => { if (!r.ok && r.status !== 410) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); } return null; };
+    if (mid && scope === "all") {   // 繰り返しのすべて: もとの予定と、移動の繰り返しも消す
+      for (const t of await travelEvents(token, base, mid)) await gcal(token, `${base}/events/${encodeURIComponent(t.id)}`, { method: "DELETE" });
+      const er = await delOk(await gcal(token, `${base}/events/${encodeURIComponent(mid)}`, { method: "DELETE" })); if (er) return er;
+      await audit(sb, caller.id, "event_delete", { calendar: which, scope: "all" }); return jsonRes(req, { ok: true });
+    }
+    if (mid && scope === "following") {   // これ以降: もとの繰り返しを、この回の直前で終わらせる（最初の回なら、すべて削除）
+      const instStart = String(b.allDay ? b.instanceDate ?? "" : b.instanceStart ?? "");
+      const mr = await gcal(token, `${base}/events/${encodeURIComponent(mid)}`);
+      if (!mr.ok) { const e = gErr(mr); return jsonRes(req, { error: e.msg }, e.status); }
+      const mStartDate = String(mr.body.start?.dateTime ?? mr.body.start?.date ?? "").slice(0, 10);
+      if (instStart.slice(0, 10) <= mStartDate) {
+        for (const t of await travelEvents(token, base, mid)) await gcal(token, `${base}/events/${encodeURIComponent(t.id)}`, { method: "DELETE" });
+        const er = await delOk(await gcal(token, `${base}/events/${encodeURIComponent(mid)}`, { method: "DELETE" })); if (er) return er;
+      } else {
+        const cut = endBefore(mr.body.recurrence, instStart, !!b.allDay); if (!cut.ok) return jsonRes(req, { error: cut.msg }, 400);
+        const pr = await gcal(token, `${base}/events/${encodeURIComponent(mid)}`, { method: "PATCH", body: JSON.stringify({ recurrence: cut.rules }) });
+        if (!pr.ok) { const e = gErr(pr); return jsonRes(req, { error: e.msg }, e.status); }
+        for (const t of await travelEvents(token, base, mid)) await gcal(token, `${base}/events/${encodeURIComponent(t.id)}`, { method: "PATCH", body: JSON.stringify({ recurrence: cut.rules }) });
+      }
+      await audit(sb, caller.id, "event_delete", { calendar: which, scope: "following" }); return jsonRes(req, { ok: true });
+    }
+    if (mid) {   // この予定だけ（繰り返しの1回）: その回と、同じ日の移動の回も消す
+      const st = String(b.instanceStart ?? "").slice(0, 16), en = String(b.instanceEnd ?? "").slice(0, 16);
+      if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(st) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(en)) {
+        for (const t of await travelEvents(token, base, mid)) {
+          const kind = t.extendedProperties?.private?.nsTravelKind;
+          if (kind !== "before" && kind !== "after") continue;
+          const i = await travelInstanceFor(token, base, t.id, kind, st, en);
+          if (i) await gcal(token, `${base}/events/${encodeURIComponent(i.id)}`, { method: "DELETE" });
+        }
+      }
+    } else {
+      for (const t of await travelEvents(token, base, eid)) await gcal(token, `${base}/events/${encodeURIComponent(t.id)}`, { method: "DELETE" }); // 連動する移動の予定も消す
+    }
+    const er = await delOk(await gcal(token, `${base}/events/${encodeURIComponent(eid)}`, { method: "DELETE" })); if (er) return er;
     await audit(sb, caller.id, "event_delete", { calendar: which });
     return jsonRes(req, { ok: true });
   }
