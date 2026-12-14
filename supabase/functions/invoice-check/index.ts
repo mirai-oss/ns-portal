@@ -210,7 +210,10 @@ Deno.serve(async (req: Request) => {
         const notes: string[] = []; let mismatch = false;
         // インフォマート経由の仕入は、移行期間中は別の法人が立替払い（2026年内=トーホーのインフォマートで立替・2027年〜=N-Styleのインフォマートで請求→どちらも精算書でLiveGate宛）。
         // 期待法人を「運営会社」ではなく設定の法人（params.infomart_expected_corp_code）にする（宛先がそれと違うときだけ要対応）
-        const imCode: string | undefined = inv.intake_source === "infomart" ? tp.infomart_expected_corp_code : undefined;
+        // 2026-12-15: 対象月で期待法人を切り替えられる（params.infomart_expected_by_ym=[{from:"2027-01",corp_code:"nstyle"}]。対象月以前で一番新しい「from」のものを使う）。無ければ従来の infomart_expected_corp_code
+        const byYm: any[] = Array.isArray(tp.infomart_expected_by_ym) ? tp.infomart_expected_by_ym : [];
+        const byYmCode: string | undefined = byYm.filter((x: any) => x && x.from && x.corp_code && ymT >= String(x.from)).sort((a: any, b: any) => String(b.from).localeCompare(String(a.from)))[0]?.corp_code;
+        const imCode: string | undefined = inv.intake_source === "infomart" ? (byYmCode ?? tp.infomart_expected_corp_code) : undefined;
         const imCorp = imCode ? (corpsAll ?? []).find((c: any) => c.corp_code === imCode)?.id ?? null : null;
         for (const s of hit) {
           const r = (rel ?? []).find((x: any) => x.store_id === s.id && (!x.effective_to || x.effective_to >= mEnd.slice(0, 8) + "01"));
