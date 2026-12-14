@@ -57,7 +57,7 @@ jobs:
           done
           if [ -n "$FAILED" ]; then echo "::error::失敗したop:$FAILED"; exit 1; fi
 
-      - name: 従業員経費の月次タスク（毎月1〜10日・前月分・冪等。担当=原 美香・期限=5日）
+      - name: 従業員経費の月次タスク（毎月1〜10日・前月分・冪等。担当・期限はDB関数 hq_expense_monthly_task 側で決まる）
         env:
           SR_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
