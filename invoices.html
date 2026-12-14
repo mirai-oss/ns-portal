@@ -829,6 +829,11 @@ async function mfCall(action,extra={}){
     }
   }
   if(mfMaint) return {ok:false,body:{...j,error:"マネーフォワードがメンテナンス中のため、今は取得・登録できません。終わってからもう一度お試しください。"}};
+  // 2026-12-15（社長指示）決算を過ぎた前期の日付: 申告期限までは確認アラート（「登録する」で続行）。期限後はサーバーが登録を断る（period_locked）
+  if(!r.ok&&j&&j.period_warning&&(action==="create"||action==="create_standalone")&&!extra.confirm_closed_period){
+    if(window.confirm("⚠️ 前期の日付です\n\n"+j.error)) return mfCall(action,{...extra,confirm_closed_period:true});
+    return {ok:false,body:{...j,error:"前期の日付のため、登録を取りやめました。日付を確認してください。"}};
+  }
   return {ok:r.ok,body:j};
 }
 function mfMaintBanner_(on){

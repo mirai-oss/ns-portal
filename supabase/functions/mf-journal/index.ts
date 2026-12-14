@@ -49,6 +49,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { BS_ACCOUNT_RE } from "../_shared/bs-account.ts";
 import { getValidAccessToken, mfFetch } from "../_shared/mf.ts";
+import { periodGuard } from "../_shared/mf-fiscal.ts";
 import { clearSeisanForInvoice, seisanApiCall, seisanFrozen } from "../_shared/seisan-lines.ts";
 import { clearDirectPlForInvoice } from "../_shared/pl-direct.ts";
 import { dateRange, fetchOutflows, matchPayments, type PayItem, type Rule } from "../_shared/payment-match.ts";
@@ -81,6 +82,7 @@ const userClient = (req: Request) =>
 const FISCAL_YEAR_START_MONTH: Record<string, number> = {
   default: 4,
   nstyle: 8,
+  sk: 3,          // 2026-12-15: SKは期首3月・決算2月（社長確認）
   livegate: 11,   // 2026-10-17: LiveGateのMF（実機確認: 2025-10〜11の範囲だけエラー＝期首は11月）
 };
 function fiscalYearStartMonth(tenantId: string): number {
@@ -100,6 +102,20 @@ function isPeriodClosed(transactionDate: string | null | undefined, tenantId: st
   const d = String(transactionDate ?? "").slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return true;
   return d < fiscalYearStart(tenantId);
+}
+// 2026-12-15（社長指示）決算を過ぎた前期の日付での仕訳登録のガード。
+//  申告期限（前期の決算月の翌々月の末日）まで: 確認のアラート（409 period_warning）。画面で「登録する」を選ぶと confirm_closed_period=true で再送され、登録できる。
+//  申告期限を過ぎた前期の日付: 登録できない（403 period_locked）。削除・編集は従来どおり前期は不可。
+function periodGate(tenantId: string, transactionDate: string, body: any): Response | null {
+  const jstToday = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  const g = periodGuard(tenantId, transactionDate, jstToday);
+  if (g.status === "locked") {
+    return json({ error: `この日付（${String(transactionDate).slice(0, 10)}）は、決算が終わり申告期限（${g.deadline}）も過ぎた前期のため、登録できません。日付を確認してください。`, period_locked: true, period_end: g.period_end, deadline: g.deadline }, 403);
+  }
+  if (g.status === "warn" && body?.confirm_closed_period !== true) {
+    return json({ error: `この日付（${String(transactionDate).slice(0, 10)}）は、決算が終わった前期（期末 ${g.period_end}）です。申告期限（${g.deadline}）までは登録できますが、前期の数字が動きます。本当に登録しますか？`, period_warning: true, period_end: g.period_end, deadline: g.deadline }, 409);
+  }
+  return null;
 }
 // 前期の開始日。当期分だけだと検索範囲が狭いため、履歴検索(list_journals/suggest)は前期も含めて探す
 function prevFiscalYearStart(tenantId: string): string {
@@ -667,6 +683,7 @@ Deno.serve(async (req: Request) => {
       if (!invoiceId || !rawBranches.length) {
         return json({ error: "必要な項目が不足しています（明細行が0件です）" }, 400);
       }
+      { const pgr = periodGate(tenantId, transactionDate, body); if (pgr) return pgr; }
 
       // 呼び出し元が本当にこの請求書を見れるか（RLS経由で）確認してからemail_idを取得
       const { data: inv, error: invErr } = await uc.from("invoices").select("id, email_id, mf_journal_id, vendor_name, linked_hq_step_id, intake_source, source_attachment_id").eq("id", invoiceId).maybeSingle();
@@ -845,6 +862,7 @@ Deno.serve(async (req: Request) => {
       const transactionDate = body?.transaction_date || todayStr();
       const defaultRemark = (body?.remark ?? "").slice(0, 100);
       const rawBranches: any[] = Array.isArray(body?.branches) ? body.branches : [];
+      { const pgr = periodGate(tenantId, transactionDate, body); if (pgr) return pgr; }
       if (linkedHqStepId) {
         // 呼び出し元がこの工程を見れるか（RLS経由で）確認
         const { data: step, error: stepErr } = await uc.from("hq_task_steps").select("id").eq("id", linkedHqStepId).maybeSingle();

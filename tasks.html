@@ -1387,6 +1387,11 @@ async function hqmfjCall(action,extra={}){
   const s=sess.get();
   const r=await fetch(SUPA_URL+"/functions/v1/mf-journal",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPA_KEY,"Authorization":"Bearer "+(s?s.at:"")},body:JSON.stringify({action,...extra})});
   const j=await r.json().catch(()=>({}));
+  // 2026-12-15（社長指示）決算を過ぎた前期の日付: 申告期限までは確認アラート。期限後はサーバーが登録を断る
+  if(!r.ok&&j&&j.period_warning&&(action==="create"||action==="create_standalone")&&!extra.confirm_closed_period){
+    if(window.confirm("⚠️ 前期の日付です\n\n"+j.error)) return hqmfjCall(action,{...extra,confirm_closed_period:true});
+    return {ok:false,body:{...j,error:"前期の日付のため、登録を取りやめました。日付を確認してください。"}};
+  }
   return {ok:r.ok,body:j};
 }
 function invoiceLinkFor(t,stepId){ return (t._invoiceLinks||[]).find(x=>x.linked_hq_step_id===stepId)||null; }
