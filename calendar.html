@@ -371,7 +371,8 @@ function openForm(ev,preset={}){
         <div class="row" style="margin-top:6px"><span class="sub">🚗 車で調べます（出発地→目的地、目的地→帰宅地）</span><button class="btn sec sm" type="button" id="f-est-btn">調べて入れる</button></div>
         <div id="f-est-out" class="sub" style="margin-top:4px"></div><div id="f-est-pick" style="display:none;margin-top:6px"></div></div></div>
     <div id="f-vis-row"><label>公開範囲（この予定を、予定表を共有した人にどう見せるか）</label><select id="f-vis"><option value="default">予定表の共有設定のとおり</option><option value="private">非公開（自分だけ。共有した人にも「予定あり」としか見えません）</option><option value="public">公開（予定表を見られる人に、中身も見せます）</option></select></div>
-    <div id="f-ed-row" ${TARGETS.length?"":'style="display:none"'}><label>この予定だけ、中身を見せて、編集もできる人（ふだんは「予定あり」しか見えません）</label>${TARGETS.map(t=>`<label class="chk" style="margin:2px 0"><input type="checkbox" class="f-ed" value="${esc(t.userId)}" ${(ev&&ev.editors||[]).includes(t.userId)?"checked":""}> ${esc(t.name)}</label>`).join("")}<div class="sub">選んだ人の、Googleカレンダーにも、この予定が出ます（メールは送りません）。</div></div>
+    <div id="f-ed-row" ${TARGETS.length&&!(ev&&ev.notMine)?"":'style="display:none"'}><label>この予定だけ、中身を見せて、編集もできる人（ふだんは「予定あり」しか見えません）</label>${TARGETS.map(t=>`<label class="chk" style="margin:2px 0"><input type="checkbox" class="f-ed" value="${esc(t.userId)}" ${(ev&&ev.editors||[]).includes(t.userId)?"checked":""}> ${esc(t.name)}</label>`).join("")}<div class="sub">選んだ人の、Googleカレンダーにも、この予定が出ます（メールは送りません）。</div></div>
+    ${ev&&ev.notMine?`<p class="sub">この予定は、他の人が主催の予定です。「中身を見せて、編集もできる人」は、Googleの決まりで、付けられません。</p>`:""}
     <label>メモ</label><textarea id="f-desc" rows="3" maxlength="4000">${esc(ev?.description||"")}</textarea>
     <div id="f-err"></div>
     <div class="row" style="margin-top:14px"><button class="btn" id="f-ok">保存</button><button class="btn sec" id="f-cancel">やめる</button>${ev?`<span class="grow"></span><button class="btn bad sm" id="f-del">削除</button>`:""}</div></div>`;
@@ -467,7 +468,7 @@ function openForm(ev,preset={}){
     const body={calendar:calOf(),summary:$("f-sum").value,visibility:$("f-vis").value,mode,meetingUrl:mode==="online"?$("f-url").value:"",location:mode==="online"?"":$("f-loc").value,fromText:mode==="online"?"":$("f-from").value.trim(),homeText:mode==="online"?"":(($("f-home").value.trim())||(+$("f-ta").value>0?$("f-loc").value.trim():"")),placeId:mode==="online"?"":placeId,description:$("f-desc").value,allDay:a,colorId:color,travelBefore:a?0:+$("f-tb").value,travelAfter:a?0:+$("f-ta").value};
     if(a){body.startDate=$("f-s").value;body.endDate=addDay($("f-e").value,1);}else{body.start=$("f-s").value;body.end=$("f-e").value;}
     if(ev)body.eventId=ev.id;
-    if(!PEERMODE&&calOf()==="primary")body.editors=[...document.querySelectorAll(".f-ed:checked")].map(x=>x.value);
+    if(!PEERMODE&&calOf()==="primary"&&!(ev&&ev.notMine))body.editors=[...document.querySelectorAll(".f-ed:checked")].map(x=>x.value);
     $("f-ok").disabled=true;
     const peer=PEERMODE;const r=peer?await call(ev?"peer_update_event":"peer_create_event",{...body,userId:WHO}):await call(ev?"update_event":"create_event",body);
     if(!r.ok){$("f-err").innerHTML=`<div class="msg-err">${esc(r.body?.error||"保存できませんでした")}</div>`;$("f-ok").disabled=false;return;}

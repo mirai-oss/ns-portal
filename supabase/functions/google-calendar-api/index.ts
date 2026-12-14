@@ -554,7 +554,7 @@ Deno.serve(async (req: Request) => {
     if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
     const emailToUid = new Map<string, string>();
     if ((r.body.items ?? []).some((e: any) => e.attendees?.length)) { const { data: tl } = await sb.from("google_calendar_links").select("user_id,google_email"); for (const l of tl ?? []) emailToUid.set(String(l.google_email).toLowerCase(), l.user_id); }
-    return jsonRes(req, { events: (r.body.items ?? []).map((e: any) => ({ editors: (e.attendees ?? []).filter((x: any) => !x.self && !x.organizer && emailToUid.has(String(x.email ?? "").toLowerCase())).map((x: any) => emailToUid.get(String(x.email).toLowerCase())), id: e.id, summary: e.summary ?? "(無題)", description: e.description ?? "", location: e.location ?? "", start: e.start, end: e.end, status: e.status, colorId: e.colorId ?? "", mode: e.extendedProperties?.private?.nsMode ?? "", placeId: e.extendedProperties?.private?.nsPlaceId ?? "", fromText: e.extendedProperties?.private?.nsFrom ?? "", homeText: e.extendedProperties?.private?.nsHome ?? "", visibility: e.visibility ?? "default", travelFor: e.extendedProperties?.private?.nsTravelFor ?? "", travelKind: e.extendedProperties?.private?.nsTravelKind ?? "" })) });
+    return jsonRes(req, { events: (r.body.items ?? []).map((e: any) => ({ editors: (e.attendees ?? []).filter((x: any) => !x.self && !x.organizer && emailToUid.has(String(x.email ?? "").toLowerCase())).map((x: any) => emailToUid.get(String(x.email).toLowerCase())), id: e.id, summary: e.summary ?? "(無題)", description: e.description ?? "", location: e.location ?? "", start: e.start, end: e.end, status: e.status, colorId: e.colorId ?? "", mode: e.extendedProperties?.private?.nsMode ?? "", placeId: e.extendedProperties?.private?.nsPlaceId ?? "", notMine: !!e.organizer && !e.organizer.self, fromText: e.extendedProperties?.private?.nsFrom ?? "", homeText: e.extendedProperties?.private?.nsHome ?? "", visibility: e.visibility ?? "default", travelFor: e.extendedProperties?.private?.nsTravelFor ?? "", travelKind: e.extendedProperties?.private?.nsTravelKind ?? "" })) });
   }
   if (action === "create_event" || action === "update_event") {
     const eb = eventBody(b); if (!eb.ok) return jsonRes(req, { error: eb.msg }, 400);
@@ -569,14 +569,18 @@ Deno.serve(async (req: Request) => {
       const { data: tl } = await sb.from("google_calendar_links").select("user_id,google_email");
       const known = new Map<string, string>((tl ?? []).map((l: any) => [String(l.google_email).toLowerCase(), l.user_id]));
       const keep: any[] = [];
+      let notMine = false;
       if (upd) {
         const er = await gcal(token, `${base}/events/${encodeURIComponent(b.eventId)}`);
-        if (er.ok) for (const x of er.body.attendees ?? []) if (!x.self && !x.organizer && !known.has(String(x.email ?? "").toLowerCase())) keep.push({ email: x.email });
+        if (er.ok) {
+          notMine = !!er.body.organizer && !er.body.organizer.self;   // 他の人が主催の予定は、参加者や編集許可を、主催者以外が変えられない（Googleの決まり）
+          for (const x of er.body.attendees ?? []) if (!x.self && !x.organizer && !known.has(String(x.email ?? "").toLowerCase())) keep.push({ email: x.email });
+        }
       }
+      if (notMine && want.length) return jsonRes(req, { error: "この予定は、他の人が主催の予定なので、「中身を見せて、編集もできる人」は付けられません（Googleの決まりです）。チェックを外して保存してください" }, 400);
       const add: any[] = [];
       for (const uid of want) { const l = (tl ?? []).find((z: any) => z.user_id === uid); if (l && await userStillAllowed(sb, uid)) add.push({ email: l.google_email }); }
-      body.attendees = [...keep, ...add];
-      body.guestsCanModify = add.length > 0;
+      if (!notMine) { body.attendees = [...keep, ...add]; body.guestsCanModify = add.length > 0; }
     }
     const r = await gcal(token, (upd ? `${base}/events/${encodeURIComponent(b.eventId)}` : `${base}/events`) + (Array.isArray(b.editors) ? "?sendUpdates=none" : ""), { method: upd ? "PATCH" : "POST", body: JSON.stringify(body) });
     if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }

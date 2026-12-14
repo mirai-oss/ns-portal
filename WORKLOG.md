@@ -7,6 +7,10 @@
 
 ---
 
+**2026-12-14（担当F・カレンダー: 他人主催の予定に「編集もできる人」を付けるとエラー→修正（反映はOK待ち））**
+- 社長の画面で保存エラー「Shared properties can only be changed by the organizer（forbiddenForNonOrganizer）」。原因: 他の人が主催の予定は、参加者・編集許可を主催者以外が変えられない（Googleの決まり）。修正（ローカル）: 他人主催の予定では「編集もできる人」の欄を出さず、付けようとしたら分かりやすいエラー、付けない保存はそのまま通す。擬似データで検証。DB変更なし
+- 前の「移動前通知を出社中だけに」は本番反映済み・公開確認済み
+
 **2026-12-14（担当F・カレンダー: 移動前Slack通知を「出社中だけ」に を本番反映）**
 - 社長OK後に反映: 列 `google_calendar_travel_notify.only_at_work`（既定true）追加（リハーサル→本番）／EF `google-calendar-api` 再デプロイ／`calendar.html` 公開。戻し: 画面=git revert・EF=前版・列=_ROLLBACK.sql
 - 社長が青山のシフトをスマレジに入力 → 取り込まれて `attendance_records`/`sf_shifts` に出るか確認する
