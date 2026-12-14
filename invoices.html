@@ -10172,7 +10172,7 @@ async function transferExportCsv(u){
   const remitterName=paypayRemitterName(); // 2026-09-04追加：PayPay銀行が振込依頼人名を必須としていたため確認する
   if(remitterName===null) return; // キャンセル
   // 2026-09-05追加：ユーザー要望「当日振り込みができないので振込予定日を表示・本部タスクを
-  // 自動発行してほしい（担当：青山純・原美香・齋藤隆治／工程内チェックリストに振込先の名前）」
+  // 自動発行してほしい（担当：担当者・担当者・担当者／工程内チェックリストに振込先の名前）」
   const transferDate=await promptTransferDateModal();
   if(transferDate===null) return; // キャンセル
   const csv=buildPaypayCsv(withAccount.map(r=>{
@@ -12342,7 +12342,7 @@ function payrollStoreOperatorInfo_(storeId){
   }
   return {corpId:st?st.corporation_id||null:null,name:"",payroll:true};
 }
-// 給与明細の会社名（例:「有限会社トーホーエージェンシー」）→ 法人。法人の正式名・表示名・名称・別名（㈲／（有）等の表記ゆれ）と照合する
+// 給与明細の会社名（例:「対象の法人」）→ 法人。法人の正式名・表示名・名称・別名（㈲／（有）等の表記ゆれ）と照合する
 function payrollCorpFromCompanyName_(name){
   const strip=x=>String(x||"").normalize("NFKC").replace(/\s+/g,"").replace(/有限会社|株式会社|合同会社|\(株\)|\(有\)|㈱|㈲/g,"");
   const n=strip(name);
@@ -12358,7 +12358,7 @@ function payrollCorpFromCompanyName_(name){
 }
 function payrollStoreHasPayroll(storeId){ return payrollStoreOperatorInfo_(storeId).payroll; }
 function payrollPayrollStores(){ return (PAYROLL_STATE.stores||[]).filter(st=>payrollStoreHasPayroll(st.id)); }
-// 給与仕訳タブは有限会社トーホーエージェンシー分のみ。給料が発生する店舗のうち、運営会社がトーホー（または運営会社を持たない本部・セントラルキッチン）のものだけを選択肢に出す
+// 給与仕訳タブは対象の法人分のみ。給料が発生する店舗のうち、運営会社がトーホー（または運営会社を持たない本部・セントラルキッチン）のものだけを選択肢に出す
 // （N-Style 本社などは給料の人がいないため出さない）
 function payrollTohoStores(){   // 名前は従来のまま。実際は「画面で選んだ法人（トーホー／LiveGate）が運営する店舗」
   const cid=payrollCorpId(); const isToho=payrollCorpDef_().key==="toho";
@@ -12402,7 +12402,7 @@ function payrollAutoTemplateFor(userId){
   if(!cands.length) return null;
   const corp=payrollUserCorporationId(userId);
   // 法人が分かる人は同じ法人の型を優先、法人を問わない型があればそれ。所属店舗の按分が無く法人が不明な人（大半）は、
-  // 給与仕訳タブが有限会社トーホーエージェンシー分のみのため、型の対象法人を問わず区分が合う型を使う
+  // 給与仕訳タブが対象の法人分のみのため、型の対象法人を問わず区分が合う型を使う
   return (corp&&cands.find(t=>t.payroll_corporation_id===corp))||cands.find(t=>!t.payroll_corporation_id)||(!corp?cands[0]:null)||null;
 }
 function payrollAssignmentFor(userId){
@@ -12473,8 +12473,8 @@ function payrollComputeBranches(row,template){
   // 組み立て直す（一致しない自由記述の摘要はそのまま尊重して変更しない）
   const employeeName=(row.user&&row.user.name)||"";
   const monthNum=Number((PAYROLL_STATE.yearMonth||"").split("-")[1])||null;
-  // 2026-10-08：ユーザー報告「仕訳辞書に入っていた別の人の名前（例:上江篤司）が摘要に入ってしまう」。
-  // 仕訳辞書を別の人の仕訳から作ると摘要に「月 上江篤司 基本給」のように人名が焼き込まれており、
+  // 2026-10-08：ユーザー報告「仕訳辞書に入っていた別の人の名前（例:担当者）が摘要に入ってしまう」。
+  // 仕訳辞書を別の人の仕訳から作ると摘要に「月 担当者 基本給」のように人名が焼き込まれており、
   // 他の人の給与仕訳にそのまま出てしまっていた。摘要の中の人名（①従業員一覧に居る名前 ②辞書内の
   // 複数行で共通して先頭に付いている語＝人名）を取り除いてから、実際の従業員名を末尾に付ける。
   const normTok=x=>String(x==null?"":x).normalize("NFKC").replace(/[\s　]/g,"");
@@ -12608,7 +12608,7 @@ const PAYROLL_DEDUCTION_CATS=[
 const PAYROLL_NETPAY_RE=/未払金|差引支給|普通預金|振込/;
 // 検算・自動生成プランを組み立てる（実際にbranchesは書き換えない。判定結果だけを返す純粋関数）
 // 2026-10-08：スマレジの手当の一覧（raw.allowanceWage.allowance[]）に「交通費」「通勤」を含む名前の項目（例: 交通費¥7,700）があると、通勤手当の欄
-// （commute_allowance＝transportation）とは別に支給されている。実データ（MYAT PHOO PWINTさん）で、これを交通費として扱わず検算が¥7,700ずれた。
+// （commute_allowance＝transportation）とは別に支給されている。実データ（担当者さん）で、これを交通費として扱わず検算が¥7,700ずれた。
 // 通勤手当（スマレジ）＝commute_allowance＋この項目の合計 として扱う（値が一つも無ければnull）
 function payrollApiCommute_(row){
   const base=(row.commute_allowance!=null&&row.commute_allowance!=="")?Math.round(Number(row.commute_allowance)):null;
@@ -15324,7 +15324,7 @@ async function payrollExportCsv(){
   const remitterName=paypayRemitterName(); // 2026-09-04追加：PayPay銀行が振込依頼人名を必須としていたため確認する
   if(remitterName===null) return; // キャンセル
   // 2026-09-05追加：ユーザー要望「当日振り込みができないので振込予定日を表示・本部タスクを
-  // 自動発行してほしい（担当：青山純・原美香・齋藤隆治／工程内チェックリストに振込先の名前）」
+  // 自動発行してほしい（担当：担当者・担当者・担当者／工程内チェックリストに振込先の名前）」
   const transferDate=await promptTransferDateModal(payrollLastDayOfMonth(PAYROLL_STATE.yearMonth));
   if(transferDate===null) return; // キャンセル
   const csv=buildPaypayCsv(csvRows,remitterName);
@@ -15339,7 +15339,7 @@ async function payrollExportCsv(){
   };
   if(!PAYROLL_STATE.transferPrepared) deliverCsv(); // ハブ側が未適用のときは従来どおり（先に渡す）
   // 2026-09-05修正：ユーザー指摘「本部タスクの法人がN-Style固定になっている」に対応。
-  // 給与仕訳はまだ有限会社トーホーエージェンシー分のみ対応（画面上部の案内文と同じ前提）のため、
+  // 給与仕訳はまだ対象の法人分のみ対応（画面上部の案内文と同じ前提）のため、
   // 既定値をN-Styleからトーホーへ変更した
   // 2026-11-17変更: 本部タスクは「対象月×法人」ごとに 1 つ。トーホー＝scope_key が対象年月（今までどおり）、ほかの法人（LiveGate）＝「対象年月:法人コード」。
   //   法人の名前もタスクの「法人」に入れる（以前は常に「トーホー」）。
