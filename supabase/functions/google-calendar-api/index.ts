@@ -568,19 +568,24 @@ Deno.serve(async (req: Request) => {
       const want = [...new Set(b.editors.map((x: any) => String(x)).filter((x: string) => /^[0-9a-f-]{36}$/.test(x) && x !== caller.id))].slice(0, 10) as string[];
       const { data: tl } = await sb.from("google_calendar_links").select("user_id,google_email");
       const known = new Map<string, string>((tl ?? []).map((l: any) => [String(l.google_email).toLowerCase(), l.user_id]));
-      const keep: any[] = [];
-      let notMine = false;
+      const wantEmails: string[] = [];
+      for (const uid of want) { const l = (tl ?? []).find((z: any) => z.user_id === uid); if (l && await userStillAllowed(sb, uid)) wantEmails.push(String(l.google_email).toLowerCase()); }
+      let existing: any[] = [], notMine = false;
       if (upd) {
         const er = await gcal(token, `${base}/events/${encodeURIComponent(b.eventId)}`);
-        if (er.ok) {
-          notMine = !!er.body.organizer && !er.body.organizer.self;   // 他の人が主催の予定は、参加者や編集許可を、主催者以外が変えられない（Googleの決まり）
-          for (const x of er.body.attendees ?? []) if (!x.self && !x.organizer && !known.has(String(x.email ?? "").toLowerCase())) keep.push({ email: x.email });
-        }
+        if (er.ok) { existing = er.body.attendees ?? []; notMine = !!er.body.organizer && !er.body.organizer.self; }   // 他の人が主催の予定は、参加者や編集許可を、主催者以外が変えられない（Googleの決まり）
       }
-      if (notMine && want.length) return jsonRes(req, { error: "この予定は、他の人が主催の予定なので、「中身を見せて、編集もできる人」は付けられません（Googleの決まりです）。チェックを外して保存してください" }, 400);
-      const add: any[] = [];
-      for (const uid of want) { const l = (tl ?? []).find((z: any) => z.user_id === uid); if (l && await userStillAllowed(sb, uid)) add.push({ email: l.google_email }); }
-      if (!notMine) { body.attendees = [...keep, ...add]; body.guestsCanModify = add.length > 0; }
+      const isPortal = (x: any) => !x.self && !x.organizer && known.has(String(x.email ?? "").toLowerCase());
+      const curPortal = existing.filter(isPortal).map((x: any) => String(x.email).toLowerCase()).sort();
+      const nextPortal = [...wantEmails].sort();
+      const changed = curPortal.join(",") !== nextPortal.join(",");
+      if (notMine && changed) return jsonRes(req, { error: "この予定は、他の人が主催の予定なので、「中身を見せて、編集もできる人」は付けられません（Googleの決まりです）。チェックを外して保存してください" }, 400);
+      if (changed) {   // 変わるときだけ送る（同じ一覧を送り直すと、Googleに断られることがあるため）。今いる参加者は、返事の状態などをそのまま残す
+        const list = existing.filter((x: any) => !isPortal(x) || wantEmails.includes(String(x.email).toLowerCase()));
+        for (const em of wantEmails) if (!list.some((x: any) => String(x.email ?? "").toLowerCase() === em)) list.push({ email: em });
+        body.attendees = list;
+        body.guestsCanModify = wantEmails.length > 0;
+      }
     }
     const r = await gcal(token, (upd ? `${base}/events/${encodeURIComponent(b.eventId)}` : `${base}/events`) + (Array.isArray(b.editors) ? "?sendUpdates=none" : ""), { method: upd ? "PATCH" : "POST", body: JSON.stringify(body) });
     if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
