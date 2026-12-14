@@ -1,0 +1,49 @@
+# 手順書: Googleカレンダー連携 — Google側の準備（社長の作業）
+
+所要時間の目安: 15〜20分。**秘密の文字列（クライアントシークレット）は、チャットや作業記録に貼らないでください。** Supabaseの画面に直接入れます。
+
+## 作業前に（確認）
+会社のメール（@ns0314.com）が **Google Workspace** のものか確認: https://admin.google.com を開いて、会社の管理者アカウントで入れればWorkspaceです。入れない/個人Gmailのみの場合は、手順4で「外部」を選ぶことになります（私に相談してください）。
+
+## 手順1. プロジェクトを作る
+1. https://console.cloud.google.com を開く（会社のGoogleアカウントでログイン）。
+2. 左上のプロジェクト名 → 「新しいプロジェクト」。
+3. 名前: `NStyle-Portal` → 作成。作成後、左上でそのプロジェクトが選ばれていることを確認。
+
+## 手順2. カレンダーAPIを有効にする
+1. https://console.cloud.google.com/apis/library/calendar-json.googleapis.com を開く。
+2. 「有効にする」を押す。
+
+## 手順3. 同意画面（Google Auth Platform）
+1. https://console.cloud.google.com/auth/overview を開き「始める」。
+2. アプリ名: `N-Styleポータル`／ユーザーサポートメール: 社長のメール。
+3. 対象: **「内部」**（Workspaceの場合）を選ぶ。「内部」が選べない場合は「外部」を選び、私に連絡。
+4. 連絡先メール: 社長のメール → 同意して作成。
+
+## 手順4. 許可範囲（スコープ）を追加
+1. https://console.cloud.google.com/auth/scopes を開く。
+2. 「スコープを追加または削除」→ 検索欄に `calendar` と入れ、**`.../auth/calendar`（「Google カレンダーのすべてのカレンダーの表示、編集、共有、完全な削除」）** にチェック → 更新 → 保存。
+
+## 手順5. OAuthクライアントを作る
+1. https://console.cloud.google.com/auth/clients を開く →「クライアントを作成」。
+2. アプリケーションの種類: **ウェブ アプリケーション**／名前: `portal-calendar`。
+3. 「承認済みのリダイレクトURI」に、次の1行を追加（コピーして貼る）:
+```text
+https://uuvsxzhpxtghojoubjcc.supabase.co/functions/v1/google-calendar-oauth-callback
+```
+4. 作成。表示される **クライアントID** と **クライアントシークレット** は、このあと手順6で使います（画面を閉じても、クライアントの詳細画面からまた見られます）。
+
+## 手順6. Supabaseに登録（秘密はここだけ）
+1. https://supabase.com/dashboard/project/uuvsxzhpxtghojoubjcc/functions/secrets を開く。
+2. 「Add new secret」で、次の2つを追加:
+   - 名前 `GOOGLE_CALENDAR_CLIENT_ID` ／ 値: クライアントID
+   - 名前 `GOOGLE_CALENDAR_CLIENT_SECRET` ／ 値: クライアントシークレット
+3. 保存。
+
+## 手順7. 私に伝えること
+「手順6まで完了」とだけ伝えてください（IDやシークレットの値は書かないでください）。
+受け取ったら、私は接続の仕組み（段階1）の作成に入ります。本番への反映は、その都度社長OKを取ります。
+
+## つまずいたら
+- 手順3で「内部」が選べない → Workspaceではない可能性。画面の写真を送ってください。
+- 手順5のリダイレクトURIを間違えると、接続時に「redirect_uri_mismatch」と出ます。上の1行をそのままコピーして貼り直してください。
