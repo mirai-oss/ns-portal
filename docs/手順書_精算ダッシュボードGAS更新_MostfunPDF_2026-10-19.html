@@ -8,7 +8,7 @@ h1{font-size:22px}h2{font-size:18px;margin-top:30px;border-left:6px solid #1f5fb
 textarea{width:100%;height:180px;font-size:11px;font-family:Menlo,monospace;border:1px solid #cfc8bb;border-radius:8px;box-sizing:border-box}.cpmsg{font-size:14px;margin-top:6px}
 a.big{display:inline-block;background:#1f5fbf;color:#fff;padding:8px 16px;border-radius:8px;text-decoration:none}</style></head><body>
 <h1>手順書：精算ダッシュボードの「裏側のプログラム（GAS）」を新しくする（精算書PDFを取り出せるようにする）</h1>
-<p>これをすると、<b>株)Mostfunの3店舗の精算書PDF</b>を、請求書の承認待ちに自動で添付できるようになります。所要時間は5分ほどです。やることは「コピーして、貼って、保存して、デプロイ」だけです。</p>
+<p>これをすると、<b>株)委託先Aの3店舗の精算書PDF</b>を、請求書の承認待ちに自動で添付できるようになります。所要時間は5分ほどです。やることは「コピーして、貼って、保存して、デプロイ」だけです。</p>
 <div class="warn"><b>コピーボタンが効かないとき</b>：下の黒い枠をクリック → <b>⌘+A</b>（全部選ぶ）→ <b>⌘+C</b>（コピー）でもできます。</div>
 
 <h2>やること</h2>
@@ -3158,7 +3158,7 @@ function sd_apiUploadAttachment(token, store, monthKey, payload) {
 }
 
 /* API（2026-10-19新設）: 精算書PDFを今の内容で作り直して返す（保存もメール送信もしない）。
- * ポータルが、法人まとめ（Mostfun等）の請求書に全店舗分の精算書PDFを付けるために使う。PL_SYNC_TOKEN認証 */
+ * ポータルが、法人まとめ（委託先A等）の請求書に全店舗分の精算書PDFを付けるために使う。PL_SYNC_TOKEN認証 */
 function sd_apiGetSettlementPdf(token, store, monthKey) {
   var tk = PropertiesService.getScriptProperties().getProperty(&#x27;PL_SYNC_TOKEN&#x27;);
   var got = String(token || &#x27;&#x27;).trim(), want = String(tk || &#x27;&#x27;).trim();
@@ -3643,7 +3643,7 @@ function sd_diagnoseSalesFormula(store, monthKey) {
 
 <div class="step"><span class="num">7</span>「完了」と出たら終わりです。</div>
 
-<h2>終わったら</h2><div class="step">「<b>GASを更新しました</b>」とお知らせください。こちらでPDFを取り込み、株)Mostfunの承認待ちに3店舗分が付いたか確認します。</div>
+<h2>終わったら</h2><div class="step">「<b>GASを更新しました</b>」とお知らせください。こちらでPDFを取り込み、株)委託先Aの承認待ちに3店舗分が付いたか確認します。</div>
 <h2>困ったとき</h2>
 <div class="step">
 ・<b>「削除エラー」と出る</b>：手順の5〜6（新バージョンでデプロイ）がまだのことが多いです。もう一度やってみてください。<br>

@@ -1410,12 +1410,12 @@
     <div class="section-title">管理</div>
     <button class="nav-item" data-view="permissions"><span>⚙️</span><span class="label">権限・画面設定</span></button>
 
-    <div class="userbox">👤 中山 俊士（マスター）<br>🔑 パスワード変更</div>
+    <div class="userbox">👤 社長（マスター）<br>🔑 パスワード変更</div>
   </aside>
 
   <main class="main">
     <header class="topbar">
-      <div><h1 id="headerTitle">おはようございます、中山 俊士さん</h1><div class="meta" id="headerMeta">N-Styleグループ / 社内ポータル</div></div>
+      <div><h1 id="headerTitle">おはようございます、社長さん</h1><div class="meta" id="headerMeta">N-Styleグループ / 社内ポータル</div></div>
       <div class="top-actions"><input class="search" placeholder="🔍 タスク・お知らせ・機能を検索"><button class="iconbtn">↻ 更新</button><button class="iconbtn">🔔</button></div>
     </header>
 
@@ -1546,7 +1546,7 @@
 
 <section id="printSheet">
   <h1>今日の自分のタスク</h1>
-  <p>担当：原 美香　2026/08/22</p>
+  <p>担当：社員01　2026/08/22</p>
   <div class="printTask"><h3>8月度 給与計算</h3><div class="printCheck">□ 時給確認</div><div class="printCheck">□ 交通費確認</div><div class="printCheck">□ 勤怠情報確認</div></div>
   <div class="printTask"><h3>J-center point</h3><div class="printCheck">□ 請求書ダウンロード</div><div class="printCheck">□ 金額確認</div><div class="printCheck">□ 保存先確認</div></div>
 </section>
@@ -1595,12 +1595,12 @@ const HQ_MARKUP = `
           <div class="hq-card hq-task overdue" data-tags="overdue monthly livegate mine today" onclick="openTask('J-center point')">
             <div class="hq-badges"><span class="hq-pill gray">LiveGate</span><span class="hq-pill blue">毎月</span><span class="hq-pill red">期限超過</span></div>
             <h3>J-center point</h3><p>対象日 8/20 ／ 期限 8/20</p><p class="hq-important">いま：請求書ダウンロード（メール）</p>
-            <div class="hq-foot"><span>工程 0/3 完了</span><span>原 美香</span></div>
+            <div class="hq-foot"><span>工程 0/3 完了</span><span>社員01</span></div>
           </div>
           <div class="hq-card hq-task" data-tags="monthly nstyle mine today" onclick="openTask('8月度 給与計算')">
             <div class="hq-badges"><span class="hq-pill gray">N-Style</span><span class="hq-pill blue">毎月</span><span class="hq-pill amber">今日</span></div>
             <h3>8月度 給与計算</h3><p>期限 9/10</p><p>いま：時給・交通費・勤怠確認</p>
-            <div class="hq-foot"><span>工程 1/3</span><span>原 美香</span></div>
+            <div class="hq-foot"><span>工程 1/3</span><span>社員01</span></div>
           </div>
         </div>
         <div><div class="hq-colhead"><b>進行中</b><span class="hq-count">2件</span></div>
@@ -1653,8 +1653,8 @@ const HQ_MARKUP = `
       <table class="hq-table">
         <thead><tr><th>テンプレート名</th><th>法人</th><th>頻度</th><th>工程</th><th>担当</th><th>更新日</th><th></th></tr></thead>
         <tbody>
-          <tr><td><b>月次 給与計算</b></td><td>N-Style</td><td>毎月</td><td>3</td><td>原 美香</td><td>8/22</td><td><button class="hq-btn" onclick="showTemplate()">編集</button></td></tr>
-          <tr><td><b>J-center point</b></td><td>LiveGate</td><td>毎月</td><td>3</td><td>原 美香</td><td>8/20</td><td><button class="hq-btn">編集</button></td></tr>
+          <tr><td><b>月次 給与計算</b></td><td>N-Style</td><td>毎月</td><td>3</td><td>社員01</td><td>8/22</td><td><button class="hq-btn" onclick="showTemplate()">編集</button></td></tr>
+          <tr><td><b>J-center point</b></td><td>LiveGate</td><td>毎月</td><td>3</td><td>社員01</td><td>8/20</td><td><button class="hq-btn">編集</button></td></tr>
           <tr><td><b>入金確認</b></td><td>N-Style</td><td>毎月</td><td>12</td><td>齋藤</td><td>8/18</td><td><button class="hq-btn">編集</button></td></tr>
         </tbody>
       </table>
@@ -1672,7 +1672,7 @@ const HQ_MARKUP = `
         <div class="meta" id="overallText">工程 0 / 3 完了</div>
       </div>
       <div class="hq-card hq-pad"><div class="hq-summary">
-        <div class="hq-mini"><small>全体担当</small><b>原 美香</b></div>
+        <div class="hq-mini"><small>全体担当</small><b>社員01</b></div>
         <div class="hq-mini"><small>全体期限</small><b>9/10 17:00</b></div>
         <div class="hq-mini"><small>現在工程</small><b>計算</b></div>
         <div class="hq-mini"><small>未完了チェック</small><b id="remainingChecks" style="color:var(--hq-red)">5件</b></div>
@@ -1683,10 +1683,10 @@ const HQ_MARKUP = `
       <div>
         <div class="hq-card"><div class="hq-head"><b>工程</b><span class="meta">担当・期限・時間・チェック・手順・資料</span></div><div class="hq-body" id="processes">
           <div class="hq-process current open" data-process="1">
-            <div class="hq-process-head" onclick="toggleProcess(this)"><div class="hq-num">1</div><div><b>計算</b><div class="hq-process-meta"><span>担当：原 美香</span><span>期限：9/5 17:00</span><span class="checkCount">チェック 1/3</span></div></div><span>⌄</span></div>
+            <div class="hq-process-head" onclick="toggleProcess(this)"><div class="hq-num">1</div><div><b>計算</b><div class="hq-process-meta"><span>担当：社員01</span><span>期限：9/5 17:00</span><span class="checkCount">チェック 1/3</span></div></div><span>⌄</span></div>
             <div class="hq-process-body">
               <div class="hq-ownerline">
-                <div class="hq-fieldbox"><small>担当者</small><select class="ownerSelect"><option>原 美香</option><option>齋藤</option><option>中山</option><option>佐藤</option><option>坂本</option></select></div>
+                <div class="hq-fieldbox"><small>担当者</small><select class="ownerSelect"><option>社員01</option><option>齋藤</option><option>中山</option><option>佐藤</option><option>坂本</option></select></div>
                 <div class="hq-fieldbox"><small>工程期限</small><div style="display:flex;gap:8px;flex-wrap:wrap"><input type="date" class="dueDate" value="2026-09-05"><input type="time" class="dueTime" value="17:00"></div></div>
               </div>
               <div class="hq-checklist"><b>✅ チェック</b>
@@ -1708,7 +1708,7 @@ const HQ_MARKUP = `
           <div class="hq-process" data-process="2">
             <div class="hq-process-head" onclick="toggleProcess(this)"><div class="hq-num">2</div><div><b>確認</b><div class="hq-process-meta"><span>担当：齋藤</span><span>期限：9/8 15:00</span><span class="checkCount">チェック 0/2</span></div></div><span>⌄</span></div>
             <div class="hq-process-body">
-              <div class="hq-ownerline"><div class="hq-fieldbox"><small>担当者</small><select class="ownerSelect"><option>齋藤</option><option>原 美香</option><option>中山</option></select></div><div class="hq-fieldbox"><small>工程期限</small><div style="display:flex;gap:8px;flex-wrap:wrap"><input type="date" class="dueDate" value="2026-09-08"><input type="time" class="dueTime" value="15:00"></div></div></div>
+              <div class="hq-ownerline"><div class="hq-fieldbox"><small>担当者</small><select class="ownerSelect"><option>齋藤</option><option>社員01</option><option>中山</option></select></div><div class="hq-fieldbox"><small>工程期限</small><div style="display:flex;gap:8px;flex-wrap:wrap"><input type="date" class="dueDate" value="2026-09-08"><input type="time" class="dueTime" value="15:00"></div></div></div>
               <div class="hq-checklist"><b>✅ チェック</b><label class="hq-checkitem"><input type="checkbox" onchange="updateProgress()"><span>給与総額確認</span></label><label class="hq-checkitem"><input type="checkbox" onchange="updateProgress()"><span>振込データ確認</span></label></div>
               <div class="hq-proc-actions"><button class="hq-btn" onclick="saveProcessMeta(2)">担当・期限を保存</button><button class="hq-btn green processCompleteBtn" onclick="completeProcess(2)">この工程を完了</button></div>
             </div>
@@ -1717,7 +1717,7 @@ const HQ_MARKUP = `
           <div class="hq-process" data-process="3">
             <div class="hq-process-head" onclick="toggleProcess(this)"><div class="hq-num">3</div><div><b>確定・振込</b><div class="hq-process-meta"><span>担当：中山</span><span>期限：9/10 17:00</span><span class="checkCount">チェック 0/1</span></div></div><span>⌄</span></div>
             <div class="hq-process-body">
-              <div class="hq-ownerline"><div class="hq-fieldbox"><small>担当者</small><select class="ownerSelect"><option>中山</option><option>原 美香</option><option>齋藤</option></select></div><div class="hq-fieldbox"><small>工程期限</small><div style="display:flex;gap:8px;flex-wrap:wrap"><input type="date" class="dueDate" value="2026-09-10"><input type="time" class="dueTime" value="17:00"></div></div></div>
+              <div class="hq-ownerline"><div class="hq-fieldbox"><small>担当者</small><select class="ownerSelect"><option>中山</option><option>社員01</option><option>齋藤</option></select></div><div class="hq-fieldbox"><small>工程期限</small><div style="display:flex;gap:8px;flex-wrap:wrap"><input type="date" class="dueDate" value="2026-09-10"><input type="time" class="dueTime" value="17:00"></div></div></div>
               <div class="hq-checklist"><b>✅ チェック</b><label class="hq-checkitem"><input type="checkbox" onchange="updateProgress()"><span>最終承認</span></label></div>
               <div class="hq-proc-actions"><button class="hq-btn" onclick="saveProcessMeta(3)">担当・期限を保存</button><button class="hq-btn green processCompleteBtn" onclick="completeProcess(3)">この工程を完了</button></div>
             </div>
@@ -1765,7 +1765,7 @@ const HQ_MARKUP = `
             <div class="hq-step-block">
               <div style="display:flex;justify-content:space-between"><b>工程1：計算</b><span class="hq-pill blue">工程</span></div>
               <div class="hq-step-grid" style="margin-top:10px">
-                <div class="hq-field"><label>担当者</label><select><option>原 美香</option><option>齋藤</option><option>中山</option></select></div>
+                <div class="hq-field"><label>担当者</label><select><option>社員01</option><option>齋藤</option><option>中山</option></select></div>
                 <div class="hq-field"><label>期限</label><div style="display:flex;gap:8px;flex-wrap:wrap"><input type="date" value="2026-09-05"><input type="time" value="17:00"></div></div>
               </div>
               <div class="hq-field"><label>手順</label><textarea>スマレジ勤怠確認 → 時給/交通費確認 → 給与計算実行</textarea></div>
@@ -1797,7 +1797,7 @@ const HQ_MARKUP = `
       <div class="hq-card hq-preview"><div class="hq-head"><b>従業員側プレビュー</b></div><div class="hq-body">
         <div class="hq-badges"><span class="hq-pill gray">N-Style</span><span class="hq-pill blue">毎月</span></div>
         <h3>月次 給与計算</h3>
-        <div class="pstep current"><b>1. 計算</b><span class="meta">担当：原 美香 / 期限：9/5 17:00</span><br><span class="meta">チェック3件・マニュアル・動画・URL・ID/PW</span></div>
+        <div class="pstep current"><b>1. 計算</b><span class="meta">担当：社員01 / 期限：9/5 17:00</span><br><span class="meta">チェック3件・マニュアル・動画・URL・ID/PW</span></div>
         <div class="pstep"><b>2. 確認</b><span class="meta">必要な情報だけ展開</span></div>
       </div></div>
     </div>
@@ -1808,7 +1808,7 @@ const HQ_MARKUP = `
       <div class="hq-modalhead"><b>単発タスク追加</b><button class="hq-btn" onclick="closeSingleTaskModal()">×</button></div>
       <div class="hq-modalbody">
         <div class="hq-field"><label>タスク名</label><input id="singleTitle" placeholder="例：新橋店 冷蔵庫修理確認"></div>
-        <div class="hq-step-grid"><div class="hq-field"><label>担当者</label><select><option>原 美香</option><option>齋藤</option><option>中山</option><option>佐藤</option><option>坂本</option></select></div><div class="hq-field"><label>期限</label><div style="display:flex;gap:8px;flex-wrap:wrap"><input type="date"><input type="time"></div></div></div>
+        <div class="hq-step-grid"><div class="hq-field"><label>担当者</label><select><option>社員01</option><option>齋藤</option><option>中山</option><option>佐藤</option><option>坂本</option></select></div><div class="hq-field"><label>期限</label><div style="display:flex;gap:8px;flex-wrap:wrap"><input type="date"><input type="time"></div></div></div>
         <div class="hq-field"><label>内容</label><textarea placeholder="必要な内容だけ"></textarea></div>
         <button class="hq-btn primary" onclick="createSingleTask()">追加する</button>
       </div>
@@ -1981,7 +1981,7 @@ const views = {
 
     <div class="settle-storegrid">
       <div class="settle-storecard">
-        <div class="settle-storehead"><div><h3>秋葉原 肉寿司</h3><p>株式会社FAM Dining　変動ロイヤリティ 7.0%</p></div><span class="settle-paid">💰 振込済み 2026-08-20</span></div>
+        <div class="settle-storehead"><div><h3>秋葉原 肉寿司</h3><p>株式会社委託先B　変動ロイヤリティ 7.0%</p></div><span class="settle-paid">💰 振込済み 2026-08-20</span></div>
         <div class="settle-amount"><div><small>振込金額（税込）</small></div><b>¥3,647,801</b></div>
         <div class="settle-minigrid"><div class="settle-mini"><small>売上合計</small><b>¥9,158,262</b></div><div class="settle-mini"><small>経費合計</small><b>¥5,510,461</b></div><div class="settle-mini"><small>明細</small><b>20件</b></div></div>
         <div class="settle-label">⚠ 入力漏れの疑い（直近3ヶ月と比較）</div>
@@ -1999,56 +1999,56 @@ const views = {
       </div>
 
       <div class="settle-storecard">
-        <div class="settle-storehead"><div><h3>川崎　じんべぇ</h3><p>株式会社MostFun　変動ロイヤリティ 5.0%</p></div><span class="settle-paid">💰 振込済み 2026-08-21</span></div>
+        <div class="settle-storehead"><div><h3>川崎　じんべぇ</h3><p>株式会社委託先A　変動ロイヤリティ 5.0%</p></div><span class="settle-paid">💰 振込済み 2026-08-21</span></div>
         <div class="settle-amount"><div><small>振込金額（税込）</small></div><b>¥8,946,551</b></div>
         <div class="settle-minigrid"><div class="settle-mini"><small>売上合計</small><b>¥11,166,201</b></div><div class="settle-mini"><small>経費合計</small><b>¥2,219,650</b></div><div class="settle-mini"><small>明細</small><b>8件</b></div></div>
         <div class="settle-label">⚠ 入力漏れの疑い</div><div class="settle-chips"><span class="settle-chip amber">区分「固定ロイヤリティ」が未入力</span></div>
         <div class="settle-alert"><b>⚠ 売上照合 差額 −¥15,180</b>精算書 ¥11,166,201 / 売上シート ¥11,181,381<br>精算書が少ない（入力漏れの可能性）</div>
-        <div class="settle-meta">✉ メール送信 2026-08-19 12:36:57 → mostfun-zrffqmh1@inbound.mail.workspace.dinii.jp</div>
+        <div class="settle-meta">✉ メール送信 2026-08-19 12:36:57 → （委託先AのID）@inbound.mail.workspace.dinii.jp</div>
         <div class="settle-lock">🔒 振込済み（マスター権限のみ編集できます）</div>
         <div class="settle-doc-actions">
           <button class="btn" onclick="openSettlementPreview('川崎 じんべぇ')">👁 精算書プレビュー</button>
           <button class="btn primary" onclick="issueSettlementPdf('川崎 じんべぇ')">📄 PDF発行</button>
-          <button class="btn mail" onclick="openSettlementMail('川崎 じんべぇ','mostfun-zrffqmh1@inbound.mail.workspace.dinii.jp')">✉ メール送信</button>
+          <button class="btn mail" onclick="openSettlementMail('川崎 じんべぇ','（委託先AのID）@inbound.mail.workspace.dinii.jp')">✉ メール送信</button>
           <button class="btn" onclick="openSettlementHistory('川崎 じんべぇ')">🕘 送信履歴</button>
         </div>
-        <div class="settle-sendline"><div><strong>✉ 送信済み</strong> 2026-08-19 12:36 / mostfun-zrffqmh1@inbound.mail.workspace.dinii.jp</div><button class="btn" onclick="openSettlementMail('川崎 じんべぇ','mostfun-zrffqmh1@inbound.mail.workspace.dinii.jp',true)">再送信</button></div>
+        <div class="settle-sendline"><div><strong>✉ 送信済み</strong> 2026-08-19 12:36 / （委託先AのID）@inbound.mail.workspace.dinii.jp</div><button class="btn" onclick="openSettlementMail('川崎 じんべぇ','（委託先AのID）@inbound.mail.workspace.dinii.jp',true)">再送信</button></div>
       </div>
 
       <div class="settle-storecard">
-        <div class="settle-storehead"><div><h3>新横浜　じんべぇ</h3><p>株式会社MostFun　変動ロイヤリティ 10.0%</p></div><span class="settle-paid">💰 振込済み 2026-08-21</span></div>
+        <div class="settle-storehead"><div><h3>新横浜　じんべぇ</h3><p>株式会社委託先A　変動ロイヤリティ 10.0%</p></div><span class="settle-paid">💰 振込済み 2026-08-21</span></div>
         <div class="settle-amount"><div><small>振込金額（税込）</small></div><b>¥7,839,882</b></div>
         <div class="settle-minigrid"><div class="settle-mini"><small>売上合計</small><b>¥10,522,213</b></div><div class="settle-mini"><small>経費合計</small><b>¥2,682,331</b></div><div class="settle-mini"><small>明細</small><b>14件</b></div></div>
         <div class="settle-label">⚠ 入力漏れの疑い</div><div class="settle-chips"><span class="settle-chip">ATM手数料</span></div>
         <div class="settle-alert"><b>⚠ 売上照合 差額 +¥10,950</b>精算書 ¥10,522,213 / 売上シート ¥10,511,263<br>精算書が多い</div>
-        <div class="settle-meta">✉ メール送信 2026-08-19 12:37:40 → mostfun-zrffqmh1@inbound.mail.workspace.dinii.jp</div>
+        <div class="settle-meta">✉ メール送信 2026-08-19 12:37:40 → （委託先AのID）@inbound.mail.workspace.dinii.jp</div>
         <div class="settle-lock">🔒 振込済み（マスター権限のみ編集できます）</div>
         <div class="settle-doc-actions">
           <button class="btn" onclick="openSettlementPreview('新横浜 じんべぇ')">👁 精算書プレビュー</button>
           <button class="btn primary" onclick="issueSettlementPdf('新横浜 じんべぇ')">📄 PDF発行</button>
-          <button class="btn mail" onclick="openSettlementMail('新横浜 じんべぇ','mostfun-zrffqmh1@inbound.mail.workspace.dinii.jp')">✉ メール送信</button>
+          <button class="btn mail" onclick="openSettlementMail('新横浜 じんべぇ','（委託先AのID）@inbound.mail.workspace.dinii.jp')">✉ メール送信</button>
           <button class="btn" onclick="openSettlementHistory('新横浜 じんべぇ')">🕘 送信履歴</button>
         </div>
-        <div class="settle-sendline"><div><strong>✉ 送信済み</strong> 2026-08-19 12:37 / mostfun-zrffqmh1@inbound.mail.workspace.dinii.jp</div><button class="btn" onclick="openSettlementMail('新横浜 じんべぇ','mostfun-zrffqmh1@inbound.mail.workspace.dinii.jp',true)">再送信</button></div>
+        <div class="settle-sendline"><div><strong>✉ 送信済み</strong> 2026-08-19 12:37 / （委託先AのID）@inbound.mail.workspace.dinii.jp</div><button class="btn" onclick="openSettlementMail('新横浜 じんべぇ','（委託先AのID）@inbound.mail.workspace.dinii.jp',true)">再送信</button></div>
       </div>
     </div>
   </div>
 
   <div id="settle-corporate" class="settle-subpage">
     <div class="settle-corp">
-      <div class="settle-corphead"><div><h3>株式会社FAM Dining <small>1店舗</small></h3></div><div class="settle-corp-total"><small>2026年7月分 合計振込金額（税込）</small><b>¥3,647,801</b></div></div>
+      <div class="settle-corphead"><div><h3>株式会社委託先B <small>1店舗</small></h3></div><div class="settle-corp-total"><small>2026年7月分 合計振込金額（税込）</small><b>¥3,647,801</b></div></div>
       <div class="settle-warning">🏦 振込先口座が未登録です → 「設定」タブで登録してください</div>
       <label style="font-size:10px;font-weight:700"><input type="checkbox" checked> 振込済みにする（法人単位）　<span style="font-weight:400">2026-08-20 マスター　振込済み累計 ¥3,647,801</span></label>
       <div style="margin:8px 0;color:#218c5b;font-size:10px;font-weight:700">✅ 差額なし（精算金額合計と一致）</div>
       <div class="settle-batch-actions">
-        <button class="btn" onclick="openSettlementBatchPreview('株式会社MostFun')">👁 3店舗一括プレビュー</button>
-        <button class="btn primary" onclick="alert('株式会社MostFun 3店舗分のPDFを一括発行しました（UIデモ）')">📄 PDF一括発行</button>
-        <button class="btn mail" onclick="alert('株式会社MostFun 宛の一括メール送信画面を開きます（UIデモ）')">✉ 一括メール送信</button>
+        <button class="btn" onclick="openSettlementBatchPreview('株式会社委託先A')">👁 3店舗一括プレビュー</button>
+        <button class="btn primary" onclick="alert('株式会社委託先A 3店舗分のPDFを一括発行しました（UIデモ）')">📄 PDF一括発行</button>
+        <button class="btn mail" onclick="alert('株式会社委託先A 宛の一括メール送信画面を開きます（UIデモ）')">✉ 一括メール送信</button>
       </div>
       <div class="settle-batch-actions">
-        <button class="btn" onclick="openSettlementBatchPreview('株式会社FAM Dining')">👁 一括プレビュー</button>
-        <button class="btn primary" onclick="alert('株式会社FAM Dining の精算書PDFを一括発行しました（UIデモ）')">📄 PDF一括発行</button>
-        <button class="btn mail" onclick="alert('株式会社FAM Dining 宛の精算書メール送信画面を開きます（UIデモ）')">✉ 一括メール送信</button>
+        <button class="btn" onclick="openSettlementBatchPreview('株式会社委託先B')">👁 一括プレビュー</button>
+        <button class="btn primary" onclick="alert('株式会社委託先B の精算書PDFを一括発行しました（UIデモ）')">📄 PDF一括発行</button>
+        <button class="btn mail" onclick="alert('株式会社委託先B 宛の精算書メール送信画面を開きます（UIデモ）')">✉ 一括メール送信</button>
       </div>
       <div class="settle-tablewrap"><table class="settle-table"><thead><tr><th>店舗</th><th>振込金額（税込）</th><th>N-style収益</th><th>状態</th><th>送信</th></tr></thead><tbody>
         <tr><td>秋葉原 肉寿司</td><td><b>¥3,647,801</b></td><td>¥1,081,078</td><td><span class="settle-badge paid">💰 振込済み 2026-08-20</span></td><td>✉ 2026-08-19 18:26:20</td></tr>
@@ -2056,7 +2056,7 @@ const views = {
     </div>
 
     <div class="settle-corp">
-      <div class="settle-corphead"><div><h3>株式会社MostFun <small>3店舗</small></h3></div><div class="settle-corp-total"><small>2026年7月分 合計振込金額（税込）</small><b>¥24,102,638</b></div></div>
+      <div class="settle-corphead"><div><h3>株式会社委託先A <small>3店舗</small></h3></div><div class="settle-corp-total"><small>2026年7月分 合計振込金額（税込）</small><b>¥24,102,638</b></div></div>
       <div class="settle-warning">🏦 振込先口座が未登録です → 「設定」タブで登録してください</div>
       <label style="font-size:10px;font-weight:700"><input type="checkbox" checked> 振込済みにする（法人単位）　<span style="font-weight:400">2026-08-21 マスター　振込済み累計 ¥24,102,638</span></label>
       <div style="margin:8px 0;color:#218c5b;font-size:10px;font-weight:700">✅ 差額なし（精算金額合計と一致）</div>
@@ -2110,8 +2110,8 @@ const views = {
     <div class="settle-setting-grid">
       <div class="settle-setting">
         <h3>🏦 振込先口座</h3><p>法人ごとの振込先を設定</p>
-        <div class="settle-setting-row"><strong>株式会社FAM Dining</strong><button class="btn">口座を登録</button></div>
-        <div class="settle-setting-row"><strong>株式会社MostFun</strong><button class="btn">口座を登録</button></div>
+        <div class="settle-setting-row"><strong>株式会社委託先B</strong><button class="btn">口座を登録</button></div>
+        <div class="settle-setting-row"><strong>株式会社委託先A</strong><button class="btn">口座を登録</button></div>
       </div>
       <div class="settle-setting">
         <h3>💹 ロイヤリティ設定</h3><p>店舗単位の変動・固定ロイヤリティ</p>
@@ -2152,7 +2152,7 @@ const views = {
   </div>
 </div>`,
 
-  expense:()=>page("経費申請","現場はレシート撮影→用途→送信だけに寄せる。",`<div class="card"><div class="card-body"><div class="form-grid"><div class="field"><label>店舗</label><input value="鳥一代 本店" disabled></div><div class="field"><label>申請者</label><input value="中山 俊士" disabled></div><div class="field"><label>金額</label><input placeholder="¥ 0"></div><div class="field"><label>用途</label><select><option>消耗品</option><option>修繕</option><option>交通費</option></select></div></div></div></div>`),
+  expense:()=>page("経費申請","現場はレシート撮影→用途→送信だけに寄せる。",`<div class="card"><div class="card-body"><div class="form-grid"><div class="field"><label>店舗</label><input value="鳥一代 本店" disabled></div><div class="field"><label>申請者</label><input value="社長" disabled></div><div class="field"><label>金額</label><input placeholder="¥ 0"></div><div class="field"><label>用途</label><select><option>消耗品</option><option>修繕</option><option>交通費</option></select></div></div></div></div>`),
 
   infoHome:()=>`
 <div class="info-shell">
@@ -2239,7 +2239,7 @@ const views = {
   <div class="info-page-head"><div><h2>銀行口座 / 借入金</h2><p>通帳情報もここへ統合。口座と借入の関係が分かるように管理。</p></div><button class="btn primary">＋ 金融情報追加</button></div>
   <div class="info-tools"><button class="btn primary">すべて</button><button class="btn">銀行口座</button><button class="btn">借入金</button><button class="btn">返済予定</button></div>
   <div class="info-card info-table-wrap"><table class="info-table"><thead><tr><th>金融機関 / 種別</th><th>口座・元金</th><th>現在残高</th><th>金利</th><th>完済予定</th><th></th></tr></thead><tbody>
-    <tr><td><b>三井住友銀行 田町支店</b><br><span class="meta">普通口座 / 本部決済</span></td><td>普通 1234567</td><td>-</td><td>-</td><td>-</td><td><button class="btn" onclick="openInfoDetail('bank')">通帳・口座</button></td></tr>
+    <tr><td><b>三井住友銀行 田町支店</b><br><span class="meta">普通口座 / 本部決済</span></td><td>普通 ＊＊＊＊＊＊＊</td><td>-</td><td>-</td><td>-</td><td><button class="btn" onclick="openInfoDetail('bank')">通帳・口座</button></td></tr>
     <tr><td><b>三井住友銀行</b><br><span class="meta">設備資金</span></td><td>60,000,000円</td><td><b>42,800,000円</b></td><td>1.35%</td><td>2031/06</td><td><button class="btn" onclick="openInfoDetail('loan')">詳細</button></td></tr>
     <tr><td><b>○○銀行</b><br><span class="meta">秋葉原物件融資</span></td><td>190,000,000円</td><td><b>171,000,000円</b></td><td>1.75%</td><td>2045/12</td><td><button class="btn">詳細</button></td></tr>
   </tbody></table></div>
@@ -2578,14 +2578,14 @@ const views = {
             <div class="mail-mini"><small>処理状態</small><b id="processingState">未処理</b></div>
           </div>
           <div class="mail-ownerbar">
-            <select id="mailOwner"><option>担当者を選択</option><option>原 美香</option><option>齋藤</option><option>中山</option><option>佐藤</option></select>
+            <select id="mailOwner"><option>担当者を選択</option><option>社員01</option><option>齋藤</option><option>中山</option><option>佐藤</option></select>
             <button class="hq-btn primary" id="claimBtn" onclick="claimMail()">このメールを処理する</button>
             <button class="hq-btn" onclick="markRead()">開封として記録</button>
           </div>
         </div>
 
         <div id="mailLockBanner" class="mail-lock" style="display:none">
-          🔒 <b id="lockText">原 美香さんが処理中です。</b> 他の人は支払処理を開始できません。
+          🔒 <b id="lockText">社員01さんが処理中です。</b> 他の人は支払処理を開始できません。
         </div>
 
         <div id="duplicateBanner" class="mail-alert" style="display:none">
@@ -2692,8 +2692,8 @@ function selectMail(el,from,subject,type){
   document.getElementById('mailHistory').innerHTML='<div class="mail-history-row"><span></span><div>メール受信</div></div>';
 }
 function markRead(){
-  document.getElementById('openedBy').textContent='中山 俊士';
-  addMailHistory('中山 俊士 がメールを開封');
+  document.getElementById('openedBy').textContent='社長';
+  addMailHistory('社長 がメールを開封');
 }
 function claimMail(){
   const owner=document.getElementById('mailOwner').value;
@@ -2701,7 +2701,7 @@ function claimMail(){
   mailClaimed=true;
   document.getElementById('processingBy').textContent=owner;
   document.getElementById('processingState').textContent='処理中';
-  document.getElementById('openedBy').textContent='中山 俊士';
+  document.getElementById('openedBy').textContent='社長';
   document.getElementById('mailStatusPill').textContent='処理中';
   document.getElementById('mailLockBanner').style.display='block';
   document.getElementById('lockText').textContent=owner+'さんが処理中です。';
@@ -2769,7 +2769,7 @@ function openInfoDetail(type){
   const d={
     permit:['営業許可証｜鳥一代 恵比寿',`<div class="info-detailgrid"><div class="info-detail"><small>許可番号</small><b>渋保生食 第12345号</b></div><div class="info-detail"><small>管轄</small><b>渋谷区保健所</b></div><div class="info-detail"><small>有効期限</small><b style="color:#d94f4f">2026/10/28</b></div><div class="info-detail"><small>残日数</small><b style="color:#d94f4f">64日</b></div></div><h3 style="margin-top:16px">アラート</h3><div class="info-detailgrid"><div class="info-detail"><small>開始</small><b>90日前</b></div><div class="info-detail"><small>再通知</small><b>60 / 30 / 14日前</b></div></div><div class="info-file"><div><b>営業許可証_恵比寿.pdf</b><small>Private Storage</small></div><button class="btn">開く</button></div>`],
     lease:['店舗賃貸借契約｜鳥一代 新橋',`<div class="info-detailgrid"><div class="info-detail"><small>貸主</small><b>○○不動産</b></div><div class="info-detail"><small>契約満了</small><b style="color:#d98836">2026/11/15</b></div><div class="info-detail"><small>賃料</small><b>1,280,000円</b></div><div class="info-detail"><small>保証金</small><b>7,680,000円</b></div></div><div class="info-file"><div><b>店舗賃貸借契約書_新橋.pdf</b><small>Private Storage</small></div><button class="btn">開く</button></div>`],
-    bank:['三井住友銀行｜田町支店',`<div class="info-detailgrid"><div class="info-detail"><small>口座種別</small><b>普通</b></div><div class="info-detail"><small>口座番号</small><b>1234567</b></div><div class="info-detail"><small>名義</small><b>N-Style株式会社</b></div><div class="info-detail"><small>用途</small><b>本部決済</b></div></div><div class="info-file"><div><b>通帳表紙・支店情報.pdf</b><small>閲覧権限制御</small></div><button class="btn">開く</button></div>`],
+    bank:['三井住友銀行｜田町支店',`<div class="info-detailgrid"><div class="info-detail"><small>口座種別</small><b>普通</b></div><div class="info-detail"><small>口座番号</small><b>＊＊＊＊＊＊＊</b></div><div class="info-detail"><small>名義</small><b>N-Style株式会社</b></div><div class="info-detail"><small>用途</small><b>本部決済</b></div></div><div class="info-file"><div><b>通帳表紙・支店情報.pdf</b><small>閲覧権限制御</small></div><button class="btn">開く</button></div>`],
     loan:['三井住友銀行｜設備資金',`<div class="info-detailgrid"><div class="info-detail"><small>借入額</small><b>60,000,000円</b></div><div class="info-detail"><small>残高</small><b>42,800,000円</b></div><div class="info-detail"><small>金利</small><b>1.35%</b></div><div class="info-detail"><small>完済予定</small><b>2031/06</b></div></div><div class="info-file"><div><b>金銭消費貸借契約書.pdf</b><small>返済予定表あり</small></div><button class="btn">開く</button></div>`],
     store:['鳥一代 本店',`<div class="info-detailgrid"><div class="info-detail"><small>法人</small><b>N-Style</b></div><div class="info-detail"><small>席数</small><b>48席</b></div><div class="info-detail"><small>ランチ</small><b>あり</b></div><div class="info-detail"><small>開業</small><b>2018/04/01</b></div></div><h3 style="margin-top:16px">関連保管物</h3><div class="info-file"><div><b>営業許可証</b><small>2027/04/30まで</small></div><button class="btn">開く</button></div><div class="info-file"><div><b>賃貸借契約書</b><small>2028/03/31まで</small></div><button class="btn">開く</button></div><div class="info-file"><div><b>店舗写真</b><small>42枚</small></div><button class="btn" onclick="closeInfoModal();showView('infoPhotos')">見る</button></div>`],
     employee:['佐藤 太郎｜従業員情報',`<div class="info-detailgrid"><div class="info-detail"><small>所属</small><b>鳥一代 本店</b></div><div class="info-detail"><small>役職</small><b>店長</b></div><div class="info-detail"><small>雇用</small><b>正社員</b></div><div class="info-detail"><small>入社日</small><b>2024/04/01</b></div><div class="info-detail"><small>月給</small><b>420,000円</b></div><div class="info-detail"><small>交通費</small><b>18,400円</b></div></div><h3 style="margin-top:16px">保管書類</h3><div class="info-file"><div><b>雇用契約書.pdf</b><small>最新版</small></div><button class="btn">開く</button></div><div class="info-file"><div><b>労働条件通知書.pdf</b><small>本人交付済み</small></div><button class="btn">開く</button></div><div class="info-file"><div><b>本人確認書類</b><small>人事権限のみ</small></div><button class="btn">開く</button></div>`],
@@ -2825,9 +2825,9 @@ function setListPeriod(period,btn){
 let currentSettlementStore='';
 
 const settlementPreviewData={
-  '秋葉原 肉寿司':{corp:'株式会社FAM Dining',sales:'¥9,158,262',expenses:'¥5,510,461',revenue:'¥1,081,078',transfer:'¥3,647,801',royalty:'7.0%',email:'kawakou12@gmail.com'},
-  '川崎 じんべぇ':{corp:'株式会社MostFun',sales:'¥11,166,201',expenses:'¥2,219,650',revenue:'¥558,310',transfer:'¥8,946,551',royalty:'5.0%',email:'mostfun-zrffqmh1@inbound.mail.workspace.dinii.jp'},
-  '新横浜 じんべぇ':{corp:'株式会社MostFun',sales:'¥10,522,213',expenses:'¥2,682,331',revenue:'¥1,052,221',transfer:'¥7,839,882',royalty:'10.0%',email:'mostfun-zrffqmh1@inbound.mail.workspace.dinii.jp'}
+  '秋葉原 肉寿司':{corp:'株式会社委託先B',sales:'¥9,158,262',expenses:'¥5,510,461',revenue:'¥1,081,078',transfer:'¥3,647,801',royalty:'7.0%',email:'kawakou12@gmail.com'},
+  '川崎 じんべぇ':{corp:'株式会社委託先A',sales:'¥11,166,201',expenses:'¥2,219,650',revenue:'¥558,310',transfer:'¥8,946,551',royalty:'5.0%',email:'（委託先AのID）@inbound.mail.workspace.dinii.jp'},
+  '新横浜 じんべぇ':{corp:'株式会社委託先A',sales:'¥10,522,213',expenses:'¥2,682,331',revenue:'¥1,052,221',transfer:'¥7,839,882',royalty:'10.0%',email:'（委託先AのID）@inbound.mail.workspace.dinii.jp'}
 };
 
 function settlementPreviewHtml(store){
@@ -2900,7 +2900,7 @@ function openSettlementHistory(store){
 }
 function closeSettlementHistory(){document.getElementById('settlementHistoryModal')?.classList.remove('open')}
 function openSettlementBatchPreview(corp){
-  const stores=corp==='株式会社MostFun'?['川崎 じんべぇ','新横浜 じんべぇ']:['秋葉原 肉寿司'];
+  const stores=corp==='株式会社委託先A'?['川崎 じんべぇ','新横浜 じんべぇ']:['秋葉原 肉寿司'];
   currentSettlementStore=stores[0];
   document.getElementById('settlementPreviewTitle').textContent=`一括プレビュー｜${corp}`;
   document.getElementById('settlementPreviewBody').innerHTML=stores.map(s=>settlementPreviewHtml(s)).join('<div style="height:14px"></div>');
@@ -2961,7 +2961,7 @@ function showView(name){
   document.querySelectorAll('.nav-item').forEach(x=>x.classList.toggle('active',x.dataset.view===name));
   const btn=[...document.querySelectorAll('.nav-item')].find(x=>x.dataset.view===name);
   if(btn){const group=btn.closest('.nav-group');if(group)group.classList.add('open')}
-  const labels={home:['おはようございます、中山 俊士さん','N-Styleグループ / 社内ポータル'],hq:['本部タスク','一覧 → 詳細 → テンプレートまで同じポータル内で操作'],daily:['日報・週報システム','現場・日報'],shift:['シフト管理','現場・日報'],recruit:['採用管理','採用管理'],sales:['経営ダッシュボード','経営管理'],expense:['経費申請','申請・承認'],invoiceMail:['請求書メール','受信・担当・処理・完了を見える化'],reservations:['予約管理','予約帳・広告費・媒体手数料を一元管理'],settlement:['精算ダッシュボード','店舗チェック・法人振込・年間推移・明細入力'],billing:['精算書作成','対象店舗・月ごとの精算明細を入力'],infoHome:['社内情報・保管物','よく使う情報はボタン、情報量が多いものは開閉式'],infoContracts:['物件・契約・許認可','営業許可証・賃貸借・保険の期限管理'],infoLoans:['銀行口座 / 借入金','通帳・口座・借入残高・返済情報'],infoStores:['店舗・法人情報','店舗を起点に契約・許認可・写真へ接続'],infoMore:['その他の保管情報','取引先・通信・不動産・写真'],infoPhotos:['写真・広告素材','料理・内装・外観をタグ管理'],employees:['従業員・給与・雇用契約','カード / リスト切替・個人情報・契約書'],credentials:['ID / PW・広告媒体','閲覧権限・表示履歴を前提に管理']};
+  const labels={home:['おはようございます、社長さん','N-Styleグループ / 社内ポータル'],hq:['本部タスク','一覧 → 詳細 → テンプレートまで同じポータル内で操作'],daily:['日報・週報システム','現場・日報'],shift:['シフト管理','現場・日報'],recruit:['採用管理','採用管理'],sales:['経営ダッシュボード','経営管理'],expense:['経費申請','申請・承認'],invoiceMail:['請求書メール','受信・担当・処理・完了を見える化'],reservations:['予約管理','予約帳・広告費・媒体手数料を一元管理'],settlement:['精算ダッシュボード','店舗チェック・法人振込・年間推移・明細入力'],billing:['精算書作成','対象店舗・月ごとの精算明細を入力'],infoHome:['社内情報・保管物','よく使う情報はボタン、情報量が多いものは開閉式'],infoContracts:['物件・契約・許認可','営業許可証・賃貸借・保険の期限管理'],infoLoans:['銀行口座 / 借入金','通帳・口座・借入残高・返済情報'],infoStores:['店舗・法人情報','店舗を起点に契約・許認可・写真へ接続'],infoMore:['その他の保管情報','取引先・通信・不動産・写真'],infoPhotos:['写真・広告素材','料理・内装・外観をタグ管理'],employees:['従業員・給与・雇用契約','カード / リスト切替・個人情報・契約書'],credentials:['ID / PW・広告媒体','閲覧権限・表示履歴を前提に管理']};
   const [t,m]=labels[name]||[btn?.innerText||'N-Style Portal','N-Styleグループ'];
   document.getElementById('headerTitle').textContent=t;
   document.getElementById('headerMeta').textContent=m;
@@ -2994,8 +2994,8 @@ function completeTask(){alert('タスクを完了しました。');addAudit('中
 function addAudit(user,text){const log=document.getElementById('auditLog');if(!log)return;const d=document.createElement('div');d.className='hq-activity-row';d.innerHTML=`<span class="hq-dot green"></span><div><b>${user}</b> が${text} <span class="meta">いま</span></div>`;log.prepend(d)}
 function addCheck(btn){const h=btn.parentElement,r=document.createElement('div');r.className='row';r.innerHTML='<input placeholder="チェック項目"><button class="hq-btn" onclick="this.parentElement.remove()">削除</button>';h.insertBefore(r,btn)}
 function addResource(btn,type){const list=btn.closest('.hq-step-block').querySelector('.resource-list'),d=document.createElement('div');d.className='hq-resource';d.style.marginTop='8px';d.innerHTML=`<b>${type}</b><small>タイトル・URL・参照先を設定</small>`;list.appendChild(d)}
-function addTemplateStep(){const w=document.getElementById('templateBuilder'),n=w.children.length+1,d=document.createElement('div');d.className='hq-step-block';d.innerHTML=`<div style="display:flex;justify-content:space-between"><b>工程${n}：新しい工程</b><span class="hq-pill blue">工程</span></div><div class="hq-step-grid" style="margin-top:10px"><div class="hq-field"><label>担当者</label><select><option>未設定</option><option>原 美香</option><option>齋藤</option><option>中山</option></select></div><div class="hq-field"><label>期限</label><div style="display:flex;gap:8px;flex-wrap:wrap"><input type="date"><input type="time"></div></div></div><div class="hq-field"><label>手順</label><textarea placeholder="手順を入力"></textarea></div><div class="hq-checkbuilder"><button class="hq-btn" onclick="addCheck(this)">＋ チェック追加</button></div><div class="hq-addrow"><button onclick="addResource(this,'📄 マニュアル')">📄 マニュアル</button><button onclick="addResource(this,'🎥 動画')">🎥 動画</button><button onclick="addResource(this,'🖼️ 写真')">🖼️ 写真</button><button onclick="addResource(this,'🔗 URL')">🔗 URL</button><button onclick="addResource(this,'🔐 ID/PW')">🔐 ID/PW</button><button onclick="addResource(this,'📁 Drive')">📁 Drive</button></div><div class="resource-list"></div>`;w.appendChild(d)}
-function downloadTemplatesCSV(){const csv='template_name,corporation,frequency,steps,owner\n月次 給与計算,N-Style,monthly,3,原 美香\nJ-center point,LiveGate,monthly,3,原 美香\n入金確認,N-Style,monthly,12,齋藤';const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='task_templates.csv';a.click();URL.revokeObjectURL(a.href)}
+function addTemplateStep(){const w=document.getElementById('templateBuilder'),n=w.children.length+1,d=document.createElement('div');d.className='hq-step-block';d.innerHTML=`<div style="display:flex;justify-content:space-between"><b>工程${n}：新しい工程</b><span class="hq-pill blue">工程</span></div><div class="hq-step-grid" style="margin-top:10px"><div class="hq-field"><label>担当者</label><select><option>未設定</option><option>社員01</option><option>齋藤</option><option>中山</option></select></div><div class="hq-field"><label>期限</label><div style="display:flex;gap:8px;flex-wrap:wrap"><input type="date"><input type="time"></div></div></div><div class="hq-field"><label>手順</label><textarea placeholder="手順を入力"></textarea></div><div class="hq-checkbuilder"><button class="hq-btn" onclick="addCheck(this)">＋ チェック追加</button></div><div class="hq-addrow"><button onclick="addResource(this,'📄 マニュアル')">📄 マニュアル</button><button onclick="addResource(this,'🎥 動画')">🎥 動画</button><button onclick="addResource(this,'🖼️ 写真')">🖼️ 写真</button><button onclick="addResource(this,'🔗 URL')">🔗 URL</button><button onclick="addResource(this,'🔐 ID/PW')">🔐 ID/PW</button><button onclick="addResource(this,'📁 Drive')">📁 Drive</button></div><div class="resource-list"></div>`;w.appendChild(d)}
+function downloadTemplatesCSV(){const csv='template_name,corporation,frequency,steps,owner\n月次 給与計算,N-Style,monthly,3,社員01\nJ-center point,LiveGate,monthly,3,社員01\n入金確認,N-Style,monthly,12,齋藤';const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='task_templates.csv';a.click();URL.revokeObjectURL(a.href)}
 function uploadCSV(input){if(!input.files[0])return;alert('CSVを読み込みました（プロトタイプ）。本番では内容を検証して一括登録します。')}
 function openSingleTaskModal(){document.getElementById('singleTaskModal')?.classList.add('open')}
 function closeSingleTaskModal(){document.getElementById('singleTaskModal')?.classList.remove('open')}

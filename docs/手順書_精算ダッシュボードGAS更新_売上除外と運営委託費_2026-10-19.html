@@ -3182,7 +3182,7 @@ function sd_apiUploadAttachment(token, store, monthKey, payload) {
 }
 
 /* API（2026-10-19新設）: 精算書PDFを今の内容で作り直して返す（保存もメール送信もしない）。
- * ポータルが、法人まとめ（Mostfun等）の請求書に全店舗分の精算書PDFを付けるために使う。PL_SYNC_TOKEN認証 */
+ * ポータルが、法人まとめ（委託先A等）の請求書に全店舗分の精算書PDFを付けるために使う。PL_SYNC_TOKEN認証 */
 function sd_apiGetSettlementPdf(token, store, monthKey) {
   var tk = PropertiesService.getScriptProperties().getProperty(&#x27;PL_SYNC_TOKEN&#x27;);
   var got = String(token || &#x27;&#x27;).trim(), want = String(tk || &#x27;&#x27;).trim();

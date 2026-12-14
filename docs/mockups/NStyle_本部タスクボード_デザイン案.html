@@ -117,8 +117,8 @@ button{cursor:pointer}
   <div class="area">
     <div id="board" class="board">
       <div><div class="colhead"><b>未着手</b><span class="count">6件</span></div>
-        <div class="card task overdue" data-tags="overdue monthly livegate mine today" onclick="openTask('J-center point')"><div class="badges"><span class="pill gray">LiveGate</span><span class="pill blue">毎月</span><span class="pill red">期限超過</span></div><h3>J-center point</h3><p>対象日 8/20 ／ 期限 8/20</p><p class="important">いま：請求書ダウンロード（メール）</p><div class="foot"><span>工程 0/3 完了</span><span>原 美香</span></div></div>
-        <div class="card task" data-tags="monthly nstyle mine today" onclick="openTask('8月度 給与計算')"><div class="badges"><span class="pill gray">N-Style</span><span class="pill blue">毎月</span><span class="pill amber">今日</span></div><h3>8月度 給与計算</h3><p>期限 9/10</p><p>いま：時給・交通費・勤怠確認</p><div class="foot"><span>工程 1/3</span><span>原 美香</span></div></div>
+        <div class="card task overdue" data-tags="overdue monthly livegate mine today" onclick="openTask('J-center point')"><div class="badges"><span class="pill gray">LiveGate</span><span class="pill blue">毎月</span><span class="pill red">期限超過</span></div><h3>J-center point</h3><p>対象日 8/20 ／ 期限 8/20</p><p class="important">いま：請求書ダウンロード（メール）</p><div class="foot"><span>工程 0/3 完了</span><span>社員01</span></div></div>
+        <div class="card task" data-tags="monthly nstyle mine today" onclick="openTask('8月度 給与計算')"><div class="badges"><span class="pill gray">N-Style</span><span class="pill blue">毎月</span><span class="pill amber">今日</span></div><h3>8月度 給与計算</h3><p>期限 9/10</p><p>いま：時給・交通費・勤怠確認</p><div class="foot"><span>工程 1/3</span><span>社員01</span></div></div>
       </div>
       <div><div class="colhead"><b>進行中</b><span class="count">2件</span></div>
         <div class="card task" data-tags="single assignedByMe" onclick="openTask('ゴイステック Uber登録')"><div class="badges"><span class="pill gray">トーホー</span><span class="pill amber">単発</span><span class="pill blue">あと5日</span></div><h3>ゴイステック Uber登録</h3><p>対象日 8/19 ／ 期限 8/27</p><p><b>いま：</b>写真撮影のスケジュール調整</p><div class="foot"><span>工程 2/4</span><span>坂本</span></div></div>
@@ -160,8 +160,8 @@ button{cursor:pointer}
     <table class="templateTable">
       <thead><tr><th>テンプレート名</th><th>法人</th><th>頻度</th><th>工程</th><th>担当</th><th>更新日</th><th></th></tr></thead>
       <tbody id="templateRows">
-        <tr><td><b>月次 給与計算</b></td><td>N-Style</td><td>毎月</td><td>3</td><td>原 美香</td><td>8/22</td><td><button class="btn" onclick="showTemplate()">編集</button></td></tr>
-        <tr><td><b>J-center point</b></td><td>LiveGate</td><td>毎月</td><td>3</td><td>原 美香</td><td>8/20</td><td><button class="btn">編集</button></td></tr>
+        <tr><td><b>月次 給与計算</b></td><td>N-Style</td><td>毎月</td><td>3</td><td>社員01</td><td>8/22</td><td><button class="btn" onclick="showTemplate()">編集</button></td></tr>
+        <tr><td><b>J-center point</b></td><td>LiveGate</td><td>毎月</td><td>3</td><td>社員01</td><td>8/20</td><td><button class="btn">編集</button></td></tr>
         <tr><td><b>入金確認</b></td><td>N-Style</td><td>毎月</td><td>12</td><td>齋藤</td><td>8/18</td><td><button class="btn">編集</button></td></tr>
       </tbody>
     </table>
@@ -180,7 +180,7 @@ button{cursor:pointer}
       <div class="meta" id="overallText">工程 0 / 3 完了</div>
     </div>
     <div class="card pad"><div class="summary">
-      <div class="mini"><small>全体担当</small><b>原 美香</b></div>
+      <div class="mini"><small>全体担当</small><b>社員01</b></div>
       <div class="mini"><small>全体期限</small><b>9/10 17:00</b></div>
       <div class="mini"><small>現在工程</small><b>計算</b></div>
       <div class="mini"><small>未完了チェック</small><b id="remainingChecks" style="color:var(--red)">5件</b></div>
@@ -191,10 +191,10 @@ button{cursor:pointer}
     <div>
       <div class="card"><div class="head"><b>工程</b><span class="meta">担当・期限・時間・チェック・手順・資料</span></div><div class="body" id="processes">
         <div class="process current open" data-process="1">
-          <div class="process-head" onclick="toggleProcess(this)"><div class="num">1</div><div><b>計算</b><div class="process-meta"><span>担当：原 美香</span><span>期限：9/5 17:00</span><span class="checkCount">チェック 1/3</span></div></div><span>⌄</span></div>
+          <div class="process-head" onclick="toggleProcess(this)"><div class="num">1</div><div><b>計算</b><div class="process-meta"><span>担当：社員01</span><span>期限：9/5 17:00</span><span class="checkCount">チェック 1/3</span></div></div><span>⌄</span></div>
           <div class="process-body">
             <div class="ownerline">
-              <div class="fieldbox"><small>担当者</small><select class="ownerSelect"><option>原 美香</option><option>齋藤</option><option>中山</option><option>佐藤</option><option>坂本</option></select></div>
+              <div class="fieldbox"><small>担当者</small><select class="ownerSelect"><option>社員01</option><option>齋藤</option><option>中山</option><option>佐藤</option><option>坂本</option></select></div>
               <div class="fieldbox"><small>工程期限</small><div style="display:flex;gap:8px"><input type="date" class="dueDate" value="2026-09-05"><input type="time" class="dueTime" value="17:00"></div></div>
             </div>
             <div class="checklist"><b>✅ チェック</b>
@@ -211,7 +211,7 @@ button{cursor:pointer}
         <div class="process" data-process="2">
           <div class="process-head" onclick="toggleProcess(this)"><div class="num">2</div><div><b>確認</b><div class="process-meta"><span>担当：齋藤</span><span>期限：9/8 15:00</span><span class="checkCount">チェック 0/2</span></div></div><span>⌄</span></div>
           <div class="process-body">
-            <div class="ownerline"><div class="fieldbox"><small>担当者</small><select class="ownerSelect"><option>齋藤</option><option>原 美香</option><option>中山</option></select></div><div class="fieldbox"><small>工程期限</small><div style="display:flex;gap:8px"><input type="date" class="dueDate" value="2026-09-08"><input type="time" class="dueTime" value="15:00"></div></div></div>
+            <div class="ownerline"><div class="fieldbox"><small>担当者</small><select class="ownerSelect"><option>齋藤</option><option>社員01</option><option>中山</option></select></div><div class="fieldbox"><small>工程期限</small><div style="display:flex;gap:8px"><input type="date" class="dueDate" value="2026-09-08"><input type="time" class="dueTime" value="15:00"></div></div></div>
             <div class="checklist"><b>✅ チェック</b><label class="checkitem"><input type="checkbox" onchange="updateProgress()"><span>給与総額確認</span></label><label class="checkitem"><input type="checkbox" onchange="updateProgress()"><span>振込データ確認</span></label></div>
             <div class="proc-actions"><button class="btn" onclick="saveProcessMeta(2)">担当・期限を保存</button><button class="btn green processCompleteBtn" onclick="completeProcess(2)">この工程を完了</button></div>
           </div>
@@ -220,7 +220,7 @@ button{cursor:pointer}
         <div class="process" data-process="3">
           <div class="process-head" onclick="toggleProcess(this)"><div class="num">3</div><div><b>確定・振込</b><div class="process-meta"><span>担当：中山</span><span>期限：9/10 17:00</span><span class="checkCount">チェック 0/1</span></div></div><span>⌄</span></div>
           <div class="process-body">
-            <div class="ownerline"><div class="fieldbox"><small>担当者</small><select class="ownerSelect"><option>中山</option><option>原 美香</option><option>齋藤</option></select></div><div class="fieldbox"><small>工程期限</small><div style="display:flex;gap:8px"><input type="date" class="dueDate" value="2026-09-10"><input type="time" class="dueTime" value="17:00"></div></div></div>
+            <div class="ownerline"><div class="fieldbox"><small>担当者</small><select class="ownerSelect"><option>中山</option><option>社員01</option><option>齋藤</option></select></div><div class="fieldbox"><small>工程期限</small><div style="display:flex;gap:8px"><input type="date" class="dueDate" value="2026-09-10"><input type="time" class="dueTime" value="17:00"></div></div></div>
             <div class="checklist"><b>✅ チェック</b><label class="checkitem"><input type="checkbox" onchange="updateProgress()"><span>最終承認</span></label></div>
             <div class="proc-actions"><button class="btn" onclick="saveProcessMeta(3)">担当・期限を保存</button><button class="btn green processCompleteBtn" onclick="completeProcess(3)">この工程を完了</button></div>
           </div>
@@ -252,13 +252,13 @@ button{cursor:pointer}
       <div class="card form-card"><div class="field"><label>テンプレート名</label><input value="月次 給与計算"></div><div class="field"><label>概要</label><textarea>全従業員の勤怠・時給・交通費を確認し、給与計算を確定する。</textarea></div><div class="step-grid"><div class="field"><label>法人</label><select><option>N-Style</option></select></div><div class="field"><label>頻度</label><select><option>毎月</option><option>毎週</option><option>単発</option></select></div></div></div>
       <div class="card form-card" style="margin-top:16px"><div class="head" style="padding:0 0 16px;border:0"><div><b>工程・手順</b><div class="meta">工程ごとに担当・期限・チェック・資料を設定</div></div><button class="btn primary" onclick="addTemplateStep()">＋ 工程追加</button></div>
         <div id="templateBuilder">
-          <div class="step-block"><div style="display:flex;justify-content:space-between"><b>工程1：計算</b><span class="pill blue">工程</span></div><div class="step-grid" style="margin-top:10px"><div class="field"><label>担当者</label><select><option>原 美香</option><option>齋藤</option><option>中山</option></select></div><div class="field"><label>期限</label><div style="display:flex;gap:8px"><input type="date" value="2026-09-05"><input type="time" value="17:00"></div></div></div><div class="field"><label>手順</label><textarea>スマレジ勤怠確認 → 時給/交通費確認 → 給与計算実行</textarea></div><div class="checkbuilder"><div class="row"><input value="時給確認"><button class="btn" onclick="this.parentElement.remove()">削除</button></div><div class="row"><input value="交通費確認"><button class="btn" onclick="this.parentElement.remove()">削除</button></div><div class="row"><input value="勤怠情報確認"><button class="btn" onclick="this.parentElement.remove()">削除</button></div><button class="btn" onclick="addCheck(this)">＋ チェック追加</button></div><div class="addrow"><button onclick="addResource(this,'📄 マニュアル')">📄 マニュアル</button><button onclick="addResource(this,'🎥 動画')">🎥 動画</button><button onclick="addResource(this,'🖼️ 写真')">🖼️ 写真</button><button onclick="addResource(this,'🔗 URL')">🔗 URL</button><button onclick="addResource(this,'🔐 ID/PW')">🔐 ID/PW</button><button onclick="addResource(this,'📁 Drive')">📁 Drive</button></div><div class="resource-list"></div></div>
+          <div class="step-block"><div style="display:flex;justify-content:space-between"><b>工程1：計算</b><span class="pill blue">工程</span></div><div class="step-grid" style="margin-top:10px"><div class="field"><label>担当者</label><select><option>社員01</option><option>齋藤</option><option>中山</option></select></div><div class="field"><label>期限</label><div style="display:flex;gap:8px"><input type="date" value="2026-09-05"><input type="time" value="17:00"></div></div></div><div class="field"><label>手順</label><textarea>スマレジ勤怠確認 → 時給/交通費確認 → 給与計算実行</textarea></div><div class="checkbuilder"><div class="row"><input value="時給確認"><button class="btn" onclick="this.parentElement.remove()">削除</button></div><div class="row"><input value="交通費確認"><button class="btn" onclick="this.parentElement.remove()">削除</button></div><div class="row"><input value="勤怠情報確認"><button class="btn" onclick="this.parentElement.remove()">削除</button></div><button class="btn" onclick="addCheck(this)">＋ チェック追加</button></div><div class="addrow"><button onclick="addResource(this,'📄 マニュアル')">📄 マニュアル</button><button onclick="addResource(this,'🎥 動画')">🎥 動画</button><button onclick="addResource(this,'🖼️ 写真')">🖼️ 写真</button><button onclick="addResource(this,'🔗 URL')">🔗 URL</button><button onclick="addResource(this,'🔐 ID/PW')">🔐 ID/PW</button><button onclick="addResource(this,'📁 Drive')">📁 Drive</button></div><div class="resource-list"></div></div>
         </div>
         <div style="display:flex;gap:8px;margin-top:16px"><button class="btn primary">テンプレート保存</button><button class="btn">下書き保存</button></div>
       </div>
       <div class="card audit"><div class="head"><b>テンプレート編集履歴</b><span class="meta">誰が何を変えたか</span></div><div class="body"><div class="activity"><div class="activity-row"><span class="dot green"></span><div><b>中山</b> が工程1に「交通費確認」を追加 <span class="meta">8/22 16:02</span></div></div></div></div></div>
     </div>
-    <div class="card preview"><div class="head"><b>従業員側プレビュー</b></div><div class="body"><div class="badges"><span class="pill gray">N-Style</span><span class="pill blue">毎月</span></div><h3>月次 給与計算</h3><div class="pstep current"><b>1. 計算</b><span class="meta">担当：原 美香 / 期限：9/5 17:00</span><br><span class="meta">チェック3件・マニュアル・動画・URL・ID/PW</span></div><div class="pstep"><b>2. 確認</b><span class="meta">必要な情報だけ展開</span></div></div></div>
+    <div class="card preview"><div class="head"><b>従業員側プレビュー</b></div><div class="body"><div class="badges"><span class="pill gray">N-Style</span><span class="pill blue">毎月</span></div><h3>月次 給与計算</h3><div class="pstep current"><b>1. 計算</b><span class="meta">担当：社員01 / 期限：9/5 17:00</span><br><span class="meta">チェック3件・マニュアル・動画・URL・ID/PW</span></div><div class="pstep"><b>2. 確認</b><span class="meta">必要な情報だけ展開</span></div></div></div>
   </div>
 </section>
 
@@ -271,7 +271,7 @@ button{cursor:pointer}
     <div class="modalhead"><b>単発タスク追加</b><button class="btn" onclick="closeSingleTaskModal()">×</button></div>
     <div class="modalbody">
       <div class="field"><label>タスク名</label><input id="singleTitle" placeholder="例：新橋店 冷蔵庫修理確認"></div>
-      <div class="step-grid"><div class="field"><label>担当者</label><select><option>原 美香</option><option>齋藤</option><option>中山</option><option>佐藤</option><option>坂本</option></select></div><div class="field"><label>期限</label><div style="display:flex;gap:8px"><input type="date"><input type="time"></div></div></div>
+      <div class="step-grid"><div class="field"><label>担当者</label><select><option>社員01</option><option>齋藤</option><option>中山</option><option>佐藤</option><option>坂本</option></select></div><div class="field"><label>期限</label><div style="display:flex;gap:8px"><input type="date"><input type="time"></div></div></div>
       <div class="field"><label>内容</label><textarea placeholder="必要な内容だけ"></textarea></div>
       <button class="btn primary" onclick="createSingleTask()">追加する</button>
     </div>
@@ -280,7 +280,7 @@ button{cursor:pointer}
 
 <section id="printSheet" class="printsheet">
   <h1>今日の自分のタスク</h1>
-  <p>担当：原 美香　2026/08/22</p>
+  <p>担当：社員01　2026/08/22</p>
   <div class="printTask"><h3>8月度 給与計算</h3><div class="printCheck">□ 時給確認</div><div class="printCheck">□ 交通費確認</div><div class="printCheck">□ 勤怠情報確認</div></div>
   <div class="printTask"><h3>J-center point</h3><div class="printCheck">□ 請求書ダウンロード</div><div class="printCheck">□ 金額確認</div><div class="printCheck">□ 保存先確認</div></div>
 </section>
@@ -304,8 +304,8 @@ function completeTask(){alert('タスクを完了しました。');addAudit('中
 function addAudit(user,text){const log=document.getElementById('auditLog'),d=document.createElement('div');d.className='activity-row';d.innerHTML=`<span class="dot green"></span><div><b>${user}</b> が${text} <span class="meta">いま</span></div>`;log.prepend(d)}
 function addCheck(btn){const h=btn.parentElement,r=document.createElement('div');r.className='row';r.innerHTML='<input placeholder="チェック項目"><button class="btn" onclick="this.parentElement.remove()">削除</button>';h.insertBefore(r,btn)}
 function addResource(btn,type){const list=btn.closest('.step-block').querySelector('.resource-list'),d=document.createElement('div');d.className='resource';d.style.marginTop='8px';d.innerHTML=`<b>${type}</b><small>タイトル・URL・参照先を設定</small>`;list.appendChild(d)}
-function addTemplateStep(){const w=document.getElementById('templateBuilder'),n=w.children.length+1,d=document.createElement('div');d.className='step-block';d.innerHTML=`<div style="display:flex;justify-content:space-between"><b>工程${n}：新しい工程</b><span class="pill blue">工程</span></div><div class="step-grid" style="margin-top:10px"><div class="field"><label>担当者</label><select><option>未設定</option><option>原 美香</option><option>齋藤</option><option>中山</option></select></div><div class="field"><label>期限</label><div style="display:flex;gap:8px"><input type="date"><input type="time"></div></div></div><div class="field"><label>手順</label><textarea placeholder="手順を入力"></textarea></div><div class="checkbuilder"><button class="btn" onclick="addCheck(this)">＋ チェック追加</button></div><div class="addrow"><button onclick="addResource(this,'📄 マニュアル')">📄 マニュアル</button><button onclick="addResource(this,'🎥 動画')">🎥 動画</button><button onclick="addResource(this,'🖼️ 写真')">🖼️ 写真</button><button onclick="addResource(this,'🔗 URL')">🔗 URL</button><button onclick="addResource(this,'🔐 ID/PW')">🔐 ID/PW</button><button onclick="addResource(this,'📁 Drive')">📁 Drive</button></div><div class="resource-list"></div>`;w.appendChild(d)}
-function downloadTemplatesCSV(){const csv='template_name,corporation,frequency,steps,owner\n月次 給与計算,N-Style,monthly,3,原 美香\nJ-center point,LiveGate,monthly,3,原 美香\n入金確認,N-Style,monthly,12,齋藤';const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='task_templates.csv';a.click();URL.revokeObjectURL(a.href)}
+function addTemplateStep(){const w=document.getElementById('templateBuilder'),n=w.children.length+1,d=document.createElement('div');d.className='step-block';d.innerHTML=`<div style="display:flex;justify-content:space-between"><b>工程${n}：新しい工程</b><span class="pill blue">工程</span></div><div class="step-grid" style="margin-top:10px"><div class="field"><label>担当者</label><select><option>未設定</option><option>社員01</option><option>齋藤</option><option>中山</option></select></div><div class="field"><label>期限</label><div style="display:flex;gap:8px"><input type="date"><input type="time"></div></div></div><div class="field"><label>手順</label><textarea placeholder="手順を入力"></textarea></div><div class="checkbuilder"><button class="btn" onclick="addCheck(this)">＋ チェック追加</button></div><div class="addrow"><button onclick="addResource(this,'📄 マニュアル')">📄 マニュアル</button><button onclick="addResource(this,'🎥 動画')">🎥 動画</button><button onclick="addResource(this,'🖼️ 写真')">🖼️ 写真</button><button onclick="addResource(this,'🔗 URL')">🔗 URL</button><button onclick="addResource(this,'🔐 ID/PW')">🔐 ID/PW</button><button onclick="addResource(this,'📁 Drive')">📁 Drive</button></div><div class="resource-list"></div>`;w.appendChild(d)}
+function downloadTemplatesCSV(){const csv='template_name,corporation,frequency,steps,owner\n月次 給与計算,N-Style,monthly,3,社員01\nJ-center point,LiveGate,monthly,3,社員01\n入金確認,N-Style,monthly,12,齋藤';const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='task_templates.csv';a.click();URL.revokeObjectURL(a.href)}
 function uploadCSV(input){if(!input.files[0])return;alert('CSVを読み込みました（プロトタイプ）。本番では内容を検証して一括登録します。')}
 function openSingleTaskModal(){document.getElementById('singleTaskModal').classList.add('open')}
 function closeSingleTaskModal(){document.getElementById('singleTaskModal').classList.remove('open')}
