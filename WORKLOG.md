@@ -7,6 +7,9 @@
 
 ---
 
+## 2026-12-15 司令塔: 24番 画面用の賃貸借法人の関数の権限を確認
+- store_lease_corp_for_view の実行権に PUBLIC/anon がないことを読み取りで確認。残りは③だけ。ボード24番に記録。
+
 ## 2026-12-15 担当F: 24番 store_lease_corp_for_view（賃貸借契約法人を誰が見ても同じに引く関数）を本番反映
 - 社長OK後、本番で予行→適用。store_lease_corp_for_view(店舗, 日付) は法人IDだけを返す。呼んだ人が「見てよい店舗（can_see_store）」「請求書の画面に入れる人（invoice_can_access）」「サーバー(service_role)」のどれかのときだけ返し、それ以外は null。権限は authenticated と service_role のみ（PUBLIC・anon なし・aclexplode 確認済み）。store_lease_corporation_on と表のRLSは変更なし。戻しSQL: supabase/2026-12-15_store_lease_corp_for_view_ROLLBACK.sql。
 - 担当C（invoices.html の補い）・担当A（経営D の入金）が、この関数で賃貸借契約法人（新横浜=N-Style）を引けます。③（stores.corporation_id の切替・先は LiveGate）は未実施で、別途社長OKを取ります。
