@@ -1,0 +1,180 @@
+// Googleカレンダー連携: 予定・共有・接続状態の操作（担当F・2026-12-14）
+// POST { action, ... }。操作できるカレンダーは「本人のメイン(primary)」と「本人の専用N-Styleシフト(shift)」だけ。
+// 呼んだ人の確認・ロール判定・共有先の判定は、すべてこのEF内（サーバー側）で行う。トークンは戻り値・ログに出さない。
+// action=cleanup は service_role 専用（無効化・退職・対象ロールから外れた人の接続をGoogle側で失効→削除。毎時のcronから）。
+// デプロイ: supabase functions deploy google-calendar-api --no-verify-jwt --project-ref uuvsxzhpxtghojoubjcc
+import {
+  currentKeyVersion, corsHeaders, decryptToken, domainOf, emailAllowed, encryptToken, gcal, jsonRes, refreshAccessToken,
+  requireCaller, revokeToken, SHIFT_CALENDAR_NAME, svc, userStillAllowed,
+} from "../_shared/google-calendar.ts";
+
+type Sb = ReturnType<typeof svc>;
+const audit = (sb: Sb, user_id: string | null, action: string, detail: Record<string, unknown> = {}) =>
+  sb.from("google_calendar_audit").insert({ user_id, action, detail });
+
+// 接続の取得とアクセストークンの用意（無効になっていたら接続を片付けて「つなぎ直し」を返す）
+async function prepare(sb: Sb, userId: string): Promise<{ link?: any; token?: string; err?: { status: number; msg: string } }> {
+  const { data: link } = await sb.from("google_calendar_links").select("*").eq("user_id", userId).maybeSingle();
+  if (!link) return { err: { status: 409, msg: "Googleカレンダーと未接続です" } };
+  let refresh: string;
+  try { refresh = await decryptToken(link.token_cipher, link.key_version); }
+  catch (_) { return { err: { status: 500, msg: "接続情報を読めませんでした。接続し直してください" } }; }
+  // 古い鍵で保存されていたら、現行の鍵で保存し直す（鍵の入れ替え）
+  if (link.key_version !== currentKeyVersion()) {
+    const e = await encryptToken(refresh);
+    await sb.from("google_calendar_links").update({ token_cipher: e.cipher, key_version: e.version, updated_at: new Date().toISOString() }).eq("user_id", userId);
+  }
+  const r = await refreshAccessToken(refresh);
+  if (!r.ok) {
+    if (r.invalid) { await sb.from("google_calendar_links").delete().eq("user_id", userId); await audit(sb, userId, "link_invalid"); return { err: { status: 409, msg: "Googleとの接続が切れています。もう一度つないでください" } }; }
+    return { err: { status: 502, msg: "Googleに接続できませんでした。少し待ってやり直してください" } };
+  }
+  return { link, token: r.token };
+}
+function calId(link: any, which: string): string | null {
+  if (which === "primary") return "primary";
+  if (which === "shift") return link.shift_calendar_id ?? null;
+  return null; // 任意のカレンダーIDは受け付けない
+}
+const gErr = (r: { status: number; body: any }) => ({ status: r.status === 404 ? 404 : r.status >= 500 ? 502 : 400, msg: String(r.body?.error?.message ?? "Googleがエラーを返しました").slice(0, 200) });
+
+const s200 = (v: unknown, n: number) => String(v ?? "").slice(0, n);
+function eventBody(b: any): { ok: true; v: any } | { ok: false; msg: string } {
+  const summary = s200(b.summary, 200).trim();
+  if (!summary) return { ok: false, msg: "タイトルを入れてください" };
+  const v: any = { summary, description: s200(b.description, 4000), location: s200(b.location, 300) };
+  const dt = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/;
+  const d = /^\d{4}-\d{2}-\d{2}$/;
+  if (b.allDay) {
+    if (!d.test(b.startDate ?? "") || !d.test(b.endDate ?? "")) return { ok: false, msg: "日付が正しくありません" };
+    v.start = { date: b.startDate }; v.end = { date: b.endDate }; // endDateは終了日の翌日（Googleの仕様）
+  } else {
+    if (!dt.test(b.start ?? "") || !dt.test(b.end ?? "")) return { ok: false, msg: "日時が正しくありません" };
+    if (b.end <= b.start) return { ok: false, msg: "終了は開始より後にしてください" };
+    v.start = { dateTime: b.start + (b.start.length === 16 ? ":00" : ""), timeZone: "Asia/Tokyo" };
+    v.end = { dateTime: b.end + (b.end.length === 16 ? ":00" : ""), timeZone: "Asia/Tokyo" };
+  }
+  return { ok: true, v };
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(req) });
+  if (req.method !== "POST") return jsonRes(req, { error: "POST only" }, 405);
+  let b: any; try { b = await req.json(); } catch (_) { return jsonRes(req, { error: "不正なリクエストです" }, 400); }
+  const action = String(b?.action ?? "");
+  const sb = svc();
+
+  // ---- 定期の片付け（service_role専用）----
+  if (action === "cleanup") {
+    const key = (Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "").trim();
+    const auth = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+    if (!key || auth !== key) return jsonRes(req, { error: "forbidden" }, 403);
+    const { data: links } = await sb.from("google_calendar_links").select("user_id,token_cipher,key_version");
+    let removed = 0;
+    for (const l of links ?? []) {
+      if (await userStillAllowed(sb, l.user_id)) continue;
+      try { await revokeToken(await decryptToken(l.token_cipher, l.key_version)); } catch (_) { /* 失効に失敗しても行は削除する */ }
+      await sb.from("google_calendar_links").delete().eq("user_id", l.user_id);
+      await audit(sb, l.user_id, "auto_revoke"); removed++;
+    }
+    return jsonRes(req, { ok: true, removed });
+  }
+
+  const { caller, error, status } = await requireCaller(req);
+  if (!caller) return jsonRes(req, { error }, status ?? 401);
+
+  // 状態の確認（Googleへは通信しない）
+  if (action === "status") {
+    const { data: link } = await sb.from("google_calendar_links").select("google_email,shift_calendar_id,shift_sync_enabled,connected_at").eq("user_id", caller.id).maybeSingle();
+    return jsonRes(req, { connected: !!link, google_email: link?.google_email ?? null, has_shift_calendar: !!link?.shift_calendar_id, shift_sync_enabled: !!link?.shift_sync_enabled, connected_at: link?.connected_at ?? null });
+  }
+  // 接続解除（Google側の失効→行の削除。専用カレンダーも消すか選べる）
+  if (action === "disconnect") {
+    const { data: link } = await sb.from("google_calendar_links").select("*").eq("user_id", caller.id).maybeSingle();
+    if (!link) return jsonRes(req, { ok: true });
+    try {
+      const refresh = await decryptToken(link.token_cipher, link.key_version);
+      if (b.deleteShiftCalendar && link.shift_calendar_id) {
+        const r = await refreshAccessToken(refresh);
+        if (r.ok) await gcal(r.token!, `/calendars/${encodeURIComponent(link.shift_calendar_id)}`, { method: "DELETE" });
+      }
+      await revokeToken(refresh);
+    } catch (_) { /* 失効に失敗しても行は削除する */ }
+    await sb.from("google_calendar_links").delete().eq("user_id", caller.id);
+    await audit(sb, caller.id, "disconnect", { deleteShiftCalendar: !!b.deleteShiftCalendar });
+    return jsonRes(req, { ok: true });
+  }
+
+  const p = await prepare(sb, caller.id);
+  if (p.err) return jsonRes(req, { error: p.err.msg }, p.err.status);
+  const { link, token } = p as { link: any; token: string };
+  const which = String(b.calendar ?? "primary");
+
+  if (action === "ensure_shift_calendar") {
+    if (link.shift_calendar_id) return jsonRes(req, { ok: true, created: false });
+    const r = await gcal(token, "/calendars", { method: "POST", body: JSON.stringify({ summary: SHIFT_CALENDAR_NAME, timeZone: "Asia/Tokyo", description: "N-Styleポータルのシフト（自動で入ります）" }) });
+    if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
+    await sb.from("google_calendar_links").update({ shift_calendar_id: r.body.id, updated_at: new Date().toISOString() }).eq("user_id", caller.id);
+    await audit(sb, caller.id, "shift_calendar_create");
+    return jsonRes(req, { ok: true, created: true });
+  }
+
+  const id = calId(link, which);
+  if (!id) return jsonRes(req, { error: which === "shift" ? "専用カレンダーがまだありません" : "カレンダーが正しくありません" }, 400);
+  const base = `/calendars/${encodeURIComponent(id)}`;
+
+  if (action === "list_events") {
+    const tmin = String(b.timeMin ?? ""), tmax = String(b.timeMax ?? "");
+    if (!/^\d{4}-\d{2}-\d{2}T/.test(tmin) || !/^\d{4}-\d{2}-\d{2}T/.test(tmax)) return jsonRes(req, { error: "期間が正しくありません" }, 400);
+    const q = new URLSearchParams({ timeMin: tmin, timeMax: tmax, singleEvents: "true", orderBy: "startTime", maxResults: "250" });
+    const r = await gcal(token, `${base}/events?${q}`);
+    if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
+    return jsonRes(req, { events: (r.body.items ?? []).map((e: any) => ({ id: e.id, summary: e.summary ?? "(無題)", description: e.description ?? "", location: e.location ?? "", start: e.start, end: e.end, status: e.status })) });
+  }
+  if (action === "create_event" || action === "update_event") {
+    const eb = eventBody(b); if (!eb.ok) return jsonRes(req, { error: eb.msg }, 400);
+    const upd = action === "update_event";
+    if (upd && !/^[A-Za-z0-9_-]{5,1024}$/.test(String(b.eventId ?? ""))) return jsonRes(req, { error: "予定が正しくありません" }, 400);
+    const r = await gcal(token, upd ? `${base}/events/${encodeURIComponent(b.eventId)}` : `${base}/events`, { method: upd ? "PATCH" : "POST", body: JSON.stringify(eb.v) });
+    if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
+    await audit(sb, caller.id, upd ? "event_update" : "event_create", { calendar: which });
+    return jsonRes(req, { ok: true, id: r.body.id });
+  }
+  if (action === "delete_event") {
+    if (!/^[A-Za-z0-9_-]{5,1024}$/.test(String(b.eventId ?? ""))) return jsonRes(req, { error: "予定が正しくありません" }, 400);
+    const r = await gcal(token, `${base}/events/${encodeURIComponent(b.eventId)}`, { method: "DELETE" });
+    if (!r.ok && r.status !== 410) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
+    await audit(sb, caller.id, "event_delete", { calendar: which });
+    return jsonRes(req, { ok: true });
+  }
+
+  // ---- 共有 ----
+  if (action === "acl_list") {
+    const r = await gcal(token, `${base}/acl`);
+    if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
+    return jsonRes(req, { rules: (r.body.items ?? []).filter((x: any) => x.scope?.type === "user").map((x: any) => ({ id: x.id, email: x.scope.value, role: x.role })) });
+  }
+  if (action === "acl_add") {
+    const email = String(b.email ?? "").trim().toLowerCase();
+    const role = String(b.role ?? "");
+    if (!["reader", "writer"].includes(role)) return jsonRes(req, { error: "権限は「見るだけ」か「編集もできる」から選んでください" }, 400);
+    if (!emailAllowed(email)) return jsonRes(req, { error: "会社のメールアドレス以外には共有できません" }, 400);
+    if (email === String(link.google_email).toLowerCase()) return jsonRes(req, { error: "自分には共有できません" }, 400);
+    // 共有先は、有効なポータル利用者のメールだけ
+    const { data: target } = await sb.from("users").select("id").ilike("email", email.replace(/[\\%_]/g, "\\$&")).eq("is_active", true).maybeSingle();
+    if (!target) return jsonRes(req, { error: "ポータルの利用者として登録されているメールアドレスだけに共有できます" }, 400);
+    const r = await gcal(token, `${base}/acl`, { method: "POST", body: JSON.stringify({ role, scope: { type: "user", value: email } }) });
+    if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
+    await audit(sb, caller.id, "acl_add", { calendar: which, target_domain: domainOf(email), target_user: target.id, role });
+    return jsonRes(req, { ok: true });
+  }
+  if (action === "acl_remove") {
+    const rid = String(b.ruleId ?? "");
+    if (!/^user:[^\s/]{3,200}$/.test(rid)) return jsonRes(req, { error: "共有設定が正しくありません" }, 400);
+    const r = await gcal(token, `${base}/acl/${encodeURIComponent(rid)}`, { method: "DELETE" });
+    if (!r.ok && r.status !== 404 && r.status !== 410) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
+    await audit(sb, caller.id, "acl_remove", { calendar: which });
+    return jsonRes(req, { ok: true });
+  }
+  return jsonRes(req, { error: "不明な操作です" }, 400);
+});

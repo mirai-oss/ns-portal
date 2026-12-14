@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>📅 カレンダー — N-Styleグループ ポータル</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📅</text></svg>">
+<style>
+:root{--bg:#f5f4f1;--card:#fff;--ink:#26221e;--muted:#8a8377;--accent:#1f5fbf;--line:#e7e3dc;--ok:#2e7d32;--bad:#c62828;--soft:#f1f5f9}
+@media(prefers-color-scheme:dark){:root{--bg:#1d1b18;--card:#282521;--ink:#f0ece5;--muted:#a29a8c;--line:#3a362f;--soft:#33302a}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--ink);min-height:100vh}
+.wrap{max-width:760px;margin:0 auto;padding:18px 14px 60px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:0 1px 4px rgba(0,0,0,.04);margin-bottom:14px}
+h1{font-size:19px}h2{font-size:15px;margin-bottom:8px}.sub{font-size:13px;color:var(--muted);margin-top:2px;line-height:1.6}
+.btn{display:inline-block;padding:10px 16px;font-size:14px;font-weight:700;color:#fff;background:var(--accent);border:none;border-radius:9px;cursor:pointer}
+.btn.sec{background:var(--soft);color:var(--ink);border:1px solid var(--line)}.btn.bad{background:var(--bad)}.btn.sm{padding:6px 10px;font-size:12px}
+.btn:disabled{opacity:.5;cursor:default}
+label{display:block;font-size:12px;color:var(--muted);margin:10px 0 3px;font-weight:600}
+input,select,textarea{width:100%;padding:9px 11px;font-size:15px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font-family:inherit}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{flex:0 0 auto}.grow{flex:1 1 auto!important}
+.tabs{display:flex;gap:6px;margin:10px 0}.tabs button{padding:8px 14px;border:2px solid var(--line);border-radius:99px;background:var(--card);color:var(--muted);font-weight:700;cursor:pointer;font-size:13px}
+.tabs button.on{border-color:var(--accent);color:var(--accent);background:var(--soft)}
+.day{margin-top:12px}.dayh{font-size:13px;font-weight:700;color:var(--muted);border-bottom:1px solid var(--line);padding-bottom:3px}
+.ev{display:flex;gap:10px;padding:8px 2px;border-bottom:1px solid var(--line);cursor:pointer}.ev:hover{background:var(--soft)}
+.ev .t{width:92px;flex:0 0 92px;font-size:13px;color:var(--muted)}.ev .s{font-size:15px;font-weight:600}.ev .l{font-size:12px;color:var(--muted)}
+.msg-err{color:var(--bad);font-size:13px;background:rgba(198,40,40,.08);border-radius:8px;padding:8px 10px;margin:8px 0}
+.msg-ok{color:var(--ok);font-size:13px;background:rgba(46,125,50,.08);border-radius:8px;padding:8px 10px;margin:8px 0}
+.acl{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:14px;z-index:9}
+.modal{background:var(--card);border-radius:14px;padding:18px;max-width:460px;width:100%;max-height:92vh;overflow:auto}
+.chk{display:flex;align-items:center;gap:8px;font-size:14px;margin-top:8px}.chk input{width:auto}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="app"><div class="card sub" style="text-align:center">読み込み中…</div></div></div>
+<script>
+/* 認証・セッションは kintai.html 等と同一実装（nsportal_session_v1 の形式は変更しない） */
+const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
+const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
+const LS_KEY="nsportal_session_v1";
+const FN=SUPA_URL+"/functions/v1/";
+const EMBED=new URLSearchParams(location.search).get("embed")==="1";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const sess={get:()=>{try{return JSON.parse(localStorage.getItem(LS_KEY))}catch(e){return null}},set:v=>localStorage.setItem(LS_KEY,JSON.stringify(v)),clear:()=>localStorage.removeItem(LS_KEY)};
+async function api(path,opt={},token){
+  const r=await fetch(path.startsWith("http")?path:SUPA_URL+path,{...opt,headers:{"apikey":SUPA_KEY,"Content-Type":"application/json",...(token?{"Authorization":"Bearer "+token}:{}),...(opt.headers||{})}});
+  let body=null;const tx=await r.text();try{body=tx?JSON.parse(tx):null}catch(e){}
+  return {ok:r.ok,status:r.status,body};
+}
+async function authed(path,opt={}){
+  const s=sess.get();if(!s)return {ok:false,status:401,body:null};
+  let r=await api(path,opt,s.at);
+  if(r.status===401){if(!await refresh())return r;r=await api(path,opt,sess.get().at);}
+  return r;
+}
+async function refresh(){
+  const s=sess.get();if(!s?.rt)return false;
+  const r=await api("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:s.rt})});
+  if(!r.ok){sess.clear();return false}
+  sess.set({at:r.body.access_token,rt:r.body.refresh_token,uid:r.body.user.id});return true;
+}
+async function fetchMe(){const s=sess.get();if(!s)return null;const r=await authed(`/rest/v1/users?id=eq.${s.uid}&select=id,name,role,is_active,is_master`);return (r.ok&&r.body?.[0])||null;}
+const call=(action,extra={})=>authed(FN+"google-calendar-api",{method:"POST",body:JSON.stringify({action,...extra})});
+
+/* ---- 状態 ---- */
+let ME=null,ST=null,CAL="primary",MONTH=new Date(),EVENTS=[],ACL=[],MSG="",ERR="";
+const pad=n=>String(n).padStart(2,"0");
+const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const WD=["日","月","火","水","木","金","土"];
+const monthRange=()=>{const a=new Date(MONTH.getFullYear(),MONTH.getMonth(),1),b=new Date(MONTH.getFullYear(),MONTH.getMonth()+1,1);return [a,b]};
+const iso=(d)=>d.toISOString();   // timeMin/timeMax はUTC表記でよい（Googleが解釈）
+
+async function boot(){
+  const q=new URLSearchParams(location.search);
+  if(q.get("gcal")){ if(q.get("gcal")==="ok")MSG="Googleカレンダーとつながりました。";else ERR=reasonText(q.get("reason")); history.replaceState(null,"",location.pathname+(EMBED?"?embed=1":"")); }
+  ME=await fetchMe();
+  if(!ME||!ME.is_active){ $("app").innerHTML=`<div class="card"><h1>📅 カレンダー</h1><p class="sub">ポータルにログインしてから開いてください。</p>${EMBED?"":`<p style="margin-top:10px"><a href="portal.html">ポータルへ</a></p>`}</div>`; return; }
+  await loadStatus();
+}
+function reasonText(r){return ({denied:"Googleでの許可が取り消されました。",state:"接続の手続きが古くなりました。もう一度やり直してください。",forbidden:"この機能は使えません。",domain:"会社のGoogleアカウントでのみ接続できます。別のアカウントで選ばれていないか確認してください。",scope:"必要な許可がすべて付いていませんでした。すべてにチェックを入れてやり直してください。",no_refresh:"接続情報を受け取れませんでした。もう一度やり直してください。",token:"Googleとのやり取りに失敗しました。もう一度やり直してください。",save:"保存に失敗しました。",bad_request:"接続の手続きが正しくありません。"})[r]||"接続できませんでした。"}
+async function loadStatus(){
+  const r=await call("status");
+  if(r.status===403){ $("app").innerHTML=`<div class="card"><h1>📅 カレンダー</h1><p class="sub">この機能は、社長・本部・チーム長の方のみ使えます。</p></div>`; return; }
+  if(!r.ok){ $("app").innerHTML=`<div class="card"><h1>📅 カレンダー</h1><div class="msg-err">${esc(r.body?.error||"読み込めませんでした")}</div></div>`; return; }
+  ST=r.body; render(); if(ST.connected) await loadEvents();
+}
+function render(){
+  if(!ST.connected){
+    $("app").innerHTML=`<div class="card"><h1>📅 カレンダー</h1>
+      <p class="sub" style="margin:8px 0">自分のGoogleカレンダーとつなぐと、ここで予定を作る・直す・他の上長に見せる設定ができます。つなぐのは会社のGoogleアカウントだけです。</p>
+      ${MSG?`<div class="msg-ok">${esc(MSG)}</div>`:""}${ERR?`<div class="msg-err">${esc(ERR)}</div>`:""}
+      <button class="btn" id="conn">Googleカレンダーとつなぐ</button>
+      <p class="sub" style="margin-top:10px">Googleの画面で「許可」を押すと戻ってきます。許可する内容は、予定の作成・編集、シフト用カレンダーの作成、共有の設定、メールアドレスの確認です。いつでも「つなぎを解除」できます。</p></div>`;
+    $("conn").onclick=connect; return;
+  }
+  const [a]=monthRange();
+  $("app").innerHTML=`<div class="card"><div class="row"><div class="grow"><h1>📅 カレンダー</h1><div class="sub">つながっているGoogleアカウント: ${esc(ST.google_email)}</div></div>
+      <button class="btn sec sm" id="disc">つなぎを解除</button></div>
+    ${MSG?`<div class="msg-ok">${esc(MSG)}</div>`:""}${ERR?`<div class="msg-err">${esc(ERR)}</div>`:""}
+    <div class="tabs"><button data-c="primary" class="${CAL==="primary"?"on":""}">メインの予定表</button><button data-c="shift" class="${CAL==="shift"?"on":""}">N-Styleシフト</button></div>
+    <div id="body"></div></div>`;
+  document.querySelectorAll(".tabs button").forEach(b=>b.onclick=async()=>{CAL=b.dataset.c;MSG=ERR="";if(CAL==="shift"&&!ST.has_shift_calendar){renderShiftIntro();return;}render();await loadEvents();});
+  $("disc").onclick=disconnect;
+  if(CAL==="shift"&&!ST.has_shift_calendar){renderShiftIntro();}
+}
+function renderShiftIntro(){
+  document.querySelectorAll(".tabs button").forEach(b=>b.classList.toggle("on",b.dataset.c===CAL));
+  $("body").innerHTML=`<p class="sub">シフトを入れる専用の予定表「N-Styleシフト」を、Googleカレンダーに作ります。普段の予定とは混ざりません。（シフトの自動反映は、このあとの段階で追加します）</p><div style="margin-top:10px"><button class="btn" id="mk">専用の予定表を作る</button></div>`;
+  $("mk").onclick=async()=>{$("mk").disabled=true;const r=await call("ensure_shift_calendar");if(!r.ok){ERR=r.body?.error||"作れませんでした";render();return;}ST.has_shift_calendar=true;MSG="専用の予定表を作りました。";render();await loadEvents();};
+}
+async function connect(){
+  $("conn").disabled=true;
+  const r=await authed(FN+"google-calendar-oauth-start",{method:"POST",body:"{}"});
+  if(!r.ok||!r.body?.url){ERR=r.body?.error||"開始できませんでした";render();return;}
+  (EMBED&&window.top!==window?window.top:window).location.href=r.body.url;   // Googleの画面は枠の中に出せないので、いちばん外の画面ごと移動する
+}
+async function disconnect(){
+  if(!confirm("Googleカレンダーとのつなぎを解除します。（Googleの予定は消えません）よろしいですか？"))return;
+  let del=false; if(ST.has_shift_calendar) del=confirm("専用の予定表「N-Styleシフト」も、Googleカレンダーから削除しますか？\n[OK]=削除する ／ [キャンセル]=残す");
+  const r=await call("disconnect",{deleteShiftCalendar:del}); if(!r.ok){ERR=r.body?.error||"解除できませんでした";render();return;}
+  ST={connected:false};MSG="";ERR="";render();
+}
+async function loadEvents(){
+  if(CAL==="shift"&&!ST.has_shift_calendar)return;
+  const [a,b]=monthRange();
+  const r=await call("list_events",{calendar:CAL,timeMin:iso(a),timeMax:iso(b)});
+  if(!r.ok){ERR=r.body?.error||"予定を読めませんでした";if(r.status===409){ST={connected:false};render();return;}}
+  EVENTS=r.body?.events||[]; await loadAcl(); drawBody();
+}
+async function loadAcl(){const r=await call("acl_list",{calendar:CAL});ACL=r.ok?r.body.rules:[];}
+function evTimes(e){
+  if(e.start?.date)return "終日";
+  const s=new Date(e.start.dateTime),t=new Date(e.end.dateTime);return `${pad(s.getHours())}:${pad(s.getMinutes())}〜${pad(t.getHours())}:${pad(t.getMinutes())}`;
+}
+function evDay(e){return e.start?.date||ymd(new Date(e.start.dateTime));}
+function drawBody(){
+  if(!$("body")||(CAL==="shift"&&!ST.has_shift_calendar))return;
+  const days={};EVENTS.forEach(e=>{(days[evDay(e)]=days[evDay(e)]||[]).push(e)});
+  const keys=Object.keys(days).sort();
+  $("body").innerHTML=`<div class="row"><button class="btn sec sm" id="prev">◀</button><b class="grow" style="text-align:center">${MONTH.getFullYear()}年${MONTH.getMonth()+1}月</b><button class="btn sec sm" id="next">▶</button><button class="btn sm" id="add">＋予定を追加</button></div>
+    ${ERR?`<div class="msg-err">${esc(ERR)}</div>`:""}${MSG?`<div class="msg-ok">${esc(MSG)}</div>`:""}
+    ${keys.length?keys.map(k=>{const d=new Date(k+"T00:00:00");return `<div class="day"><div class="dayh">${d.getMonth()+1}/${d.getDate()}（${WD[d.getDay()]}）</div>${days[k].map(e=>`<div class="ev" data-id="${esc(e.id)}"><div class="t">${esc(evTimes(e))}</div><div><div class="s">${esc(e.summary)}</div>${e.location?`<div class="l">📍${esc(e.location)}</div>`:""}</div></div>`).join("")}</div>`}).join(""):`<p class="sub" style="margin:14px 0">この月の予定はありません。</p>`}
+    <h2 style="margin-top:22px">この予定表を見せる相手（共有）</h2>
+    <div>${ACL.length?ACL.map(r=>`<div class="acl"><span class="grow">${esc(r.email)}</span><span>${r.role==="writer"?"編集もできる":r.role==="reader"?"見るだけ":esc(r.role)}</span>${r.role==="owner"?"":`<button class="btn sec sm" data-rm="${esc(r.id)}">外す</button>`}</div>`).join(""):`<p class="sub">まだ誰にも共有していません。</p>`}</div>
+    <div class="row" style="margin-top:10px"><input class="grow" id="sh-email" type="email" placeholder="共有する人の会社のメールアドレス"><select id="sh-role" style="width:auto"><option value="reader">見るだけ</option><option value="writer">編集もできる</option></select><button class="btn sm" id="sh-add">共有する</button></div>
+    <p class="sub">共有できるのは、ポータルに登録されている会社のメールアドレスだけです。</p>`;
+  $("prev").onclick=()=>{MONTH=new Date(MONTH.getFullYear(),MONTH.getMonth()-1,1);MSG=ERR="";loadEvents()};
+  $("next").onclick=()=>{MONTH=new Date(MONTH.getFullYear(),MONTH.getMonth()+1,1);MSG=ERR="";loadEvents()};
+  $("add").onclick=()=>openForm(null);
+  document.querySelectorAll(".ev").forEach(el=>el.onclick=()=>openForm(EVENTS.find(x=>x.id===el.dataset.id)));
+  document.querySelectorAll("[data-rm]").forEach(el=>el.onclick=async()=>{if(!confirm("この共有を外します。よろしいですか？"))return;const r=await call("acl_remove",{calendar:CAL,ruleId:el.dataset.rm});MSG=r.ok?"共有を外しました。":"";ERR=r.ok?"":(r.body?.error||"外せませんでした");await loadAcl();drawBody();});
+  $("sh-add").onclick=async()=>{const r=await call("acl_add",{calendar:CAL,email:$("sh-email").value,role:$("sh-role").value});MSG=r.ok?"共有しました。":"";ERR=r.ok?"":(r.body?.error||"共有できませんでした");await loadAcl();drawBody();};
+}
+function toLocalInput(o){if(!o?.dateTime)return "";const d=new Date(o.dateTime);return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;}
+function openForm(ev){
+  const now=new Date();now.setMinutes(0,0,0);const e2=new Date(now.getTime()+3600000);
+  const allDay=!!ev?.start?.date;
+  const s=ev?(allDay?ev.start.date:toLocalInput(ev.start)):`${ymd(now)}T${pad(now.getHours())}:00`;
+  const e=ev?(allDay?addDay(ev.end.date,-1):toLocalInput(ev.end)):`${ymd(e2)}T${pad(e2.getHours())}:00`;
+  const bg=document.createElement("div");bg.className="modal-bg";
+  bg.innerHTML=`<div class="modal"><h2>${ev?"予定を直す":"予定を追加"}</h2>
+    <label>タイトル</label><input id="f-sum" maxlength="200" value="${esc(ev?.summary||"")}">
+    <div class="chk"><input type="checkbox" id="f-all" ${allDay?"checked":""}><label style="margin:0">終日</label></div>
+    <label>開始</label><input id="f-s" type="${allDay?"date":"datetime-local"}" value="${esc(s)}">
+    <label>終了</label><input id="f-e" type="${allDay?"date":"datetime-local"}" value="${esc(e)}">
+    <label>場所</label><input id="f-loc" maxlength="300" value="${esc(ev?.location||"")}">
+    <label>メモ</label><textarea id="f-desc" rows="3" maxlength="4000">${esc(ev?.description||"")}</textarea>
+    <div id="f-err"></div>
+    <div class="row" style="margin-top:14px"><button class="btn" id="f-ok">保存</button><button class="btn sec" id="f-cancel">やめる</button>${ev?`<span class="grow"></span><button class="btn bad sm" id="f-del">削除</button>`:""}</div></div>`;
+  document.body.appendChild(bg);
+  const close=()=>bg.remove();
+  $("f-cancel").onclick=close; bg.onclick=ev2=>{if(ev2.target===bg)close()};
+  $("f-all").onchange=()=>{const a=$("f-all").checked;const sv=$("f-s").value.slice(0,10),ev3=$("f-e").value.slice(0,10);$("f-s").type=a?"date":"datetime-local";$("f-e").type=a?"date":"datetime-local";$("f-s").value=a?sv:sv+"T09:00";$("f-e").value=a?ev3:ev3+"T10:00";};
+  $("f-ok").onclick=async()=>{
+    const a=$("f-all").checked;
+    const body={calendar:CAL,summary:$("f-sum").value,location:$("f-loc").value,description:$("f-desc").value,allDay:a};
+    if(a){body.startDate=$("f-s").value;body.endDate=addDay($("f-e").value,1);}else{body.start=$("f-s").value;body.end=$("f-e").value;}
+    if(ev)body.eventId=ev.id;
+    $("f-ok").disabled=true;
+    const r=await call(ev?"update_event":"create_event",body);
+    if(!r.ok){$("f-err").innerHTML=`<div class="msg-err">${esc(r.body?.error||"保存できませんでした")}</div>`;$("f-ok").disabled=false;return;}
+    close();MSG="保存しました。";ERR="";await loadEvents();
+  };
+  if(ev)$("f-del").onclick=async()=>{if(!confirm("この予定を削除します。よろしいですか？"))return;const r=await call("delete_event",{calendar:CAL,eventId:ev.id});if(!r.ok){$("f-err").innerHTML=`<div class="msg-err">${esc(r.body?.error||"削除できませんでした")}</div>`;return;}close();MSG="削除しました。";ERR="";await loadEvents();};
+}
+function addDay(d,n){const x=new Date(d+"T00:00:00Z");x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);}
+boot();
+</script>
+</body>
+</html>
