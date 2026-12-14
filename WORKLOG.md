@@ -15064,3 +15064,7 @@ Q5/Q6の回答を受け、設計メモ§9〜§10を確定し担当別指示書�
 ---
 
 **2026-12-15（担当A）未処理ダッシュボードに「入金の未確認」「取り込みの失敗」を追加: 作成（★未適用・ブランチ pending-deposit-import・社長の適用承認待ち）**: ①SQL(supabase/2026-12-15_pending_deposit_import.sql・_ROLLBACK・_tests): 表 deposit_check_log（入金チェックの結果・書き込みはサービス鍵だけ・見られるのは本部/社長）＋hq_pending_by_corp に2種類追加。入金の未確認=最新の入金チェック(毎日16時)で要確認の店舗数(法人別)／取り込みの失敗=直近7日の取り込みのうち最新の実行が failed/partial(法人の列が無いので「全社共通」)。テスト(本番上で取引内・取り消し済み・残留なし): 社長に入金(トーホー)1・取り込み失敗(全社共通)1が出る／店員は0・書き込み拒否。現状の取り込み失敗は infomart-invoice の一部失敗1件。②deposit-check Edge Function が結果を表に残す(通知は今のまま・記録失敗でも通知は止めない)。③画面 corp-pending.html の表示。適用順=SQL→deposit-check のデプロイ→画面の公開。入金の行は初回の記録(明日16時の入金チェック)から出る。
+
+---
+
+**★2026-12-15（担当A）未処理ダッシュボードに入金の未確認・取り込みの失敗を追加（社長承認・3段階とも完了）**: ①SQL適用(deposit_check_log・hq_pending_by_corp拡張・RLS有効・anon不可・テスト後0行) ②deposit-check Edge Function をデプロイ(--no-verify-jwt・BQ_LOAD_TOKEN認証は今のまま・資格情報なしで{"unauthorized"}=起動OK) ③画面 corp-pending.html を公開(b5328e3・Pages built・import_failed あり)。社長の画面で、取り込みの失敗(全社共通)1件が出る想定。入金の未確認は、次の入金チェック(毎日16時)から結果が溜まって出始める。確認: 明日16時の実行後に deposit_check_log に行が入ること。戻し=_ROLLBACK.sql(関数を段階1の版へ→表を削除)・deposit-check を前の版へ再デプロイ・画面を前の版へ。
