@@ -251,7 +251,7 @@ function drawMonth(v){
   for(let i=0;i<42;i++){
     const d=addD(a,i);const list=eventsOnDay(d);const MAX=3;
     cells+=`<div class="mcell ${d.getMonth()!==CUR.getMonth()?"other":""}" data-d="${ymd(d)}"><div style="text-align:center"><span class="dn ${sameDay(d,today)?"today":dayCls(d)}">${d.getDate()}</span></div>
-      ${list.slice(0,MAX).map(x=>x.n.allDay?`<span class="mev all" data-id="${esc(x.e.id)}" data-cal="${x.e.cal}" style="background:${evColor(x.e)};color:${evInk(x.e)}">${esc(x.e.summary)}</span>`:`<span class="mev t" data-id="${esc(x.e.id)}" data-cal="${x.e.cal}"><b style="background:${evColor(x.e)}"></b>${hm(x.n.s)} ${isOnline(x.e)?"💻":""}${esc(x.e.summary)}</span>`).join("")}
+      ${list.slice(0,MAX).map(x=>x.n.allDay?`<span class="mev all" data-id="${esc(x.e.id)}" data-cal="${x.e.cal}" style="background:${evColor(x.e)};color:${evInk(x.e)}">${esc(x.e.summary)}</span>`:`<span class="mev t" data-id="${esc(x.e.id)}" data-cal="${x.e.cal}"><b style="background:${evColor(x.e)}"></b>${hm(x.n.s)} ${x.e.visibility==="private"?"🔒":""}${isOnline(x.e)?"💻":""}${esc(x.e.summary)}</span>`).join("")}
       ${list.length>MAX?`<div class="more" data-more="${ymd(d)}">他${list.length-MAX}件</div>`:""}</div>`;
   }
   v.innerHTML=`<div class="mgrid">${WD.map((w,i)=>`<div class="wh ${i===0?"sun":i===6?"sat":""}">${w}</div>`).join("")}${cells}</div>`;
@@ -273,7 +273,7 @@ function drawTime(v){
     // 重なる予定は横に並べる（単純な列割り当て）
     segs.sort((p,q)=>p.top-q.top);let cluster=[],clusterEnd=-1;const place=()=>{const lanes=[];cluster.forEach(sg=>{let l=0;while(lanes[l]!==undefined&&lanes[l]>sg.top)l++;lanes[l]=sg.end;sg.lane=l;});cluster.forEach(sg=>sg.lanes=lanes.length);};
     segs.forEach(sg=>{if(sg.top>=clusterEnd&&cluster.length){place();cluster=[];}cluster.push(sg);clusterEnd=Math.max(clusterEnd,sg.end);});if(cluster.length)place();
-    const evs=segs.map(sg=>`<div class="tg-ev" data-id="${esc(sg.x.e.id)}" data-cal="${sg.x.e.cal}" style="top:${sg.top*0.8}px;height:${Math.max((sg.end-sg.top)*0.8-2,16)}px;left:${sg.lane*100/sg.lanes}%;width:calc(${100/sg.lanes}% - 3px);background:${evColor(sg.x.e)};color:${evInk(sg.x.e)}"><b>${isOnline(sg.x.e)?"💻 ":""}${esc(sg.x.e.summary)}</b><br>${hm(sg.x.n.s)}〜${hm(sg.x.n.e)}</div>`).join("");
+    const evs=segs.map(sg=>`<div class="tg-ev" data-id="${esc(sg.x.e.id)}" data-cal="${sg.x.e.cal}" style="top:${sg.top*0.8}px;height:${Math.max((sg.end-sg.top)*0.8-2,16)}px;left:${sg.lane*100/sg.lanes}%;width:calc(${100/sg.lanes}% - 3px);background:${evColor(sg.x.e)};color:${evInk(sg.x.e)}"><b>${sg.x.e.visibility==="private"?"🔒 ":""}${isOnline(sg.x.e)?"💻 ":""}${esc(sg.x.e.summary)}</b><br>${hm(sg.x.n.s)}〜${hm(sg.x.n.e)}</div>`).join("");
     const now=sameDay(d,today)?`<div class="nowline" style="top:${(today.getHours()*60+today.getMinutes())*0.8}px"></div>`:"";
     return `<div class="tg-col" data-d="${ymd(d)}">${Array.from({length:24},()=>`<div class="hl"></div>`).join("")}${evs}${now}</div>`;
   }).join("");
@@ -353,6 +353,7 @@ function openForm(ev,preset={}){
     <label>開催方法</label><div class="seg" id="f-mode" style="display:inline-flex"><button type="button" data-m="inperson">🏢 対面</button><button type="button" data-m="online">💻 オンライン</button></div>
     <div id="f-loc-row"><label>場所（店名や住所を入れると、Googleの地図と同じ候補が出ます）</label><input id="f-loc" maxlength="300" autocomplete="off" value="${esc(mode0==="online"?"":ev?.location||"")}"><div class="sug" id="f-sug" style="display:none"></div><div id="f-map" class="sub" style="margin-top:4px"></div></div>
     <div id="f-url-row" style="display:none"><label>会議のURL（Zoom・Google Meet・Teams など）</label><input id="f-url" type="url" maxlength="500" placeholder="https://" value="${esc(mode0==="online"?ev?.location||"":"")}"></div>
+    <label>公開範囲（この予定を、予定表を共有した人にどう見せるか）</label><select id="f-vis"><option value="default">予定表の共有設定のとおり</option><option value="private">非公開（自分だけ。共有した人にも「予定あり」としか見えません）</option><option value="public">公開（予定表を見られる人に、中身も見せます）</option></select>
     <label>メモ</label><textarea id="f-desc" rows="3" maxlength="4000">${esc(ev?.description||"")}</textarea>
     <div id="f-err"></div>
     <div class="row" style="margin-top:14px"><button class="btn" id="f-ok">保存</button><button class="btn sec" id="f-cancel">やめる</button>${ev?`<span class="grow"></span><button class="btn bad sm" id="f-del">削除</button>`:""}</div></div>`;
@@ -362,6 +363,7 @@ function openForm(ev,preset={}){
   drawSw();
   /* 開催方法（対面/オンライン） */
   mode=mode0;
+  $("f-vis").value=ev?(ev.visibility==="confidential"?"private":(ev.visibility||"default")):"default";
   const drawMode=()=>{$("f-mode").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.m===mode));$("f-loc-row").style.display=mode==="inperson"?"":"none";$("f-url-row").style.display=mode==="online"?"":"none";};
   $("f-mode").querySelectorAll("button").forEach(b=>b.onclick=()=>{mode=b.dataset.m;drawMode();});drawMode();
   /* 場所の候補（Googleの地図と同じ）。選ぶと「店名, 住所」が入る。候補を使わず自由に書いてもよい */
@@ -420,7 +422,7 @@ function openForm(ev,preset={}){
   const calOf=()=>ev?ev.cal:$("f-cal").value;
   $("f-ok").onclick=async()=>{
     const a=$("f-all").checked;
-    const body={calendar:calOf(),summary:$("f-sum").value,mode,meetingUrl:mode==="online"?$("f-url").value:"",location:mode==="online"?"":$("f-loc").value,placeId:mode==="online"?"":placeId,description:$("f-desc").value,allDay:a,colorId:color,travelBefore:a?0:+$("f-tb").value,travelAfter:a?0:+$("f-ta").value};
+    const body={calendar:calOf(),summary:$("f-sum").value,visibility:$("f-vis").value,mode,meetingUrl:mode==="online"?$("f-url").value:"",location:mode==="online"?"":$("f-loc").value,placeId:mode==="online"?"":placeId,description:$("f-desc").value,allDay:a,colorId:color,travelBefore:a?0:+$("f-tb").value,travelAfter:a?0:+$("f-ta").value};
     if(a){body.startDate=$("f-s").value;body.endDate=addDay($("f-e").value,1);}else{body.start=$("f-s").value;body.end=$("f-e").value;}
     if(ev)body.eventId=ev.id;
     $("f-ok").disabled=true;

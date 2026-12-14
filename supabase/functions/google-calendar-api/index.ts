@@ -54,6 +54,10 @@ function eventBody(b: any): { ok: true; v: any } | { ok: false; msg: string } {
     if (!/^https?:\/\/[^\s]{4,500}$/.test(url)) return { ok: false, msg: "オンライン会議のURL（https://…）を入れてください" };
     v.location = url;
   }
+  // 公開範囲（予定ごと）: default=予定表の共有設定のとおり／public=見られる人に中身も／private=自分だけ（共有した人には「予定あり」としか見えない）
+  const vis = String(b.visibility ?? "default");
+  if (!["default", "public", "private"].includes(vis)) return { ok: false, msg: "公開範囲が正しくありません" };
+  v.visibility = vis;
   const pid = String(b.placeId ?? "");
   if (pid && !/^[A-Za-z0-9_-]{10,300}$/.test(pid)) return { ok: false, msg: "場所の情報が正しくありません" };
   v.extendedProperties = { private: { nsMode: mode, nsPlaceId: mode === "inperson" && pid ? pid : null } };   // 場所の候補から選んだときのGoogleのPlace ID（次の移動先の通知などで使う）
@@ -78,11 +82,11 @@ function shiftLocal(t: string, m: number): string { // "YYYY-MM-DDTHH:MM(:SS)" �
   const d = new Date(t.slice(0, 16) + ":00Z"); d.setUTCMinutes(d.getUTCMinutes() + m);
   return d.toISOString().slice(0, 16) + ":00";
 }
-function travelBody(kind: "before" | "after", mainId: string, title: string, start: string, end: string, m: number) {
+function travelBody(kind: "before" | "after", mainId: string, title: string, start: string, end: string, m: number, visibility = "default") {
   const st = kind === "before" ? shiftLocal(start, -m) : end.slice(0, 16) + ":00";   // 前=開始のm分前から開始まで／後=終了からm分間
   const en = kind === "before" ? start.slice(0, 16) + ":00" : shiftLocal(end, m);
   return {
-    summary: `🚗 移動（${title}${kind === "before" ? "へ" : "から"}）`, colorId: TRAVEL_COLOR,
+    summary: `🚗 移動（${title}${kind === "before" ? "へ" : "から"}）`, colorId: TRAVEL_COLOR, visibility,   // 移動の予定は、本体と同じ公開範囲（非公開の予定のタイトルが移動の予定から漏れないように）
     start: { dateTime: st, timeZone: "Asia/Tokyo" }, end: { dateTime: en, timeZone: "Asia/Tokyo" },
     extendedProperties: { private: { nsTravelFor: mainId, nsTravelKind: kind } },
   };
@@ -99,7 +103,7 @@ async function syncTravel(token: string, base: string, mainId: string, v: any, b
     const m = kind === "before" ? before : after;
     const cur = existing.find((e: any) => e.extendedProperties?.private?.nsTravelKind === kind);
     if (m > 0 && v.start?.dateTime) {
-      const body = travelBody(kind, mainId, v.summary, v.start.dateTime, v.end.dateTime, m);
+      const body = travelBody(kind, mainId, v.summary, v.start.dateTime, v.end.dateTime, m, v.visibility ?? "default");
       const r = cur ? await gcal(token, `${base}/events/${encodeURIComponent(cur.id)}`, { method: "PATCH", body: JSON.stringify(body) })
         : await gcal(token, `${base}/events`, { method: "POST", body: JSON.stringify(body) });
       if (!r.ok) ok = false;
@@ -343,7 +347,7 @@ Deno.serve(async (req: Request) => {
     const q = new URLSearchParams({ timeMin: tmin, timeMax: tmax, singleEvents: "true", orderBy: "startTime", maxResults: "250" });
     const r = await gcal(token, `${base}/events?${q}`);
     if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
-    return jsonRes(req, { events: (r.body.items ?? []).map((e: any) => ({ id: e.id, summary: e.summary ?? "(無題)", description: e.description ?? "", location: e.location ?? "", start: e.start, end: e.end, status: e.status, colorId: e.colorId ?? "", mode: e.extendedProperties?.private?.nsMode ?? "", placeId: e.extendedProperties?.private?.nsPlaceId ?? "", travelFor: e.extendedProperties?.private?.nsTravelFor ?? "", travelKind: e.extendedProperties?.private?.nsTravelKind ?? "" })) });
+    return jsonRes(req, { events: (r.body.items ?? []).map((e: any) => ({ id: e.id, summary: e.summary ?? "(無題)", description: e.description ?? "", location: e.location ?? "", start: e.start, end: e.end, status: e.status, colorId: e.colorId ?? "", mode: e.extendedProperties?.private?.nsMode ?? "", placeId: e.extendedProperties?.private?.nsPlaceId ?? "", visibility: e.visibility ?? "default", travelFor: e.extendedProperties?.private?.nsTravelFor ?? "", travelKind: e.extendedProperties?.private?.nsTravelKind ?? "" })) });
   }
   if (action === "create_event" || action === "update_event") {
     const eb = eventBody(b); if (!eb.ok) return jsonRes(req, { error: eb.msg }, 400);
