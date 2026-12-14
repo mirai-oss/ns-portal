@@ -309,6 +309,11 @@ function drawShare(){
 function toLocalInput(d){return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;}
 function addDay(d,n){const x=new Date(d+"T00:00:00Z");x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);}
 let HOME=localStorage.getItem("nscal_home")||"";
+let SAVED=[],FREQ=[],PLACESAT=0;
+const savedValue=p=>p.address.startsWith(p.name)?p.address:`${p.name}, ${p.address}`;
+let PLACESP=null;
+function loadPlaces(force){if(!force&&PLACESP&&Date.now()-PLACESAT<600000)return PLACESP;PLACESAT=Date.now();
+  PLACESP=Promise.all([call("saved_places_list"),call("frequent_places",{calendar:"primary"})]).then(([s,f])=>{SAVED=s.ok?(s.body.places||[]):SAVED;FREQ=f.ok?(f.body.places||[]):FREQ;});return PLACESP;}
 const TRAVEL_OPTS=[0,10,15,20,30,45,60,90,120];
 const DUR_OPTS=[15,30,45,60,90,120,150,180,240,360,480];
 const isUrl=t=>/^https?:\/\/\S+$/.test(String(t||"").trim());
@@ -347,7 +352,7 @@ function openForm(ev,preset={}){
     <label>終了</label><input id="f-e" type="${allDay?"date":"datetime-local"}" value="${esc(e)}">
     <div id="f-travel" style="${allDay?"display:none":""}"><div class="row" style="margin-top:6px"><div class="grow"><label>🚗 移動時間（前）</label><select id="f-tb">${opt("b",tv.before)}</select></div><div class="grow"><label>🚗 移動時間（後）</label><select id="f-ta">${opt("a",tv.after)}</select></div></div><p class="sub" style="margin-top:4px">選ぶと、予定の前後に黄色い「移動」の予定が自動で入ります。</p>
       <div class="est"><b>🔎 移動時間をGoogleで調べて入れる</b>（その日その時間の混み具合の予測）
-        <label style="margin-top:6px">出発地・帰る先（前後に場所つきの予定があれば、その場所を使います）</label><input id="f-from" maxlength="300" autocomplete="off" placeholder="例: 自宅・事務所の住所や駅名" value="${esc(HOME)}">
+        <label style="margin-top:6px">出発地・帰る先（前後に場所つきの予定があれば、その場所を使います）</label><input id="f-from" maxlength="300" autocomplete="off" placeholder="例: 事務所・自宅の名前や住所（入れると候補が出ます）" value="${esc(HOME)}"><div class="sug" id="f-fsug" style="display:none"></div>
         <div class="row" style="margin-top:6px"><span class="sub">🚗 車で調べます</span><button class="btn sec sm" type="button" id="f-est-btn">調べて入れる</button></div>
         <div id="f-est-out" class="sub" style="margin-top:4px"></div><div id="f-est-pick" style="display:none;margin-top:6px"></div></div></div>
     <label>開催方法</label><div class="seg" id="f-mode" style="display:inline-flex"><button type="button" data-m="inperson">🏢 対面</button><button type="button" data-m="online">💻 オンライン</button></div>
@@ -366,18 +371,35 @@ function openForm(ev,preset={}){
   $("f-vis").value=ev?(ev.visibility==="confidential"?"private":(ev.visibility||"default")):"default";
   const drawMode=()=>{$("f-mode").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.m===mode));$("f-loc-row").style.display=mode==="inperson"?"":"none";$("f-url-row").style.display=mode==="online"?"":"none";};
   $("f-mode").querySelectorAll("button").forEach(b=>b.onclick=()=>{mode=b.dataset.m;drawMode();});drawMode();
-  /* 場所の候補（Googleの地図と同じ）。選ぶと「店名, 住所」が入る。候補を使わず自由に書いてもよい */
-  const sessTok=()=>Math.random().toString(36).slice(2)+Date.now().toString(36);let st2=sessTok(),sugTimer=null,sugSeq=0;
-  const mapLink=()=>{const v=$("f-loc").value.trim();$("f-map").innerHTML=v?`<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(v)}${placeId?"&query_place_id="+encodeURIComponent(placeId):""}" target="_blank" rel="noopener noreferrer">🗺 地図で見る</a>`:"";};
+  /* 場所・出発地の入力。候補は3種類: ⭐よく使う場所（会社共有。「事務所」など名前で探せる）／🕘よく行く場所（過去の予定から自動）／📍Googleの地図の候補。選ぶと「店名, 住所」が入る。候補を使わず自由に書いてもよい */
+  const sessTok=()=>Math.random().toString(36).slice(2)+Date.now().toString(36);
+  const mapLink=()=>{const v=$("f-loc").value.trim();$("f-map").innerHTML=v?`<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(v)}${placeId?"&query_place_id="+encodeURIComponent(placeId):""}" target="_blank" rel="noopener noreferrer">🗺 地図で見る</a> ・ <a href="#" id="f-save-place">⭐ よく使う場所に登録</a>`:"";const sp=$("f-save-place");if(sp)sp.onclick=e=>{e.preventDefault();saveCurrentPlace();};};
+  const saveCurrentPlace=async()=>{const v=$("f-loc").value.trim();const i=v.indexOf(", ");const def=i>0?v.slice(0,i):v.slice(0,30);const nm0=prompt("この場所の名前（例: 中目黒事務所）。会社のみんなの候補に出ます",def);if(!nm0||!nm0.trim())return;const nm=nm0.trim();const address=(i>0&&nm===def)?v.slice(i+2):v;
+    const r=await call("saved_place_add",{name:nm,address,placeId});alert(r.ok?"登録しました。次から、場所の候補に出ます。":(r.body?.error||"登録できませんでした"));if(r.ok)await loadPlaces(true);};
   mapLink();
-  $("f-loc").oninput=()=>{placeId="";mapLink();clearTimeout(sugTimer);const q=$("f-loc").value.trim();if(q.length<2){$("f-sug").style.display="none";return;}
-    sugTimer=setTimeout(async()=>{const my=++sugSeq;const r=await call("place_suggest",{query:q,sessionToken:st2});if(my!==sugSeq)return;
-      const list=r.ok?(r.body.suggestions||[]):[];if(!list.length){$("f-sug").style.display="none";return;}
-      $("f-sug").style.display="block";$("f-sug").innerHTML=list.map((x,i)=>`<div data-i="${i}">${esc(x.main)}<small>${esc(x.secondary)}</small></div>`).join("");
-      $("f-sug").querySelectorAll("div").forEach(d=>d.onclick=async()=>{const x=list[+d.dataset.i];$("f-sug").style.display="none";
-        const g=await call("place_pick",{placeId:x.placeId,sessionToken:st2});st2=sessTok();
-        if(g.ok){placeId=g.body.placeId;$("f-loc").value=g.body.address?`${g.body.name}, ${g.body.address}`:g.body.name;}else{$("f-loc").value=`${x.main}${x.secondary?", "+x.secondary:""}`;}
-        mapLink();});},300);};
+  const attachPlace=(inp,sug,onPick,onType)=>{
+    let tmr=null,seq=0,tok=sessTok(),gItems=[];
+    const hide=()=>{sug.style.display="none";};
+    const lc=t=>String(t||"").toLowerCase();
+    const locals=q=>{const n=lc(q.trim());const m=x=>!n||lc(x).includes(n);
+      return [...SAVED.filter(p=>m(p.name)||m(p.address)).map(p=>({k:"saved",p,label:p.name,sub:p.address,value:savedValue(p),placeId:p.placeId})),
+        ...FREQ.filter(f=>m(f.location)).map(f=>{const i=f.location.indexOf(", ");return {k:"freq",label:i>0?f.location.slice(0,i):f.location,sub:(i>0?f.location.slice(i+2)+" ・":"")+f.count+"回",value:f.location,placeId:f.placeId};})].slice(0,8);};
+    const render=()=>{const items=[...locals(inp.value),...gItems];if(!items.length){hide();return;}
+      sug.style.display="block";
+      sug.innerHTML=items.map((x,i)=>`<div data-i="${i}">${x.k==="saved"?"⭐ ":x.k==="freq"?"🕘 ":"📍 "}${esc(x.label)}${x.k==="saved"&&x.p.canDelete?`<span data-del="${esc(x.p.id)}" title="この登録を削除" style="float:right;color:var(--muted);padding:0 4px">✕</span>`:""}<small>${esc(x.sub)}</small></div>`).join("");
+      sug.querySelectorAll("div[data-i]").forEach(d=>d.onclick=async e=>{
+        if(e.target.dataset.del){if(!confirm("この「よく使う場所」の登録を削除します。会社のみんなの候補からも消えます。よろしいですか？"))return;await call("saved_place_delete",{id:e.target.dataset.del});await loadPlaces(true);render();return;}
+        const x=items[+d.dataset.i];hide();
+        if(x.k==="g"){const g=await call("place_pick",{placeId:x.placeId,sessionToken:tok});tok=sessTok();onPick(g.ok?(g.body.address?`${g.body.name}, ${g.body.address}`:g.body.name):`${x.label}${x.sub?", "+x.sub:""}`,g.ok?g.body.placeId:x.placeId);}
+        else onPick(x.value,x.placeId);});};
+    inp.oninput=()=>{onType();gItems=[];render();clearTimeout(tmr);const q=inp.value.trim();if(q.length<2)return;
+      tmr=setTimeout(async()=>{const my=++seq;const r=await call("place_suggest",{query:q,sessionToken:tok});if(my!==seq)return;gItems=r.ok?(r.body.suggestions||[]).map(x=>({k:"g",label:x.main,sub:x.secondary,placeId:x.placeId})):[];render();},300);};
+    inp.onfocus=()=>{loadPlaces().then(render);render();};
+    return hide;};
+  const hideLoc=attachPlace($("f-loc"),$("f-sug"),(v,pid)=>{$("f-loc").value=v;placeId=pid||"";mapLink();},()=>{placeId="";mapLink();});
+  const hideFrom=attachPlace($("f-from"),$("f-fsug"),(v)=>{$("f-from").value=v;},()=>{});
+  bg.addEventListener("mousedown",e=>{if(!e.target.closest(".sug")&&e.target!==$("f-loc")&&e.target!==$("f-from")){hideLoc();hideFrom();}});
+  loadPlaces();
   /* 所要時間 ⇔ 終了時刻（開始か所要時間を変えると終了が入る。終了を直接直すと所要時間が合わせて変わる） */
   const toMs=v=>new Date(v).getTime();
   const fillDur=(min)=>{const known=DUR_OPTS.includes(min);$("f-dur").innerHTML=DUR_OPTS.map(m=>`<option value="${m}" ${m===min?"selected":""}>${durText(m)}</option>`).join("")+(known||!(min>0)?"":`<option value="${min}" selected>${durText(min)}</option>`);};
@@ -396,6 +418,7 @@ function openForm(ev,preset={}){
     const next=L.filter(o=>o.n.s>=ed&&ymd(o.n.s)===ymd(ed)).sort((a,b)=>a.n.s-b.n.s)[0];
     return {prev:prev&&prev.x,next:next&&next.x};};
   const nb0=allDay?{}:dayNb();if(nb0.prev&&!$("f-from").value)$("f-from").value=nb0.prev.location;
+  loadPlaces().then(()=>{const f=$("f-from");if(f&&!f.value&&SAVED[0])f.value=savedValue(SAVED[0]);});   // 前の予定も記憶もないときは、最初に登録された「よく使う場所」（事務所）を出発地の初期値にする
   $("f-est-btn").onclick=async()=>{const out=$("f-est-out");const loc=mode==="inperson"?$("f-loc").value.trim():"";
     if(!loc){out.textContent="先に、対面の予定の「場所」を入れてください。";return;}
     const nb=dayNb();const manual=$("f-from").value.trim();const from=manual||(nb.prev&&nb.prev.location)||"";

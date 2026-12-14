@@ -256,6 +256,33 @@ Deno.serve(async (req: Request) => {
     return jsonRes(req, { ok: true });
   }
 
+  // ---- よく使う場所（会社共有。「事務所」などの名前で場所の候補に出す）----
+  if (action === "saved_places_list") {
+    const { data } = await sb.from("google_calendar_saved_places").select("id,name,address,place_id,created_by").order("created_at");
+    return jsonRes(req, { places: (data ?? []).map((x: any) => ({ id: x.id, name: x.name, address: x.address, placeId: x.place_id ?? "", canDelete: caller.is_master || x.created_by === caller.id })) });
+  }
+  if (action === "saved_place_add") {
+    const name = s200(b.name, 60).trim(), address = s200(b.address, 300).trim(), pid = String(b.placeId ?? "");
+    if (!name || !address) return jsonRes(req, { error: "名前と場所を入れてください" }, 400);
+    if (pid && !PLACE_ID_RE.test(pid)) return jsonRes(req, { error: "場所の情報が正しくありません" }, 400);
+    const { count } = await sb.from("google_calendar_saved_places").select("id", { count: "exact", head: true });
+    if ((count ?? 0) >= 200) return jsonRes(req, { error: "登録できる数の上限です。使わない場所を削除してください" }, 400);
+    const { error: ie } = await sb.from("google_calendar_saved_places").insert({ name, address, place_id: pid || null, created_by: caller.id });
+    if (ie) return jsonRes(req, { error: String(ie.code) === "23505" ? "同じ名前がすでに登録されています" : "登録できませんでした" }, 400);
+    await audit(sb, caller.id, "saved_place_add");
+    return jsonRes(req, { ok: true });
+  }
+  if (action === "saved_place_delete") {
+    const id = String(b.id ?? "");
+    if (!/^[0-9a-f-]{36}$/.test(id)) return jsonRes(req, { error: "指定が正しくありません" }, 400);
+    const { data: row } = await sb.from("google_calendar_saved_places").select("created_by").eq("id", id).maybeSingle();
+    if (!row) return jsonRes(req, { ok: true });
+    if (!(caller.is_master || row.created_by === caller.id)) return jsonRes(req, { error: "削除できるのは、登録した本人かマスターだけです" }, 403);
+    await sb.from("google_calendar_saved_places").delete().eq("id", id);
+    await audit(sb, caller.id, "saved_place_delete");
+    return jsonRes(req, { ok: true });
+  }
+
   // ---- 場所の候補（Googleの地図と同じ候補・Places API(新)。APIキーはサーバーだけが持ち、画面・戻り値・ログに出さない）----
   if (action === "place_suggest" || action === "place_pick") {
     const key = (Deno.env.get("GOOGLE_PLACES_API_KEY") ?? "").trim();
@@ -288,7 +315,7 @@ Deno.serve(async (req: Request) => {
 
   // ---- 移動時間の予測（その日その時間の経路検索）: 行き=予定の開始に着く／帰り=予定の終了に出る ----
   if (action === "route_estimate") {
-    const key = (Deno.env.get("GOOGLE_PLACES_API_KEY") ?? "").trim();
+    const key = (Deno.env.get("GOOGLE_ROUTES_API_KEY") ?? Deno.env.get("GOOGLE_PLACES_API_KEY") ?? "").trim();   // 経路検索専用の鍵があればそれを使う
     if (!key) return jsonRes(req, { error: "移動時間の予測はまだ使えません", code: "routes_off" }, 503);
     const o = routePoint(b.from), d = routePoint(b.to);
     if (!o || !d) return jsonRes(req, { error: "出発地と場所を入れてください" }, 400);
@@ -348,6 +375,24 @@ Deno.serve(async (req: Request) => {
   if (!id) return jsonRes(req, { error: which === "shift" ? "専用カレンダーがまだありません" : "カレンダーが正しくありません" }, 400);
   const base = `/calendars/${encodeURIComponent(id)}`;
 
+  // よく行く場所（自動）: 自分のメインの予定表の、直近の対面の予定の場所のうち、2回以上出てきたもの（上位10）。DBには保存しない
+  if (action === "frequent_places") {
+    if (which !== "primary") return jsonRes(req, { places: [] });
+    const now = Date.now();
+    const q = new URLSearchParams({ timeMin: new Date(now - 120 * 86400000).toISOString(), timeMax: new Date(now + 30 * 86400000).toISOString(), singleEvents: "true", orderBy: "startTime", maxResults: "250" });
+    const r = await gcal(token, `${base}/events?${q}`);
+    if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
+    const m = new Map<string, { location: string; count: number; placeId: string; last: string }>();
+    for (const e of r.body.items ?? []) {
+      const loc = String(e.location ?? "").trim();
+      if (!loc || e.status === "cancelled" || e.extendedProperties?.private?.nsTravelFor || e.extendedProperties?.private?.nsMode === "online" || /^https?:\/\//.test(loc)) continue;
+      const k = loc.toLowerCase(), cur = m.get(k), when = String(e.start?.dateTime ?? e.start?.date ?? "");
+      const pid = String(e.extendedProperties?.private?.nsPlaceId ?? "");
+      if (cur) { cur.count++; if (when > cur.last) { cur.last = when; if (pid) cur.placeId = pid; } } else m.set(k, { location: loc.slice(0, 300), count: 1, placeId: pid, last: when });
+    }
+    const places = [...m.values()].filter((x) => x.count >= 2).sort((a, b) => b.count - a.count || (a.last < b.last ? 1 : -1)).slice(0, 10).map((x) => ({ location: x.location, count: x.count, placeId: PLACE_ID_RE.test(x.placeId) ? x.placeId : "" }));
+    return jsonRes(req, { places });
+  }
   if (action === "list_events") {
     const tmin = String(b.timeMin ?? ""), tmax = String(b.timeMax ?? "");
     if (!/^\d{4}-\d{2}-\d{2}T/.test(tmin) || !/^\d{4}-\d{2}-\d{2}T/.test(tmax)) return jsonRes(req, { error: "期間が正しくありません" }, 400);
