@@ -4,7 +4,7 @@
 // action=cleanup は service_role 専用（無効化・退職・対象ロールから外れた人の接続をGoogle側で失効→削除。毎時のcronから）。
 // デプロイ: supabase functions deploy google-calendar-api --no-verify-jwt --project-ref uuvsxzhpxtghojoubjcc
 import {
-  currentKeyVersion, corsHeaders, decryptToken, domainOf, emailAllowed, encryptToken, gcal, jsonRes, refreshAccessToken,
+  COLOR_IDS, currentKeyVersion, PEER_SCOPE, corsHeaders, decryptToken, domainOf, emailAllowed, encryptToken, gcal, jsonRes, refreshAccessToken,
   requireCaller, revokeToken, SHIFT_CALENDAR_NAME, svc, userStillAllowed,
 } from "../_shared/google-calendar.ts";
 
@@ -43,6 +43,9 @@ function eventBody(b: any): { ok: true; v: any } | { ok: false; msg: string } {
   const summary = s200(b.summary, 200).trim();
   if (!summary) return { ok: false, msg: "タイトルを入れてください" };
   const v: any = { summary, description: s200(b.description, 4000), location: s200(b.location, 300) };
+  const cid = String(b.colorId ?? "");
+  if (cid && !COLOR_IDS.includes(cid)) return { ok: false, msg: "色が正しくありません" };
+  v.colorId = cid || null;   // 空=予定表の既定色（nullで解除）
   const dt = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/;
   const d = /^\d{4}-\d{2}-\d{2}$/;
   if (b.allDay) {
@@ -55,6 +58,45 @@ function eventBody(b: any): { ok: true; v: any } | { ok: false; msg: string } {
     v.end = { dateTime: b.end + (b.end.length === 16 ? ":00" : ""), timeZone: "Asia/Tokyo" };
   }
   return { ok: true, v };
+}
+
+// ---- 移動時間（前後）: 別の予定「🚗 移動」として入れ、本体の予定のIDを非公開プロパティに記録して連動させる ----
+const TRAVEL_COLOR = "5"; // 黄色（バナナ）
+const mins = (v: unknown) => { const n = Math.floor(Number(v ?? 0)); return Number.isFinite(n) && n > 0 && n <= 300 ? n : 0; };
+function shiftLocal(t: string, m: number): string { // "YYYY-MM-DDTHH:MM(:SS)" を分だけずらす（日本時間の文字列のまま計算）
+  const d = new Date(t.slice(0, 16) + ":00Z"); d.setUTCMinutes(d.getUTCMinutes() + m);
+  return d.toISOString().slice(0, 16) + ":00";
+}
+function travelBody(kind: "before" | "after", mainId: string, title: string, start: string, end: string, m: number) {
+  const st = kind === "before" ? shiftLocal(start, -m) : end.slice(0, 16) + ":00";   // 前=開始のm分前から開始まで／後=終了からm分間
+  const en = kind === "before" ? start.slice(0, 16) + ":00" : shiftLocal(end, m);
+  return {
+    summary: `🚗 移動（${title}${kind === "before" ? "へ" : "から"}）`, colorId: TRAVEL_COLOR,
+    start: { dateTime: st, timeZone: "Asia/Tokyo" }, end: { dateTime: en, timeZone: "Asia/Tokyo" },
+    extendedProperties: { private: { nsTravelFor: mainId, nsTravelKind: kind } },
+  };
+}
+async function travelEvents(token: string, base: string, mainId: string): Promise<any[]> {
+  const q = new URLSearchParams({ privateExtendedProperty: `nsTravelFor=${mainId}`, maxResults: "10" });
+  const r = await gcal(token, `${base}/events?${q}`);
+  return r.ok ? (r.body.items ?? []) : [];
+}
+async function syncTravel(token: string, base: string, mainId: string, v: any, before: number, after: number): Promise<boolean> {
+  let ok = true;
+  const existing = await travelEvents(token, base, mainId);
+  for (const kind of ["before", "after"] as const) {
+    const m = kind === "before" ? before : after;
+    const cur = existing.find((e: any) => e.extendedProperties?.private?.nsTravelKind === kind);
+    if (m > 0 && v.start?.dateTime) {
+      const body = travelBody(kind, mainId, v.summary, v.start.dateTime, v.end.dateTime, m);
+      const r = cur ? await gcal(token, `${base}/events/${encodeURIComponent(cur.id)}`, { method: "PATCH", body: JSON.stringify(body) })
+        : await gcal(token, `${base}/events`, { method: "POST", body: JSON.stringify(body) });
+      if (!r.ok) ok = false;
+    } else if (cur) {
+      await gcal(token, `${base}/events/${encodeURIComponent(cur.id)}`, { method: "DELETE" });
+    }
+  }
+  return ok;
 }
 
 Deno.serve(async (req: Request) => {
@@ -88,8 +130,8 @@ Deno.serve(async (req: Request) => {
 
   // 状態の確認（Googleへは通信しない）
   if (action === "status") {
-    const { data: link } = await sb.from("google_calendar_links").select("google_email,shift_calendar_id,shift_sync_enabled,connected_at").eq("user_id", caller.id).maybeSingle();
-    return jsonRes(req, { connected: !!link, google_email: link?.google_email ?? null, has_shift_calendar: !!link?.shift_calendar_id, shift_sync_enabled: !!link?.shift_sync_enabled, connected_at: link?.connected_at ?? null });
+    const { data: link } = await sb.from("google_calendar_links").select("google_email,shift_calendar_id,shift_sync_enabled,connected_at,scopes").eq("user_id", caller.id).maybeSingle();
+    return jsonRes(req, { connected: !!link, peer_view_ok: !!link && String(link.scopes ?? "").split(" ").includes(PEER_SCOPE), google_email: link?.google_email ?? null, has_shift_calendar: !!link?.shift_calendar_id, shift_sync_enabled: !!link?.shift_sync_enabled, connected_at: link?.connected_at ?? null });
   }
   // 接続解除（Google側の失効→行の削除。専用カレンダーも消すか選べる）
   if (action === "disconnect") {
@@ -122,6 +164,25 @@ Deno.serve(async (req: Request) => {
     return jsonRes(req, { ok: true, created: true });
   }
 
+  // 共有された人の予定を見る（読み取りのみ）。相手は「カレンダーをつないでいる有効な対象者」に限り、見られるかどうかはGoogle側の共有設定で決まる
+  if (action === "list_peer_events") {
+    if (!String(link.scopes ?? "").split(" ").includes(PEER_SCOPE)) return jsonRes(req, { error: "他の人のカレンダーを見るには、もう一度つなぎ直してください", reauth: true }, 409);
+    const uid = String(b.userId ?? "");
+    if (uid === caller.id) return jsonRes(req, { error: "自分の予定は「自分のカレンダー」で見られます" }, 400);
+    const { data: pl } = await sb.from("google_calendar_links").select("google_email").eq("user_id", uid).maybeSingle();
+    if (!pl || !(await userStillAllowed(sb, uid))) return jsonRes(req, { error: "その人はまだカレンダーをつないでいません" }, 404);
+    const tmin = String(b.timeMin ?? ""), tmax = String(b.timeMax ?? "");
+    if (!/^\d{4}-\d{2}-\d{2}T/.test(tmin) || !/^\d{4}-\d{2}-\d{2}T/.test(tmax)) return jsonRes(req, { error: "期間が正しくありません" }, 400);
+    const q = new URLSearchParams({ timeMin: tmin, timeMax: tmax, singleEvents: "true", orderBy: "startTime", maxResults: "250" });
+    const r = await gcal(token, `/calendars/${encodeURIComponent(String(pl.google_email).toLowerCase())}/events?${q}`);
+    if (!r.ok) {
+      if (r.status === 403 || r.status === 404) return jsonRes(req, { error: "この人のカレンダーは、まだあなたに共有されていません（相手が「共有」で追加すると見られます）", notShared: true }, 403);
+      const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status);
+    }
+    await audit(sb, caller.id, "peer_view", { target_user: uid });
+    return jsonRes(req, { events: (r.body.items ?? []).filter((e: any) => !e.extendedProperties?.private?.nsTravelFor).map((e: any) => ({ id: e.id, summary: e.summary ?? "(予定あり)", description: e.description ?? "", location: e.location ?? "", start: e.start, end: e.end, colorId: e.colorId ?? "" })) });
+  }
+
   const id = calId(link, which);
   if (!id) return jsonRes(req, { error: which === "shift" ? "専用カレンダーがまだありません" : "カレンダーが正しくありません" }, 400);
   const base = `/calendars/${encodeURIComponent(id)}`;
@@ -132,19 +193,25 @@ Deno.serve(async (req: Request) => {
     const q = new URLSearchParams({ timeMin: tmin, timeMax: tmax, singleEvents: "true", orderBy: "startTime", maxResults: "250" });
     const r = await gcal(token, `${base}/events?${q}`);
     if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
-    return jsonRes(req, { events: (r.body.items ?? []).map((e: any) => ({ id: e.id, summary: e.summary ?? "(無題)", description: e.description ?? "", location: e.location ?? "", start: e.start, end: e.end, status: e.status })) });
+    return jsonRes(req, { events: (r.body.items ?? []).map((e: any) => ({ id: e.id, summary: e.summary ?? "(無題)", description: e.description ?? "", location: e.location ?? "", start: e.start, end: e.end, status: e.status, colorId: e.colorId ?? "", travelFor: e.extendedProperties?.private?.nsTravelFor ?? "", travelKind: e.extendedProperties?.private?.nsTravelKind ?? "" })) });
   }
   if (action === "create_event" || action === "update_event") {
     const eb = eventBody(b); if (!eb.ok) return jsonRes(req, { error: eb.msg }, 400);
     const upd = action === "update_event";
     if (upd && !/^[A-Za-z0-9_-]{5,1024}$/.test(String(b.eventId ?? ""))) return jsonRes(req, { error: "予定が正しくありません" }, 400);
-    const r = await gcal(token, upd ? `${base}/events/${encodeURIComponent(b.eventId)}` : `${base}/events`, { method: upd ? "PATCH" : "POST", body: JSON.stringify(eb.v) });
+    const body = { ...eb.v }; if (!upd && body.colorId === null) delete body.colorId;
+    const r = await gcal(token, upd ? `${base}/events/${encodeURIComponent(b.eventId)}` : `${base}/events`, { method: upd ? "PATCH" : "POST", body: JSON.stringify(body) });
     if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
+    let travelOk = true;
+    if (b.travelBefore !== undefined || b.travelAfter !== undefined) {
+      travelOk = await syncTravel(token, base, r.body.id, eb.v, eb.v.start?.dateTime ? mins(b.travelBefore) : 0, eb.v.start?.dateTime ? mins(b.travelAfter) : 0);
+    }
     await audit(sb, caller.id, upd ? "event_update" : "event_create", { calendar: which });
-    return jsonRes(req, { ok: true, id: r.body.id });
+    return jsonRes(req, { ok: true, id: r.body.id, travelOk });
   }
   if (action === "delete_event") {
     if (!/^[A-Za-z0-9_-]{5,1024}$/.test(String(b.eventId ?? ""))) return jsonRes(req, { error: "予定が正しくありません" }, 400);
+    for (const t of await travelEvents(token, base, String(b.eventId))) await gcal(token, `${base}/events/${encodeURIComponent(t.id)}`, { method: "DELETE" }); // 連動する移動の予定も消す
     const r = await gcal(token, `${base}/events/${encodeURIComponent(b.eventId)}`, { method: "DELETE" });
     if (!r.ok && r.status !== 410) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
     await audit(sb, caller.id, "event_delete", { calendar: which });

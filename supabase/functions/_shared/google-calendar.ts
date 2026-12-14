@@ -11,7 +11,11 @@ export const SCOPES = [
   "https://www.googleapis.com/auth/calendar.events.owned",
   "https://www.googleapis.com/auth/calendar.app.created",
   "https://www.googleapis.com/auth/calendar.acls",
+  "https://www.googleapis.com/auth/calendar.events.readonly", // 共有された人の予定を見るため（読み取りのみ）
 ];
+export const PEER_SCOPE = "https://www.googleapis.com/auth/calendar.events.readonly";
+// Googleの予定の色（colorId 1〜11）。空=予定表の既定色
+export const COLOR_IDS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"];
 export const ALLOWED_ROLES = ["CEO", "HQ", "TEAM"]; // 最初の対象（社長・本部・チーム長）＋マスター
 export const SHIFT_CALENDAR_NAME = "N-Styleシフト";
 

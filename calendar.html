@@ -6,8 +6,8 @@
 <title>📅 カレンダー — N-Styleグループ ポータル</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📅</text></svg>">
 <style>
-:root{--bg:#f5f4f1;--card:#fff;--ink:#26221e;--muted:#70757a;--accent:#1a73e8;--line:#dadce0;--ok:#2e7d32;--bad:#c62828;--soft:#f1f3f4;--c-primary:#1a73e8;--c-shift:#0b8043;--sun:#d93025;--sat:#1a73e8}
-@media(prefers-color-scheme:dark){:root{--bg:#1d1b18;--card:#282521;--ink:#f0ece5;--muted:#a29a8c;--line:#3f3b34;--soft:#33302a;--accent:#8ab4f8;--c-primary:#8ab4f8;--c-shift:#81c995;--sun:#f28b82;--sat:#8ab4f8}}
+:root{--bg:#f5f4f1;--card:#fff;--ink:#26221e;--muted:#70757a;--accent:#1a73e8;--line:#dadce0;--ok:#2e7d32;--bad:#c62828;--soft:#f1f3f4;--c-primary:#1a73e8;--c-shift:#0b8043;--c-peer:#8e24aa;--sun:#d93025;--sat:#1a73e8}
+@media(prefers-color-scheme:dark){:root{--bg:#1d1b18;--card:#282521;--ink:#f0ece5;--muted:#a29a8c;--line:#3f3b34;--soft:#33302a;--accent:#8ab4f8;--c-primary:#8ab4f8;--c-shift:#81c995;--c-peer:#d7aefb;--sun:#f28b82;--sat:#8ab4f8}}
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--ink);min-height:100vh}
 .wrap{max-width:1100px;margin:0 auto;padding:12px 10px 50px}
@@ -54,6 +54,11 @@ input,select,textarea{width:100%;padding:9px 11px;font-size:15px;border:1px soli
 .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:14px;z-index:9}
 .modal{background:var(--card);border-radius:14px;padding:18px;max-width:460px;width:100%;max-height:92vh;overflow:auto}
 .chk{display:flex;align-items:center;gap:8px;font-size:14px;margin-top:8px}.chk input{width:auto}
+.sw{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}.sw button{width:26px;height:26px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}.sw button.on{border-color:var(--ink);box-shadow:0 0 0 2px var(--card) inset}
+.sw button.def{background:var(--card)!important;border:2px dashed var(--line);font-size:10px;color:var(--muted);width:auto;padding:0 8px;border-radius:13px}.sw button.def.on{border-color:var(--ink)}
+.who{display:flex;align-items:center;gap:6px;font-size:13px}.who select{width:auto;padding:6px 10px;font-size:13px;border-radius:18px}
+.peerbar{background:#fef7e0;color:#5f4300;border-radius:8px;padding:8px 12px;font-size:13px;margin-bottom:10px}
+@media(prefers-color-scheme:dark){.peerbar{background:#4a3f1c;color:#fde293}}
 a{color:var(--accent)}
 @media(max-width:640px){.mcell{min-height:76px}.mev{font-size:11px}.title{font-size:16px}}
 </style>
@@ -91,9 +96,14 @@ async function fetchMe(){const s=sess.get();if(!s)return null;const r=await auth
 const call=(action,extra={})=>authed(FN+"google-calendar-api",{method:"POST",body:JSON.stringify({action,...extra})});
 
 /* ---- 状態 ---- */
-const COLORS={primary:"var(--c-primary)",shift:"var(--c-shift)"};
+const COLORS={primary:"var(--c-primary)",shift:"var(--c-shift)",peer:"var(--c-peer)"};
+/* Googleの予定の色（colorId）。仕事=赤、移動=黄 のように、予定ごとに選べる */
+const EVCOL={"1":["ラベンダー","#7986cb"],"2":["セージ","#33b679"],"3":["ブドウ","#8e24aa"],"4":["フラミンゴ","#e67c73"],"5":["バナナ（黄）","#f6bf26"],"6":["ミカン（橙）","#f4511e"],"7":["ピーコック（水色）","#039be5"],"8":["グラファイト（灰）","#616161"],"9":["ブルーベリー（青）","#3f51b5"],"10":["バジル（緑）","#0b8043"],"11":["トマト（赤）","#d50000"]};
+const LIGHT=new Set(["5"]);   // 明るい色は文字を黒にする
+const evColor=e=>EVCOL[e.colorId]?EVCOL[e.colorId][1]:COLORS[e.cal];
+const evInk=e=>LIGHT.has(e.colorId)?"#202124":"#fff";
 const CALNAME={primary:"メインの予定表",shift:"N-Styleシフト"};
-let ME=null,ST=null,VIEW=localStorage.getItem("nscal_view")||"month",CUR=new Date(),VIS={primary:true,shift:true},EVENTS=[],ACL=[],TARGETS=[],SHARECAL="primary",MSG="",ERR="",LASTLOAD=0,LOADED_KEY="";
+let REAUTH=false,ME=null,ST=null,VIEW=localStorage.getItem("nscal_view")||"month",CUR=new Date(),VIS={primary:true,shift:true},EVENTS=[],ACL=[],TARGETS=[],WHO="me",SHARECAL="primary",MSG="",ERR="",LASTLOAD=0,LOADED_KEY="";
 const pad=n=>String(n).padStart(2,"0");
 const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const WD=["日","月","火","水","木","金","土"];
@@ -127,7 +137,9 @@ async function loadStatus(){
   const r=await call("status");
   if(r.status===403){ $("app").innerHTML=`<div class="card"><h1>📅 カレンダー</h1><p class="sub">この機能は、社長・本部・チーム長の方のみ使えます。</p></div>`; return; }
   if(!r.ok){ $("app").innerHTML=`<div class="card"><h1>📅 カレンダー</h1><div class="msg-err">${esc(r.body?.error||"読み込めませんでした")}</div></div>`; return; }
-  ST=r.body; if(!ST.connected){renderConnect();return;} render(); await loadEvents();
+  ST=r.body; if(!ST.connected){renderConnect();return;}
+  const tg=await call("share_targets"); TARGETS=tg.ok?tg.body.targets:[];
+  render(); await loadEvents();
 }
 function renderConnect(){
   $("app").innerHTML=`<div class="card"><h1>📅 カレンダー</h1>
@@ -138,7 +150,7 @@ function renderConnect(){
   $("conn").onclick=connect;
 }
 async function connect(){
-  $("conn").disabled=true;
+  if($("conn"))$("conn").disabled=true;
   const r=await authed(FN+"google-calendar-oauth-start",{method:"POST",body:"{}"});
   if(!r.ok||!r.body?.url){ERR=r.body?.error||"開始できませんでした";renderConnect();return;}
   (EMBED&&window.top!==window?window.top:window).location.href=r.body.url;   // Googleの画面は枠の中に出せないので、いちばん外の画面ごと移動する
@@ -155,7 +167,7 @@ function calList(){return ["primary"].concat(ST.has_shift_calendar?["shift"]:[])
 function render(){
   $("app").innerHTML=`<div class="card">
     <div class="row" style="margin-bottom:8px"><div class="grow"><h1>📅 カレンダー</h1><div class="sub">つながっているGoogleアカウント: ${esc(ST.google_email)}</div></div><button class="btn sec sm" id="disc">つなぎを解除</button></div>
-    <div class="bar"><button class="btn sec sm" id="today">今日</button><button class="btn sec ic" id="prev">‹</button><button class="btn sec ic" id="next">›</button><span class="title" id="ttl"></span><span class="grow"></span>
+    <div class="bar"><button class="btn sec sm" id="today">今日</button><button class="btn sec ic" id="prev">‹</button><button class="btn sec ic" id="next">›</button><span class="title" id="ttl"></span><span class="grow"></span><span class="who" id="who"></span>
       <div class="seg" id="seg"><button data-v="day">日</button><button data-v="week">週</button><button data-v="month">月</button></div>
       <button class="btn sec ic" id="reload" title="Googleカレンダーの最新を読み込む">↻</button><button class="btn sm" id="add">＋ 作成</button></div>
     <div class="chips" id="chips"></div><div id="msgs"></div><div id="view"></div></div>
@@ -166,7 +178,13 @@ function render(){
   $("reload").onclick=()=>{MSG=ERR="";loadEvents()};
   $("add").onclick=()=>{const n=new Date();n.setMinutes(0,0,0);n.setHours(n.getHours()+1);openForm(null,{start:sameDay(CUR,new Date())?n:new Date(CUR.getFullYear(),CUR.getMonth(),CUR.getDate(),9)})};
   document.querySelectorAll("#seg button").forEach(b=>b.onclick=()=>{VIEW=b.dataset.v;localStorage.setItem("nscal_view",VIEW);changeRange()});
-  drawChips();
+  drawWho();drawChips();
+}
+function drawWho(){
+  if(!$("who"))return;
+  $("who").innerHTML=`<span class="sub">見る人:</span><select id="who-sel"><option value="me">自分のカレンダー</option>${TARGETS.map(t=>`<option value="${esc(t.userId)}" ${t.userId===WHO?"selected":""}>${esc(t.name)}（${esc(ROLE_NAME[t.role]||t.role)}）</option>`).join("")}</select>`;
+  $("who-sel").onchange=()=>{WHO=$("who-sel").value;MSG=ERR="";LOADED_KEY="";loadEvents();};
+  $("add").style.display=WHO==="me"?"":"none";
 }
 function step(n){
   if(VIEW==="month")CUR=new Date(CUR.getFullYear(),CUR.getMonth()+n,1);else CUR=addD(CUR,(VIEW==="week"?7:1)*n);
@@ -175,17 +193,25 @@ function step(n){
 function changeRange(){MSG=ERR="";const [a,b]=viewRange();if(LOADED_KEY===ymd(a)+"|"+ymd(b)){drawView();}else loadEvents();syncHead();}
 function syncHead(){ if(!$("ttl"))return; $("ttl").textContent=titleText(); document.querySelectorAll("#seg button").forEach(b=>b.classList.toggle("on",b.dataset.v===VIEW)); }
 function drawChips(){
+  if(WHO!=="me"){const t=TARGETS.find(x=>x.userId===WHO);$("chips").innerHTML=`<div class="peerbar">👁 ${esc(t?t.name:"")}さんのカレンダーを表示中（見るだけ）。予定は変更できません。</div>`;return;}
   $("chips").innerHTML=calList().map(c=>`<span class="chip ${VIS[c]?"on":""}" data-c="${c}" style="color:${COLORS[c]}"><i></i><span style="color:var(--ink)">${CALNAME[c]}</span></span>`).join("")+(ST.has_shift_calendar?"":`<span class="chip" id="mkshift" style="color:var(--muted)">＋ シフト用の予定表を作る</span>`);
   document.querySelectorAll(".chip[data-c]").forEach(el=>el.onclick=()=>{VIS[el.dataset.c]=!VIS[el.dataset.c];drawChips();drawView();});
   if($("mkshift"))$("mkshift").onclick=async()=>{const r=await call("ensure_shift_calendar");if(!r.ok){ERR=r.body?.error||"作れませんでした";drawMsgs();return;}ST.has_shift_calendar=true;MSG="専用の予定表「N-Styleシフト」を作りました。";drawChips();await loadEvents();};
 }
-function drawMsgs(){ if($("msgs"))$("msgs").innerHTML=(MSG?`<div class="msg-ok">${esc(MSG)}</div>`:"")+(ERR?`<div class="msg-err">${esc(ERR)}</div>`:""); }
+function drawMsgs(){ if(!$("msgs"))return; $("msgs").innerHTML=(MSG?`<div class="msg-ok">${esc(MSG)}</div>`:"")+(ERR?`<div class="msg-err">${esc(ERR)}${REAUTH?` <button class="btn sm" id="reauth">つなぎ直す</button>`:""}</div>`:""); if($("reauth"))$("reauth").onclick=connect; }
 
 /* ---- 読み込み（見える予定表すべて）---- */
 async function loadEvents(){
   if(!$("view"))render();
   syncHead();
   const [a,b]=viewRange();const key=ymd(a)+"|"+ymd(b);
+  drawWho();drawChips();
+  if(WHO!=="me"){
+    const r=await call("list_peer_events",{userId:WHO,timeMin:a.toISOString(),timeMax:b.toISOString()});
+    EVENTS=r.ok?(r.body.events||[]).map(e=>({...e,cal:"peer"})):[];VIS.peer=true;
+    ERR=r.ok?"":(r.body?.error||"予定を読めませんでした");REAUTH=!!(r.body&&r.body.reauth);
+    LOADED_KEY=key;LASTLOAD=Date.now();drawView();if($("share"))$("share").innerHTML="";return;
+  }
   const cals=calList();
   const res=await Promise.all(cals.map(c=>call("list_events",{calendar:c,timeMin:a.toISOString(),timeMax:b.toISOString()})));
   EVENTS=[];
@@ -222,7 +248,7 @@ function drawMonth(v){
   for(let i=0;i<42;i++){
     const d=addD(a,i);const list=eventsOnDay(d);const MAX=3;
     cells+=`<div class="mcell ${d.getMonth()!==CUR.getMonth()?"other":""}" data-d="${ymd(d)}"><div style="text-align:center"><span class="dn ${sameDay(d,today)?"today":dayCls(d)}">${d.getDate()}</span></div>
-      ${list.slice(0,MAX).map(x=>x.n.allDay?`<span class="mev all" data-id="${esc(x.e.id)}" data-cal="${x.e.cal}" style="background:${COLORS[x.e.cal]}">${esc(x.e.summary)}</span>`:`<span class="mev t" data-id="${esc(x.e.id)}" data-cal="${x.e.cal}"><b style="background:${COLORS[x.e.cal]}"></b>${hm(x.n.s)} ${esc(x.e.summary)}</span>`).join("")}
+      ${list.slice(0,MAX).map(x=>x.n.allDay?`<span class="mev all" data-id="${esc(x.e.id)}" data-cal="${x.e.cal}" style="background:${evColor(x.e)};color:${evInk(x.e)}">${esc(x.e.summary)}</span>`:`<span class="mev t" data-id="${esc(x.e.id)}" data-cal="${x.e.cal}"><b style="background:${evColor(x.e)}"></b>${hm(x.n.s)} ${esc(x.e.summary)}</span>`).join("")}
       ${list.length>MAX?`<div class="more" data-more="${ymd(d)}">他${list.length-MAX}件</div>`:""}</div>`;
   }
   v.innerHTML=`<div class="mgrid">${WD.map((w,i)=>`<div class="wh ${i===0?"sun":i===6?"sat":""}">${w}</div>`).join("")}${cells}</div>`;
@@ -230,21 +256,21 @@ function drawMonth(v){
   v.querySelectorAll("[data-more]").forEach(el=>el.onclick=ev=>{ev.stopPropagation();CUR=new Date(el.dataset.more+"T00:00:00");VIEW="day";localStorage.setItem("nscal_view",VIEW);changeRange();});
   v.querySelectorAll(".mcell").forEach(el=>el.onclick=()=>openForm(null,{start:new Date(el.dataset.d+"T09:00:00")}));
 }
-const findEv=(id,cal)=>EVENTS.find(x=>x.id===id&&x.cal===cal);
+const findEv=(id,cal)=>{const e=EVENTS.find(x=>x.id===id&&x.cal===cal);return e&&e.travelFor?(EVENTS.find(x=>x.id===e.travelFor&&x.cal===cal)||e):e;};   // 移動の予定を押したら本体の予定を開く
 
 /* ---- 週・日（時間の目盛り）---- */
 function drawTime(v){
   const [a,b]=viewRange();const n=VIEW==="day"?1:7;const days=Array.from({length:n},(_,i)=>addD(a,i));const today=new Date();
   const cols=`56px repeat(${n},minmax(0,1fr))`;
   const head=`<div class="tg-head" style="grid-template-columns:${cols}"><div class="hc"></div>${days.map(d=>`<div class="hc" data-d="${ymd(d)}"><div class="${dayCls(d)}">${WD[d.getDay()]}</div><span class="dn ${sameDay(d,today)?"today":dayCls(d)}">${d.getDate()}</span></div>`).join("")}</div>`;
-  const allRow=`<div class="tg-all" style="grid-template-columns:${cols}"><div class="ac" style="font-size:11px;color:var(--muted);padding-top:6px;text-align:right;padding-right:6px">終日</div>${days.map(d=>`<div class="ac" data-d="${ymd(d)}">${eventsOnDay(d).filter(x=>x.n.allDay).map(x=>`<span class="mev all" data-id="${esc(x.e.id)}" data-cal="${x.e.cal}" style="background:${COLORS[x.e.cal]}">${esc(x.e.summary)}</span>`).join("")}</div>`).join("")}</div>`;
+  const allRow=`<div class="tg-all" style="grid-template-columns:${cols}"><div class="ac" style="font-size:11px;color:var(--muted);padding-top:6px;text-align:right;padding-right:6px">終日</div>${days.map(d=>`<div class="ac" data-d="${ymd(d)}">${eventsOnDay(d).filter(x=>x.n.allDay).map(x=>`<span class="mev all" data-id="${esc(x.e.id)}" data-cal="${x.e.cal}" style="background:${evColor(x.e)};color:${evInk(x.e)}">${esc(x.e.summary)}</span>`).join("")}</div>`).join("")}</div>`;
   const hours=`<div class="tg-hours">${Array.from({length:24},(_,h)=>`<div>${h===0?"":h+":00"}</div>`).join("")}</div>`;
   const colHtml=days.map(d=>{
     const d0=sd(d),segs=eventsOnDay(d).filter(x=>!x.n.allDay).map(x=>{const s=x.n.s<d0?d0:x.n.s;const e=x.n.e>addD(d0,1)?addD(d0,1):x.n.e;return {x,top:(s-d0)/60000,end:Math.max((e-d0)/60000,(s-d0)/60000+20)};});
     // 重なる予定は横に並べる（単純な列割り当て）
     segs.sort((p,q)=>p.top-q.top);let cluster=[],clusterEnd=-1;const place=()=>{const lanes=[];cluster.forEach(sg=>{let l=0;while(lanes[l]!==undefined&&lanes[l]>sg.top)l++;lanes[l]=sg.end;sg.lane=l;});cluster.forEach(sg=>sg.lanes=lanes.length);};
     segs.forEach(sg=>{if(sg.top>=clusterEnd&&cluster.length){place();cluster=[];}cluster.push(sg);clusterEnd=Math.max(clusterEnd,sg.end);});if(cluster.length)place();
-    const evs=segs.map(sg=>`<div class="tg-ev" data-id="${esc(sg.x.e.id)}" data-cal="${sg.x.e.cal}" style="top:${sg.top*0.8}px;height:${Math.max((sg.end-sg.top)*0.8-2,16)}px;left:${sg.lane*100/sg.lanes}%;width:calc(${100/sg.lanes}% - 3px);background:${COLORS[sg.x.e.cal]}"><b>${esc(sg.x.e.summary)}</b><br>${hm(sg.x.n.s)}〜${hm(sg.x.n.e)}</div>`).join("");
+    const evs=segs.map(sg=>`<div class="tg-ev" data-id="${esc(sg.x.e.id)}" data-cal="${sg.x.e.cal}" style="top:${sg.top*0.8}px;height:${Math.max((sg.end-sg.top)*0.8-2,16)}px;left:${sg.lane*100/sg.lanes}%;width:calc(${100/sg.lanes}% - 3px);background:${evColor(sg.x.e)};color:${evInk(sg.x.e)}"><b>${esc(sg.x.e.summary)}</b><br>${hm(sg.x.n.s)}〜${hm(sg.x.n.e)}</div>`).join("");
     const now=sameDay(d,today)?`<div class="nowline" style="top:${(today.getHours()*60+today.getMinutes())*0.8}px"></div>`:"";
     return `<div class="tg-col" data-d="${ymd(d)}">${Array.from({length:24},()=>`<div class="hl"></div>`).join("")}${evs}${now}</div>`;
   }).join("");
@@ -275,39 +301,60 @@ function drawShare(){
 /* ---- 予定の作成・編集 ---- */
 function toLocalInput(d){return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;}
 function addDay(d,n){const x=new Date(d+"T00:00:00Z");x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);}
+const TRAVEL_OPTS=[0,10,15,20,30,45,60,90,120];
+function travelOf(ev){   // この予定に連動している「移動」の分数（前・後）
+  const out={before:0,after:0};
+  EVENTS.filter(x=>x.cal===ev.cal&&x.travelFor===ev.id).forEach(t=>{const n=norm(t);out[t.travelKind]=Math.round((n.e-n.s)/60000);});
+  return out;
+}
+function openPeerView(ev){   // 他の人の予定は見るだけ
+  const n=norm(ev);const t=TARGETS.find(x=>x.userId===WHO);
+  const when=n.allDay?`${ymd(n.s)}（終日）`:`${ymd(n.s)} ${hm(n.s)}〜${hm(n.e)}`;
+  const bg=document.createElement("div");bg.className="modal-bg";
+  bg.innerHTML=`<div class="modal"><h2>${esc(ev.summary)}</h2><p class="sub">${esc(t?t.name:"")}さんの予定（見るだけ）</p><p style="margin-top:8px">🕒 ${esc(when)}</p>${ev.location?`<p>📍${esc(ev.location)}</p>`:""}${ev.description?`<p style="margin-top:8px;white-space:pre-wrap">${esc(ev.description)}</p>`:""}<div class="row" style="margin-top:14px"><button class="btn sec" id="p-close">閉じる</button></div></div>`;
+  document.body.appendChild(bg);bg.onclick=e=>{if(e.target===bg)bg.remove()};$("p-close").onclick=()=>bg.remove();
+}
 function openForm(ev,preset={}){
+  if(WHO!=="me"){ if(ev)openPeerView(ev); return; }
   const nv=ev?norm(ev):null;
   const allDay=ev?nv.allDay:!!preset.allDay;
   const st=ev?nv.s:(preset.start||new Date()),en=ev?nv.e:new Date(st.getTime()+3600000);
   const s=allDay?ymd(st):toLocalInput(st);
   const e=allDay?(ev?ymd(addD(nv.e,-1)):ymd(st)):toLocalInput(en);
+  const tv=ev?travelOf(ev):{before:0,after:0};
+  let color=ev?(ev.colorId||""):"";
+  const opt=(v,cur)=>TRAVEL_OPTS.map(m=>`<option value="${m}" ${m===cur?"selected":""}>${m?m+"分":"なし"}</option>`).join("")+(TRAVEL_OPTS.includes(cur)?"":`<option value="${cur}" selected>${cur}分</option>`);
   const bg=document.createElement("div");bg.className="modal-bg";
   bg.innerHTML=`<div class="modal"><h2>${ev?"予定を直す":"予定を追加"}</h2>
     <label>タイトル</label><input id="f-sum" maxlength="200" value="${esc(ev?.summary||"")}">
     ${ev?"":`<label>予定表</label><select id="f-cal">${calList().map(c=>`<option value="${c}">${CALNAME[c]}</option>`).join("")}</select>`}
+    <label>色</label><div class="sw" id="f-color"></div>
     <div class="chk"><input type="checkbox" id="f-all" ${allDay?"checked":""}><label style="margin:0">終日</label></div>
     <label>開始</label><input id="f-s" type="${allDay?"date":"datetime-local"}" value="${esc(s)}">
     <label>終了</label><input id="f-e" type="${allDay?"date":"datetime-local"}" value="${esc(e)}">
+    <div id="f-travel" style="${allDay?"display:none":""}"><div class="row" style="margin-top:6px"><div class="grow"><label>🚗 移動時間（前）</label><select id="f-tb">${opt("b",tv.before)}</select></div><div class="grow"><label>🚗 移動時間（後）</label><select id="f-ta">${opt("a",tv.after)}</select></div></div><p class="sub" style="margin-top:4px">選ぶと、予定の前後に黄色い「移動」の予定が自動で入ります。</p></div>
     <label>場所</label><input id="f-loc" maxlength="300" value="${esc(ev?.location||"")}">
     <label>メモ</label><textarea id="f-desc" rows="3" maxlength="4000">${esc(ev?.description||"")}</textarea>
     <div id="f-err"></div>
     <div class="row" style="margin-top:14px"><button class="btn" id="f-ok">保存</button><button class="btn sec" id="f-cancel">やめる</button>${ev?`<span class="grow"></span><button class="btn bad sm" id="f-del">削除</button>`:""}</div></div>`;
   document.body.appendChild(bg);
   const close=()=>bg.remove();
+  const drawSw=()=>{$("f-color").innerHTML=`<button type="button" class="def ${color===""?"on":""}" data-c="">予定表の色</button>`+Object.keys(EVCOL).map(k=>`<button type="button" class="${color===k?"on":""}" data-c="${k}" title="${esc(EVCOL[k][0])}" style="background:${EVCOL[k][1]}"></button>`).join("");$("f-color").querySelectorAll("button").forEach(b=>b.onclick=()=>{color=b.dataset.c;drawSw();});};
+  drawSw();
   $("f-cancel").onclick=close; bg.onclick=ev2=>{if(ev2.target===bg)close()};
-  $("f-all").onchange=()=>{const a=$("f-all").checked;const sv=$("f-s").value.slice(0,10),ev3=$("f-e").value.slice(0,10);$("f-s").type=a?"date":"datetime-local";$("f-e").type=a?"date":"datetime-local";$("f-s").value=a?sv:sv+"T09:00";$("f-e").value=a?ev3:ev3+"T10:00";};
+  $("f-all").onchange=()=>{const a=$("f-all").checked;const sv=$("f-s").value.slice(0,10),ev3=$("f-e").value.slice(0,10);$("f-s").type=a?"date":"datetime-local";$("f-e").type=a?"date":"datetime-local";$("f-s").value=a?sv:sv+"T09:00";$("f-e").value=a?ev3:ev3+"T10:00";$("f-travel").style.display=a?"none":"";};
   const calOf=()=>ev?ev.cal:$("f-cal").value;
   $("f-ok").onclick=async()=>{
     const a=$("f-all").checked;
-    const body={calendar:calOf(),summary:$("f-sum").value,location:$("f-loc").value,description:$("f-desc").value,allDay:a};
+    const body={calendar:calOf(),summary:$("f-sum").value,location:$("f-loc").value,description:$("f-desc").value,allDay:a,colorId:color,travelBefore:a?0:+$("f-tb").value,travelAfter:a?0:+$("f-ta").value};
     if(a){body.startDate=$("f-s").value;body.endDate=addDay($("f-e").value,1);}else{body.start=$("f-s").value;body.end=$("f-e").value;}
     if(ev)body.eventId=ev.id;
     $("f-ok").disabled=true;
     const r=await call(ev?"update_event":"create_event",body);
     if(!r.ok){$("f-err").innerHTML=`<div class="msg-err">${esc(r.body?.error||"保存できませんでした")}</div>`;$("f-ok").disabled=false;return;}
-    close();MSG="保存しました。";ERR="";await loadEvents();
+    close();MSG=r.body?.travelOk===false?"保存しました（移動の予定は入れられませんでした）。":"保存しました。";ERR="";await loadEvents();
   };
-  if(ev)$("f-del").onclick=async()=>{if(!confirm("この予定を削除します。よろしいですか？"))return;const r=await call("delete_event",{calendar:ev.cal,eventId:ev.id});if(!r.ok){$("f-err").innerHTML=`<div class="msg-err">${esc(r.body?.error||"削除できませんでした")}</div>`;return;}close();MSG="削除しました。";ERR="";await loadEvents();};
+  if(ev)$("f-del").onclick=async()=>{if(!confirm("この予定を削除します。"+((tv.before||tv.after)?"（連動している移動の予定も消えます）":"")+"よろしいですか？"))return;const r=await call("delete_event",{calendar:ev.cal,eventId:ev.id});if(!r.ok){$("f-err").innerHTML=`<div class="msg-err">${esc(r.body?.error||"削除できませんでした")}</div>`;return;}close();MSG="削除しました。";ERR="";await loadEvents();};
 }
 /* Googleカレンダー側で入れた予定も反映する: 画面に戻ってきたとき・開いている間は1分ごとに読み直す（入力中のモーダルがあるときは読み直さない） */
 function refreshIfIdle(){ if(document.hidden||!ST||!ST.connected||document.querySelector(".modal-bg")||Date.now()-LASTLOAD<20000)return; loadEvents(); }

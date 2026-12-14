@@ -22,12 +22,13 @@ a{color:#1a73e8;word-break:break-all}li{margin:4px 0}strong{color:#c5221f}</styl
 </li><li>対象: <strong>「内部」</strong>（Workspaceの場合）を選ぶ。「内部」が選べない場合は「外部」を選び、私に連絡。
 </li><li>連絡先メール: 社長のメール → 同意して作成。
 </li></ol>
-<h2>手順4. 許可範囲（スコープ）を追加（カレンダー3つ＋確認用2つ）</h2>
+<h2>手順4. 許可範囲（スコープ）を追加（カレンダー4つ＋確認用2つ）</h2>
 <ol start="1"><li><a href="https://console.cloud.google.com/auth/scopes" target="_blank" rel="noopener">https://console.cloud.google.com/auth/scopes</a> を開く。
-</li><li>「スコープを追加または削除」→ 検索欄に <code>calendar</code> と入れて、次の <strong>カレンダー関連の3つ＋確認用の2つ</strong> にチェック（「すべてのカレンダー…完全な削除」の <code>.../auth/calendar</code> は選ばない）:
+</li><li>「スコープを追加または削除」→ 検索欄に <code>calendar</code> と入れて、次の <strong>カレンダー関連の4つ＋確認用の2つ</strong> にチェック（「すべてのカレンダー…完全な削除」の <code>.../auth/calendar</code> は選ばない）:
 <ul><li><code>.../auth/calendar.events.owned</code>（自分が所有するカレンダーの予定の表示・作成・変更・削除）
 </li><li><code>.../auth/calendar.app.created</code>（副カレンダーの作成と、その上の予定の操作）
 </li><li><code>.../auth/calendar.acls</code>（自分が所有するカレンダーの共有設定の表示・変更）
+</li><li><code>.../auth/calendar.events.readonly</code>（すべてのカレンダーの予定の表示。他の人の共有された予定を見るため。読み取りのみ）
 </li><li>「接続の確認用」に、次の2つも選びます（カレンダーの中身は読みません）: <code>openid</code>（「個人情報とGoogleを関連付ける」）と <code>.../auth/userinfo.email</code>（「プライマリ Google アカウントのメールアドレスの表示」）
 </li></ul>
 </li><li>更新 → 保存。この画面で3つの横に「機微」などの表示が出るか見て、あれば教えてください。
