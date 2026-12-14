@@ -15076,3 +15076,7 @@ Q5/Q6の回答を受け、設計メモ§9〜§10を確定し担当別指示書�
 ---
 
 **★2026-12-15（担当A）未処理ダッシュボードに入金の未確認・取り込みの失敗を追加（社長承認・3段階とも完了）**: ①SQL適用(deposit_check_log・hq_pending_by_corp拡張・RLS有効・anon不可・テスト後0行) ②deposit-check Edge Function をデプロイ(--no-verify-jwt・BQ_LOAD_TOKEN認証は今のまま・資格情報なしで{"unauthorized"}=起動OK) ③画面 corp-pending.html を公開(b5328e3・Pages built・import_failed あり)。社長の画面で、取り込みの失敗(全社共通)1件が出る想定。入金の未確認は、次の入金チェック(毎日16時)から結果が溜まって出始める。確認: 明日16時の実行後に deposit_check_log に行が入ること。戻し=_ROLLBACK.sql(関数を段階1の版へ→表を削除)・deposit-check を前の版へ再デプロイ・画面を前の版へ。
+
+---
+
+**2026-12-15（担当A）24番 ②（担当F: 黒霧屋 新横浜の運営法人履歴=トーホー〜10/31／LiveGate11/1〜・賃貸借=N-Style）を確認・担当Fへ回答**: 確認(読み取りのみ): 期間・賃貸借・store_corp_today=LiveGate・stores.corporation_id=トーホー(③前)。DB鍵の測定: 入金月次=社長216/本部1046/店長218変化なし・チーム長1人だけ2行減(黒霧屋のLiveGate行・担当店舗でもLiveGate所属でもないため設計どおり)／媒体月次も同様(1277)。経営D corp-scope は店舗×日付で対応済(デプロイ済)。回答: 賃貸借法人の見える範囲=入金系のみ両方が見える→私が my_lease_store_ids() を作って入金系の鍵に足す(社長OKのあと)／登録表の語彙と store_lease_corporation_periods(key_kind=corporation_id・wave1・scope=corp)の登録は次の適用で／③の前の順番案: export→expenses→invoices(担当C・宛名が正)→masters。
