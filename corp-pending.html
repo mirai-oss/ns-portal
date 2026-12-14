@@ -88,7 +88,7 @@ function draw(){
             <span><span class="n">${x.pending_count}件</span>${x.overdue_count?`<span class="od">超過 ${x.overdue_count}</span>`:""}</span></button>`; }).join("")}
       </div>`; }).join("")+'</div>';
   }
-  h+='<div class="note">「法人未設定」は、法人が決まっていない請求書です（宛名から法人を決める対応を進めています）。入金の未確認・取り込みの失敗は、まだこの画面に入っていません。</div>';
+  h+='<div class="note"><b>ご注意:</b> 行を押すと法人は切り替わりますが、移動先の画面（請求書・本部タスク）は、まだ法人で絞られていません（各担当が順に対応します）。数え方: 請求書=下書きで未払い／本部タスク=完了していないもの／期限超過=期限が今日より前。</div><div class="note">「法人未設定」は、法人が決まっていない請求書です（宛名から法人を決める対応を進めています）。入金の未確認・取り込みの失敗は、まだこの画面に入っていません。</div>';
   $("app").innerHTML=h;
   $("reload").onclick=load;
   document.querySelectorAll(".row.link").forEach(b=>b.onclick=()=>{
