@@ -346,8 +346,8 @@ function openForm(ev,preset={}){
     <div id="f-travel" style="${allDay?"display:none":""}"><div class="row" style="margin-top:6px"><div class="grow"><label>🚗 移動時間（前）</label><select id="f-tb">${opt("b",tv.before)}</select></div><div class="grow"><label>🚗 移動時間（後）</label><select id="f-ta">${opt("a",tv.after)}</select></div></div><p class="sub" style="margin-top:4px">選ぶと、予定の前後に黄色い「移動」の予定が自動で入ります。</p>
       <div class="est"><b>🔎 移動時間をGoogleで調べて入れる</b>（その日その時間の混み具合の予測）
         <label style="margin-top:6px">出発地・帰る先（前後に場所つきの予定があれば、その場所を使います）</label><input id="f-from" maxlength="300" autocomplete="off" placeholder="例: 自宅・事務所の住所や駅名" value="${esc(HOME)}">
-        <div class="row" style="margin-top:6px"><select id="f-tmode" style="width:auto"><option value="transit">電車・バス</option><option value="drive">車</option></select><button class="btn sec sm" type="button" id="f-est-btn">調べて入れる</button></div>
-        <div id="f-est-out" class="sub" style="margin-top:4px"></div></div></div>
+        <div class="row" style="margin-top:6px"><span class="sub">🚗 車で調べます</span><button class="btn sec sm" type="button" id="f-est-btn">調べて入れる</button></div>
+        <div id="f-est-out" class="sub" style="margin-top:4px"></div><div id="f-est-pick" style="display:none;margin-top:6px"></div></div></div>
     <label>開催方法</label><div class="seg" id="f-mode" style="display:inline-flex"><button type="button" data-m="inperson">🏢 対面</button><button type="button" data-m="online">💻 オンライン</button></div>
     <div id="f-loc-row"><label>場所（店名や住所を入れると、Googleの地図と同じ候補が出ます）</label><input id="f-loc" maxlength="300" autocomplete="off" value="${esc(mode0==="online"?"":ev?.location||"")}"><div class="sug" id="f-sug" style="display:none"></div><div id="f-map" class="sub" style="margin-top:4px"></div></div>
     <div id="f-url-row" style="display:none"><label>会議のURL（Zoom・Google Meet・Teams など）</label><input id="f-url" type="url" maxlength="500" placeholder="https://" value="${esc(mode0==="online"?ev?.location||"":"")}"></div>
@@ -397,17 +397,22 @@ function openForm(ev,preset={}){
     const nb=dayNb();const manual=$("f-from").value.trim();const from=manual||(nb.prev&&nb.prev.location)||"";
     if(!from){out.textContent="出発地（自宅・事務所の住所や駅名）を入れてください。";return;}
     if(manual&&!(nb.prev&&nb.prev.location===manual)){HOME=manual;localStorage.setItem("nscal_home",manual);}
-    const back=(nb.next&&nb.next.location)||from;const md=$("f-tmode").value;
-    out.textContent="調べています…";$("f-est-btn").disabled=true;
-    const dest={text:loc,placeId};
-    const [a,b2]=await Promise.all([call("route_estimate",{from:{text:from},to:dest,mode:md,arriveAt:$("f-s").value}),call("route_estimate",{from:dest,to:{text:back,placeId:(nb.next&&nb.next.placeId)||""},mode:md,departAt:$("f-e").value})]);
+    const back=(nb.next&&nb.next.location)||from;
+    out.textContent="調べています…";$("f-est-btn").disabled=true;$("f-est-pick").style.display="none";
+    const dest={text:loc,placeId},bk={text:back,placeId:(nb.next&&nb.next.placeId)||""};
+    const q=(avoidHighways)=>Promise.all([call("route_estimate",{from:{text:from},to:dest,avoidHighways,arriveAt:$("f-s").value}),call("route_estimate",{from:dest,to:bk,avoidHighways,departAt:$("f-e").value})]);
+    const [[ha,hb],[la,lb]]=await Promise.all([q(false),q(true)]);   // 高速を使う／使わない の両方
     $("f-est-btn").disabled=false;
-    if(!a.ok&&!b2.ok){out.textContent=(a.body?.code==="routes_off"?"移動時間の予測は、Googleの設定（経路検索の有効化）が済むと使えます。":(a.body?.error||b2.body?.error||"調べられませんでした。"));return;}
-    const mn=md==="drive"?"車":"電車・バス";const parts=[];
-    if(a.ok){setSel($("f-tb"),a.body.minutes);parts.push(`行き ${a.body.minutes}分（${esc(from)}→この場所／${mn}）`);}else parts.push("行き: 調べられませんでした");
-    if(b2.ok){setSel($("f-ta"),b2.body.minutes);parts.push(`帰り ${b2.body.minutes}分（この場所→${esc(back)}${nb.next&&nb.next.location?"／次の予定":""}／${mn}）`);}else parts.push("帰り: 調べられませんでした");
-    const ap=(a.ok&&a.body.approx)||(b2.ok&&b2.body.approx);
-    out.innerHTML=parts.join("<br>")+`<br><span class="sub">${ap?"※ 過去の日時のため、同じ曜日・時刻のふだんの混み具合で予測しています。":"※ 予測です。実際の混み具合で変わります。"}時間は5分単位に切り上げ。上の「移動時間」で直せます。</span>`;};
+    const any=[ha,hb,la,lb].find(x=>x.ok);
+    if(!any){const e=[ha,hb,la,lb][0];out.textContent=(e.body?.code==="routes_off"?"移動時間の予測は、Googleの設定（経路検索の有効化）が済むと使えます。":(e.body?.error||"調べられませんでした。"));return;}
+    const opts=[{k:"hw",label:"🛣 高速を使う",a:ha,b:hb},{k:"lo",label:"🛤 高速を使わない（一般道）",a:la,b:lb}].filter(o=>o.a.ok||o.b.ok);
+    const mm=r=>r.ok?r.body.minutes+"分":"—";
+    const apply=o=>{if(o.a.ok)setSel($("f-tb"),o.a.body.minutes);if(o.b.ok)setSel($("f-ta"),o.b.body.minutes);};
+    out.innerHTML=`行き: ${esc(from)} → この場所<br>帰り: この場所 → ${esc(back)}${nb.next&&nb.next.location?"（次の予定）":""}`;
+    const pk=$("f-est-pick");pk.style.display="block";
+    pk.innerHTML=opts.map((o,i)=>`<label class="chk" style="margin:2px 0"><input type="radio" name="f-route" value="${o.k}" ${i===0?"checked":""}> ${o.label}　行き ${mm(o.a)}／帰り ${mm(o.b)}</label>`).join("")+`<div class="sub" style="margin-top:4px">${[ha,hb,la,lb].some(x=>x.ok&&x.body.approx)?"※ 過去の日時のため、同じ曜日・時刻のふだんの混み具合で予測しています。":"※ その日その時間の混み具合の予測です。実際で変わります。"}高速料金は含みません。5分単位に切り上げ。選ぶと、上の「移動時間」に入ります（手でも直せます）。</div>`;
+    apply(opts[0]);
+    pk.querySelectorAll("input").forEach(r=>r.onchange=()=>apply(opts.find(o=>o.k===r.value)));};
   $("f-cancel").onclick=close; bg.onclick=ev2=>{if(ev2.target===bg)close()};
   $("f-all").onchange=()=>{const a=$("f-all").checked;const sv=$("f-s").value.slice(0,10),ev3=$("f-e").value.slice(0,10);$("f-s").type=a?"date":"datetime-local";$("f-e").type=a?"date":"datetime-local";$("f-s").value=a?sv:sv+"T09:00";$("f-e").value=a?ev3:ev3+"T10:00";$("f-travel").style.display=a?"none":"";$("f-dur-row").style.display=a?"none":"";if(!a){fillDur(60);applyDur();}};
   const calOf=()=>ev?ev.cal:$("f-cal").value;

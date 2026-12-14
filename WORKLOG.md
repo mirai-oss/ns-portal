@@ -7,6 +7,12 @@
 
 ---
 
+**2026-12-14（担当F・カレンダー: 移動前のSlack通知・移動時間の予測を本番反映）**
+- 社長OK後に反映: SQL（表 `google_calendar_travel_notify`＋cron `google-calendar-travel-notify` 5分ごと。先に本番で巻き戻しの予行→適用。RLS有効・anon/authenticated不可を確認）／EF `google-calendar-api` 再デプロイ（travel_notify_tick・notify_set・route_estimate・acl_listの拡張）／`calendar.html` 公開
+- 社長の追加指示を同日反映: 移動時間は**車のみ**（電車・バスなし）・**高速を使う／使わない**を並べて選択（高速料金は含まない）。設計書v0.8 §12.3
+- 未了: Google側のRoutes API有効化（社長の手順書）。通知の実運用確認は最初の相手（本部1名）で
+- 戻し: SQL=`supabase/2026-12-14_google_calendar_travel_notify_ROLLBACK.sql`／画面=git revert／EF=前版を再デプロイ
+
 **2026-12-14（担当F・カレンダー: 移動前のSlack通知・移動時間の予測を実装（本番反映は社長OK待ち））**
 - 社長回答: 通知は移動時間の30分前・移動時間を入れた予定のみ・最初の相手は本部の1名。追加依頼: 移動時間の予測（行き・帰り）
 - 実装（ローカルのみ・未公開）: 表 `google_calendar_travel_notify`＋5分cron＋EF `travel_notify_tick` / `notify_set` / `route_estimate`、`calendar.html`（共有欄の通知オン/オフ・移動時間を調べるボタン）。擬似データで検証（通知: 非公開/場所なし/オンライン/30分より先は送らない・共有外れは送らない・二重送信防止／経路: 到着・出発指定・過去日時・未有効時の表示）。設計書v0.8に記載

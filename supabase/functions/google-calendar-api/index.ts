@@ -117,9 +117,9 @@ function routePoint(x: any): any | null {
   const t = String(x?.text ?? "").trim().slice(0, 300); return t ? { address: t } : null;
 }
 const jstMs = (t: string) => Date.parse(t.slice(0, 16) + ":00+09:00");
-async function routeOnce(key: string, o: any, d: any, mode: string, whenIso: string, arrive: boolean) {
+async function routeOnce(key: string, o: any, d: any, mode: string, whenIso: string, arrive: boolean, avoidHighways = false) {
   const body: any = { origin: o, destination: d, travelMode: mode === "drive" ? "DRIVE" : "TRANSIT", languageCode: "ja", regionCode: "JP", units: "METRIC" };
-  if (mode === "drive") { body.routingPreference = "TRAFFIC_AWARE"; body.departureTime = whenIso; }
+  if (mode === "drive") { body.routingPreference = "TRAFFIC_AWARE"; body.departureTime = whenIso; if (avoidHighways) body.routeModifiers = { avoidHighways: true }; }   // 高速を使わない=avoidHighways
   else if (arrive) body.arrivalTime = whenIso; else body.departureTime = whenIso;
   const r = await fetch("https://routes.googleapis.com/directions/v2:computeRoutes", {
     method: "POST", headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": "routes.duration" }, body: JSON.stringify(body),
@@ -278,22 +278,23 @@ Deno.serve(async (req: Request) => {
     if (!key) return jsonRes(req, { error: "移動時間の予測はまだ使えません", code: "routes_off" }, 503);
     const o = routePoint(b.from), d = routePoint(b.to);
     if (!o || !d) return jsonRes(req, { error: "出発地と場所を入れてください" }, 400);
-    const mode = String(b.mode ?? "transit") === "drive" ? "drive" : "transit";
+    const mode = "drive";   // 社長指定: 車のみ（電車・バスは使わない）
+    const avoid = !!b.avoidHighways;
     const arrive = typeof b.arriveAt === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(b.arriveAt);
     const at = String(arrive ? b.arriveAt : b.departAt ?? "");
     if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(at)) return jsonRes(req, { error: "日時が正しくありません" }, 400);
     const f = futureMs(jstMs(at));
     let r;
     if (arrive && mode === "drive") {   // 車は「到着時刻」を直接指定できないため、いったん30分前出発で調べ、出た所要時間で出発時刻を取り直す
-      const first = await routeOnce(key, o, d, mode, new Date(f.ms - 30 * 60000).toISOString(), false);
-      r = first.ok ? await routeOnce(key, o, d, mode, new Date(Math.max(f.ms - first.sec * 1000, Date.now() + 120000)).toISOString(), false) : first;
-    } else r = await routeOnce(key, o, d, mode, new Date(f.ms).toISOString(), arrive);
+      const first = await routeOnce(key, o, d, mode, new Date(f.ms - 30 * 60000).toISOString(), false, avoid);
+      r = first.ok ? await routeOnce(key, o, d, mode, new Date(Math.max(f.ms - first.sec * 1000, Date.now() + 120000)).toISOString(), false, avoid) : first;
+    } else r = await routeOnce(key, o, d, mode, new Date(f.ms).toISOString(), arrive, avoid);
     if (!r.ok) {
       if (r.denied) return jsonRes(req, { error: "移動時間の予測には、Googleの設定（経路検索の有効化）が必要です", code: "routes_off" }, 503);
       return jsonRes(req, { error: "経路が見つかりませんでした。場所の書き方を変えてみてください" }, r.status === 404 ? 404 : 502);
     }
     const exact = Math.max(1, Math.round(r.sec / 60));
-    return jsonRes(req, { minutes: Math.min(300, Math.ceil(exact / 5) * 5), exact, mode, approx: f.approx });
+    return jsonRes(req, { minutes: Math.min(300, Math.ceil(exact / 5) * 5), exact, mode, avoidHighways: avoid, approx: f.approx });
   }
 
   const p = await prepare(sb, caller.id);
