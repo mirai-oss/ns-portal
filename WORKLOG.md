@@ -15039,3 +15039,7 @@ Q5/Q6の回答を受け、設計メモ§9〜§10を確定し担当別指示書�
 ---
 
 **2026-12-15（担当A）役員日報の表の法人の印=決定(A)**: exec_report_threads・exec_report_dm_targets に corporation_id（空欄=グループ共通・今の使い方のまま）。実装は担当B（追加のみ・nullable・既存行は空欄）・司令塔経由で依頼。設計書_法人ごとの分離 §12。
+
+---
+
+**2026-12-15（担当A）24番: corp-scope.ts を「店舗×日付→その日の法人」に直した（★未デプロイ・ブランチ corp-scope-dated eae51c7・社長のデプロイ承認待ち）**: 司令塔の推奨①。変更=_shared/corp-scope.ts（CorpScope に storePeriods・storeIdsAt()・applyCorpFilter に dateCol/dateKind。期間は public.store_corporation_periods から許可法人の分を読む・期間の無い店舗は今の所属を全期間扱い）／keiei-api-dashboard-summary（日付つきで絞る）／keiei-api-home（基準日の所属で店舗を決める）。reservation は共通部品のみ(再デプロイ要)・動きは今のまま(過去所属も含む上位集合)。テスト: deno 単体14件＋結合9件=23件全て合格（店舗が10/31まで元の法人・11/1から新法人のケースを追加）。本番データ確認: 日付つき期間0件・今の所属との食い違い0・期間の無い店舗1(全期間扱い)→**今の見え方は変わらない**。影響する人: 法人を限定された5人(info.user_corporations)＋役職の許可。それ以外は制限なしの経路で無変更。デプロイ対象: keiei-api-dashboard-summary / keiei-api-home / keiei-api-reservation の3つ＋main へ取り込み。戻し=前のコミットの版を再デプロイ。担当Fの運営法人切替(③)はこのデプロイの後。
