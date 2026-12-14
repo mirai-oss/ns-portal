@@ -231,6 +231,7 @@ function norm(e){   // 画面用: {allDay, s:Date, e:Date}（終日はeを含む
   if(e.start?.date){return {allDay:true,s:new Date(e.start.date+"T00:00:00"),e:new Date(e.end.date+"T00:00:00")};}
   return {allDay:false,s:new Date(e.start.dateTime),e:new Date(e.end.dateTime)};
 }
+const isOnline=e=>e&&(e.mode==="online"||(!e.mode&&isUrl(e.location)));
 const hm=d=>`${pad(d.getHours())}:${pad(d.getMinutes())}`;
 function eventsOnDay(day){   // その日にかかる予定（終日・時間つき）
   const d0=sd(day),d1=addD(day,1);
@@ -248,7 +249,7 @@ function drawMonth(v){
   for(let i=0;i<42;i++){
     const d=addD(a,i);const list=eventsOnDay(d);const MAX=3;
     cells+=`<div class="mcell ${d.getMonth()!==CUR.getMonth()?"other":""}" data-d="${ymd(d)}"><div style="text-align:center"><span class="dn ${sameDay(d,today)?"today":dayCls(d)}">${d.getDate()}</span></div>
-      ${list.slice(0,MAX).map(x=>x.n.allDay?`<span class="mev all" data-id="${esc(x.e.id)}" data-cal="${x.e.cal}" style="background:${evColor(x.e)};color:${evInk(x.e)}">${esc(x.e.summary)}</span>`:`<span class="mev t" data-id="${esc(x.e.id)}" data-cal="${x.e.cal}"><b style="background:${evColor(x.e)}"></b>${hm(x.n.s)} ${esc(x.e.summary)}</span>`).join("")}
+      ${list.slice(0,MAX).map(x=>x.n.allDay?`<span class="mev all" data-id="${esc(x.e.id)}" data-cal="${x.e.cal}" style="background:${evColor(x.e)};color:${evInk(x.e)}">${esc(x.e.summary)}</span>`:`<span class="mev t" data-id="${esc(x.e.id)}" data-cal="${x.e.cal}"><b style="background:${evColor(x.e)}"></b>${hm(x.n.s)} ${isOnline(x.e)?"💻":""}${esc(x.e.summary)}</span>`).join("")}
       ${list.length>MAX?`<div class="more" data-more="${ymd(d)}">他${list.length-MAX}件</div>`:""}</div>`;
   }
   v.innerHTML=`<div class="mgrid">${WD.map((w,i)=>`<div class="wh ${i===0?"sun":i===6?"sat":""}">${w}</div>`).join("")}${cells}</div>`;
@@ -270,7 +271,7 @@ function drawTime(v){
     // 重なる予定は横に並べる（単純な列割り当て）
     segs.sort((p,q)=>p.top-q.top);let cluster=[],clusterEnd=-1;const place=()=>{const lanes=[];cluster.forEach(sg=>{let l=0;while(lanes[l]!==undefined&&lanes[l]>sg.top)l++;lanes[l]=sg.end;sg.lane=l;});cluster.forEach(sg=>sg.lanes=lanes.length);};
     segs.forEach(sg=>{if(sg.top>=clusterEnd&&cluster.length){place();cluster=[];}cluster.push(sg);clusterEnd=Math.max(clusterEnd,sg.end);});if(cluster.length)place();
-    const evs=segs.map(sg=>`<div class="tg-ev" data-id="${esc(sg.x.e.id)}" data-cal="${sg.x.e.cal}" style="top:${sg.top*0.8}px;height:${Math.max((sg.end-sg.top)*0.8-2,16)}px;left:${sg.lane*100/sg.lanes}%;width:calc(${100/sg.lanes}% - 3px);background:${evColor(sg.x.e)};color:${evInk(sg.x.e)}"><b>${esc(sg.x.e.summary)}</b><br>${hm(sg.x.n.s)}〜${hm(sg.x.n.e)}</div>`).join("");
+    const evs=segs.map(sg=>`<div class="tg-ev" data-id="${esc(sg.x.e.id)}" data-cal="${sg.x.e.cal}" style="top:${sg.top*0.8}px;height:${Math.max((sg.end-sg.top)*0.8-2,16)}px;left:${sg.lane*100/sg.lanes}%;width:calc(${100/sg.lanes}% - 3px);background:${evColor(sg.x.e)};color:${evInk(sg.x.e)}"><b>${isOnline(sg.x.e)?"💻 ":""}${esc(sg.x.e.summary)}</b><br>${hm(sg.x.n.s)}〜${hm(sg.x.n.e)}</div>`).join("");
     const now=sameDay(d,today)?`<div class="nowline" style="top:${(today.getHours()*60+today.getMinutes())*0.8}px"></div>`:"";
     return `<div class="tg-col" data-d="${ymd(d)}">${Array.from({length:24},()=>`<div class="hl"></div>`).join("")}${evs}${now}</div>`;
   }).join("");
@@ -302,6 +303,9 @@ function drawShare(){
 function toLocalInput(d){return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;}
 function addDay(d,n){const x=new Date(d+"T00:00:00Z");x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);}
 const TRAVEL_OPTS=[0,10,15,20,30,45,60,90,120];
+const DUR_OPTS=[15,30,45,60,90,120,150,180,240,360,480];
+const isUrl=t=>/^https?:\/\/\S+$/.test(String(t||"").trim());
+const durText=m=>m%60===0?`${m/60}時間`:m>60?`${Math.floor(m/60)}時間${m%60}分`:`${m}分`;
 function travelOf(ev){   // この予定に連動している「移動」の分数（前・後）
   const out={before:0,after:0};
   EVENTS.filter(x=>x.cal===ev.cal&&x.travelFor===ev.id).forEach(t=>{const n=norm(t);out[t.travelKind]=Math.round((n.e-n.s)/60000);});
@@ -311,7 +315,7 @@ function openPeerView(ev){   // 他の人の予定は見るだけ
   const n=norm(ev);const t=TARGETS.find(x=>x.userId===WHO);
   const when=n.allDay?`${ymd(n.s)}（終日）`:`${ymd(n.s)} ${hm(n.s)}〜${hm(n.e)}`;
   const bg=document.createElement("div");bg.className="modal-bg";
-  bg.innerHTML=`<div class="modal"><h2>${esc(ev.summary)}</h2><p class="sub">${esc(t?t.name:"")}さんの予定（見るだけ）</p><p style="margin-top:8px">🕒 ${esc(when)}</p>${ev.location?`<p>📍${esc(ev.location)}</p>`:""}${ev.description?`<p style="margin-top:8px;white-space:pre-wrap">${esc(ev.description)}</p>`:""}<div class="row" style="margin-top:14px"><button class="btn sec" id="p-close">閉じる</button></div></div>`;
+  bg.innerHTML=`<div class="modal"><h2>${esc(ev.summary)}</h2><p class="sub">${esc(t?t.name:"")}さんの予定（見るだけ）</p><p style="margin-top:8px">🕒 ${esc(when)}</p>${ev.location?(isUrl(ev.location)?`<p>💻 <a href="${esc(ev.location)}" target="_blank" rel="noopener noreferrer">${esc(ev.location)}</a></p>`:`<p>📍${esc(ev.location)}</p>`):""}${ev.description?`<p style="margin-top:8px;white-space:pre-wrap">${esc(ev.description)}</p>`:""}<div class="row" style="margin-top:14px"><button class="btn sec" id="p-close">閉じる</button></div></div>`;
   document.body.appendChild(bg);bg.onclick=e=>{if(e.target===bg)bg.remove()};$("p-close").onclick=()=>bg.remove();
 }
 function openForm(ev,preset={}){
@@ -323,6 +327,7 @@ function openForm(ev,preset={}){
   const e=allDay?(ev?ymd(addD(nv.e,-1)):ymd(st)):toLocalInput(en);
   const tv=ev?travelOf(ev):{before:0,after:0};
   let color=ev?(ev.colorId||""):"";
+  let mode=null;const mode0=ev?(ev.mode==="online"||(!ev.mode&&isUrl(ev.location))?"online":"inperson"):"inperson";
   const opt=(v,cur)=>TRAVEL_OPTS.map(m=>`<option value="${m}" ${m===cur?"selected":""}>${m?m+"分":"なし"}</option>`).join("")+(TRAVEL_OPTS.includes(cur)?"":`<option value="${cur}" selected>${cur}分</option>`);
   const bg=document.createElement("div");bg.className="modal-bg";
   bg.innerHTML=`<div class="modal"><h2>${ev?"予定を直す":"予定を追加"}</h2>
@@ -331,9 +336,12 @@ function openForm(ev,preset={}){
     <label>色</label><div class="sw" id="f-color"></div>
     <div class="chk"><input type="checkbox" id="f-all" ${allDay?"checked":""}><label style="margin:0">終日</label></div>
     <label>開始</label><input id="f-s" type="${allDay?"date":"datetime-local"}" value="${esc(s)}">
+    <div id="f-dur-row" style="${allDay?"display:none":""}"><label>所要時間（開始＋所要時間で、終了が自動で入ります）</label><select id="f-dur"></select></div>
     <label>終了</label><input id="f-e" type="${allDay?"date":"datetime-local"}" value="${esc(e)}">
     <div id="f-travel" style="${allDay?"display:none":""}"><div class="row" style="margin-top:6px"><div class="grow"><label>🚗 移動時間（前）</label><select id="f-tb">${opt("b",tv.before)}</select></div><div class="grow"><label>🚗 移動時間（後）</label><select id="f-ta">${opt("a",tv.after)}</select></div></div><p class="sub" style="margin-top:4px">選ぶと、予定の前後に黄色い「移動」の予定が自動で入ります。</p></div>
-    <label>場所</label><input id="f-loc" maxlength="300" value="${esc(ev?.location||"")}">
+    <label>開催方法</label><div class="seg" id="f-mode" style="display:inline-flex"><button type="button" data-m="inperson">🏢 対面</button><button type="button" data-m="online">💻 オンライン</button></div>
+    <div id="f-loc-row"><label>場所</label><input id="f-loc" maxlength="300" value="${esc(mode0==="online"?"":ev?.location||"")}"></div>
+    <div id="f-url-row" style="display:none"><label>会議のURL（Zoom・Google Meet・Teams など）</label><input id="f-url" type="url" maxlength="500" placeholder="https://" value="${esc(mode0==="online"?ev?.location||"":"")}"></div>
     <label>メモ</label><textarea id="f-desc" rows="3" maxlength="4000">${esc(ev?.description||"")}</textarea>
     <div id="f-err"></div>
     <div class="row" style="margin-top:14px"><button class="btn" id="f-ok">保存</button><button class="btn sec" id="f-cancel">やめる</button>${ev?`<span class="grow"></span><button class="btn bad sm" id="f-del">削除</button>`:""}</div></div>`;
@@ -341,12 +349,26 @@ function openForm(ev,preset={}){
   const close=()=>bg.remove();
   const drawSw=()=>{$("f-color").innerHTML=`<button type="button" class="def ${color===""?"on":""}" data-c="">予定表の色</button>`+Object.keys(EVCOL).map(k=>`<button type="button" class="${color===k?"on":""}" data-c="${k}" title="${esc(EVCOL[k][0])}" style="background:${EVCOL[k][1]}"></button>`).join("");$("f-color").querySelectorAll("button").forEach(b=>b.onclick=()=>{color=b.dataset.c;drawSw();});};
   drawSw();
+  /* 開催方法（対面/オンライン） */
+  mode=mode0;
+  const drawMode=()=>{$("f-mode").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.m===mode));$("f-loc-row").style.display=mode==="inperson"?"":"none";$("f-url-row").style.display=mode==="online"?"":"none";};
+  $("f-mode").querySelectorAll("button").forEach(b=>b.onclick=()=>{mode=b.dataset.m;drawMode();});drawMode();
+  /* 所要時間 ⇔ 終了時刻（開始か所要時間を変えると終了が入る。終了を直接直すと所要時間が合わせて変わる） */
+  const toMs=v=>new Date(v).getTime();
+  const fillDur=(min)=>{const known=DUR_OPTS.includes(min);$("f-dur").innerHTML=DUR_OPTS.map(m=>`<option value="${m}" ${m===min?"selected":""}>${durText(m)}</option>`).join("")+(known||!(min>0)?"":`<option value="${min}" selected>${durText(min)}</option>`);};
+  const curMin=()=>{const a=$("f-all").checked;if(a)return 60;const d=Math.round((toMs($("f-e").value)-toMs($("f-s").value))/60000);return d>0?d:60;};
+  fillDur(ev&&!allDay?Math.round((nv.e-nv.s)/60000):60);
+  const applyDur=()=>{if($("f-all").checked||!$("f-s").value)return;const e=new Date(toMs($("f-s").value)+(+$("f-dur").value)*60000);$("f-e").value=toLocalInput(e);};
+  $("f-dur").onchange=applyDur;
+  $("f-s").onchange=applyDur;
+  $("f-e").onchange=()=>{if($("f-all").checked)return;const m=Math.round((toMs($("f-e").value)-toMs($("f-s").value))/60000);if(m>0)fillDur(m);};
+  if(!ev&&!allDay)applyDur();
   $("f-cancel").onclick=close; bg.onclick=ev2=>{if(ev2.target===bg)close()};
-  $("f-all").onchange=()=>{const a=$("f-all").checked;const sv=$("f-s").value.slice(0,10),ev3=$("f-e").value.slice(0,10);$("f-s").type=a?"date":"datetime-local";$("f-e").type=a?"date":"datetime-local";$("f-s").value=a?sv:sv+"T09:00";$("f-e").value=a?ev3:ev3+"T10:00";$("f-travel").style.display=a?"none":"";};
+  $("f-all").onchange=()=>{const a=$("f-all").checked;const sv=$("f-s").value.slice(0,10),ev3=$("f-e").value.slice(0,10);$("f-s").type=a?"date":"datetime-local";$("f-e").type=a?"date":"datetime-local";$("f-s").value=a?sv:sv+"T09:00";$("f-e").value=a?ev3:ev3+"T10:00";$("f-travel").style.display=a?"none":"";$("f-dur-row").style.display=a?"none":"";if(!a){fillDur(60);applyDur();}};
   const calOf=()=>ev?ev.cal:$("f-cal").value;
   $("f-ok").onclick=async()=>{
     const a=$("f-all").checked;
-    const body={calendar:calOf(),summary:$("f-sum").value,location:$("f-loc").value,description:$("f-desc").value,allDay:a,colorId:color,travelBefore:a?0:+$("f-tb").value,travelAfter:a?0:+$("f-ta").value};
+    const body={calendar:calOf(),summary:$("f-sum").value,mode,meetingUrl:mode==="online"?$("f-url").value:"",location:mode==="online"?"":$("f-loc").value,description:$("f-desc").value,allDay:a,colorId:color,travelBefore:a?0:+$("f-tb").value,travelAfter:a?0:+$("f-ta").value};
     if(a){body.startDate=$("f-s").value;body.endDate=addDay($("f-e").value,1);}else{body.start=$("f-s").value;body.end=$("f-e").value;}
     if(ev)body.eventId=ev.id;
     $("f-ok").disabled=true;

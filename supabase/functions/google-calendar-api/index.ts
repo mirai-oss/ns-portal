@@ -46,6 +46,14 @@ function eventBody(b: any): { ok: true; v: any } | { ok: false; msg: string } {
   const cid = String(b.colorId ?? "");
   if (cid && !COLOR_IDS.includes(cid)) return { ok: false, msg: "色が正しくありません" };
   v.colorId = cid || null;   // 空=予定表の既定色（nullで解除）
+  // 対面/オンライン: オンラインの場合は会議のURLを「場所」に入れる（Googleカレンダー上でリンクとして開ける）。区別は非公開プロパティnsModeに記録
+  const mode = String(b.mode ?? "inperson") === "online" ? "online" : "inperson";
+  if (mode === "online") {
+    const url = String(b.meetingUrl ?? "").trim();
+    if (!/^https?:\/\/[^\s]{4,500}$/.test(url)) return { ok: false, msg: "オンライン会議のURL（https://…）を入れてください" };
+    v.location = url;
+  }
+  v.extendedProperties = { private: { nsMode: mode } };
   const dt = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/;
   const d = /^\d{4}-\d{2}-\d{2}$/;
   if (b.allDay) {
@@ -193,7 +201,7 @@ Deno.serve(async (req: Request) => {
     const q = new URLSearchParams({ timeMin: tmin, timeMax: tmax, singleEvents: "true", orderBy: "startTime", maxResults: "250" });
     const r = await gcal(token, `${base}/events?${q}`);
     if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
-    return jsonRes(req, { events: (r.body.items ?? []).map((e: any) => ({ id: e.id, summary: e.summary ?? "(無題)", description: e.description ?? "", location: e.location ?? "", start: e.start, end: e.end, status: e.status, colorId: e.colorId ?? "", travelFor: e.extendedProperties?.private?.nsTravelFor ?? "", travelKind: e.extendedProperties?.private?.nsTravelKind ?? "" })) });
+    return jsonRes(req, { events: (r.body.items ?? []).map((e: any) => ({ id: e.id, summary: e.summary ?? "(無題)", description: e.description ?? "", location: e.location ?? "", start: e.start, end: e.end, status: e.status, colorId: e.colorId ?? "", mode: e.extendedProperties?.private?.nsMode ?? "", travelFor: e.extendedProperties?.private?.nsTravelFor ?? "", travelKind: e.extendedProperties?.private?.nsTravelKind ?? "" })) });
   }
   if (action === "create_event" || action === "update_event") {
     const eb = eventBody(b); if (!eb.ok) return jsonRes(req, { error: eb.msg }, 400);
