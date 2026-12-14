@@ -14777,3 +14777,13 @@ Q5/Q6の回答を受け、設計メモ§9〜§10を確定し担当別指示書�
 - 選んだ理由: 経営ダッシュボードの集計（担当A持ち場）。8表の影の比較で最も差が小さかった（店長・本部・社長は差0）。読む側は経営ダッシュボードの軽量API（keiei-api-dashboard-summary・管理者の鍵で動く＝この鍵の影響を受けない）と集計更新(keiei-kd-refresh)。
 - 発見: 入金の行の corporation_id は「売上の法人」で、店舗の法人と別のことがある（黒霧屋 新横浜=店舗はトーホー・11〜12月の入金はLiveGate）。法人の列だけで絞ると、その店のチーム長1人が2行を失う。→ 条件を「自分の法人の行／自分の法人の店舗の行／自分の担当店舗の行（本人の所属店舗＋チームの担当店舗）」にして、在職144人で見える行の件数と中身が完全一致（差0・2026行）。
 - SQL: `supabase/2026-12-14_tenant_gate_wave1_kd_deposit_monthly_summary.sql`（関数 my_assigned_store_ids＋制限つきの鍵 tenant_gate_kd_deposit_monthly_summary＋登録表の状態更新）／`_ROLLBACK.sql`（drop policy）／`_tests.sql`。テストは本番上で取引内・ROLLBACK済み（残留なし）。
+
+---
+
+**★2026-12-14（担当A）段階2・波1の1表目 kd_deposit_monthly_summary に制限つきの鍵を本番適用（社長承認）**:
+- 適用: `2026-12-14_tenant_gate_wave1_kd_deposit_monthly_summary.sql`（関数 my_assigned_store_ids＋RESTRICTIVE の鍵 tenant_gate_kd_deposit_monthly_summary〔SELECTのみ〕＋登録表 gate_applied）。
+- 適用後の確認（在職144人の立場・取引内で計測し取り消し）: 社長216行・本部5人=1046行合計・チーム長3人=546行合計・店長3人=218行合計・店員等0行＝テスト前の数字と完全一致（誰も減っていない）／管理者の鍵は全216行／anonは関数を実行不可。
+- 未実施: 経営ダッシュボード入金タブの画面確認（社長（テスト）・ログイン操作は社長ご本人）。
+- 戻し方: `..._kd_deposit_monthly_summary_ROLLBACK.sql`（drop policy の1行）。
+- 次: 波1の2表目（kd_media_monthly_summary など差が小さい表）。同じ手順（影の比較→承認→適用→確認）。
+- 社長の別件回答（賃貸借契約法人と運営法人を分ける）は、どの質問への答えか確認中。
