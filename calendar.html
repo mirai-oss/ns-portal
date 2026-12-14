@@ -111,8 +111,10 @@ const LIGHT=new Set(["5"]);   // 明るい色は文字を黒にする
 /* よく使う予定の色（お任せ）: 運動=緑／食事=橙／通院=赤／家族=ピンク／出張・旅行=紫／移動=黄（移動の予定は、自動で黄色）。細かくは決めない */
 const AUTOCOL=[{id:"10",re:/ジム|キックボクシング|キック|ボクシング|トレーニング|パーソナル|筋トレ|ヨガ|ピラティス|ランニング|ジョギング|ゴルフ|テニス|水泳|スイミング|サウナ/},{id:"6",re:/食事|ランチ|ディナー|会食|飲み会|懇親会/},{id:"11",re:/病院|通院|歯医者|クリニック|健診/},{id:"4",re:/家族|子ども|子供|学校|保育園|幼稚園|参観/},{id:"3",re:/出張|旅行|フライト|飛行機|ホテル|宿泊/},{id:"5",re:/^(🚗\s*)?移動/}];
 const autoColor=t=>{const r=AUTOCOL.find(x=>x.re.test(String(t||"")));return r?r.id:"";};
-const evColor=e=>EVCOL[e.colorId]?EVCOL[e.colorId][1]:COLORS[e.cal];
-const evInk=e=>LIGHT.has(e.colorId)?"#202124":"#fff";
+/* 色が決まっていない予定は、タイトルから自動で色を付けて表示する（表示だけ。Googleカレンダー本体の色は変えない） */
+const effCol=e=>e.colorId||(e.cal==="shift"?"":autoColor(e.summary));
+const evColor=e=>EVCOL[effCol(e)]?EVCOL[effCol(e)][1]:COLORS[e.cal];
+const evInk=e=>LIGHT.has(effCol(e))?"#202124":"#fff";
 const CALNAME={primary:"メインの予定表",shift:"N-Styleシフト"};
 let REAUTH=false,ME=null,ST=null,VIEW=localStorage.getItem("nscal_view")||"month",CUR=NOW(),VIS={primary:true,shift:true},EVENTS=[],ACL=[],CANNOTIFY=false,TARGETS=[],WHO="me",SHARECAL="primary",MSG="",ERR="",LASTLOAD=0,LOADED_KEY="";
 const pad=n=>String(n).padStart(2,"0");
