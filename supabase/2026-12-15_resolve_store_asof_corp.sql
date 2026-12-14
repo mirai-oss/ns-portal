@@ -1,8 +1,8 @@
 -- 24番 ③の前の準備: resolve_store が、日付を渡されたらその日の運営法人（期間）で法人を返すようにする
 -- 【下書き・未適用】本番へ入れる前に、社長のOK＋ begin; … rollback; での予行が必要。
--- 変更はこの1か所だけ（最後の法人の決め方）。日付なし(p_as_of が null)の呼び出しは今までと完全に同じ。シグネチャ・権限は変えない。
+-- 変更は2種類だけ: ①最後に返す法人 ②④店舗名・⑤別名・⑥部分一致で候補が複数のときの「法人ヒントで絞る」3か所。どちらも「日付(p_as_of)が渡されたらその日の運営法人（期間）、日付なしは今までと完全に同じ」。シグネチャ・権限は変えない。
 -- 呼び出し側（日次・kd 系=担当A、請求書・インフォマート=担当C）が、取込の日付を p_as_of に渡す形に順次直す。
--- 注: 名前が同じ店舗を法人ヒントで絞る所（stores.corporation_id）は今回は変えない（該当する同名店舗なし）。
+-- 司令塔の指摘(12/15): 「新横浜」の部分一致で 黒霧屋(今LiveGate)・じんべぇ(N-Style)・鶏武者(トーホー) が候補になるため、③後に10月以前の請求書がずれないよう②も期間で判定する。
 begin;
 CREATE OR REPLACE FUNCTION public.resolve_store(p_source text, p_external_id text DEFAULT NULL::text, p_code text DEFAULT NULL::text, p_name text DEFAULT NULL::text, p_corp_hint text DEFAULT NULL::text, p_log boolean DEFAULT true, p_as_of date DEFAULT NULL::date)
  RETURNS TABLE(store_id uuid, brand_id uuid, corporation_id uuid, confidence text, matched_by text)
@@ -39,7 +39,7 @@ begin
     v_cnt := coalesce(array_length(v_ids,1),0);
     if v_cnt > 1 and v_hint_corp is not null then
       select array_agg(s.id) into v_ids from public.stores s
-        where s.id = any(v_ids) and (s.corporation_id = v_hint_corp);
+        where s.id = any(v_ids) and (case when p_as_of is null then s.corporation_id else public.store_corporation_on(s.id, p_as_of) end) = v_hint_corp;
       v_cnt := coalesce(array_length(v_ids,1),0);
     end if;
     if v_cnt = 1 then v_store := v_ids[1]; v_conf := 'high'; v_by := 'store_name'; end if;
@@ -50,7 +50,7 @@ begin
     select array_agg(distinct a.store_id) into v_ids from public.store_aliases a where smv2_norm(a.alias) = v_n;
     v_cnt := coalesce(array_length(v_ids,1),0);
     if v_cnt > 1 and v_hint_corp is not null then
-      select array_agg(s.id) into v_ids from public.stores s where s.id = any(v_ids) and s.corporation_id = v_hint_corp;
+      select array_agg(s.id) into v_ids from public.stores s where s.id = any(v_ids) and (case when p_as_of is null then s.corporation_id else public.store_corporation_on(s.id, p_as_of) end) = v_hint_corp;
       v_cnt := coalesce(array_length(v_ids,1),0);
     end if;
     if v_cnt = 1 then v_store := v_ids[1]; v_conf := 'high'; v_by := 'store_alias'; end if;
@@ -66,7 +66,7 @@ begin
       and length(c.nm) >= 2;
     v_cnt := coalesce(array_length(v_ids,1),0);
     if v_cnt > 1 and v_hint_corp is not null then
-      select array_agg(s.id) into v_ids from public.stores s where s.id = any(v_ids) and s.corporation_id = v_hint_corp;
+      select array_agg(s.id) into v_ids from public.stores s where s.id = any(v_ids) and (case when p_as_of is null then s.corporation_id else public.store_corporation_on(s.id, p_as_of) end) = v_hint_corp;
       v_cnt := coalesce(array_length(v_ids,1),0);
     end if;
     if v_cnt = 1 then v_store := v_ids[1]; v_conf := 'low'; v_by := 'partial'; end if;
