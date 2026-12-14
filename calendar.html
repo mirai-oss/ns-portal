@@ -195,7 +195,7 @@ function step(n){
 function changeRange(){MSG=ERR="";const [a,b]=viewRange();if(LOADED_KEY===ymd(a)+"|"+ymd(b)){drawView();}else loadEvents();syncHead();}
 function syncHead(){ if(!$("ttl"))return; $("ttl").textContent=titleText(); document.querySelectorAll("#seg button").forEach(b=>b.classList.toggle("on",b.dataset.v===VIEW)); }
 function drawChips(){
-  if(WHO!=="me"){const t=TARGETS.find(x=>x.userId===WHO);$("chips").innerHTML=`<div class="peerbar">👁 ${esc(t?t.name:"")}さんのカレンダーを表示中（見るだけ）。予定は変更できません。</div>`;return;}
+  if(WHO!=="me"){const t=TARGETS.find(x=>x.userId===WHO);$("chips").innerHTML=PEERCAN?`<div class="peerbar">✏️ ${esc(t?t.name:"")}さんのカレンダーを表示中。あなたは「編集もできる」で共有されています。予定を押すと、移動時間を調べて編集できます（変更は、${esc(t?t.name:"")}さんのSlackに、変更内容つきで通知されます。非公開の予定は編集できません）。</div>`:`<div class="peerbar">👁 ${esc(t?t.name:"")}さんのカレンダーを表示中（見るだけ）。予定は変更できません。</div>`;return;}
   $("chips").innerHTML=calList().map(c=>`<span class="chip ${VIS[c]?"on":""}" data-c="${c}" style="color:${COLORS[c]}"><i></i><span style="color:var(--ink)">${CALNAME[c]}</span></span>`).join("")+(ST.has_shift_calendar?"":`<span class="chip" id="mkshift" style="color:var(--muted)">＋ シフト用の予定表を作る</span>`);
   document.querySelectorAll(".chip[data-c]").forEach(el=>el.onclick=()=>{VIS[el.dataset.c]=!VIS[el.dataset.c];drawChips();drawView();});
   if($("mkshift"))$("mkshift").onclick=async()=>{const r=await call("ensure_shift_calendar");if(!r.ok){ERR=r.body?.error||"作れませんでした";drawMsgs();return;}ST.has_shift_calendar=true;MSG="専用の予定表「N-Styleシフト」を作りました。";drawChips();await loadEvents();};
@@ -209,7 +209,8 @@ async function loadEvents(){
   const [a,b]=viewRange();const key=ymd(a)+"|"+ymd(b);
   drawWho();drawChips();
   if(WHO!=="me"){
-    const r=await call("list_peer_events",{userId:WHO,timeMin:a.toISOString(),timeMax:b.toISOString()});
+    const [r,es]=await Promise.all([call("list_peer_events",{userId:WHO,timeMin:a.toISOString(),timeMax:b.toISOString()}),call("peer_edit_status",{userId:WHO})]);
+    const was=PEERCAN;PEERCAN=!!(es.ok&&es.body.canEdit);if(was!==PEERCAN)drawChips();
     EVENTS=r.ok?(r.body.events||[]).map(e=>({...e,cal:"peer"})):[];VIS.peer=true;
     ERR=r.ok?"":(r.body?.error||"予定を読めませんでした");REAUTH=!!(r.body&&r.body.reauth);
     LOADED_KEY=key;LASTLOAD=Date.now();drawView();if($("share"))$("share").innerHTML="";return;
@@ -289,10 +290,10 @@ function drawTime(v){
 function drawShare(){
   const s=$("share");if(!s)return;
   s.innerHTML=`<h2>予定表を見せる相手（共有）</h2>
-    <p class="sub" style="margin:-4px 0 8px">予定表ごとに、相手の権限を選べます。<b>予定ありだけ</b>＝時間が埋まっていることだけ見える／<b>予定の中身も見られる</b>＝タイトル・場所なども見える／<b>編集もできる</b>＝予定の追加・変更もできる。</p>
+    <p class="sub" style="margin:-4px 0 8px">予定表ごとに、相手の権限を選べます。<b>予定ありだけ</b>＝時間が埋まっていることだけ見える／<b>中身を見るだけ</b>＝タイトル・場所なども見える／<b>中身も見られて、編集もできる</b>＝見えている予定を、相手の画面から直せる（変更は、あなたのSlackに通知されます。初期はこれ）。</p>
     <div class="row" style="margin-bottom:8px"><span class="sub">対象の予定表:</span><select id="sh-cal" style="width:auto">${calList().map(c=>`<option value="${c}" ${c===SHARECAL?"selected":""}>${CALNAME[c]}</option>`).join("")}</select></div>
-    <div>${ACL.length?ACL.map(r=>`<div class="acl"><span class="grow">${esc(r.email)}</span>${r.role==="owner"?`<span>持ち主</span>`:`<select class="roles" data-role="${esc(r.id)}" style="width:auto"><option value="freeBusyReader" ${r.role==="freeBusyReader"?"selected":""}>予定ありだけ</option><option value="reader" ${r.role==="reader"?"selected":""}>予定の中身も見られる</option><option value="writer" ${r.role==="writer"?"selected":""}>編集もできる</option></select>`}${r.role==="owner"?"":`<button class="btn sec sm" data-rm="${esc(r.id)}">外す</button>`}</div>${CANNOTIFY&&r.userId&&(r.role==="reader"||r.role==="writer")?`<div class="acl" style="border-top:none;padding-top:0"><label class="chk" style="margin:0"><input type="checkbox" data-nt="${esc(r.userId)}" ${r.notify?"checked":""} ${r.slack?"":"disabled"}> 🔔 移動の30分前に、次の移動先をSlackで知らせる${r.slack?"":"（この人はまだSlackと紐付いていません）"}</label></div>`:""}`).join(""):`<p class="sub">まだ誰にも共有していません。</p>`}</div>
-    <div class="row" style="margin-top:10px"><select class="grow" id="sh-who"><option value="">共有する人を選ぶ…</option>${TARGETS.map(t=>`<option value="${esc(t.userId)}">${esc(t.name)}（${esc(ROLE_NAME[t.role]||t.role)}）</option>`).join("")}<option value="__mail">メールアドレスで指定する…</option></select><select id="sh-role" style="width:auto"><option value="freeBusyReader">予定ありだけ（中身は見えない）</option><option value="reader" selected>予定の中身も見られる</option><option value="writer">編集もできる</option></select><button class="btn sm" id="sh-add">共有する</button></div>
+    <div>${ACL.length?ACL.map(r=>`<div class="acl"><span class="grow">${esc(r.email)}</span>${r.role==="owner"?`<span>持ち主</span>`:`<select class="roles" data-role="${esc(r.id)}" style="width:auto"><option value="freeBusyReader" ${r.role==="freeBusyReader"?"selected":""}>予定ありだけ</option><option value="reader" ${r.role==="reader"?"selected":""}>中身を見るだけ</option><option value="writer" ${r.role==="writer"?"selected":""}>中身も見られて、編集もできる</option></select>`}${r.role==="owner"?"":`<button class="btn sec sm" data-rm="${esc(r.id)}">外す</button>`}</div>${CANNOTIFY&&r.userId&&(r.role==="reader"||r.role==="writer")?`<div class="acl" style="border-top:none;padding-top:0"><label class="chk" style="margin:0"><input type="checkbox" data-nt="${esc(r.userId)}" ${r.notify?"checked":""} ${r.slack?"":"disabled"}> 🔔 移動の30分前に、次の移動先をSlackで知らせる${r.slack?"":"（この人はまだSlackと紐付いていません）"}</label></div>`:""}`).join(""):`<p class="sub">まだ誰にも共有していません。</p>`}</div>
+    <div class="row" style="margin-top:10px"><select class="grow" id="sh-who"><option value="">共有する人を選ぶ…</option>${TARGETS.map(t=>`<option value="${esc(t.userId)}">${esc(t.name)}（${esc(ROLE_NAME[t.role]||t.role)}）</option>`).join("")}<option value="__mail">メールアドレスで指定する…</option></select><select id="sh-role" style="width:auto"><option value="freeBusyReader">予定ありだけ（中身は見えない）</option><option value="reader">中身を見るだけ</option><option value="writer" selected>中身も見られて、編集もできる</option></select><button class="btn sm" id="sh-add">共有する</button></div>
     ${CANNOTIFY?`<label class="chk" style="margin:6px 0 0"><input type="checkbox" id="sh-notify"> 🔔 移動の30分前に、次の移動先をSlackで知らせる（移動時間を入れた予定だけ・「非公開」の予定は送りません）</label>`:""}
     <div id="sh-mailrow" style="display:none;margin-top:8px"><input id="sh-email" type="email" placeholder="共有する人の会社のメールアドレス"></div>
     <p class="sub" style="margin-top:6px">${TARGETS.length?"選べるのは、カレンダーをつないでいる人です。":"まだ、ほかにカレンダーをつないでいる人がいません。"}メールアドレスで指定できるのは、ポータルに登録されている会社のメールアドレスだけです。</p><div id="sh-msg"></div>`;
@@ -309,7 +310,7 @@ function drawShare(){
 function toLocalInput(d){return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;}
 function addDay(d,n){const x=new Date(d+"T00:00:00Z");x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);}
 let HOME=localStorage.getItem("nscal_home")||"";
-let SAVED=[],FREQ=[],PLACESAT=0,PREVFIX=null;
+let SAVED=[],FREQ=[],PLACESAT=0,PREVFIX=null,PEERCAN=false,PEERMODE=false;
 const savedValue=p=>p.address.startsWith(p.name)?p.address:`${p.name}, ${p.address}`;
 let PLACESP=null;
 function loadPlaces(force){if(!force&&PLACESP&&Date.now()-PLACESAT<600000)return PLACESP;PLACESAT=Date.now();
@@ -319,9 +320,15 @@ const DUR_OPTS=[15,30,45,60,90,120,150,180,240,360,480];
 const isUrl=t=>/^https?:\/\/\S+$/.test(String(t||"").trim());
 const durText=m=>m%60===0?`${m/60}時間`:m>60?`${Math.floor(m/60)}時間${m%60}分`:`${m}分`;
 function travelOf(ev){   // この予定に連動している「移動」の分数（前・後）
+  if(ev.__tv)return {before:ev.__tv.before,after:ev.__tv.after};
   const out={before:0,after:0};
   EVENTS.filter(x=>x.cal===ev.cal&&x.travelFor===ev.id).forEach(t=>{const n=norm(t);out[t.travelKind]=Math.round((n.e-n.s)/60000);});
   return out;
+}
+async function openPeerEdit(ev){   // 共有された人が、持ち主の予定を編集する（持ち主の最新の内容を読み直してから開く）
+  const r=await call("peer_event",{userId:WHO,eventId:ev.id});
+  if(!r.ok){ERR=r.body?.error||"この予定は編集できません";MSG="";drawView();return;}
+  openForm({...r.body.event,cal:"peer"},{peerEdit:true});
 }
 function openPeerView(ev){   // 他の人の予定は見るだけ
   const n=norm(ev);const t=TARGETS.find(x=>x.userId===WHO);
@@ -332,7 +339,8 @@ function openPeerView(ev){   // 他の人の予定は見るだけ
 }
 function openForm(ev,preset={}){
   PREVFIX=null;
-  if(WHO!=="me"){ if(ev)openPeerView(ev); return; }
+  if(WHO!=="me"&&!(preset&&preset.peerEdit)){ if(ev&&PEERCAN)openPeerEdit(ev); else if(ev)openPeerView(ev); return; }
+  PEERMODE=!!(preset&&preset.peerEdit);
   const nv=ev?norm(ev):null;
   const allDay=ev?nv.allDay:!!preset.allDay;
   const st=ev?nv.s:(preset.start||new Date()),en=ev?nv.e:new Date(st.getTime()+3600000);
@@ -359,7 +367,7 @@ function openForm(ev,preset={}){
     <label>開催方法</label><div class="seg" id="f-mode" style="display:inline-flex"><button type="button" data-m="inperson">🏢 対面</button><button type="button" data-m="online">💻 オンライン</button></div>
     <div id="f-loc-row"><label>場所（店名や住所を入れると、Googleの地図と同じ候補が出ます）</label><input id="f-loc" maxlength="300" autocomplete="off" value="${esc(mode0==="online"?"":ev?.location||"")}"><div class="sug" id="f-sug" style="display:none"></div><div id="f-map" class="sub" style="margin-top:4px"></div></div>
     <div id="f-url-row" style="display:none"><label>会議のURL（Zoom・Google Meet・Teams など）</label><input id="f-url" type="url" maxlength="500" placeholder="https://" value="${esc(mode0==="online"?ev?.location||"":"")}"></div>
-    <label>公開範囲（この予定を、予定表を共有した人にどう見せるか）</label><select id="f-vis"><option value="default">予定表の共有設定のとおり</option><option value="private">非公開（自分だけ。共有した人にも「予定あり」としか見えません）</option><option value="public">公開（予定表を見られる人に、中身も見せます）</option></select>
+    <div id="f-vis-row"><label>公開範囲（この予定を、予定表を共有した人にどう見せるか）</label><select id="f-vis"><option value="default">予定表の共有設定のとおり</option><option value="private">非公開（自分だけ。共有した人にも「予定あり」としか見えません）</option><option value="public">公開（予定表を見られる人に、中身も見せます）</option></select></div>
     <label>メモ</label><textarea id="f-desc" rows="3" maxlength="4000">${esc(ev?.description||"")}</textarea>
     <div id="f-err"></div>
     <div class="row" style="margin-top:14px"><button class="btn" id="f-ok">保存</button><button class="btn sec" id="f-cancel">やめる</button>${ev?`<span class="grow"></span><button class="btn bad sm" id="f-del">削除</button>`:""}</div></div>`;
@@ -413,7 +421,7 @@ function openForm(ev,preset={}){
   if(!ev&&!allDay)applyDur();
   /* 移動時間の予測（行き=予定の開始に着く／帰り=予定の終了に出る）。前後に場所つきの予定があれば、その場所を出発地・帰る先に使う */
   const setSel=(el,m)=>{if(![...el.options].some(o=>+o.value===m)){const o=document.createElement("option");o.value=m;o.textContent=m+"分";el.appendChild(o);}el.value=String(m);};
-  const dayNb=()=>{const sd=new Date($("f-s").value),ed=new Date($("f-e").value);const ok=x=>x.cal==="primary"&&!x.travelFor&&x.id!==(ev&&ev.id)&&x.location&&!isOnline(x)&&x.start?.dateTime;
+  const dayNb=()=>{const sd=new Date($("f-s").value),ed=new Date($("f-e").value);const ok=x=>x.cal===(ev?ev.cal:"primary")&&!x.travelFor&&x.id!==(ev&&ev.id)&&x.location&&!isOnline(x)&&x.start?.dateTime;
     const L=EVENTS.filter(ok).map(x=>({x,n:norm(x)}));
     const prev=L.filter(o=>o.n.e<=sd&&ymd(o.n.e)===ymd(sd)).sort((a,b)=>b.n.e-a.n.e)[0];
     const next=L.filter(o=>o.n.s>=ed&&ymd(o.n.s)===ymd(ed)).sort((a,b)=>a.n.s-b.n.s)[0];
@@ -453,11 +461,12 @@ function openForm(ev,preset={}){
     if(a){body.startDate=$("f-s").value;body.endDate=addDay($("f-e").value,1);}else{body.start=$("f-s").value;body.end=$("f-e").value;}
     if(ev)body.eventId=ev.id;
     $("f-ok").disabled=true;
-    const r=await call(ev?"update_event":"create_event",body);
+    const peer=PEERMODE;const r=peer?await call("peer_update_event",{...body,userId:WHO}):await call(ev?"update_event":"create_event",body);
     if(!r.ok){$("f-err").innerHTML=`<div class="msg-err">${esc(r.body?.error||"保存できませんでした")}</div>`;$("f-ok").disabled=false;return;}
-    let fixNote="";if(PREVFIX&&body.travelBefore>0){const f=await call("travel_set",{calendar:"primary",eventId:PREVFIX.id,travelAfter:0});if(f.ok)fixNote=`前の予定「${PREVFIX.summary}」の移動（後）は、重なるので「なし」にしました。`;}PREVFIX=null;
-    close();MSG=r.body?.travelOk===false?"保存しました（移動の予定は入れられませんでした）。":"保存しました。"+(fixNote?" "+fixNote:"");ERR="";await loadEvents();
+    let fixNote="";if(!peer&&PREVFIX&&body.travelBefore>0){const f=await call("travel_set",{calendar:"primary",eventId:PREVFIX.id,travelAfter:0});if(f.ok)fixNote=`前の予定「${PREVFIX.summary}」の移動（後）は、重なるので「なし」にしました。`;}PREVFIX=null;
+    close();MSG=r.body?.travelOk===false?"保存しました（移動の予定は入れられませんでした）。":"保存しました。"+(fixNote?" "+fixNote:"")+(peer?(r.body?.changed===0?" （変更がなかったため、通知は送っていません）":(r.body?.notified?` ${r.body.ownerName||"持ち主"}さんのSlackに、変更内容を通知しました。`:" （Slackへの通知は送れませんでした。直接お伝えください）")):"");ERR="";await loadEvents();
   };
+  if(PEERMODE){const dv=$("f-del");if(dv)dv.style.display="none";$("f-vis-row").style.display="none";$("f-ok").insertAdjacentHTML("afterend","");const tt=bg.querySelector("h2");if(tt)tt.textContent="予定を直す（共有されている予定）";}
   if(ev)$("f-del").onclick=async()=>{if(!confirm("この予定を削除します。"+((tv.before||tv.after)?"（連動している移動の予定も消えます）":"")+"よろしいですか？"))return;const r=await call("delete_event",{calendar:ev.cal,eventId:ev.id});if(!r.ok){$("f-err").innerHTML=`<div class="msg-err">${esc(r.body?.error||"削除できませんでした")}</div>`;return;}close();MSG="削除しました。";ERR="";await loadEvents();};
 }
 /* Googleカレンダー側で入れた予定も反映する: 画面に戻ってきたとき・開いている間は1分ごとに読み直す（入力中のモーダルがあるときは読み直さない） */

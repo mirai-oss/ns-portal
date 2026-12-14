@@ -204,6 +204,59 @@ async function travelNotifyTick(sb: Sb) {
   return { ok: true, owners: byOwner.size, checked, sent };
 }
 
+// ---- 共有された人による編集（代理編集）----
+// 相手（予定の持ち主）が、予定表を自分に「編集もできる」で共有しているときだけ、持ち主の予定を編集できる。
+// 共有の有無はGoogle側の共有設定が正本で、毎回サーバーが確認する。書き込みは持ち主の接続で行う（共有された人のトークンには新しい許可を足さない）。
+// 編集できるのは「非公開でない」「移動の予定でない」予定だけ。持ち主へ、変更内容をSlackの個人DMで知らせる。
+type PeerCtx = { ownerId: string; ownerName: string; token: string; base: string } | { err: { status: number; msg: string } };
+async function peerCtx(sb: Sb, callerId: string, callerLink: any, uid: string): Promise<PeerCtx> {
+  if (!uid || uid === callerId) return { err: { status: 400, msg: "自分の予定は「自分のカレンダー」で編集できます" } };
+  if (!(await userStillAllowed(sb, uid))) return { err: { status: 404, msg: "その人はカレンダーを使えません" } };
+  const p = await prepare(sb, uid);
+  if (p.err) return { err: { status: 409, msg: "その人のカレンダーとの接続が切れているため、編集できません" } };
+  const ar = await gcal(p.token!, "/calendars/primary/acl");
+  const me = String(callerLink.google_email ?? "").toLowerCase();
+  const rule = ar.ok ? (ar.body.items ?? []).find((x: any) => x.scope?.type === "user" && String(x.scope.value).toLowerCase() === me) : null;
+  if (!rule || rule.role !== "writer") return { err: { status: 403, msg: "編集するには、相手が予定表を「編集もできる」で共有する必要があります" } };
+  const { data: ow } = await sb.from("users").select("name").eq("id", uid).maybeSingle();
+  return { ownerId: uid, ownerName: ow?.name ?? "", token: p.token!, base: "/calendars/primary" };
+}
+const peerEditable = (m: any) => !(m.extendedProperties?.private?.nsTravelFor) && m.status !== "cancelled" && m.visibility !== "private" && m.visibility !== "confidential" && !!m.start;
+const slackT = (t: string, n = 80) => esc2(String(t ?? "").replace(/\s+/g, " ").slice(0, n));
+const tsOf = (x: any, local: boolean) => x?.dateTime ? Date.parse(local ? String(x.dateTime).slice(0, 16) + ":00+09:00" : x.dateTime) : null;
+const whenJp = (st: any, en: any, local: boolean) => {
+  if (st?.date) return `${st.date}（終日）`;
+  const a = tsOf(st, local), e = tsOf(en, local); if (!a || !e) return "";
+  return `${jp(new Date(a), { month: "numeric", day: "numeric" })} ${hmJp(new Date(a))}〜${hmJp(new Date(e))}`;
+};
+// 変更前（Googleの予定）と変更後（画面から来た値）の違いを、Slack用の行にする
+function diffLines(cur: any, nv: any, curTv: { before: number; after: number }, newTv: { before: number; after: number }): string[] {
+  const out: string[] = [];
+  if ((cur.summary ?? "") !== (nv.summary ?? "")) out.push(`• タイトル: ${slackT(cur.summary)} → ${slackT(nv.summary)}`);
+  const w0 = whenJp(cur.start, cur.end, false), w1 = whenJp(nv.start, nv.end, true);
+  if (w0 !== w1) out.push(`• 日時: ${w0} → ${w1}`);
+  const modeOf = (e: any) => e.extendedProperties?.private?.nsMode === "online" || (!e.extendedProperties?.private?.nsMode && /^https?:\/\//.test(e.location ?? "")) ? "online" : "inperson";
+  const m0 = modeOf(cur), m1 = modeOf(nv);
+  if (m0 !== m1) out.push(`• 開催方法: ${m0 === "online" ? "オンライン" : "対面"} → ${m1 === "online" ? "オンライン" : "対面"}`);
+  if ((cur.location ?? "") !== (nv.location ?? "")) out.push(`• ${m1 === "online" ? "会議のURL" : "場所"}: ${slackT(cur.location || "(なし)", 120)} → ${slackT(nv.location || "(なし)", 120)}`);
+  if ((cur.description ?? "") !== (nv.description ?? "")) out.push(`• メモ: ${slackT(cur.description || "(なし)", 60)} → ${slackT(nv.description || "(なし)", 60)}`);
+  if ((cur.colorId ?? "") !== (nv.colorId ?? "")) out.push("• 色を変更");
+  if (curTv.before !== newTv.before) out.push(`• 移動（前）: ${curTv.before ? curTv.before + "分" : "なし"} → ${newTv.before ? newTv.before + "分" : "なし"}`);
+  if (curTv.after !== newTv.after) out.push(`• 移動（後）: ${curTv.after ? curTv.after + "分" : "なし"} → ${newTv.after ? newTv.after + "分" : "なし"}`);
+  return out;
+}
+async function currentTravel(token: string, base: string, eid: string): Promise<{ before: number; after: number }> {
+  const cur = { before: 0, after: 0 };
+  for (const t of await travelEvents(token, base, eid)) { const k = t.extendedProperties?.private?.nsTravelKind; if ((k === "before" || k === "after") && t.start?.dateTime && t.end?.dateTime) cur[k as "before" | "after"] = Math.round((Date.parse(t.end.dateTime) - Date.parse(t.start.dateTime)) / 60000); }
+  return cur;
+}
+async function notifyOwnerOfEdit(sb: Sb, ctx: { ownerId: string }, editorId: string, eid: string, title: string, lines: string[]): Promise<boolean> {
+  if (!lines.length) return false;
+  const { data: ed } = await sb.from("users").select("name").eq("id", editorId).maybeSingle();
+  const text = [`✏️ *${esc2(ed?.name ?? "共有した人")}さんが、あなたの予定を変更しました*`, `• 予定: ${slackT(title, 100)}`, "【変更点】", ...lines, `• 変更した時刻: ${jp(new Date(), { month: "numeric", day: "numeric" })} ${hmJp(new Date())}`].join("\n");
+  return await slackPost(sb, `user:${ctx.ownerId}`, text, { event: "calendar_peer_edit", source: "google-calendar-api", dedupe_key: `gcal-peer-edit:${ctx.ownerId}:${eid}:${Date.now()}` });
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(req) });
   if (req.method !== "POST") return jsonRes(req, { error: "POST only" }, 405);
@@ -369,6 +422,51 @@ Deno.serve(async (req: Request) => {
     }
     await audit(sb, caller.id, "peer_view", { target_user: uid });
     return jsonRes(req, { events: (r.body.items ?? []).filter((e: any) => !e.extendedProperties?.private?.nsTravelFor).map((e: any) => ({ id: e.id, summary: e.summary ?? "(予定あり)", description: e.description ?? "", location: e.location ?? "", start: e.start, end: e.end, colorId: e.colorId ?? "" })) });
+  }
+
+  // ---- 共有された人による編集（代理編集）----
+  if (action === "peer_edit_status" || action === "peer_event" || action === "peer_update_event" || action === "peer_travel_set") {
+    const uid = String(b.userId ?? "");
+    const ctx = await peerCtx(sb, caller.id, link, uid);
+    if ("err" in ctx) {
+      if (action === "peer_edit_status") return jsonRes(req, { canEdit: false, reason: ctx.err.msg });   // 状態の確認は、できなくてもエラーにしない
+      return jsonRes(req, { error: ctx.err.msg }, ctx.err.status);
+    }
+    if (action === "peer_edit_status") return jsonRes(req, { canEdit: true });
+    const eid = String(b.eventId ?? "");
+    if (!/^[A-Za-z0-9_-]{5,1024}$/.test(eid)) return jsonRes(req, { error: "予定が正しくありません" }, 400);
+    const mr = await gcal(ctx.token, `${ctx.base}/events/${encodeURIComponent(eid)}`);
+    if (!mr.ok) { const e = gErr(mr); return jsonRes(req, { error: e.msg }, e.status); }
+    const cur = mr.body;
+    if (!peerEditable(cur)) return jsonRes(req, { error: "この予定は、編集できません（非公開の予定、または移動の予定です）" }, 403);
+    const curTv = await currentTravel(ctx.token, ctx.base, eid);
+    if (action === "peer_event") {
+      const pr = cur.extendedProperties?.private ?? {};
+      return jsonRes(req, { event: { id: cur.id, summary: cur.summary ?? "", description: cur.description ?? "", location: cur.location ?? "", start: cur.start, end: cur.end, colorId: cur.colorId ?? "", mode: pr.nsMode ?? "", placeId: pr.nsPlaceId ?? "", visibility: cur.visibility ?? "default", __tv: curTv }, ownerName: ctx.ownerName });
+    }
+    if (action === "peer_travel_set") {
+      if (!cur.start?.dateTime) return jsonRes(req, { error: "終日の予定には移動時間を入れられません" }, 400);
+      const nb = b.travelBefore === undefined ? curTv.before : mins(b.travelBefore), na = b.travelAfter === undefined ? curTv.after : mins(b.travelAfter);
+      const ok = await syncTravel(ctx.token, ctx.base, eid, { summary: cur.summary ?? "(予定あり)", start: cur.start, end: cur.end, visibility: cur.visibility ?? "default" }, nb, na);
+      const lines = diffLines(cur, cur, curTv, { before: nb, after: na });
+      const notified = await notifyOwnerOfEdit(sb, ctx, caller.id, eid, cur.summary ?? "", lines);
+      await audit(sb, caller.id, "peer_travel_set", { owner: ctx.ownerId, notified });
+      return jsonRes(req, { ok: true, travelOk: ok, notified, ownerName: ctx.ownerName });
+    }
+    // peer_update_event
+    const eb = eventBody(b); if (!eb.ok) return jsonRes(req, { error: eb.msg }, 400);
+    const nv = eb.v; delete nv.visibility;   // 公開範囲は、持ち主だけが変えられる
+    nv.visibility = cur.visibility ?? "default";
+    const body = { ...nv }; delete body.visibility;
+    const r = await gcal(ctx.token, `${ctx.base}/events/${encodeURIComponent(eid)}`, { method: "PATCH", body: JSON.stringify(body) });
+    if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
+    const timed = !!nv.start?.dateTime;
+    const newTv = { before: timed && b.travelBefore !== undefined ? mins(b.travelBefore) : (timed ? curTv.before : 0), after: timed && b.travelAfter !== undefined ? mins(b.travelAfter) : (timed ? curTv.after : 0) };
+    const tOk = await syncTravel(ctx.token, ctx.base, eid, nv, newTv.before, newTv.after);
+    const lines = diffLines(cur, nv, curTv, newTv);
+    const notified = await notifyOwnerOfEdit(sb, ctx, caller.id, eid, nv.summary ?? "", lines);
+    await audit(sb, caller.id, "peer_update_event", { owner: ctx.ownerId, notified, changes: lines.length });
+    return jsonRes(req, { ok: true, travelOk: tOk, notified, changed: lines.length, ownerName: ctx.ownerName });
   }
 
   const id = calId(link, which);
