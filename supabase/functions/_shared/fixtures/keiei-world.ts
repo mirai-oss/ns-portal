@@ -54,6 +54,7 @@ export function makeTables(): Record<string, any[]> {
       { user_id: "u-tencho-plain", store_id: A1 },
     ],
     stores,
+    store_corporation_periods: stores.map((st) => ({ store_id: st.id, corporation_id: st.corporation_id, valid_from: "2000-01-01", valid_to: null })),
     corporations: [
       { id: CORP_A, legacy_info_id: INFO_A }, { id: CORP_B, legacy_info_id: INFO_B }, { id: CORP_Z, legacy_info_id: "info-corp-Z" },
     ],

@@ -29,11 +29,16 @@ export interface CorpScopeClient {
   schema(name: string): { from(table: string): any };
 }
 
+/** 店舗がある法人に属していた期間（両端を含む。null＝端なし）。public.store_corporation_periods の写し（許可された法人の分だけ） */
+export interface StorePeriod { storeId: string; from: string | null; to: string | null }
+
 export interface CorpScope {
   /** 見てよい public.corporations.id。null＝制限なし */
   corporationIds: string[] | null;
-  /** 見てよい法人に属する public.stores.id。null＝制限なし */
+  /** 見てよい法人に「いつか属していた」public.stores.id（今の所属＋期間の履歴）。null＝制限なし */
   storeIds: string[] | null;
+  /** 店舗×期間（2026-12-15 追加）。日付のある表は、この期間の中の行だけを見せる（店舗の法人が途中で変わっても、過去は元の法人のまま）。無ければ storeIds だけで絞る（従来どおり） */
+  storePeriods?: StorePeriod[];
 }
 
 export const NO_CORP_RESTRICTION: CorpScope = Object.freeze({ corporationIds: null, storeIds: null }) as CorpScope;
@@ -80,16 +85,66 @@ export async function resolveCorpScope(sb: CorpScopeClient, uid: string, opts: {
   const corporationIds = [...new Set(corpRows.map((r) => String(r.id)))];
   if (corporationIds.length === 0) return DENY_ALL();
   const storeRows = must(await sb.from("stores").select("id,corporation_id").in("corporation_id", corporationIds), "stores");
-  return { corporationIds, storeIds: [...new Set(storeRows.map((r) => String(r.id)))] };
+  const todayIds = [...new Set(storeRows.map((r) => String(r.id)))];
+  // 店舗×期間（店舗の法人が途中で変わる場合に、過去は元の法人のものとして扱うため）。許可された法人の期間＋今の店舗の期間を、1回で読む
+  const orParts = [`corporation_id.in.(${corporationIds.join(",")})`];
+  if (todayIds.length) orParts.push(`store_id.in.(${todayIds.join(",")})`);
+  const perRows = must(await sb.from("store_corporation_periods").select("store_id,corporation_id,valid_from,valid_to").or(orParts.join(",")), "store_corporation_periods");
+  const allowed = new Set(corporationIds);
+  const storePeriods: StorePeriod[] = [];
+  const hasAnyPeriod = new Set<string>();
+  for (const r of perRows) {
+    hasAnyPeriod.add(String(r.store_id));
+    if (!allowed.has(String(r.corporation_id))) continue;
+    const from = r.valid_from && String(r.valid_from) > EPOCH ? String(r.valid_from) : null; // 2000-01-01 は「始まりの端なし」の印
+    storePeriods.push({ storeId: String(r.store_id), from, to: r.valid_to ? String(r.valid_to) : null });
+  }
+  // 期間の履歴が1件も無い店舗は、従来どおり「今の所属」を全期間のものとして扱う
+  for (const id of todayIds) if (!hasAnyPeriod.has(id)) storePeriods.push({ storeId: id, from: null, to: null });
+  const storeIds = [...new Set([...todayIds, ...storePeriods.map((p) => p.storeId)])];
+  return { corporationIds, storeIds, storePeriods };
+}
+
+const EPOCH = "2000-01-01";
+
+/** ある日（YYYY-MM-DD）に、許可された法人に属している店舗。制限なし（null）なら null。期間の情報が無ければ storeIds を返す（従来どおり） */
+export function storeIdsAt(corp: CorpScope, ymd: string): string[] | null {
+  if (corp.storeIds === null) return null;
+  if (!corp.storePeriods) return corp.storeIds;
+  const ids = corp.storePeriods.filter((p) => (p.from === null || p.from <= ymd) && (p.to === null || p.to >= ymd)).map((p) => p.storeId);
+  return [...new Set(ids)];
+}
+
+/** 日付の列を持つ表向け: 店舗×期間の条件（PostgREST の or 文字列）。全期間の店舗だけなら in の一覧を返す */
+function periodFilter(periods: StorePeriod[], storeCol: string, dateCol: string, kind: "day" | "ym"): { inIds: string[]; orSpec: string | null } {
+  const cut = (d: string) => (kind === "ym" ? d.slice(0, 7) : d);
+  const inIds = [...new Set(periods.filter((p) => p.from === null && p.to === null).map((p) => p.storeId))];
+  const parts = periods.filter((p) => p.from !== null || p.to !== null).map((p) => {
+    const c = [`${storeCol}.eq.${p.storeId}`];
+    if (p.from !== null) c.push(`${dateCol}.gte.${cut(p.from)}`);
+    if (p.to !== null) c.push(`${dateCol}.lte.${cut(p.to)}`);
+    return `and(${c.join(",")})`;
+  });
+  if (!parts.length) return { inIds, orSpec: null };
+  if (inIds.length) parts.unshift(`${storeCol}.in.(${inIds.join(",")})`);
+  return { inIds, orSpec: parts.join(",") };
 }
 
 /** クエリ（supabase-js の絞り込み）に、法人の制限を足す。制限なしなら何もしない（クエリは従来と同一）。 */
-export function applyCorpFilter<Q extends { in(col: string, values: string[]): Q }>(
-  q: Q, corp: CorpScope, cols: { storeCol?: string | null; corpCol?: string | null },
+export function applyCorpFilter<Q extends { in(col: string, values: string[]): Q; or?(filter: string): Q }>(
+  q: Q, corp: CorpScope, cols: { storeCol?: string | null; corpCol?: string | null; dateCol?: string | null; dateKind?: "day" | "ym" },
 ): Q {
   if (corp.corporationIds === null) return q;
   if (cols.corpCol) q = q.in(cols.corpCol, corp.corporationIds);   // 法人の列がある表: 法人の列で絞る（DB の RLS と同じ。法人が空の行は出ない）
-  else if (cols.storeCol) q = q.in(cols.storeCol, corp.storeIds ?? []); // 法人の列が無い表: 店舗→法人で絞る
+  else if (cols.storeCol) {
+    // 法人の列が無い表: 店舗→法人で絞る。日付の列があれば「店舗×期間」で絞る（店舗の法人が途中で変わっても、過去は元の法人のもの）
+    if (cols.dateCol && corp.storePeriods && q.or) {
+      if (corp.storePeriods.length === 0) return q.in(cols.storeCol, []);
+      const { inIds, orSpec } = periodFilter(corp.storePeriods, cols.storeCol, cols.dateCol, cols.dateKind ?? "day");
+      return orSpec === null ? q.in(cols.storeCol, inIds) : q.or(orSpec);
+    }
+    q = q.in(cols.storeCol, corp.storeIds ?? []);
+  }
   return q;
 }
 

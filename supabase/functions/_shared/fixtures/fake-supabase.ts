@@ -32,6 +32,8 @@ function matchOp(v: any, op: string, arg: string, neg = false): boolean {
   let r: boolean;
   if (op === "eq") r = v !== null && v !== undefined && String(v) === arg;
   else if (op === "in") r = splitTop(arg.replace(/^\(|\)$/g, "")).map((x) => x.replace(/^"|"$/g, "")).includes(String(v));
+  else if (op === "gte") r = v !== null && v !== undefined && String(v) >= arg;
+  else if (op === "lte") r = v !== null && v !== undefined && String(v) <= arg;
   else if (op === "ilike") { const re = new RegExp("^" + arg.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, ".*") + "$", "i"); r = re.test(String(v ?? "")); }
   else throw new Error("fake: 未対応の演算子 " + op);
   return neg ? !r : r;
@@ -59,8 +61,33 @@ class Q {
   }
   ilike(c: string, p: string) { this.filters.push((r) => matchOp(r[c], "ilike", p)); return this; }
   or(spec: string) {
-    const parts = splitTop(spec).map((p) => { const m = /^([a-z_]+)\.([a-z]+)\.(.*)$/.exec(p)!; return { c: m[1], op: m[2], a: m[3] }; });
-    this.filters.push((r) => parts.some((p) => matchOp(r[p.c], p.op, p.a)));
+    // 入れ子の and(...) / or(...) にも対応（PostgREST の論理演算の書き方）
+    const build = (sp: string): ((r: Row) => boolean) => {
+      const parts = splitTop(sp).map((p) => {
+        const g = /^(and|or)\((.*)\)$/.exec(p);
+        if (g) { const sub = build(g[2]); return sub; }
+        const m = /^([a-z_]+)\.([a-z]+)\.(.*)$/.exec(p)!;
+        return (r: Row) => matchOp(r[m[1]], m[2], m[3]);
+      });
+      return (r) => parts.some((f) => f(r));
+    };
+    const buildAnd = (sp: string): ((r: Row) => boolean) => {
+      const parts = splitTop(sp).map((p) => {
+        const g = /^(and|or)\((.*)\)$/.exec(p);
+        if (g) return g[1] === "and" ? buildAnd(g[2]) : build(g[2]);
+        const m = /^([a-z_]+)\.([a-z]+)\.(.*)$/.exec(p)!;
+        return (r: Row) => matchOp(r[m[1]], m[2], m[3]);
+      });
+      return (r) => parts.every((f) => f(r));
+    };
+    // 先頭の階層は or（どれか1つ）。各要素が and(...) なら、その中は全て満たす
+    const top = splitTop(spec).map((p) => {
+      const g = /^(and|or)\((.*)\)$/.exec(p);
+      if (g) return g[1] === "and" ? buildAnd(g[2]) : build(g[2]);
+      const m = /^([a-z_]+)\.([a-z]+)\.(.*)$/.exec(p)!;
+      return (r: Row) => matchOp(r[m[1]], m[2], m[3]);
+    });
+    this.filters.push((r) => top.some((f) => f(r)));
     return this;
   }
   order(c: string, o?: { ascending?: boolean }) { this.orders.push({ col: c, asc: o?.ascending !== false }); return this; }
