@@ -127,7 +127,7 @@ async function syncTravel(token: string, base: string, mainId: string, v: any, b
 // ---- 経路の所要時間（Googleの経路検索 Routes API。鍵はサーバーだけが持つ。画面・戻り値・ログに出さない）----
 // 共有の権限（Googleの共有ルールと同じ）: freeBusyReader=予定ありだけ（中身は見えない）／reader=予定の中身も見られる／writer=編集もできる。ownerは付けない
 const SHARE_ROLES = ["freeBusyReader", "reader", "writer"];
-const DETAIL_ROLES = ["reader", "writer"];   // 予定の中身（場所など）を送るSlack通知は、中身を見られる人だけ
+const DETAIL_ROLES = ["reader", "writer"];   // 予定の中身が見える権限（移動前のSlack通知は、持ち主が相手を選んだ場合だけ送るので、権限は問わない）
 const PLACE_ID_RE = /^[A-Za-z0-9_-]{10,300}$/;
 function routePoint(x: any): any | null {
   const pid = String(x?.placeId ?? ""); if (pid && PLACE_ID_RE.test(pid)) return { placeId: pid };
@@ -180,7 +180,7 @@ async function travelNotifyTick(sb: Sb) {
     if (!travels.length) continue;
     // いま実際に共有している相手だけ（Google側で共有を外していたら送らない）
     const ar = await gcal(token, "/calendars/primary/acl");
-    const shared = new Set<string>((ar.ok ? (ar.body.items ?? []) : []).filter((x: any) => x.scope?.type === "user" && DETAIL_ROLES.includes(x.role)).map((x: any) => String(x.scope.value).toLowerCase()));   // 「予定ありだけ」の人には中身を送らない
+    const shared = new Set<string>((ar.ok ? (ar.body.items ?? []) : []).filter((x: any) => x.scope?.type === "user" && SHARE_ROLES.includes(x.role)).map((x: any) => String(x.scope.value).toLowerCase()));   // 「予定ありだけ」の人には中身を送らない
     const { data: ow } = await sb.from("users").select("name").eq("id", owner).maybeSingle();
     for (const t of travels) {
       const mainId = t.extendedProperties?.private?.nsTravelFor; if (!mainId) continue;
@@ -218,17 +218,18 @@ async function travelNotifyTick(sb: Sb) {
 // 相手（予定の持ち主）が、予定表を自分に「編集もできる」で共有しているときだけ、持ち主の予定を編集できる。
 // 共有の有無はGoogle側の共有設定が正本で、毎回サーバーが確認する。書き込みは持ち主の接続で行う（共有された人のトークンには新しい許可を足さない）。
 // 編集できるのは「非公開でない」「移動の予定でない」予定だけ。持ち主へ、変更内容をSlackの個人DMで知らせる。
-type PeerCtx = { ownerId: string; ownerName: string; token: string; base: string } | { err: { status: number; msg: string } };
+type PeerCtx = { ownerId: string; ownerName: string; token: string; base: string; grant: boolean } | { err: { status: number; msg: string } };
 async function peerCtx(sb: Sb, callerId: string, callerLink: any, uid: string): Promise<PeerCtx> {
   if (!uid || uid === callerId) return { err: { status: 400, msg: "自分の予定は「自分のカレンダー」で編集できます" } };
   if (!(await userStillAllowed(sb, uid))) return { err: { status: 404, msg: "その人はカレンダーを使えません" } };
   const p = await prepare(sb, uid);
   if (p.err) return { err: { status: 409, msg: "その人のカレンダーとの接続が切れているため、編集できません" } };
   const { data: ow } = await sb.from("users").select("name").eq("id", uid).maybeSingle();
-  return { ownerId: uid, ownerName: ow?.name ?? "", token: p.token!, base: "/calendars/primary" };
+  const { data: gr } = await sb.from("google_calendar_add_grants").select("owner_user_id").eq("owner_user_id", uid).eq("target_user_id", callerId).maybeSingle();
+  return { ownerId: uid, ownerName: ow?.name ?? "", token: p.token!, base: "/calendars/primary", grant: !!gr };
 }
 // 予定ごとの編集許可: 持ち主がその予定に「参加者」として追加し、参加者の編集を許可している予定だけ
-const peerAllowed = (m: any, myEmail: string) => !!m.guestsCanModify && (m.attendees ?? []).some((x: any) => String(x.email ?? "").toLowerCase() === myEmail && x.responseStatus !== "declined");
+const peerAllowed = (m: any, myEmail: string, mine = false) => mine || !!m.guestsCanModify && (m.attendees ?? []).some((x: any) => String(x.email ?? "").toLowerCase() === myEmail && x.responseStatus !== "declined");
 const peerEditable = (m: any) => !(m.extendedProperties?.private?.nsTravelFor) && m.status !== "cancelled" && m.visibility !== "private" && m.visibility !== "confidential" && !!m.start;
 const slackT = (t: string, n = 80) => esc2(String(t ?? "").replace(/\s+/g, " ").slice(0, n));
 const tsOf = (x: any, local: boolean) => x?.dateTime ? Date.parse(local ? String(x.dateTime).slice(0, 16) + ":00+09:00" : x.dateTime) : null;
@@ -258,11 +259,11 @@ async function currentTravel(token: string, base: string, eid: string): Promise<
   for (const t of await travelEvents(token, base, eid)) { const k = t.extendedProperties?.private?.nsTravelKind; if ((k === "before" || k === "after") && t.start?.dateTime && t.end?.dateTime) cur[k as "before" | "after"] = Math.round((Date.parse(t.end.dateTime) - Date.parse(t.start.dateTime)) / 60000); }
   return cur;
 }
-async function notifyOwnerOfEdit(sb: Sb, ctx: { ownerId: string }, editorId: string, eid: string, title: string, lines: string[]): Promise<boolean> {
+async function notifyOwnerOfEdit(sb: Sb, ctx: { ownerId: string }, editorId: string, eid: string, title: string, lines: string[], kind = "edit"): Promise<boolean> {
   if (!lines.length) return false;
   const { data: ed } = await sb.from("users").select("name").eq("id", editorId).maybeSingle();
-  const text = [`✏️ *${esc2(ed?.name ?? "共有した人")}さんが、あなたの予定を変更しました*`, `• 予定: ${slackT(title, 100)}`, "【変更点】", ...lines, `• 変更した時刻: ${jp(new Date(), { month: "numeric", day: "numeric" })} ${hmJp(new Date())}`].join("\n");
-  return await slackPost(sb, `user:${ctx.ownerId}`, text, { event: "calendar_peer_edit", source: "google-calendar-api", dedupe_key: `gcal-peer-edit:${ctx.ownerId}:${eid}:${Date.now()}` });
+  const text = [kind === "create" ? `📝 *${esc2(ed?.name ?? "共有した人")}さんが、あなたのカレンダーに予定を追加しました*` : `✏️ *${esc2(ed?.name ?? "共有した人")}さんが、あなたの予定を変更しました*`, `• 予定: ${slackT(title, 100)}`, ...(kind === "create" ? [] : ["【変更点】"]), ...lines, `• ${kind === "create" ? "追加" : "変更"}した時刻: ${jp(new Date(), { month: "numeric", day: "numeric" })} ${hmJp(new Date())}`].join("\n");
+  return await slackPost(sb, `user:${ctx.ownerId}`, text, { event: kind === "create" ? "calendar_peer_create" : "calendar_peer_edit", source: "google-calendar-api", dedupe_key: `gcal-peer-${kind}:${ctx.ownerId}:${eid}:${Date.now()}` });
 }
 
 Deno.serve(async (req: Request) => {
@@ -430,7 +431,8 @@ Deno.serve(async (req: Request) => {
     const op = await prepare(sb, uid);
     if (!op.err) {
       const orr = await gcal(op.token!, `/calendars/primary/events?${q}`);
-      if (orr.ok) for (const e of orr.body.items ?? []) if (peerAllowed(e, me) && peerEditable(e)) allowed.push(e);
+      const { data: gr } = await sb.from("google_calendar_add_grants").select("owner_user_id").eq("owner_user_id", uid).eq("target_user_id", caller.id).maybeSingle();
+      if (orr.ok) for (const e of orr.body.items ?? []) if (peerAllowed(e, me, !!gr && e.extendedProperties?.private?.nsCreatedBy === caller.id) && peerEditable(e)) allowed.push(e);
     }
     if (!r.ok && !allowed.length) {
       if (r.status === 403 || r.status === 404) return jsonRes(req, { error: "この人のカレンダーは、まだあなたに共有されていません（相手が「共有」で追加すると見られます）", notShared: true }, 403);
@@ -446,20 +448,35 @@ Deno.serve(async (req: Request) => {
   }
 
   // ---- 共有された人による編集（代理編集）----
-  if (action === "peer_edit_status" || action === "peer_event" || action === "peer_update_event" || action === "peer_travel_set") {
+  if (action === "peer_edit_status" || action === "peer_event" || action === "peer_update_event" || action === "peer_travel_set" || action === "peer_create_event") {
     const uid = String(b.userId ?? "");
     const ctx = await peerCtx(sb, caller.id, link, uid);
     if ("err" in ctx) {
       if (action === "peer_edit_status") return jsonRes(req, { canEdit: false, reason: ctx.err.msg });   // 状態の確認は、できなくてもエラーにしない
       return jsonRes(req, { error: ctx.err.msg }, ctx.err.status);
     }
-    if (action === "peer_edit_status") return jsonRes(req, { canEdit: true });
+    if (action === "peer_edit_status") return jsonRes(req, { canEdit: true, canAdd: ctx.grant });
+    if (action === "peer_create_event") {   // 許可された人が、持ち主のメインの予定表に予定を追加する（家族などに共有している予定表にも、そのまま出る）
+      if (!ctx.grant) return jsonRes(req, { error: "この人のカレンダーへの予定の追加は、許可されていません（持ち主が「予定の追加を許可」にすると使えます）" }, 403);
+      const eb = eventBody(b); if (!eb.ok) return jsonRes(req, { error: eb.msg }, 400);
+      const nv = eb.v; nv.visibility = "default"; nv.extendedProperties.private.nsCreatedBy = caller.id;
+      const body = { ...nv }; if (body.colorId === null) delete body.colorId; if (body.extendedProperties.private.nsPlaceId === null) delete body.extendedProperties.private.nsPlaceId;
+      const r = await gcal(ctx.token, `${ctx.base}/events?sendUpdates=none`, { method: "POST", body: JSON.stringify(body) });
+      if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
+      const timed = !!nv.start?.dateTime;
+      const nb = timed ? mins(b.travelBefore) : 0, na = timed ? mins(b.travelAfter) : 0;
+      const tOk = (nb || na) ? await syncTravel(ctx.token, ctx.base, r.body.id, nv, nb, na) : true;
+      const lines = [`• 日時: ${whenJp(nv.start, nv.end, true)}`, ...(nv.location ? [`• ${nv.extendedProperties.private.nsMode === "online" ? "会議のURL" : "場所"}: ${slackT(nv.location, 120)}`] : []), ...(nv.description ? [`• メモ: ${slackT(nv.description, 60)}`] : []), ...(nb ? [`• 移動（前）: ${nb}分`] : []), ...(na ? [`• 移動（後）: ${na}分`] : [])];
+      const notified = await notifyOwnerOfEdit(sb, ctx, caller.id, r.body.id, nv.summary ?? "", lines, "create");
+      await audit(sb, caller.id, "peer_create_event", { owner: ctx.ownerId, notified });
+      return jsonRes(req, { ok: true, id: r.body.id, travelOk: tOk, notified, ownerName: ctx.ownerName });
+    }
     const eid = String(b.eventId ?? "");
     if (!/^[A-Za-z0-9_-]{5,1024}$/.test(eid)) return jsonRes(req, { error: "予定が正しくありません" }, 400);
     const mr = await gcal(ctx.token, `${ctx.base}/events/${encodeURIComponent(eid)}`);
     if (!mr.ok) { const e = gErr(mr); return jsonRes(req, { error: e.msg }, e.status); }
     const cur = mr.body;
-    if (!peerAllowed(cur, String(link.google_email ?? "").toLowerCase())) return jsonRes(req, { error: "この予定は、編集が許可されていません（持ち主が、あなたに編集を許可した予定だけ、編集できます）" }, 403);
+    if (!peerAllowed(cur, String(link.google_email ?? "").toLowerCase(), ctx.grant && cur.extendedProperties?.private?.nsCreatedBy === caller.id)) return jsonRes(req, { error: "この予定は、編集が許可されていません（持ち主が、あなたに編集を許可した予定だけ、編集できます）" }, 403);
     if (!peerEditable(cur)) return jsonRes(req, { error: "この予定は、編集できません（非公開の予定、または移動の予定です）" }, 403);
     const curTv = await currentTravel(ctx.token, ctx.base, eid);
     if (action === "peer_event") {
@@ -598,8 +615,10 @@ Deno.serve(async (req: Request) => {
     const ids = items.map((x: any) => uidOf.get(String(x.scope.value).toLowerCase())).filter(Boolean) as string[];
     const { data: nt } = ids.length ? await sb.from("google_calendar_travel_notify").select("target_user_id").eq("owner_user_id", caller.id).in("target_user_id", ids) : { data: [] };
     const { data: sl } = ids.length ? await sb.from("user_slack").select("user_id").in("user_id", ids) : { data: [] };
+    const { data: ag } = ids.length ? await sb.from("google_calendar_add_grants").select("target_user_id").eq("owner_user_id", caller.id).in("target_user_id", ids) : { data: [] };
+    const aset = new Set((ag ?? []).map((x: any) => x.target_user_id));
     const nset = new Set((nt ?? []).map((x: any) => x.target_user_id)), sset = new Set((sl ?? []).map((x: any) => x.user_id));
-    return jsonRes(req, { canNotify: which === "primary", rules: items.map((x: any) => { const uid = uidOf.get(String(x.scope.value).toLowerCase()); return { id: x.id, email: x.scope.value, role: x.role, userId: uid ?? null, slack: !!uid && sset.has(uid), notify: !!uid && nset.has(uid) }; }) });
+    return jsonRes(req, { canNotify: which === "primary", rules: items.map((x: any) => { const uid = uidOf.get(String(x.scope.value).toLowerCase()); return { id: x.id, email: x.scope.value, role: x.role, userId: uid ?? null, slack: !!uid && sset.has(uid), notify: !!uid && nset.has(uid), canAdd: !!uid && aset.has(uid) }; }) });
   }
   // 移動前のSlack通知の相手を選ぶ（メインの予定表を共有している人で、Slackと紐付いている人だけ）
   if (action === "notify_set") {
@@ -611,11 +630,24 @@ Deno.serve(async (req: Request) => {
     const ar = await gcal(token, `${base}/acl`);
     const rule = ar.ok ? (ar.body.items ?? []).find((x: any) => x.scope?.type === "user" && String(x.scope.value).toLowerCase() === String(tl.google_email).toLowerCase()) : null;
     if (!rule) return jsonRes(req, { error: "先に、この人に予定表を共有してください" }, 400);
-    if (!DETAIL_ROLES.includes(rule.role)) return jsonRes(req, { error: "「予定ありだけ」の人には、予定の中身（場所など）を含む通知は送れません。権限を「予定の中身も見られる」以上にしてください" }, 400);
     const { data: sl } = await sb.from("user_slack").select("user_id").eq("user_id", uid).maybeSingle();
     if (!sl) return jsonRes(req, { error: "この人はまだSlackと紐付いていないため、通知を送れません" }, 400);
     await sb.from("google_calendar_travel_notify").upsert({ owner_user_id: caller.id, target_user_id: uid });
     await audit(sb, caller.id, "notify_on", { target_user: uid });
+    return jsonRes(req, { ok: true });
+  }
+  // 「この人は、私のカレンダーに予定を追加できる」の許可（共有している人だけ・持ち主だけが変えられる）
+  if (action === "add_grant_set") {
+    const uid = String(b.userId ?? "");
+    if (which !== "primary") return jsonRes(req, { error: "予定の追加の許可は、メインの予定表だけです" }, 400);
+    if (!b.enabled) { await sb.from("google_calendar_add_grants").delete().eq("owner_user_id", caller.id).eq("target_user_id", uid); await audit(sb, caller.id, "add_grant_off", { target_user: uid }); return jsonRes(req, { ok: true }); }
+    const { data: tl } = await sb.from("google_calendar_links").select("google_email").eq("user_id", uid).maybeSingle();
+    if (!tl || uid === caller.id || !(await userStillAllowed(sb, uid))) return jsonRes(req, { error: "その人には設定できません" }, 400);
+    const ar = await gcal(token, `${base}/acl`);
+    const rule = ar.ok ? (ar.body.items ?? []).find((x: any) => x.scope?.type === "user" && String(x.scope.value).toLowerCase() === String(tl.google_email).toLowerCase()) : null;
+    if (!rule) return jsonRes(req, { error: "先に、この人に予定表を共有してください" }, 400);
+    await sb.from("google_calendar_add_grants").upsert({ owner_user_id: caller.id, target_user_id: uid });
+    await audit(sb, caller.id, "add_grant_on", { target_user: uid });
     return jsonRes(req, { ok: true });
   }
   if (action === "acl_add") {
@@ -639,7 +671,7 @@ Deno.serve(async (req: Request) => {
     if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
     await audit(sb, caller.id, "acl_add", { calendar: which, target_domain: domainOf(email), target_user: target.id, role });
     let notifyNote = "";
-    if (b.notify && which === "primary" && DETAIL_ROLES.includes(role)) {   // 共有と同時に「移動前にSlackで知らせる」を選んだ場合
+    if (b.notify && which === "primary") {   // 共有と同時に「移動前にSlackで知らせる」を選んだ場合
       const { data: sl } = await sb.from("user_slack").select("user_id").eq("user_id", target.id).maybeSingle();
       if (sl) { await sb.from("google_calendar_travel_notify").upsert({ owner_user_id: caller.id, target_user_id: target.id }); await audit(sb, caller.id, "notify_on", { target_user: target.id }); }
       else notifyNote = "この人はまだSlackと紐付いていないため、移動前の通知は設定できませんでした";
@@ -656,15 +688,11 @@ Deno.serve(async (req: Request) => {
     if (cur.body?.role === "owner" || cur.body?.scope?.type !== "user") return jsonRes(req, { error: "この共有は変更できません" }, 400);
     const r = await gcal(token, `${base}/acl/${encodeURIComponent(rid)}`, { method: "PATCH", body: JSON.stringify({ role }) });
     if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
-    if (!DETAIL_ROLES.includes(role)) {   // 中身が見えない権限にしたら、その人への移動前通知も止める
-      const em = rid.slice(5).toLowerCase();
-      const { data: tl3 } = await sb.from("google_calendar_links").select("user_id").ilike("google_email", em.replace(/[\\%_]/g, "\\$&")).maybeSingle();
-      if (tl3) await sb.from("google_calendar_travel_notify").delete().eq("owner_user_id", caller.id).eq("target_user_id", tl3.user_id);
-    }
     await audit(sb, caller.id, "acl_update", { calendar: which, role });
     return jsonRes(req, { ok: true });
   }
   if (action === "acl_remove") {
+    { const em0 = String(b.ruleId ?? "").slice(5).toLowerCase(); const { data: tl0 } = await sb.from("google_calendar_links").select("user_id").ilike("google_email", em0.replace(/[\\%_]/g, "\\$&")).maybeSingle(); if (tl0) await sb.from("google_calendar_add_grants").delete().eq("owner_user_id", caller.id).eq("target_user_id", tl0.user_id); }   // 共有を外したら、追加の許可も外す
     const rid = String(b.ruleId ?? "");
     if (!/^user:[^\s/]{3,200}$/.test(rid)) return jsonRes(req, { error: "共有設定が正しくありません" }, 400);
     const r = await gcal(token, `${base}/acl/${encodeURIComponent(rid)}`, { method: "DELETE" });
