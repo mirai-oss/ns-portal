@@ -1417,6 +1417,7 @@ const GROUPS=[
     // 2026-10-05(A): 申請履歴（退職申請・スポット人件費・仕入れ移動の いつ誰が申請しいつ誰が承認したか を月ごとに表示）。
     // tori-dashboardの新タブrequestLog（社長・本部のみ）をkeiei系と同じ経路で埋め込む
     {key:"admin-reqlog",   sysKey:"keiei", ico:"📜", label:"申請履歴", url:keieiTab("requestLog"), countKey:"reqpending", countLabel:"承認待ち", countTitle:"承認待ち（スポット人件費・仕入れ移動）"},
+    {key:"admin-pending-corp", ico:"🧭", label:"法人別・未処理", url:"corp-pending.html?embed=1"},
     {key:"admin-perm",     ico:"🔑", label:"権限設定", url:"permissions.html?embed=1", roles:[]},   // 2026-12-13: 従来ポータルから permissions.html へ移した（マスターだけ）
     {key:"admin-notify",   ico:"🔔", label:"通知先（配信グループ管理）", url:nippoPage("admin")},
     {key:"admin-stores",   ico:"🏢", label:"マスタ：店舗管理", url:nippoPage("admin")},
@@ -2358,6 +2359,17 @@ async function initCorpSwitch(){
       $("corpswBtn").onclick=e=>{ e.stopPropagation(); toggle(); };
     };
     const close=()=>{ const m=$("corpswMenu"); if(m) m.remove(); };
+    const doSwitch=async id=>{
+      if(id!=="all"&&!byId[id]) return false;
+      const r=await authed("/rest/v1/rpc/active_corp_set",{method:"POST",body:JSON.stringify({p_corporation_id:id==="all"?null:id})});
+      if(!r.ok){ toast("法人を切り替えられませんでした"); return false; }
+      NS_ACTIVE_CORP=id==="all"?{mode:"all",name:"全グループ"}:{mode:"corp",corporation_id:id,corp_code:byId[id].corp_code,name:byId[id].name};
+      try{ sessionStorage.setItem("ns_active_corp_tab",id); }catch(e){}
+      paint();
+      document.querySelectorAll("iframe").forEach(fr=>{ try{ fr.contentWindow.postMessage({type:"ns-active-corp",corp:NS_ACTIVE_CORP},"*"); }catch(e){} });
+      return true;
+    };
+    window.setActiveCorpById=doSwitch;
     const toggle=()=>{
       if($("corpswMenu")){ close(); return; }
       const items=[]; 
@@ -2365,20 +2377,17 @@ async function initCorpSwitch(){
       corps.forEach(c=>items.push(`<button type="button" data-id="${esc(c.corporation_id)}" class="${canAll?"sub ":""}${NS_ACTIVE_CORP.corporation_id===c.corporation_id?"on":""}">${NS_ACTIVE_CORP.corporation_id===c.corporation_id?"✓ ":""}${esc(c.name)}</button>`));
       const m=document.createElement("div"); m.className="corpsw-menu"; m.id="corpswMenu"; m.innerHTML=items.join("");
       host.appendChild(m);
-      m.querySelectorAll("button").forEach(b=>b.onclick=async e=>{
-        e.stopPropagation(); const id=b.dataset.id; close();
-        const r=await authed("/rest/v1/rpc/active_corp_set",{method:"POST",body:JSON.stringify({p_corporation_id:id==="all"?null:id})});
-        if(!r.ok){ toast("法人を切り替えられませんでした"); return; }
-        NS_ACTIVE_CORP=id==="all"?{mode:"all",name:"全グループ"}:{mode:"corp",corporation_id:id,corp_code:byId[id].corp_code,name:byId[id].name};
-        try{ sessionStorage.setItem("ns_active_corp_tab",id); }catch(e){}
-        paint();
-        document.querySelectorAll("iframe").forEach(fr=>{ try{ fr.contentWindow.postMessage({type:"ns-active-corp",corp:NS_ACTIVE_CORP},"*"); }catch(e){} });
-      });
+      m.querySelectorAll("button").forEach(b=>b.onclick=e=>{ e.stopPropagation(); close(); doSwitch(b.dataset.id); });
     };
     document.addEventListener("click",close);
     paint();
   }catch(e){ /* スイッチが出せなくても、ポータルは今までどおり使える */ }
 }
+window.addEventListener("message",async e=>{
+  const d=e.data; if(e.origin!==location.origin||!d||d.type!=="ns-corp-open"||!ME) return;
+  if(window.setActiveCorpById&&d.corporation_id){ const ok=await window.setActiveCorpById(d.corporation_id); if(!ok) return; }
+  if(d.key&&findItem(d.key)) openItem(d.key,ME);
+});
 function renderShellBody(u){
   document.getElementById("root").innerHTML=shellHtml(u);
   wireNav(u);

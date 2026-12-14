@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>🧭 法人別・未処理 — N-Styleグループ ポータル</title>
+<style>
+:root{--bg:#f5f4f1;--card:#fff;--ink:#26221e;--muted:#8a8377;--accent:#1f5fbf;--line:#e7e3dc;--bad:#c62828;--soft:#f1f5f9}
+@media(prefers-color-scheme:dark){:root{--bg:#1d1b18;--card:#282521;--ink:#f0ece5;--muted:#a29a8c;--line:#3a362f;--soft:#33302a}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--ink);font-size:14px}
+.wrap{max-width:1100px;margin:0 auto;padding:18px 16px 70px}
+h1{font-size:19px}.sub{font-size:12px;color:var(--muted);line-height:1.6;margin-top:3px}
+.bar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:14px}
+.btn{padding:8px 14px;font-size:13px;font-weight:700;color:var(--accent);background:transparent;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.card h2{font-size:15px;display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px}
+.tot{font-size:22px;font-weight:700}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--line);font-size:13px;width:100%;text-align:left;background:none;border-left:0;border-right:0;border-bottom:0;color:var(--ink)}
+.row.link{cursor:pointer}.row.link:hover{background:var(--soft)}
+.n{font-weight:700}.od{color:var(--bad);font-size:12px;font-weight:700;margin-left:6px}
+.old{color:var(--muted);font-size:11px;display:block}
+.empty{text-align:center;color:var(--muted);padding:50px 0}
+.ok{color:var(--muted);font-size:13px;padding:8px 0}
+.note{font-size:12px;color:var(--muted);margin-top:14px;line-height:1.7}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><div class="empty">読み込み中…</div></div>
+<script>
+/* 法人別・未処理ダッシュボード（社長・本部のみ）— 法人切り替え 段階3（担当A）
+   設計: docs/設計書_法人切り替えと本部の横断画面_2026-12-15.md
+   データ: DB関数 hq_pending_by_corp()（読み取りのみ・本部と社長だけ・自分が見られる法人の分）。
+   認証は masters.html と同一実装（nsportal_session_v1 の形式は変更しない）。 */
+const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
+const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
+const LS_KEY="nsportal_session_v1";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const sess={get:()=>{try{return JSON.parse(localStorage.getItem(LS_KEY))}catch(e){return null}},
+            set:v=>localStorage.setItem(LS_KEY,JSON.stringify(v)),clear:()=>localStorage.removeItem(LS_KEY)};
+async function api(path,opt={},token){
+  const r=await fetch(SUPA_URL+path,{...opt,headers:{"apikey":SUPA_KEY,"Content-Type":"application/json",...(token?{"Authorization":"Bearer "+token}:{}),...(opt.headers||{})}});
+  let body=null; const tx=await r.text(); try{body=tx?JSON.parse(tx):null}catch(e){}
+  return {ok:r.ok,status:r.status,body};
+}
+async function refresh(){
+  const s=sess.get(); if(!s?.rt) return false;
+  const r=await api("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:s.rt})});
+  if(!r.ok){sess.clear();return false}
+  sess.set({at:r.body.access_token,rt:r.body.refresh_token,uid:r.body.user.id}); return true;
+}
+async function authed(path,opt={}){
+  const s=sess.get(); if(!s) return {ok:false,status:401,body:null};
+  let r=await api(path,opt,s.at);
+  if(r.status===401){ if(!await refresh()) return r; r=await api(path,opt,sess.get().at); }
+  return r;
+}
+// 種類 → 開くポータルの項目（処理は法人を選んでから）。リンクが無い種類は件数だけ表示
+const OPEN_KEY={invoice:"invoices",hq_task_open:"hqtasks"};
+const ORDER=["invoice","payroll_unfinalized","transfer_pending","approval_pending","hq_task_open"];
+let ROWS=[];
+async function load(){
+  $("app").innerHTML='<div class="empty">読み込み中…</div>';
+  if(!sess.get()){ $("app").innerHTML='<div class="empty">ログインが必要です。ポータルからログインしてください。</div>'; return; }
+  const r=await authed("/rest/v1/rpc/hq_pending_by_corp",{method:"POST",body:"{}"});
+  if(!r.ok){ $("app").innerHTML='<div class="empty">読み込めませんでした（'+esc(r.status)+'）。しばらくしてからもう一度お試しください。</div>'; return; }
+  ROWS=r.body||[]; draw();
+}
+function fmtDate(d){ if(!d) return ""; const m=String(d).match(/^\d{4}-(\d{2})-(\d{2})/); return m?(+m[1])+"/"+(+m[2]):d; }
+function draw(){
+  const byCorp=new Map();
+  ROWS.forEach(x=>{ const k=x.corporation_id||"none"; if(!byCorp.has(k)) byCorp.set(k,{name:x.corp_name,id:x.corporation_id,rows:[]}); byCorp.get(k).rows.push(x); });
+  const corps=[...byCorp.values()].sort((a,b)=>(b.rows.reduce((s,x)=>s+x.pending_count,0))-(a.rows.reduce((s,x)=>s+x.pending_count,0)));
+  const now=new Date().toLocaleTimeString("ja-JP",{timeZone:"Asia/Tokyo",hour:"2-digit",minute:"2-digit"});
+  let h=`<div class="bar"><div><h1>🧭 法人別・未処理</h1><div class="sub">法人ごとに、まだ終わっていない仕事の件数です。行を押すと、その法人に切り替わって処理の画面が開きます。</div></div>
+    <div><span class="sub">更新 ${esc(now)}（日本時間）</span> <button class="btn" id="reload">更新</button></div></div>`;
+  if(!corps.length){ h+='<div class="empty">未処理はありません。</div>'; }
+  else{
+    h+='<div class="grid">'+corps.map(c=>{
+      const tot=c.rows.reduce((s,x)=>s+x.pending_count,0), od=c.rows.reduce((s,x)=>s+x.overdue_count,0);
+      const rows=[...c.rows].sort((a,b)=>ORDER.indexOf(a.category)-ORDER.indexOf(b.category));
+      return `<div class="card"><h2><span>${esc(c.name)}</span><span><span class="tot">${tot}</span>件${od?`<span class="od">期限超過 ${od}</span>`:""}</span></h2>
+        ${rows.map(x=>{ const link=c.id&&OPEN_KEY[x.category];
+          return `<button type="button" class="row${link?" link":""}" ${link?`data-corp="${esc(c.id)}" data-key="${esc(OPEN_KEY[x.category])}"`:"disabled"}>
+            <span>${esc(x.category_label)}${x.oldest_due?`<span class="old">いちばん古い期限 ${esc(fmtDate(x.oldest_due))}</span>`:""}</span>
+            <span><span class="n">${x.pending_count}件</span>${x.overdue_count?`<span class="od">超過 ${x.overdue_count}</span>`:""}</span></button>`; }).join("")}
+      </div>`; }).join("")+'</div>';
+  }
+  h+='<div class="note">「法人未設定」は、法人が決まっていない請求書です（宛名から法人を決める対応を進めています）。入金の未確認・取り込みの失敗は、まだこの画面に入っていません。</div>';
+  $("app").innerHTML=h;
+  $("reload").onclick=load;
+  document.querySelectorAll(".row.link").forEach(b=>b.onclick=()=>{
+    // 親（ポータル）に「この法人に切り替えて、この項目を開いて」と頼む（処理は法人を選んだ状態で行うため）
+    try{ window.parent.postMessage({type:"ns-corp-open",corporation_id:b.dataset.corp,key:b.dataset.key},location.origin); }catch(e){}
+  });
+}
+load();
+</script>
+</body>
+</html>
