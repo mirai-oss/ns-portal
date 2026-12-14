@@ -59,7 +59,7 @@ async function authed(path,opt={}){
 }
 // 種類 → 開くポータルの項目（処理は法人を選んでから）。リンクが無い種類は件数だけ表示
 const OPEN_KEY={invoice:"invoices",hq_task_open:"hqtasks"};
-const ORDER=["invoice","payroll_unfinalized","transfer_pending","approval_pending","hq_task_open"];
+const ORDER=["invoice","payroll_unfinalized","transfer_pending","approval_pending","hq_task_open","deposit_check","import_failed"];
 let ROWS=[];
 async function load(){
   $("app").innerHTML='<div class="empty">読み込み中…</div>';
@@ -71,7 +71,7 @@ async function load(){
 function fmtDate(d){ if(!d) return ""; const m=String(d).match(/^\d{4}-(\d{2})-(\d{2})/); return m?(+m[1])+"/"+(+m[2]):d; }
 function draw(){
   const byCorp=new Map();
-  ROWS.forEach(x=>{ const k=x.corporation_id||"none"; if(!byCorp.has(k)) byCorp.set(k,{name:x.corp_name,id:x.corporation_id,rows:[]}); byCorp.get(k).rows.push(x); });
+  ROWS.forEach(x=>{ const k=x.corporation_id||("none:"+x.corp_name); if(!byCorp.has(k)) byCorp.set(k,{name:x.corp_name,id:x.corporation_id,rows:[]}); byCorp.get(k).rows.push(x); });
   const corps=[...byCorp.values()].sort((a,b)=>(b.rows.reduce((s,x)=>s+x.pending_count,0))-(a.rows.reduce((s,x)=>s+x.pending_count,0)));
   const now=new Date().toLocaleTimeString("ja-JP",{timeZone:"Asia/Tokyo",hour:"2-digit",minute:"2-digit"});
   let h=`<div class="bar"><div><h1>🧭 法人別・未処理</h1><div class="sub">法人ごとに、まだ終わっていない仕事の件数です。行を押すと、その法人に切り替わって処理の画面が開きます。</div></div>
@@ -88,7 +88,7 @@ function draw(){
             <span><span class="n">${x.pending_count}件</span>${x.overdue_count?`<span class="od">超過 ${x.overdue_count}</span>`:""}</span></button>`; }).join("")}
       </div>`; }).join("")+'</div>';
   }
-  h+='<div class="note"><b>ご注意:</b> 行を押すと法人は切り替わりますが、移動先の画面（請求書・本部タスク）は、まだ法人で絞られていません（各担当が順に対応します）。数え方: 請求書=下書きで未払い／本部タスク=完了していないもの／期限超過=期限が今日より前。</div><div class="note">「法人未設定」は、法人が決まっていない請求書です（宛名から法人を決める対応を進めています）。入金の未確認・取り込みの失敗は、まだこの画面に入っていません。</div>';
+  h+='<div class="note"><b>ご注意:</b> 行を押すと法人は切り替わりますが、移動先の画面（請求書・本部タスク）は、まだ法人で絞られていません（各担当が順に対応します）。数え方: 請求書=下書きで未払い／本部タスク=完了していないもの／期限超過=期限が今日より前。</div><div class="note">「法人未設定」は、法人が決まっていない請求書です（宛名から法人を決める対応を進めています）。「全社共通」は、法人の区別がない取り込みの失敗です。入金の未確認=最新の入金チェック（毎日16時）で要確認になった店舗の数。取り込みの失敗=直近7日の取り込みのうち、最新の実行が失敗・一部失敗のもの。入金の未確認・取り込みの失敗は、まだこの画面に入っていません。</div>';
   $("app").innerHTML=h;
   $("reload").onclick=load;
   document.querySelectorAll(".row.link").forEach(b=>b.onclick=()=>{
