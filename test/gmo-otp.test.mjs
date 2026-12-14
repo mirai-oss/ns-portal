@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert";
 import { gmoOtpHandlers, normalizeCode } from "../supabase/functions/_shared/gmo-otp.ts";
 
-const d = { text: (s) => ({ text: s }), json: (o) => o, ephemeral: (m) => ({ eph: m }), openModal: async (_t, view) => ({ view }) };
+const d = { text: (s) => ({ text: s }), json: (o) => o, ephemeral: (m) => ({ eph: m }), openModal: async (_t, view) => ({ view }), waitUntil: (p) => p, sendSlack: async (b) => { sent.push(b); } };
+const sent = [];
 const h = gmoOtpHandlers(d);
 const ID = "11111111-1111-1111-1111-111111111111";
 const submit = (role, code, rows = [{ id: ID }]) => {
@@ -25,8 +26,12 @@ test("社長だけが送れる", async () => {
 });
 test("締め切り後は受けない", async () => { assert.ok((await submit("CEO", "123456", [])).res.errors); });
 test("開始は社長だけ", async () => {
-  let n = 0; const sb = { from: () => ({ insert: async () => { n++; return {}; } }) };
+  let n = 0, ref;
+  const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: { id: "p1", channel_key: "hq.x" } }) };
+  const sb = { from: (t) => (t === "notification_deliveries" ? q : { insert: async (v) => { n++; ref = v.notify_ref; return {}; } }) };
   await h["gmo.start"]({ sb, payload: {}, actor: { user_id: "u", role: "TENCHO" } });
-  await h["gmo.start"]({ sb, payload: {}, actor: { user_id: "u", role: "CEO" } });
+  await h["gmo.start"]({ sb, payload: { message: { ts: "1.2" }, channel: { id: "C1" }, user: { id: "U1" } }, actor: { user_id: "u", role: "CEO" } });
+  assert.deepEqual(ref, { kind: "gmo", thread_ts: "1.2", slack_user: "U1", parent_id: "p1" });
+  assert.equal(sent[0].thread_ts, "1.2");
   assert.equal(n, 1);
 });

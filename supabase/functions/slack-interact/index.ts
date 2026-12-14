@@ -822,7 +822,7 @@ async function recruitOpenFast(payload: any, build: () => Promise<RecruitOutcome
 Object.assign(handlers, approvalHandlers({ text, json, openModal, waitUntil }));   // 2026-12-01 担当F: approval.*
 Object.assign(handlers, execReportHandlers({ text, json, ephemeral, openModal, waitUntil, sendSlack }));   // 2026-12-12 担当B: execreport.*（役員日報の既読・リアクション・コメント）
 
-Object.assign(handlers, gmoOtpHandlers({ text, json, ephemeral, openModal }));   // 2026-12-14: gmo.start / gmo.otp.*（社長だけ）
+Object.assign(handlers, gmoOtpHandlers({ text, json, ephemeral, openModal, waitUntil, sendSlack }));   // 2026-12-14: gmo.start / gmo.otp.*（社長だけ）
 
 // ---- 4. Slack 応答のヘルパー ----
 // ボタン押下（block_actions）への HTTP 応答本文は Slack に無視されるため、response_url があればそこへ送る（本人だけに見える）。

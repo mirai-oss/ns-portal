@@ -7,6 +7,8 @@ type Deps = {
   json: (o: unknown) => Response;
   ephemeral: (msg: string, responseUrl?: string) => Response;
   openModal: (triggerId: string, view: unknown, responseUrl?: string) => Promise<Response>;
+  waitUntil: (p: Promise<unknown>) => void;
+  sendSlack: (b: Record<string, unknown>) => Promise<unknown>;
 };
 // deno-lint-ignore no-explicit-any
 type Ctx = { sb: any; payload: any; actor: Actor; value: any };
@@ -25,9 +27,22 @@ export function gmoOtpHandlers(d: Deps) {
     "gmo.start": async ({ sb, payload, actor }: Ctx): Promise<Response> => {
       const ru: string | undefined = payload.response_url;
       if (!canOperateGmo(actor)) return d.ephemeral(DENY, ru);
-      const { error } = await sb.from("import_run_requests").insert({ job: "gmo-bank", status: "pending", requested_by: actor.user_id });
+      // 押した投稿（親）を控える: 入力ボタンと結果は、このスレッドに返す
+      const threadTs = String(payload.message?.thread_ts ?? payload.message?.ts ?? "");
+      const { data: parent } = await sb.from("notification_deliveries").select("id,channel_key")
+        .eq("slack_ts", threadTs).eq("slack_channel_id", String(payload.channel?.id ?? "")).maybeSingle();
+      const slackUser = String(payload.user?.id ?? "");
+      const { error } = await sb.from("import_run_requests").insert({
+        job: "gmo-bank", status: "pending", requested_by: actor.user_id,
+        notify_ref: { kind: "gmo", thread_ts: threadTs, slack_user: slackUser, parent_id: parent?.id ?? null },
+      });
       if (error) return d.ephemeral(String(error.code) === "23505" ? "すでに取り込みを依頼中です。このまま少しお待ちください。" : "依頼を出せませんでした。", ru);
-      return d.ephemeral("受け付けました。最大3分ほどで確認コードのメールが届き、ここに［確認コードを入力］ボタンが出ます。", ru);
+      if (!parent?.channel_key || !threadTs) return d.ephemeral("受け付けました。まもなく［確認コードを入力］ボタンが出ます。", ru);
+      d.waitUntil(d.sendSlack({
+        action: "send", channel_key: parent.channel_key, thread_ts: threadTs, source: "slack-interact", event: "gmo_otp",
+        text: `<@${slackUser}> ▶ 受け付けました。30秒ほどで、ここに［確認コードを入力］ボタンが出ます。`,
+      }).catch(() => {}));
+      return d.text("");
     },
     "gmo.otp.open": async ({ sb, payload, actor, value }: Ctx): Promise<Response> => {
       const ru: string | undefined = payload.response_url;
