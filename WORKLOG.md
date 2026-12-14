@@ -14579,3 +14579,11 @@ Q5/Q6の回答を受け、設計メモ§9〜§10を確定し担当別指示書�
 **2026-12-14（担当A）人と法人の所属: 毎朝の差分チェックを作成（★本番未適用・社長の適用承認待ち）**:
 - `supabase/2026-12-14_user_corporations_daily_check.sql`（関数 user_corporations_check・ログ表・cron毎朝8:35JST）／`_ROLLBACK.sql`／`_tests.sql`。比べるもの: 有るべき所属（所属店舗・スマレジ契約・本部）と表の中身。種類=足りない／自動の行が合わなくなった／在職で所属ゼロ／退職なのに残っている。**直さず報告だけ**（手動の行は比べない）。通知は件数のみ→Slack #本部-人事・入社（notify_route_send 'hq.jinji'）。
 - テスト（本番上で取引内・ROLLBACK済み・何も残らないことを確認）: いまの差=0／所属を1つ消す→足りない1+所属ゼロ1／自動の余計な行→1／退職扱い→1／手動の行は対象外。Slack送信そのもの（p_notify=true）は未実施（差が出た初日に出る）。
+
+---
+
+**★2026-12-14（担当A）人と法人の所属: 毎朝の差分チェックを本番適用（社長承認）**:
+- 適用: `2026-12-14_user_corporations_daily_check.sql`。確認: 関数 user_corporations_check・ログ表あり／cron `user-corporations-check` 毎朝 8:35 JST（23:35 UTC）有効／anon・authenticated は実行不可（service_role のみ）／通知なしの試運転で差=0（ログ1行）。
+- 差が出た日だけ Slack #本部-人事・入社 に件数のみ通知（自動修正はしない）。Slack送信そのものは初回の差が出る朝が初めて。
+- 戻し方: `2026-12-14_user_corporations_daily_check_ROLLBACK.sql`。
+- 次: hq_corps の一本化（別承認）／段階2（RLSを関数に切り替え・表ごとに承認・日報・シフトから）。
