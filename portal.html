@@ -2384,7 +2384,10 @@ async function initCorpSwitch(){
   }catch(e){ /* スイッチが出せなくても、ポータルは今までどおり使える */ }
 }
 window.addEventListener("message",async e=>{
-  const d=e.data; if(e.origin!==location.origin||!d||d.type!=="ns-corp-open"||!ME) return;
+  const d=e.data;
+  // 開いた画面が「今の法人」を聞いてきたら、同じ型(ns-active-corp)で返す（同じオリジンの画面だけ）
+  if(e.origin===location.origin&&d&&d.type==="ns-active-corp-request"){ try{ e.source.postMessage({type:"ns-active-corp",corp:NS_ACTIVE_CORP},location.origin); }catch(_){} return; }
+  if(e.origin!==location.origin||!d||d.type!=="ns-corp-open"||!ME) return;
   if(window.setActiveCorpById&&d.corporation_id){ const ok=await window.setActiveCorpById(d.corporation_id); if(!ok) return; }
   if(d.key&&findItem(d.key)) openItem(d.key,ME);
 });
