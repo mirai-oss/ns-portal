@@ -408,7 +408,7 @@ function openForm(ev,preset={}){
     const [[ha,hb],[la,lb]]=await Promise.all([q(false),q(true)]);   // 高速を使う／使わない の両方
     $("f-est-btn").disabled=false;
     const any=[ha,hb,la,lb].find(x=>x.ok);
-    if(!any){const e=[ha,hb,la,lb][0];out.textContent=(e.body?.code==="routes_off"?"移動時間の予測は、Googleの設定（経路検索の有効化）が済むと使えます。":(e.body?.error||"調べられませんでした。"));return;}
+    if(!any){const e=[ha,hb,la,lb][0];out.textContent=(e.body?.code==="routes_off"?"移動時間の予測は、Googleの設定（経路検索の有効化）が済むと使えます。":(e.body?.error||"調べられませんでした。"))+(e.body?.reason?`（Googleの返答の理由コード: ${e.body.reason}）`:"");return;}
     const opts=[{k:"hw",label:"🛣 高速を使う",a:ha,b:hb},{k:"lo",label:"🛤 高速を使わない（一般道）",a:la,b:lb}].filter(o=>o.a.ok||o.b.ok);
     const mm=r=>r.ok?r.body.minutes+"分":"—";
     const apply=o=>{if(o.a.ok)setSel($("f-tb"),o.a.body.minutes);if(o.b.ok)setSel($("f-ta"),o.b.body.minutes);};

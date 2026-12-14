@@ -132,7 +132,12 @@ async function routeOnce(key: string, o: any, d: any, mode: string, whenIso: str
     method: "POST", headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": "routes.duration" }, body: JSON.stringify(body),
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) return { ok: false as const, status: r.status, denied: r.status === 403 || j?.error?.status === "PERMISSION_DENIED" };
+  if (!r.ok) {
+    // Googleの返答の「理由コード」だけを返す（例: SERVICE_DISABLED=APIが無効／API_KEY_SERVICE_BLOCKED=鍵の制限）。鍵・プロジェクト番号などは含めない
+    const det = (j?.error?.details ?? []).find((x: any) => x?.reason)?.reason;
+    const reason = String(det ?? j?.error?.status ?? r.status).replace(/[^A-Z0-9_]/gi, "").slice(0, 60);
+    return { ok: false as const, status: r.status, denied: r.status === 403 || j?.error?.status === "PERMISSION_DENIED", reason };
+  }
   const sec = parseInt(String(j.routes?.[0]?.duration ?? "").replace("s", ""), 10);
   return Number.isFinite(sec) ? { ok: true as const, sec } : { ok: false as const, status: 404, denied: false };
 }
@@ -297,8 +302,8 @@ Deno.serve(async (req: Request) => {
       r = first.ok ? await routeOnce(key, o, d, mode, new Date(Math.max(f.ms - first.sec * 1000, Date.now() + 120000)).toISOString(), false, avoid) : first;
     } else r = await routeOnce(key, o, d, mode, new Date(f.ms).toISOString(), arrive, avoid);
     if (!r.ok) {
-      if (r.denied) return jsonRes(req, { error: "移動時間の予測には、Googleの設定（経路検索の有効化）が必要です", code: "routes_off" }, 503);
-      return jsonRes(req, { error: "経路が見つかりませんでした。場所の書き方を変えてみてください" }, r.status === 404 ? 404 : 502);
+      if (r.denied) return jsonRes(req, { error: "移動時間の予測には、Googleの設定（経路検索の有効化）が必要です", code: "routes_off", reason: (r as any).reason ?? "" }, 503);
+      return jsonRes(req, { error: "経路が見つかりませんでした。場所の書き方を変えてみてください", reason: (r as any).reason ?? "" }, r.status === 404 ? 404 : 502);
     }
     const exact = Math.max(1, Math.round(r.sec / 60));
     return jsonRes(req, { minutes: Math.min(300, Math.ceil(exact / 5) * 5), exact, mode, avoidHighways: avoid, approx: f.approx });
