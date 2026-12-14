@@ -14988,3 +14988,7 @@ Q5/Q6の回答を受け、設計メモ§9〜§10を確定し担当別指示書�
 ---
 
 **2026-12-15（担当A）法人切り替え 段階2: ポータル上部のスイッチを作成（★未公開・ブランチ corp-switch-stage2・社長の公開承認待ち）**: portal.html に61行追加のみ（CSS・topActionsHtml に枠1つ・initCorpSwitch・renderShellBody で呼ぶ1行）。表示と保存だけで処理画面の動きは変えない。選んだ法人は「このタブ」(sessionStorage)・サーバーには初期値として保存(active_corp_set＝切り替えは自動記録)・window.getActiveCorp()で各画面が読める・iframeへpostMessage(ns-active-corp)。法人が1つだけの人には出さない。確認: 構文OK／ローカルで模擬データ(全グループ→LiveGate選択・1法人の人は非表示・postMessage/保存の呼び出し)OK。本物のログインでの確認は社長ご本人。mainへ入れる(=公開)のは承認後。
+
+---
+
+**★2026-12-15（担当A）法人切り替え 段階2 公開（社長承認）**: portal.html の切り替えスイッチ(d9ecc21)。Pages built・公開ページに initCorpSwitch あり。戻し=公開前(f835f9c)の portal.html に戻す。本物のログインでの表示確認は社長ご本人。次=段階3(本部の未処理ダッシュボード)。
