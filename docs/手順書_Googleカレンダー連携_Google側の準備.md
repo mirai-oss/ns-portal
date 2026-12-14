@@ -20,9 +20,13 @@
 3. 対象: **「内部」**（Workspaceの場合）を選ぶ。「内部」が選べない場合は「外部」を選び、私に連絡。
 4. 連絡先メール: 社長のメール → 同意して作成。
 
-## 手順4. 許可範囲（スコープ）を追加
+## 手順4. 許可範囲（スコープ）を追加（3つだけ）
 1. https://console.cloud.google.com/auth/scopes を開く。
-2. 「スコープを追加または削除」→ 検索欄に `calendar` と入れ、**`.../auth/calendar`（「Google カレンダーのすべてのカレンダーの表示、編集、共有、完全な削除」）** にチェック → 更新 → 保存。
+2. 「スコープを追加または削除」→ 検索欄に `calendar` と入れて、次の **3つだけ** にチェック（「すべてのカレンダー…完全な削除」の `.../auth/calendar` は選ばない）:
+   - `.../auth/calendar.events.owned`（自分が所有するカレンダーの予定の表示・作成・変更・削除）
+   - `.../auth/calendar.app.created`（副カレンダーの作成と、その上の予定の操作）
+   - `.../auth/calendar.acls`（自分が所有するカレンダーの共有設定の表示・変更）
+3. 更新 → 保存。この画面で3つの横に「機微」などの表示が出るか見て、あれば教えてください。
 
 ## 手順5. OAuthクライアントを作る
 1. https://console.cloud.google.com/auth/clients を開く →「クライアントを作成」。
@@ -34,11 +38,17 @@ https://uuvsxzhpxtghojoubjcc.supabase.co/functions/v1/google-calendar-oauth-call
 4. 作成。表示される **クライアントID** と **クライアントシークレット** は、このあと手順6で使います（画面を閉じても、クライアントの詳細画面からまた見られます）。
 
 ## 手順6. Supabaseに登録（秘密はここだけ）
-1. https://supabase.com/dashboard/project/uuvsxzhpxtghojoubjcc/functions/secrets を開く。
-2. 「Add new secret」で、次の2つを追加:
+1. 先に、暗号化用の鍵を作ります。ターミナルに次の1行を貼って実行すると、鍵が自動でコピーされます（画面には出ません）:
+```bash
+openssl rand -base64 32 | pbcopy
+```
+2. https://supabase.com/dashboard/project/uuvsxzhpxtghojoubjcc/functions/secrets を開く。
+3. 「Add new secret」で、次の4つを追加:
+   - 名前 `GOOGLE_CALENDAR_TOKEN_KEY` ／ 値: 上でコピーした鍵（貼り付け）
    - 名前 `GOOGLE_CALENDAR_CLIENT_ID` ／ 値: クライアントID
    - 名前 `GOOGLE_CALENDAR_CLIENT_SECRET` ／ 値: クライアントシークレット
-3. 保存。
+   - 名前 `GOOGLE_CALENDAR_ALLOWED_DOMAINS` ／ 値: `ns0314.com`（接続できるGoogleアカウントの会社ドメイン。複数ならカンマ区切り）
+4. 保存。**鍵は後から見えません。失くすと全員が接続し直しになるので、他に控えは不要ですが、勝手に作り直さないでください。**
 
 ## 手順7. 私に伝えること
 「手順6まで完了」とだけ伝えてください（IDやシークレットの値は書かないでください）。
