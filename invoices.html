@@ -4361,7 +4361,15 @@ async function cashReconLoad(){
   if(NSCORP.embedded&&NSCORP.mode==="corp"&&NSCORP.corporation_id){   // 2026-12-15: 店舗の法人で、選んだ法人の店舗だけにする（店舗名が店舗マスタと一致しないものは、法人未設定扱い）
     try{ await ensureCorpStoreCache(); }catch(_){}
     const st=(CORP_STORE_CACHE&&CORP_STORE_CACHE.stores)||[];
-    const corpOf=n=>{ const s=st.find(x=>x.name===n||x.display_name===n); return (s&&s.corporation_id)||null; };
+    // 売上入金の法人（入金口座の法人）を優先する。運営法人と入金の法人が違う店舗（黒霧屋 新横浜・秋葉原 肉寿司など）は、売上入金の行の法人が正。無ければ店舗マスタの法人
+    const depCorp=new Map();
+    try{
+      const ar=await authed(`/rest/v1/ar_receivables?year_month=eq.${encodeURIComponent(ym)}&corporation_id=not.is.null&select=store_id,corporation_id&limit=2000`);
+      const cnt={};
+      ((ar.ok&&Array.isArray(ar.body))?ar.body:[]).forEach(x=>{ if(!x.store_id) return; (cnt[x.store_id]=cnt[x.store_id]||{}); cnt[x.store_id][x.corporation_id]=(cnt[x.store_id][x.corporation_id]||0)+1; });
+      Object.keys(cnt).forEach(sid=>{ const best=Object.entries(cnt[sid]).sort((a,b)=>b[1]-a[1])[0]; if(best) depCorp.set(sid,best[0]); });
+    }catch(_){}
+    const corpOf=n=>{ const s=st.find(x=>x.name===n||x.display_name===n); return s?(depCorp.get(s.id)||s.corporation_id||null):null; };
     items=items.filter(x=>NSCORP.unsetOnly?!corpOf(x.store_name):corpOf(x.store_name)===NSCORP.corporation_id);
   }
   Object.assign(CASHRECON_STATE,{ym,loading:false,available:true,run,items,fix});
