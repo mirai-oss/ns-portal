@@ -7,6 +7,10 @@
 
 ---
 
+**2026-12-14（担当F・カレンダー: 移動前Slack通知を「出社中だけ」に を本番反映）**
+- 社長OK後に反映: 列 `google_calendar_travel_notify.only_at_work`（既定true）追加（リハーサル→本番）／EF `google-calendar-api` 再デプロイ／`calendar.html` 公開。戻し: 画面=git revert・EF=前版・列=_ROLLBACK.sql
+- 社長が青山のシフトをスマレジに入力 → 取り込まれて `attendance_records`/`sf_shifts` に出るか確認する
+
 **2026-12-14（担当F・カレンダー: 移動前Slack通知を「相手が出社中のときだけ」に（反映はOK待ち））**
 - 社長依頼: 青山のSlackへは青山の出社時の予定だけ。調査: 青山はシフトデータ無し・スマレジ打刻は1時間おきに取り込み（`attendance_records`）。実装（ローカル）: 列 `only_at_work`（既定true）追加SQL／判定=今日の出勤打刻あり＆退勤前（またはシフト内）／画面に「🏢出社中だけ」チェック。擬似データで検証。設計書v1.7 §21
 - SQL: supabase/2026-12-14_google_calendar_travel_notify_at_work.sql（戻し_ROLLBACK）。反映は社長OKの後（SQL→EF→画面）
