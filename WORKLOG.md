@@ -14754,3 +14754,10 @@ Q5/Q6の回答を受け、設計メモ§9〜§10を確定し担当別指示書�
 - 適用: `2026-12-14_user_corporations_autoadd.sql`。確認: cron `user-corporations-autoadd` 10分おき有効／追加すべき行は0・差0・表202行のまま／authenticated は実行不可（service_roleのみ）。既存の画面・権限は変更なし。
 - 戻し方: `2026-12-14_user_corporations_autoadd_ROLLBACK.sql`（自動追加を止め、毎朝チェックの数え方を元に戻す。追加済みの行は残る）。
 - 次: 段階2・波1の最初の1表（法人IDのある表）の影の比較テストと設計→1表ずつ承認。「本部」店舗(99)の例外の鍵の設計も同時に。
+
+---
+
+**2026-12-14（担当A）段階2・波1の最初の1表 kd_deposit_monthly_summary（入金の月次集計）: SQL・戻し・影の比較テスト作成（★本番未適用・社長の適用承認待ち）**:
+- 選んだ理由: 経営ダッシュボードの集計（担当A持ち場）。8表の影の比較で最も差が小さかった（店長・本部・社長は差0）。読む側は経営ダッシュボードの軽量API（keiei-api-dashboard-summary・管理者の鍵で動く＝この鍵の影響を受けない）と集計更新(keiei-kd-refresh)。
+- 発見: 入金の行の corporation_id は「売上の法人」で、店舗の法人と別のことがある（黒霧屋 新横浜=店舗はトーホー・11〜12月の入金はLiveGate）。法人の列だけで絞ると、その店のチーム長1人が2行を失う。→ 条件を「自分の法人の行／自分の法人の店舗の行／自分の担当店舗の行（本人の所属店舗＋チームの担当店舗）」にして、在職144人で見える行の件数と中身が完全一致（差0・2026行）。
+- SQL: `supabase/2026-12-14_tenant_gate_wave1_kd_deposit_monthly_summary.sql`（関数 my_assigned_store_ids＋制限つきの鍵 tenant_gate_kd_deposit_monthly_summary＋登録表の状態更新）／`_ROLLBACK.sql`（drop policy）／`_tests.sql`。テストは本番上で取引内・ROLLBACK済み（残留なし）。
