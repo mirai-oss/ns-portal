@@ -3,6 +3,7 @@
 // 呼んだ人の確認・ロール判定・共有先の判定は、すべてこのEF内（サーバー側）で行う。トークンは戻り値・ログに出さない。
 // action=cleanup は service_role 専用（無効化・退職・対象ロールから外れた人の接続をGoogle側で失効→削除。毎時のcronから）。
 // デプロイ: supabase functions deploy google-calendar-api --no-verify-jwt --project-ref uuvsxzhpxtghojoubjcc
+import { slackPost } from "../_shared/slack.ts";
 import {
   COLOR_IDS, currentKeyVersion, PEER_SCOPE, corsHeaders, decryptToken, domainOf, emailAllowed, encryptToken, gcal, jsonRes, refreshAccessToken,
   requireCaller, revokeToken, SHIFT_CALENDAR_NAME, svc, userStillAllowed,
@@ -109,6 +110,86 @@ async function syncTravel(token: string, base: string, mainId: string, v: any, b
   return ok;
 }
 
+// ---- 経路の所要時間（Googleの経路検索 Routes API。鍵はサーバーだけが持つ。画面・戻り値・ログに出さない）----
+const PLACE_ID_RE = /^[A-Za-z0-9_-]{10,300}$/;
+function routePoint(x: any): any | null {
+  const pid = String(x?.placeId ?? ""); if (pid && PLACE_ID_RE.test(pid)) return { placeId: pid };
+  const t = String(x?.text ?? "").trim().slice(0, 300); return t ? { address: t } : null;
+}
+const jstMs = (t: string) => Date.parse(t.slice(0, 16) + ":00+09:00");
+async function routeOnce(key: string, o: any, d: any, mode: string, whenIso: string, arrive: boolean) {
+  const body: any = { origin: o, destination: d, travelMode: mode === "drive" ? "DRIVE" : "TRANSIT", languageCode: "ja", regionCode: "JP", units: "METRIC" };
+  if (mode === "drive") { body.routingPreference = "TRAFFIC_AWARE"; body.departureTime = whenIso; }
+  else if (arrive) body.arrivalTime = whenIso; else body.departureTime = whenIso;
+  const r = await fetch("https://routes.googleapis.com/directions/v2:computeRoutes", {
+    method: "POST", headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": "routes.duration" }, body: JSON.stringify(body),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) return { ok: false as const, status: r.status, denied: r.status === 403 || j?.error?.status === "PERMISSION_DENIED" };
+  const sec = parseInt(String(j.routes?.[0]?.duration ?? "").replace("s", ""), 10);
+  return Number.isFinite(sec) ? { ok: true as const, sec } : { ok: false as const, status: 404, denied: false };
+}
+// 過去の日時は、同じ曜日・時刻の次の週に置き換えて「ふだんの混み具合」で予測する
+function futureMs(ms: number): { ms: number; approx: boolean } {
+  let t = ms, approx = false; const min = Date.now() + 120000;
+  while (t < min) { t += 7 * 86400000; approx = true; }
+  return { ms: t, approx };
+}
+
+// ---- 移動前のSlack通知（5分ごと）。移動の開始の30分前に、次の移動先を相手の個人DMへ送る ----
+const esc2 = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const jp = (d: Date, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", ...o }).format(d);
+const hmJp = (d: Date) => jp(d, { hour: "2-digit", minute: "2-digit", hour12: false });
+async function travelNotifyTick(sb: Sb) {
+  const { data: rows } = await sb.from("google_calendar_travel_notify").select("owner_user_id,target_user_id");
+  const byOwner = new Map<string, string[]>();
+  for (const r of rows ?? []) byOwner.set(r.owner_user_id, [...(byOwner.get(r.owner_user_id) ?? []), r.target_user_id]);
+  let sent = 0, checked = 0;
+  for (const [owner, targets] of byOwner) {
+    if (!(await userStillAllowed(sb, owner))) continue;
+    const p = await prepare(sb, owner); if (p.err) continue;
+    const token = p.token!;
+    const now = Date.now();
+    const q = new URLSearchParams({ timeMin: new Date(now).toISOString(), timeMax: new Date(now + 31 * 60000).toISOString(), singleEvents: "true", orderBy: "startTime", maxResults: "20", privateExtendedProperty: "nsTravelKind=before" });
+    const lr = await gcal(token, `/calendars/primary/events?${q}`);
+    const travels = (lr.ok ? (lr.body.items ?? []) : []).filter((e: any) => e.status !== "cancelled" && e.start?.dateTime && Date.parse(e.start.dateTime) > now && Date.parse(e.start.dateTime) - now <= 30 * 60000);
+    if (!travels.length) continue;
+    // いま実際に共有している相手だけ（Google側で共有を外していたら送らない）
+    const ar = await gcal(token, "/calendars/primary/acl");
+    const shared = new Set<string>((ar.ok ? (ar.body.items ?? []) : []).filter((x: any) => x.scope?.type === "user").map((x: any) => String(x.scope.value).toLowerCase()));
+    const { data: ow } = await sb.from("users").select("name").eq("id", owner).maybeSingle();
+    for (const t of travels) {
+      const mainId = t.extendedProperties?.private?.nsTravelFor; if (!mainId) continue;
+      const mr = await gcal(token, `/calendars/primary/events/${encodeURIComponent(mainId)}`);
+      if (!mr.ok) continue;
+      const m = mr.body; checked++;
+      const loc = String(m.location ?? "").trim();
+      if (m.status === "cancelled" || m.visibility === "private" || m.visibility === "confidential" || !m.start?.dateTime || !loc) continue;   // 非公開・場所なしは送らない
+      if (m.extendedProperties?.private?.nsMode === "online" || /^https?:\/\//.test(loc)) continue;   // オンラインは移動なし
+      const tStart = new Date(t.start.dateTime), tEnd = new Date(t.end.dateTime), mStart = new Date(m.start.dateTime), mEnd = new Date(m.end.dateTime);
+      const lead = Math.round((tEnd.getTime() - tStart.getTime()) / 60000);
+      const pid = String(m.extendedProperties?.private?.nsPlaceId ?? "");
+      const map = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(loc)}${pid && PLACE_ID_RE.test(pid) ? "&query_place_id=" + encodeURIComponent(pid) : ""}`;
+      const text = [
+        `🚗 *${esc2(ow?.name ?? "予定の持ち主")}さんの次の移動先*（移動の30分前のお知らせ）`,
+        `• 予定: ${esc2(String(m.summary ?? "(予定あり)").slice(0, 100))}`,
+        `• 日時: ${jp(mStart, { month: "numeric", day: "numeric", weekday: "short" })} ${hmJp(mStart)}〜${hmJp(mEnd)}`,
+        `• 移動の開始: ${hmJp(tStart)}（約${lead}分）`,
+        `• 場所: ${esc2(loc.slice(0, 200))}`,
+        `• 地図: <${map}|Googleマップで開く>`,
+      ].join("\n");
+      for (const tu of targets) {
+        const { data: tl } = await sb.from("google_calendar_links").select("google_email").eq("user_id", tu).maybeSingle();
+        if (!tl || !shared.has(String(tl.google_email).toLowerCase())) continue;
+        if (!(await userStillAllowed(sb, tu))) continue;
+        const ok = await slackPost(sb, `user:${tu}`, text, { event: "calendar_travel", source: "google-calendar-api", dedupe_key: `gcal-travel:${owner}:${tu}:${t.id}:${tStart.toISOString()}` });
+        if (ok) { sent++; await audit(sb, owner, "travel_notify", { target_user: tu }); }
+      }
+    }
+  }
+  return { ok: true, owners: byOwner.size, checked, sent };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(req) });
   if (req.method !== "POST") return jsonRes(req, { error: "POST only" }, 405);
@@ -116,14 +197,15 @@ Deno.serve(async (req: Request) => {
   const action = String(b?.action ?? "");
   const sb = svc();
 
-  // ---- 定期の片付け（service_role専用）----
-  if (action === "cleanup") {
+  // ---- 定期ジョブ（service_role／cronの合言葉 専用）: 片付け・移動前のSlack通知 ----
+  if (action === "cleanup" || action === "travel_notify_tick") {
     const key = (Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "").trim();
     const auth = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
     const secret = (Deno.env.get("NOTIFY_SLACK_SECRET") ?? "").trim();   // cronからは既存の x-notify-secret で呼ぶ（pending-reminders と同じ方式）
     const hdr = (req.headers.get("x-notify-secret") ?? "").trim();
     const same = (a: string, b: string) => a.length === b.length && a.length > 0 && [...a].reduce((r, c, i) => r | (c.charCodeAt(0) ^ b.charCodeAt(i)), 0) === 0;
     if (!(same(auth, key) || same(hdr, secret))) return jsonRes(req, { error: "forbidden" }, 403);
+    if (action === "travel_notify_tick") return jsonRes(req, await travelNotifyTick(sb));
     const { data: links } = await sb.from("google_calendar_links").select("user_id,token_cipher,key_version");
     let removed = 0;
     for (const l of links ?? []) {
@@ -188,6 +270,30 @@ Deno.serve(async (req: Request) => {
     const j = await r.json().catch(() => ({}));
     if (!r.ok) return jsonRes(req, { error: "場所の情報を取得できませんでした" }, 502);
     return jsonRes(req, { placeId: pid, name: j.displayName?.text ?? "", address: String(j.formattedAddress ?? "").replace(/^日本、?\s*/, "") });
+  }
+
+  // ---- 移動時間の予測（その日その時間の経路検索）: 行き=予定の開始に着く／帰り=予定の終了に出る ----
+  if (action === "route_estimate") {
+    const key = (Deno.env.get("GOOGLE_PLACES_API_KEY") ?? "").trim();
+    if (!key) return jsonRes(req, { error: "移動時間の予測はまだ使えません", code: "routes_off" }, 503);
+    const o = routePoint(b.from), d = routePoint(b.to);
+    if (!o || !d) return jsonRes(req, { error: "出発地と場所を入れてください" }, 400);
+    const mode = String(b.mode ?? "transit") === "drive" ? "drive" : "transit";
+    const arrive = typeof b.arriveAt === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(b.arriveAt);
+    const at = String(arrive ? b.arriveAt : b.departAt ?? "");
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(at)) return jsonRes(req, { error: "日時が正しくありません" }, 400);
+    const f = futureMs(jstMs(at));
+    let r;
+    if (arrive && mode === "drive") {   // 車は「到着時刻」を直接指定できないため、いったん30分前出発で調べ、出た所要時間で出発時刻を取り直す
+      const first = await routeOnce(key, o, d, mode, new Date(f.ms - 30 * 60000).toISOString(), false);
+      r = first.ok ? await routeOnce(key, o, d, mode, new Date(Math.max(f.ms - first.sec * 1000, Date.now() + 120000)).toISOString(), false) : first;
+    } else r = await routeOnce(key, o, d, mode, new Date(f.ms).toISOString(), arrive);
+    if (!r.ok) {
+      if (r.denied) return jsonRes(req, { error: "移動時間の予測には、Googleの設定（経路検索の有効化）が必要です", code: "routes_off" }, 503);
+      return jsonRes(req, { error: "経路が見つかりませんでした。場所の書き方を変えてみてください" }, r.status === 404 ? 404 : 502);
+    }
+    const exact = Math.max(1, Math.round(r.sec / 60));
+    return jsonRes(req, { minutes: Math.min(300, Math.ceil(exact / 5) * 5), exact, mode, approx: f.approx });
   }
 
   const p = await prepare(sb, caller.id);
@@ -273,7 +379,30 @@ Deno.serve(async (req: Request) => {
   if (action === "acl_list") {
     const r = await gcal(token, `${base}/acl`);
     if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
-    return jsonRes(req, { rules: (r.body.items ?? []).filter((x: any) => x.scope?.type === "user").map((x: any) => ({ id: x.id, email: x.scope.value, role: x.role })) });
+    const items = (r.body.items ?? []).filter((x: any) => x.scope?.type === "user");
+    const { data: ls } = await sb.from("google_calendar_links").select("user_id,google_email");
+    const uidOf = new Map<string, string>((ls ?? []).map((l: any) => [String(l.google_email).toLowerCase(), l.user_id]));
+    const ids = items.map((x: any) => uidOf.get(String(x.scope.value).toLowerCase())).filter(Boolean) as string[];
+    const { data: nt } = ids.length ? await sb.from("google_calendar_travel_notify").select("target_user_id").eq("owner_user_id", caller.id).in("target_user_id", ids) : { data: [] };
+    const { data: sl } = ids.length ? await sb.from("user_slack").select("user_id").in("user_id", ids) : { data: [] };
+    const nset = new Set((nt ?? []).map((x: any) => x.target_user_id)), sset = new Set((sl ?? []).map((x: any) => x.user_id));
+    return jsonRes(req, { canNotify: which === "primary", rules: items.map((x: any) => { const uid = uidOf.get(String(x.scope.value).toLowerCase()); return { id: x.id, email: x.scope.value, role: x.role, userId: uid ?? null, slack: !!uid && sset.has(uid), notify: !!uid && nset.has(uid) }; }) });
+  }
+  // 移動前のSlack通知の相手を選ぶ（メインの予定表を共有している人で、Slackと紐付いている人だけ）
+  if (action === "notify_set") {
+    const uid = String(b.userId ?? "");
+    if (which !== "primary") return jsonRes(req, { error: "移動前の通知は、メインの予定表だけです" }, 400);
+    if (!b.enabled) { await sb.from("google_calendar_travel_notify").delete().eq("owner_user_id", caller.id).eq("target_user_id", uid); await audit(sb, caller.id, "notify_off", { target_user: uid }); return jsonRes(req, { ok: true }); }
+    const { data: tl } = await sb.from("google_calendar_links").select("google_email").eq("user_id", uid).maybeSingle();
+    if (!tl || uid === caller.id || !(await userStillAllowed(sb, uid))) return jsonRes(req, { error: "その人には設定できません" }, 400);
+    const ar = await gcal(token, `${base}/acl`);
+    const shared = ar.ok && (ar.body.items ?? []).some((x: any) => x.scope?.type === "user" && String(x.scope.value).toLowerCase() === String(tl.google_email).toLowerCase());
+    if (!shared) return jsonRes(req, { error: "先に、この人に予定表を共有してください" }, 400);
+    const { data: sl } = await sb.from("user_slack").select("user_id").eq("user_id", uid).maybeSingle();
+    if (!sl) return jsonRes(req, { error: "この人はまだSlackと紐付いていないため、通知を送れません" }, 400);
+    await sb.from("google_calendar_travel_notify").upsert({ owner_user_id: caller.id, target_user_id: uid });
+    await audit(sb, caller.id, "notify_on", { target_user: uid });
+    return jsonRes(req, { ok: true });
   }
   if (action === "acl_add") {
     let email = String(b.email ?? "").trim().toLowerCase();
@@ -295,13 +424,22 @@ Deno.serve(async (req: Request) => {
     const r = await gcal(token, `${base}/acl`, { method: "POST", body: JSON.stringify({ role, scope: { type: "user", value: email } }) });
     if (!r.ok) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
     await audit(sb, caller.id, "acl_add", { calendar: which, target_domain: domainOf(email), target_user: target.id, role });
-    return jsonRes(req, { ok: true });
+    let notifyNote = "";
+    if (b.notify && which === "primary") {   // 共有と同時に「移動前にSlackで知らせる」を選んだ場合
+      const { data: sl } = await sb.from("user_slack").select("user_id").eq("user_id", target.id).maybeSingle();
+      if (sl) { await sb.from("google_calendar_travel_notify").upsert({ owner_user_id: caller.id, target_user_id: target.id }); await audit(sb, caller.id, "notify_on", { target_user: target.id }); }
+      else notifyNote = "この人はまだSlackと紐付いていないため、移動前の通知は設定できませんでした";
+    }
+    return jsonRes(req, { ok: true, notifyNote });
   }
   if (action === "acl_remove") {
     const rid = String(b.ruleId ?? "");
     if (!/^user:[^\s/]{3,200}$/.test(rid)) return jsonRes(req, { error: "共有設定が正しくありません" }, 400);
     const r = await gcal(token, `${base}/acl/${encodeURIComponent(rid)}`, { method: "DELETE" });
     if (!r.ok && r.status !== 404 && r.status !== 410) { const e = gErr(r); return jsonRes(req, { error: e.msg }, e.status); }
+    const em = rid.slice(5).toLowerCase();   // 共有を外したら、その人への移動前通知も止める
+    const { data: tl2 } = await sb.from("google_calendar_links").select("user_id").ilike("google_email", em.replace(/[\\%_]/g, "\\$&")).maybeSingle();
+    if (tl2) await sb.from("google_calendar_travel_notify").delete().eq("owner_user_id", caller.id).eq("target_user_id", tl2.user_id);
     await audit(sb, caller.id, "acl_remove", { calendar: which });
     return jsonRes(req, { ok: true });
   }
