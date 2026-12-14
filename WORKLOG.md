@@ -7,6 +7,12 @@
 
 ---
 
+**2026-12-14（担当F・Googleカレンダー連携 段階1を本番反映）**
+- 社長OK後に反映: DB（`2026-12-14_google_calendar_links.sql`＝接続/state/監査の3表・RLS有効・ポリシー無し・anon/authenticated権限なし、`..._cleanup_cron.sql`＝毎時5分の自動片づけ）、Edge Function 3本（google-calendar-api / -oauth-start / -oauth-callback、いずれも verify_jwt=false＋EF内でJWT検証。callbackはGoogleのリダイレクト受けのため必須）、画面 `calendar.html`＋ポータルメニュー「カレンダー」（社長・本部・チーム長・マスターのみ）
+- 機能: 本人のGoogleアカウントで接続（会社ドメインのみ・サーバー側で確認）／予定の作成・編集・削除／共有（見るだけ/編集可・名前から選択＝カレンダーをつないでいる人。メール指定はポータル登録の会社メールのみ）／専用「N-Styleシフト」カレンダー作成ボタン／Google側の変更は画面に戻ったとき・1分ごとに反映
+- 本番確認: 表のRLS・権限・cronを確認／未ログインの呼び出しは401・cleanupは秘密なしで403・callbackの不正stateは理由コードで戻す／外部オリジンのCORSは不許可
+- 戻し: SQLは `_ROLLBACK.sql`、EFは関数削除、画面は git revert。次: 社長が実際に「つなぐ」を押して確認 → 段階2（スマレジ予定の取込定期化は担当B/D調整中→シフト連動）
+
 **2026-12-14（担当F・Googleカレンダー連携 設計書v0.3）**
 - 司令塔の小注文3点を反映: 許可ドメイン名は文書/コードに書かずSupabase Secretsへ／トークン鍵は版管理（key_version・旧鍵での復号→新鍵で再暗号化の手順）／接続の確認用に openid＋userinfo.email のスコープを明記（IDトークンの email/email_verified/hd を見るため。公式で確認）。手順書（md/HTML）も更新。実装・本番反映なし
 
