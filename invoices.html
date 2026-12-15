@@ -638,7 +638,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-15-v227";
+const BUILD_TAG="2026-12-15-v228";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -3973,13 +3973,13 @@ function nsCorpFilterRows_(rows){
 async function nsCorpFilterReceivables_(rows){
   if(!NSCORP.embedded||NSCORP.mode!=="corp"||!NSCORP.corporation_id) return rows;
   try{ await ensureCorpStoreCache(); }catch(e){}
-  return rows.filter(x=>NSCORP.unsetOnly?!receivableCorpId(x):receivableCorpId(x)===NSCORP.corporation_id);
+  return rows.filter(x=>receivableInCorp_(x));
 }
 async function nsCorpFilterOverdue_(d){
   if(!NSCORP.embedded||NSCORP.mode!=="corp"||!NSCORP.corporation_id) return d;
   try{ await ensureCorpStoreCache(); }catch(e){}
   const ok=cid=>NSCORP.unsetOnly?!cid:cid===NSCORP.corporation_id;
-  return {...d,pay:d.pay.filter(r=>ok(r.corporation_id||null)),rec:d.rec.filter(r=>ok(receivableCorpId(r)))};
+  return {...d,pay:d.pay.filter(r=>ok(r.corporation_id||null)),rec:d.rec.filter(r=>NSCORP.unsetOnly?ok(receivableCorpId(r)):receivableInCorp_(r))};
 }
 function nsCorpBannerHtml_(){
   if(!NSCORP.embedded||NSCORP.mode!=="corp") return "";
@@ -4207,7 +4207,7 @@ async function receivableLoad(){
   const ym=RECEIVABLE_STATE.yearMonth;
   const r=await authed(`/rest/v1/ar_receivables?year_month=eq.${encodeURIComponent(ym)}&select=*&order=expected_date.asc.nullslast&limit=500`);
   let receivables=(r.ok&&Array.isArray(r.body))?r.body:[];
-  if(NSCORP.embedded&&NSCORP.mode==="corp"&&NSCORP.corporation_id){ try{ await ensureCorpStoreCache(); }catch(e){} receivables=receivables.filter(x=>NSCORP.unsetOnly?!receivableCorpId(x):receivableCorpId(x)===NSCORP.corporation_id); }   // 2026-12-15: 選んだ法人の分だけ
+  if(NSCORP.embedded&&NSCORP.mode==="corp"&&NSCORP.corporation_id){ try{ await ensureCorpStoreCache(); }catch(e){} receivables=receivables.filter(x=>receivableInCorp_(x,ym)); }   // 2026-12-15: 選んだ法人の分だけ
   RECEIVABLE_STATE.receivables=receivables;
   { // 2026-10-16: 月末日を-31固定にすると30日の月（4・6・9・11月）で不正な日付になり取得に失敗していた→「翌月1日より前」で絞る
     const [yy,mm]=String(ym).split("-").map(Number); const nextFirst=mm===12?`${yy+1}-01-01`:`${yy}-${String(mm+1).padStart(2,"0")}-01`;
@@ -4262,6 +4262,18 @@ function receivableFilteredRows(){
 // 店舗が分かる行はcorporation_idが空でも店舗マスタ（stores.corporation_id）から法人を
 // 逆引きできるため、そちらもフォールバックとして見る（自動取込側がcorporation_idを
 // 埋めていない今の実データでも法人での絞り込みが機能するようにするため）
+// 2026-12-15 社長決定: 入金は「賃貸借契約法人（入金の行の法人）と運営法人の両方」から見える。
+// 入金の行の法人に加えて、その月の運営法人（運営関係の期間履歴。2社以上あるときだけ期間で判定・それ以外は店舗マスタの法人）でも、選んだ法人の画面に出す。
+function receivableViewCorps_(row,ym){
+  const out=new Set(); const own=receivableCorpId(row); if(own) out.add(own);
+  const st=(CORP_STORE_CACHE&&CORP_STORE_CACHE.stores||[]).find(x=>x.id===row.store_id);
+  if(st){ try{ const op=plfeeOperatorCorpAt_(st,ym||row.year_month); if(op) out.add(op); }catch(_){} }
+  return out;
+}
+function receivableInCorp_(row,ym){
+  if(NSCORP.unsetOnly) return !receivableCorpId(row);
+  return receivableViewCorps_(row,ym).has(NSCORP.corporation_id);
+}
 function receivableCorpId(row){
   if(row.corporation_id) return row.corporation_id;
   const s=(CORP_STORE_CACHE&&CORP_STORE_CACHE.stores||[]).find(x=>x.id===row.store_id);
@@ -4370,6 +4382,7 @@ async function cashReconLoad(){
       Object.keys(cnt).forEach(sid=>{ const best=Object.entries(cnt[sid]).sort((a,b)=>b[1]-a[1])[0]; if(best) depCorp.set(sid,best[0]); });
     }catch(_){}
     const corpOf=n=>{ const s=st.find(x=>x.name===n||x.display_name===n); return s?(depCorp.get(s.id)||s.corporation_id||null):null; };
+    // 2026-12-15 社長指示: 現金売上照合は入金の法人（賃貸借契約法人）の画面だけに出す（運営法人の画面には出さない）
     items=items.filter(x=>NSCORP.unsetOnly?!corpOf(x.store_name):corpOf(x.store_name)===NSCORP.corporation_id);
   }
   Object.assign(CASHRECON_STATE,{ym,loading:false,available:true,run,items,fix});
