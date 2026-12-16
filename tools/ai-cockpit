@@ -12,6 +12,16 @@
 #   ai-cockpit list                                 # 未完了タスク一覧（TK番号の確認用）
 #   ai-cockpit add --title "…" --agent 担当A [--priority high] [--desc "…"] [--status ready]
 #                                                   # タスク登録（AIが新しい作業を積むとき）
+#   ai-cockpit whoami                               # 自分が誰として名乗るか（担当IDと決めた方法）を表示（送信しない）
+#   ai-cockpit stage --task TK-5 --stage impl|test|screen --evidence-kind commit|worklog|query|screen|owner_ok --evidence "…" [--checked-by 司令塔] [--note "…"]
+#   ai-cockpit stage --task TK-5 --stage prod --done-by 担当C --evidence-kind … --evidence "…"   # 本番は確認した人が自分で記録する（作った人は --done-by）
+#   ai-cockpit next --task TK-5 --message "次の一手"      /  ai-cockpit criteria --task TK-5 --message "完了の条件"
+#   ai-cockpit instruct --to 担当B --title "…" (--body "…" | --body-file 指示.md) [--task TK-5]   # 指示を台帳に作る
+#   ai-cockpit instruction-sent --instruction <id> --channel session_message|ledger|paste [--attempt 1] [--failed "理由"]
+#   ai-cockpit inbox [--show <id>]                  # 自分宛ての受け取り待ちの指示／本文を読む
+#   ai-cockpit receive --instruction <id>           # 指示を受け取る（すでに別の画面が受け取っていたら「始めない」・終了コード1）
+#   ai-cockpit register --as agent-e                # この画面を、この担当として ~/.ns-cockpit/agents.map に1行登録（この Mac の中だけ）
+#   ai-cockpit flush                                # 送れなかった記録（outbox）を送り直す
 #   ai-cockpit watch [--once]                       # 全リポジトリの作業を自動検知してhb送信
 #                                                   # （常駐: LaunchAgent経由。--once=1回だけスキャン）
 #
@@ -29,12 +39,21 @@
 #
 # 方針: 送信失敗・設定なしでも exit 0（開発作業を止めない）。git情報は自動採取。
 # =============================================================
-import datetime, json, os, sys, time, platform, socket, subprocess, urllib.request
+import datetime, fcntl, hashlib, json, os, re, sys, time, platform, socket, subprocess, urllib.request, urllib.error, uuid
 
 CONF_DIR = os.path.expanduser("~/.ns-cockpit")
 CONF_PATH = os.path.join(CONF_DIR, "config")
 THROTTLE_PATH = os.path.join(CONF_DIR, "last_hb")
 THROTTLE_SEC = 20
+AGENTS_MAP_PATH = os.path.join(CONF_DIR, "agents.map")
+OUTBOX_DIR = os.path.join(CONF_DIR, "outbox")
+OUTBOX_MAX = 500           # これ以上たまったら古いものを rejected へ移す（ディスクを食わない・消さない）
+REJECTED_DIR = os.path.join(OUTBOX_DIR, "rejected")
+REJECT_CODES = (400, 409, 422)  # 「この内容は受けられない」と受け口が答えた時だけ rejected へ（409=指示をすでに別の画面が受け取った）。401/403/404/5xx は残して止まる
+# LaunchAgent は PATH が短く gh が見つからない（2026-12-16 発見）。よく使う場所を足す
+for _p in ("/opt/homebrew/bin", "/usr/local/bin"):
+    if _p not in os.environ.get("PATH", "").split(":"):
+        os.environ["PATH"] = os.environ.get("PATH", "") + ":" + _p
 
 def read_conf():
     conf = {}
@@ -48,6 +67,257 @@ def read_conf():
     except OSError:
         pass
     return conf
+
+# --- 担当の決め方 ------------------------------------------------------------
+# agent_id は必ず決まった形（agent-a〜z・orchestrator・window・mac-mini）。表示名は別に送る。
+AGENT_ID_RE = re.compile(r"^(agent-[a-z]|orchestrator|window|mac-mini|audit|owner)$")
+ALIASES = {"司令塔": "orchestrator", "【設計】管理システム": "orchestrator", "窓口": "window",
+           "mac mini": "mac-mini", "macmini": "mac-mini", "mac_mini": "mac-mini", "監査": "audit", "社長": "owner"}
+DISPLAY = {"orchestrator": "司令塔", "window": "窓口", "mac-mini": "Mac mini", "audit": "監査", "owner": "社長"}
+
+def normalize_agent(name):
+    """「担当A」「agent-a」「司令塔」→ 決まった形のID。決められなければ ''（推測しない）"""
+    n = (name or "").strip()
+    if AGENT_ID_RE.match(n.lower()):
+        return n.lower()
+    m = re.fullmatch(r"担当([A-Za-z])", n)
+    if m:
+        return "agent-" + m.group(1).lower()
+    return ALIASES.get(n.lower(), "")
+
+def display_name(agent_id, fallback=""):
+    if agent_id.startswith("agent-"):
+        return "担当" + agent_id[-1].upper()
+    return DISPLAY.get(agent_id, fallback)
+
+def read_agents_map():
+    """~/.ns-cockpit/agents.map: 「画面のID  担当ID」を1行ずつ（# は注釈）。この対応表はこの Mac の中だけに置く。"""
+    m = {}
+    try:
+        with open(AGENTS_MAP_PATH, encoding="utf-8") as f:
+            for line in f:
+                line = line.split("#", 1)[0].strip()
+                if not line:
+                    continue
+                parts = line.split()
+                if len(parts) >= 2:
+                    m[parts[0]] = parts[1]
+    except OSError:
+        pass
+    return m
+
+def resolve_agent(flags, env=None, amap=None, use_flag=True):
+    """担当の決め方（上から順）: --agent → AI_COCKPIT_AGENT → agents.map（画面のIDから）→ 担当不明。
+    フォルダ名からの推測はしない。戻り値: (agent_id, 表示名, 決めた方法, 画面のID)。決められなければ id='' 表示名=''"""
+    env = os.environ if env is None else env
+    host = env.get("CLAUDE_CODE_HOST_SESSION_ID", "")
+    raw, how = "", "unknown"
+    if use_flag and flags.get("agent"):
+        raw, how = flags["agent"], "--agent"
+    elif env.get("AI_COCKPIT_AGENT"):
+        raw, how = env["AI_COCKPIT_AGENT"], "AI_COCKPIT_AGENT"
+    else:
+        amap = read_agents_map() if amap is None else amap
+        if host and host in amap:
+            raw, how = amap[host], "agents.map"
+    aid = normalize_agent(raw)
+    return aid, (display_name(aid, raw) if aid else raw), how, host
+
+# --- outbox（送れなかった記録の保管所）-----------------------------------------
+def _private_dir(path):
+    os.makedirs(path, mode=0o700, exist_ok=True)
+    try:
+        os.chmod(path, 0o700)
+    except OSError:
+        pass
+
+def outbox_names():
+    try:
+        return sorted(n for n in os.listdir(OUTBOX_DIR) if n.endswith(".json"))
+    except OSError:
+        return []
+
+def rejected_count():
+    try:
+        return len([n for n in os.listdir(REJECTED_DIR) if n.endswith(".json")])
+    except OSError:
+        return 0
+
+def _write_private(path, obj):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False)
+
+def outbox_put(payload):
+    """送れなかった記録を保存（あとで flush で送り直す）。合言葉（token）は保存しない（送るときに今の設定から入れる）。
+    同じ idempotency_key は二重に送っても1回分になる（受け口側）。"""
+    try:
+        _private_dir(OUTBOX_DIR)
+        keep = {k: v for k, v in payload.items() if k != "token"}
+        names = outbox_names()
+        for old in names[:max(0, len(names) - OUTBOX_MAX + 1)]:     # あふれた古い分は消さず rejected へ
+            _private_dir(REJECTED_DIR)
+            os.replace(os.path.join(OUTBOX_DIR, old), os.path.join(REJECTED_DIR, old))
+        key = str(payload.get("idempotency_key") or uuid.uuid4().hex)[:12]
+        path = os.path.join(OUTBOX_DIR, "%016d-%s.json" % (int(time.time() * 1000000), key))
+        _write_private(path, keep)
+        return path
+    except OSError:
+        return None
+
+def reject_save(payload, reason):
+    """受け口に「この内容は受けられない（400/422）」と言われた記録。消さずに rejected へ。"""
+    try:
+        _private_dir(OUTBOX_DIR); _private_dir(REJECTED_DIR)
+        keep = {k: v for k, v in payload.items() if k != "token"}
+        keep["_rejected_reason"] = str(reason)[:500]
+        path = os.path.join(REJECTED_DIR, "%016d-%s.json" % (int(time.time() * 1000000), str(payload.get("idempotency_key") or uuid.uuid4().hex)[:12]))
+        _write_private(path, keep)
+        return path
+    except OSError:
+        return None
+
+# --- 「黙って止まらない」ための見える化 ---------------------------------------
+ERR_PATH = os.path.join(OUTBOX_DIR, ".last_error")
+FLUSH_STATS = {"stale": 0}       # flush で送った分のうち、受け口が「古い報告のため履歴だけ残した」と答えた件数
+STUCK_SEC = 3600                 # これ以上たまっていたら、どのコマンドでも1行の注意を出す
+
+def note_error(reason):
+    try:
+        _private_dir(OUTBOX_DIR)
+        _write_private(ERR_PATH, {"at": time.time(), "reason": str(reason)[:200]})
+    except OSError:
+        pass
+
+def clear_error():
+    try:
+        os.remove(ERR_PATH)
+    except OSError:
+        pass
+
+def outbox_status():
+    """(件数, いちばん古い記録の経過秒 or None, 最後のエラー文 or '')"""
+    names = outbox_names()
+    age = None
+    if names:
+        try:
+            age = max(0, time.time() - int(names[0].split("-")[0]) / 1000000.0)
+        except ValueError:
+            age = None
+    err = ""
+    try:
+        with open(ERR_PATH, encoding="utf-8") as f:
+            e = json.load(f); err = "%s（%s）" % (e.get("reason", ""), time.strftime("%m/%d %H:%M", time.localtime(e.get("at", 0))))
+    except (OSError, ValueError):
+        pass
+    return len(names), age, err
+
+def age_text(sec):
+    if sec is None: return "不明"
+    return "%d分" % (sec // 60) if sec < 3600 else "%.1f時間" % (sec / 3600.0)
+
+def stuck_warning():
+    n, age, err = outbox_status()
+    if n and age is not None and age >= STUCK_SEC:
+        return "ai-cockpit: ⚠ 送れていない記録が %d 件あります（いちばん古いのは %s前・最後のエラー: %s）。`ai-cockpit flush` で確認してください" % (n, age_text(age), err or "なし")
+    return ""
+
+def post(conf, payload, timeout=8):
+    body = dict(payload); body["token"] = conf["TOKEN"]
+    req = urllib.request.Request(conf["INGEST_URL"], data=json.dumps(body).encode("utf-8"),
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as res:
+        return json.loads(res.read().decode("utf-8") or "{}")
+
+def http_reason(e):
+    """受け口の返事から理由の文を取り出す"""
+    try:
+        return str(json.loads(e.read().decode("utf-8")).get("error") or "")
+    except Exception:
+        return "HTTP %s" % getattr(e, "code", "?")
+
+class _Lock:
+    """2つの画面が同時に flush しても、1つだけが送る（順番と二重送信を守る）"""
+    def __enter__(self):
+        _private_dir(OUTBOX_DIR)
+        self.f = open(os.path.join(OUTBOX_DIR, ".lock"), "a")
+        try:
+            fcntl.flock(self.f, fcntl.LOCK_EX | fcntl.LOCK_NB); self.ok = True
+        except OSError:
+            self.ok = False
+        return self
+    def __exit__(self, *a):
+        try:
+            if self.ok: fcntl.flock(self.f, fcntl.LOCK_UN)
+        finally:
+            self.f.close()
+
+def outbox_flush(conf, limit=50):
+    """たまった記録を古い順に送る。止まったらそこで終える（順番を守る）。戻り値: 送れた件数
+    ・400/422 → rejected へ移して次へ（理由つき）／401・403・404・408・429・5xx・つながらない → 残して止まる"""
+    n = 0
+    try:
+        lk = _Lock().__enter__()
+    except OSError:
+        return 0
+    try:
+        if not lk.ok:
+            return 0
+        for nm in outbox_names()[:limit]:
+            path = os.path.join(OUTBOX_DIR, nm)
+            try:
+                with open(path, encoding="utf-8") as f:
+                    payload = json.load(f)
+            except (OSError, ValueError):
+                try:
+                    _private_dir(REJECTED_DIR); os.replace(path, os.path.join(REJECTED_DIR, nm))   # 読めない記録も消さない
+                except OSError:
+                    pass
+                continue
+            try:
+                res = post(conf, payload, timeout=8)
+                os.remove(path)
+                n += 1
+                if isinstance(res, dict) and res.get("stale"):
+                    FLUSH_STATS["stale"] += 1
+            except urllib.error.HTTPError as e:
+                if e.code in REJECT_CODES:
+                    reject_save(payload, http_reason(e))
+                    os.remove(path)
+                    continue
+                note_error("HTTP %s %s" % (e.code, http_reason(e)))
+                break
+            except Exception as e:
+                note_error(e)
+                break
+        if not outbox_names():
+            clear_error()
+    finally:
+        lk.__exit__()
+    return n
+
+def deliver(conf, payload):
+    """送る。先にたまっている分を送り、まだ残っていれば今の分は outbox の後ろに並べる（古い報告が新しい報告を上書きしない）。
+    戻り値: ("sent", body) / ("queued", 理由) / ("rejected", 理由)"""
+    FLUSH_STATS["stale"] = 0
+    outbox_flush(conf)
+    if FLUSH_STATS["stale"]:
+        print("ai-cockpit: たまっていた記録のうち %d 件は、古い報告のため履歴だけ残しました（状態は動かしていません）" % FLUSH_STATS["stale"], file=sys.stderr)
+    if outbox_names():
+        outbox_put(payload)
+        return "queued", "前の記録がまだ残っているため順番待ち"
+    try:
+        return "sent", post(conf, payload)
+    except urllib.error.HTTPError as e:
+        why = http_reason(e)
+        if e.code in REJECT_CODES:
+            reject_save(payload, why)
+            return "rejected", why
+        outbox_put(payload); note_error("HTTP %s %s" % (e.code, why))
+        return "queued", "HTTP %s %s" % (e.code, why)
+    except Exception as e:
+        outbox_put(payload); note_error(e)
+        return "queued", str(e)
 
 def sh(*args):
     try:
@@ -188,8 +458,18 @@ CMDS = {
     "error":    dict(event_type="error"),
     "list":     dict(),
     "add":      dict(),
-    "update":   dict(),
+    "update":   dict(event_type="task_update"),
     "watch":    dict(),
+    "whoami":   dict(),
+    "register": dict(),
+    "stage":    dict(event_type="stage_recorded"),
+    "next":     dict(event_type="task_update"),
+    "criteria": dict(event_type="task_update"),
+    "instruct": dict(),
+    "instruction-sent": dict(event_type="instruction_sent"),
+    "receive":  dict(event_type="instruction_received"),
+    "inbox":    dict(),
+    "flush":    dict(),
     "hb":       dict(status="running"),
     "idle":     dict(status="idle"),
     "approval-request": dict(status="waiting", event_type="approval_request"),
@@ -204,6 +484,34 @@ def main():
     cmd = sys.argv[1]
     flags = parse_args(sys.argv[2:])
     conf = read_conf()
+    if cmd not in ("hb", "watch", "whoami", "flush"):
+        w = stuck_warning()
+        if w:
+            print(w, file=sys.stderr)
+    if cmd == "register":
+        who = normalize_agent(flags.get("as", ""))
+        host = os.environ.get("CLAUDE_CODE_HOST_SESSION_ID", "")
+        if not who:
+            print("--as に担当ID（agent-a〜・orchestrator・window・mac-mini・audit・owner。「担当A」でも可）を指定してください", file=sys.stderr); return 1
+        if not host:
+            print("この画面のID（CLAUDE_CODE_HOST_SESSION_ID）が見えません。agents.map に手で書くか、AI_COCKPIT_AGENT を使ってください", file=sys.stderr); return 1
+        amap = read_agents_map(); old = amap.get(host); amap[host] = who
+        os.makedirs(CONF_DIR, exist_ok=True)
+        fd = os.open(AGENTS_MAP_PATH + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write("# 画面のID  担当ID（この Mac の中だけ。ai-cockpit register で書き足す）\n")
+            for k, v in sorted(amap.items()): f.write("%s %s\n" % (k, v))
+        os.replace(AGENTS_MAP_PATH + ".tmp", AGENTS_MAP_PATH)
+        print("ai-cockpit: この画面を %s（%s）として登録しました%s" % (display_name(who, who), who, "（前は %s）" % old if old and old != who else ""))
+        return 0
+    if cmd == "whoami":
+        aid, disp, how, host = resolve_agent(flags)
+        cnt, age, err = outbox_status()
+        print("担当: %s（ID: %s・決めた方法: %s）／画面のID: %s／outboxに残り: %d件／受け付けられず保管: %d件" % (
+              disp or "担当不明", aid or "（なし）", how, host or "（なし）", cnt, rejected_count()))
+        if cnt:
+            print("  いちばん古い記録: %s前／最後のエラー: %s" % (age_text(age), err or "なし"))
+        return 0
     if not conf.get("INGEST_URL") or not conf.get("TOKEN") or not conf.get("DEVICE_KEY"):
         # 未設定でも作業を止めない（手順書_コックピット_セットアップ_2026-08-31.md参照）
         if cmd != "hb":
@@ -266,9 +574,13 @@ def main():
                     continue
                 try:
                     if repo_active(rp):
-                        subprocess.run([sys.executable, me, "hb"], cwd=rp, timeout=30)
+                        subprocess.run([sys.executable, me, "hb"], cwd=rp, timeout=30, env=dict(os.environ, AI_COCKPIT_WATCH="1"))
                 except Exception:
                     pass
+            try:
+                outbox_flush(conf)
+            except Exception:
+                pass
             # 定期ジョブ収集: 初回すぐ・以後は約10分おき（Mac miniマーカー＋GitHub Actions）
             if cycle % 20 == 0:
                 try:
@@ -282,29 +594,120 @@ def main():
                 return 0
             time.sleep(30)
 
+    if cmd == "flush":
+        FLUSH_STATS["stale"] = 0
+        n = outbox_flush(conf)
+        cnt, age, err = outbox_status()
+        print("ai-cockpit: outbox から %d 件送りました（うち古い報告で履歴だけ %d 件・残り %d 件・受け付けられず保管 %d 件）" % (n, FLUSH_STATS["stale"], cnt, rejected_count()))
+        if cnt:
+            print("  いちばん古い記録: %s前／最後のエラー: %s" % (age_text(age), err or "なし"))
+        return 0
+
     g = git_info()
-    agent = flags.get("agent") or os.environ.get("AI_COCKPIT_AGENT", "")
-    session_key = conf["DEVICE_KEY"] + ":" + (agent or g.get("repository") or "session")
+    is_watch = (cmd == "hb" and os.environ.get("AI_COCKPIT_WATCH") == "1")      # watch が代わりに打った hb（担当の仕事ではない）
+    # add の --agent は「割り当て先」。報告した人（agent_id）には使わない
+    agent_id, agent_disp, agent_how, host_id = resolve_agent(flags, use_flag=(cmd != "add"))
+    if is_watch:
+        agent_id, agent_disp, agent_how, host_id = "", "", "watch", ""
+        session_key = conf["DEVICE_KEY"] + ":watch:" + (g.get("repository") or "none")
+    else:
+        # 画面のIDがあれば、それで画面（セッション）を区別する。なければ従来どおり担当/リポジトリ名
+        session_key = conf["DEVICE_KEY"] + ":" + (host_id or agent_id or g.get("repository") or "session")
+
+    need_agent = ("stage", "instruct", "instruction-sent", "receive", "inbox")
+    if cmd in need_agent and not agent_id:
+        print("ai-cockpit: 担当が決まっていません（`ai-cockpit whoami` で確認。--agent か agents.map が要ります）", file=sys.stderr)
+        return 1
+
+    # 自分宛ての受け取り待ち一覧／本文
+    if cmd == "inbox":
+        try:
+            if flags.get("show"):
+                body = post(conf, {"agent_id": agent_id, "get_instruction": flags["show"]})
+                ins = body["instruction"]
+                if hashlib.sha256(ins.get("markdown", "").encode("utf-8")).hexdigest() != ins.get("body_sha256"):
+                    print("ai-cockpit: ⚠ 本文の指紋が台帳と合いません。この指示は使わず、司令塔に知らせてください", file=sys.stderr)
+                    return 1
+                print("# %s（%s）\n\n%s" % (ins["title"], ins["id"], ins.get("markdown", "")))
+            else:
+                body = post(conf, {"agent_id": agent_id, "list_instructions": 1})
+                for i in body.get("instructions", []):
+                    print("%s [%s] %s（%s）" % (i["instruction_id"], i["state"], i["title"], i.get("last_event_at", "")))
+                if not body.get("instructions"):
+                    print("受け取り待ちの指示はありません")
+        except urllib.error.HTTPError as e:
+            print("ai-cockpit: 取得できません: %s" % http_reason(e), file=sys.stderr); return 1
+        except Exception as e:
+            print("ai-cockpit: 取得失敗: %s" % e, file=sys.stderr); return 1
+        return 0
+
+    # 指示を作る
+    if cmd == "instruct":
+        to_id = normalize_agent(flags.get("to", ""))
+        body_text = flags.get("body", "")
+        if flags.get("body-file"):
+            try:
+                with open(os.path.expanduser(flags["body-file"]), encoding="utf-8") as f: body_text = f.read()
+            except OSError as e:
+                print("ai-cockpit: 本文を読めません: %s" % e, file=sys.stderr); return 1
+        if not flags.get("title") or not to_id:
+            print("--title と --to（担当A など）を指定してください", file=sys.stderr); return 1
+        iid = str(uuid.uuid4())
+        payload = {"idempotency_key": uuid.uuid4().hex, "at_client": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                   "agent_id": agent_id, "agent_name": agent_disp, "agent_how": agent_how, "host_session_id": host_id,
+                   "create_instruction": {"id": iid, "title": flags["title"], "markdown": body_text, "target_agent_id": to_id,
+                                          "target_agent": display_name(to_id), "task_no": flags.get("task", ""), "repository": g.get("repository", ""),
+                                          "branch": g.get("branch", "")}}
+        how, res = deliver(conf, payload)
+        if how == "sent": print("ai-cockpit: 指示を作りました %s（宛先 %s）" % (iid, display_name(to_id)))
+        elif how == "rejected": print("ai-cockpit: 指示を作れませんでした: %s（rejected に保管しました）" % res, file=sys.stderr); return 1
+        else: print("ai-cockpit: 指示を送れませんでした（%s）／outbox に保存しました（あとで送り直します）。id: %s" % (res, iid), file=sys.stderr)
+        return 0
+
+    # 指示を受け取る（取り合い）: 順番待ちにせず、その場で答えを受ける
+    if cmd == "receive":
+        iid = flags.get("instruction", "")
+        if not iid:
+            print("--instruction <id> を指定してください", file=sys.stderr); return 1
+        rp = {"event_type": "instruction_received", "instruction_id": iid, "idempotency_key": "instr:%s:received" % iid,
+              "device_key": conf["DEVICE_KEY"], "session_key": session_key, "agent_id": agent_id, "agent_name": agent_disp, "agent_how": agent_how,
+              "host_session_id": host_id, "message": "指示を受け取りました", "at_client": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "event_meta": {"result": "ok"}}
+        try:
+            post(conf, rp); print("ai-cockpit: 指示を受け取りました。始めてよいです"); return 0
+        except urllib.error.HTTPError as e:
+            if e.code == 409:
+                print("ai-cockpit: すでに別の画面が受け取っています。始めないでください", file=sys.stderr)
+            else:
+                print("ai-cockpit: 受け取れませんでした: %s" % http_reason(e), file=sys.stderr)
+            return 1
+        except Exception as e:
+            print("ai-cockpit: 受け取れませんでした（つながりません）: %s。始めずに、もう一度試してください" % e, file=sys.stderr); return 1
 
     # タスク登録
     if cmd == "add":
         if not flags.get("title"):
             print("--title を指定してください", file=sys.stderr)
             return 0
-        payload = {"token": conf["TOKEN"], "agent_name": agent or g.get("repository", ""),
+        to_raw = flags.get("to") or flags.get("agent") or ""
+        to_id = normalize_agent(to_raw)
+        to_name = display_name(to_id, to_raw) if to_id else to_raw
+        payload = {"idempotency_key": uuid.uuid4().hex, "at_client": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                   "agent_how": agent_how, "host_session_id": host_id,
                    "create_task": {"title": flags["title"], "description": flags.get("desc", ""),
-                                   "assignee_name": agent or "", "priority": flags.get("priority", "mid"),
+                                   "assignee_name": to_name, "priority": flags.get("priority", "mid"),
                                    "status": flags.get("status", "backlog"),
                                    "on_done_note": flags.get("note", ""), "unblocks": flags.get("unblocks", ""),
                                    "repository": g.get("repository", "")}}
-        req = urllib.request.Request(conf["INGEST_URL"], data=json.dumps(payload).encode("utf-8"),
-                                     headers={"Content-Type": "application/json"}, method="POST")
-        try:
-            with urllib.request.urlopen(req, timeout=8) as res:
-                body = json.loads(res.read().decode("utf-8"))
-                print("ai-cockpit: 登録OK " + str(body.get("task")))
-        except Exception as e:
-            print(f"ai-cockpit: 登録失敗: {e}", file=sys.stderr)
+        if agent_id:
+            payload["agent_id"] = agent_id; payload["agent_name"] = agent_disp
+        how, res = deliver(conf, payload)
+        if how == "sent":
+            print("ai-cockpit: 登録OK " + str(res.get("task")))
+        elif how == "rejected":
+            print(f"ai-cockpit: 登録できませんでした: {res}（rejected に保管しました）", file=sys.stderr)
+        else:
+            print(f"ai-cockpit: 登録を送れませんでした（{res}）／outbox に保存しました（あとで送り直します）", file=sys.stderr)
         return 0
 
     # hbは20秒間引き（セッション単位＝リポジトリ/担当ごとに別カウント）
@@ -328,12 +731,22 @@ def main():
         "hostname": socket.gethostname(),
         "os": "macOS " + platform.mac_ver()[0] if sys.platform == "darwin" else platform.system(),
         "session_key": session_key,
-        "agent_type": "claude_code",
+        "agent_type": "watch" if is_watch else "claude_code",
         **g,
     }
     payload.update(CMDS[cmd])
-    # 担当名未指定でもリポジトリ名で名乗る（自動フック経由でもLIVEカードに名前が出るように）
-    payload["agent_name"] = agent or g.get("repository") or conf["DEVICE_KEY"]
+    # 担当を決められないときは agent_name / agent_id を送らない（同じ画面の正しい名前を「担当不明」で上書きしない）。
+    # 履歴には受け口が「担当不明」と書く。決めた方法（agent_how）は常に送る。フォルダ名からの推測はしない
+    if agent_id:
+        payload["agent_id"] = agent_id
+    if agent_disp:
+        payload["agent_name"] = agent_disp
+    payload["agent_how"] = agent_how
+    if host_id:
+        payload["host_session_id"] = host_id
+    if cmd != "hb":
+        payload["idempotency_key"] = uuid.uuid4().hex
+        payload["at_client"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
     if flags.get("task"): payload["task_no"] = flags["task"]
     if flags.get("percent"):
         try: payload["progress_percent"] = max(0, min(100, int(flags["percent"])))
@@ -349,9 +762,56 @@ def main():
         if flags.get("note"): payload["task_note"] = flags["note"]
         if flags.get("priority"): payload["task_priority"] = flags["priority"]
         if flags.get("due"): payload["task_due"] = flags["due"]  # YYYY-MM-DD
+        payload.setdefault("message", "台帳の更新（" + ", ".join(k[5:] for k in payload if k.startswith("task_") and k != "task_no") + "）")
     # --quiet: 過去分の一括反映用。Lark通知とunblocks自動処理を抑制（新規の完了報告には使わない）
     if flags.get("quiet"): payload["quiet"] = 1
+    if cmd == "stage":
+        chk_raw = flags.get("checked-by", "")
+        chk = normalize_agent(chk_raw)
+        if not flags.get("task") or not flags.get("stage") or not flags.get("evidence-kind") or not flags.get("evidence"):
+            print("--task / --stage / --evidence-kind / --evidence を指定してください", file=sys.stderr); return 1
+        done_by = ""
+        if flags["stage"] == "prod":
+            # 本番の段階は「確認した人」が自分で記録する。報告した人＝確認者。作った人は --done-by で指定する
+            done_by = normalize_agent(flags.get("done-by", ""))
+            if chk_raw:
+                print("本番の段階では --checked-by は使えません（記録する人＝確認者です）。作った人を --done-by で指定してください", file=sys.stderr); return 1
+            if not done_by:
+                print("本番の段階には --done-by（作った人。担当A など）が要ります", file=sys.stderr); return 1
+            if done_by == agent_id:
+                print("作った本人は本番の記録を書けません。確認者に記録を頼んでください", file=sys.stderr); return 1
+            chk = ""
+        elif chk_raw and not chk:
+            print("--checked-by は 担当A・司令塔 などの決まった名前で指定してください", file=sys.stderr); return 1
+        payload["task_stage"] = {"stage": flags["stage"], "evidence_kind": flags["evidence-kind"], "evidence_ref": flags["evidence"],
+                                 "done_by_agent": done_by, "checked_by_agent": chk, "note": flags.get("note", "")}
+        payload.setdefault("message", "段階を記録: %s（%s）" % (flags["stage"], flags["evidence-kind"]))
+        payload["event_meta"] = {"stage": flags["stage"]}
+    if cmd in ("next", "criteria"):
+        if not flags.get("task") or not flags.get("message"):
+            print("--task と --message を指定してください", file=sys.stderr); return 1
+        payload["task_next_action" if cmd == "next" else "task_done_criteria"] = flags["message"]
+        payload["message"] = ("次の一手を更新: " if cmd == "next" else "完了の条件を更新: ") + flags["message"][:80]
+    if cmd == "instruction-sent":
+        iid, attempt = flags.get("instruction", ""), flags.get("attempt", "1")
+        if not iid or not flags.get("channel"):
+            print("--instruction と --channel を指定してください", file=sys.stderr); return 1
+        payload["instruction_id"] = iid
+        payload["idempotency_key"] = "instr:%s:instruction_sent:%s" % (iid, attempt)
+        payload["event_meta"] = {"attempt": attempt, "channel": flags["channel"], "result": "failed" if flags.get("failed") else "ok", "reason": flags.get("failed", "")}
+        payload["message"] = "指示を送りました（%s・%s回目%s）" % (flags["channel"], attempt, "・失敗: " + flags["failed"] if flags.get("failed") else "")
     if cmd == "approval-request":
+        for k_flag, k_pl in (("recommendation", "approval_recommendation"), ("reason", "approval_reason"), ("after-action", "approval_after_action")):
+            if flags.get(k_flag): payload[k_pl] = flags[k_flag]
+        if flags.get("options"):   # "A案|B案|やらない" のように | で区切る
+            payload["approval_options"] = [o.strip() for o in flags["options"].split("|") if o.strip()]
+        if flags.get("expires"):   # YYYY-MM-DD（その日の終わり・日本時間）か ISO
+            ex = flags["expires"]
+            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", ex): ex += "T23:59:59+09:00"
+            try:
+                datetime.datetime.fromisoformat(ex.replace("Z", "+00:00")); payload["approval_expires_at"] = ex
+            except ValueError:
+                print("--expires は YYYY-MM-DD の形で指定してください", file=sys.stderr); return 1
         payload["approval_title"] = flags.get("message", "承認をお願いします")
         payload["approval_kind"] = flags.get("kind", "other")
         payload["approval_detail"] = flags.get("detail", "")
@@ -361,27 +821,37 @@ def main():
             print("--task TK-xx を指定してください", file=sys.stderr)
             return 0
 
-    req = urllib.request.Request(
-        conf["INGEST_URL"],
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=8) as res:
-            body = json.loads(res.read().decode("utf-8"))
-            if cmd == "approval-status":
-                for a in body.get("approvals", []):
-                    mark = {"approved": "✅承認済み", "rejected": "❌却下", "pending": "⏳待ち"}.get(a["status"], a["status"])
-                    print(f'{mark}: {a["title"]}')
-                if not body.get("approvals"):
-                    print("承認依頼はありません")
-            elif cmd != "hb":
-                print("ai-cockpit: 送信OK " + json.dumps({k: body.get(k) for k in ("session", "task")}, ensure_ascii=False))
-    except Exception as e:
-        # 送信失敗で開発を止めない
-        if cmd != "hb":
-            print(f"ai-cockpit: 送信失敗（無視して続行）: {e}", file=sys.stderr)
+    if cmd == "approval-status":            # 問い合わせは保管しない（今の答えだけが要る）
+        try:
+            body = post(conf, payload)
+            for a in body.get("approvals", []):
+                mark = {"approved": "✅承認済み", "rejected": "❌却下", "pending": "⏳待ち"}.get(a["status"], a["status"])
+                print(f'{mark}: {a["title"]}')
+            if not body.get("approvals"):
+                print("承認依頼はありません")
+        except Exception as e:
+            print(f"ai-cockpit: 問い合わせ失敗: {e}", file=sys.stderr)
+        return 0
+
+    if cmd in ("hb", "idle"):               # hb・idle は保管しない（古い「いま動いている/待機」は意味がない。フックから毎回呼ばれる）
+        try:
+            post(conf, payload)
+        except Exception:
+            pass
+        return 0
+
+    how, res = deliver(conf, payload)       # 先にたまっている分を送ってから、今の分を送る
+    if how == "sent" and res.get("stale"):
+        print("ai-cockpit: 履歴だけ残しました（これより新しい報告が先に届いているため、状態は動かしていません）。今の状態: %s" % (res.get("status") or "不明"))
+    elif how == "sent":
+        print("ai-cockpit: 送信OK " + json.dumps({k: res.get(k) for k in ("session", "task")}, ensure_ascii=False))
+    elif how == "rejected":
+        if cmd == "done":
+            print(f"ai-cockpit: 完了になっていません: {res}（rejected に保管しました。理由を直してからやり直してください）", file=sys.stderr)
+        else:
+            print(f"ai-cockpit: 受け付けられませんでした: {res}（rejected に保管しました）", file=sys.stderr)
+    else:
+        print(f"ai-cockpit: 送信失敗（無視して続行）: {res}／outbox に保存しました（flush か次の送信で送り直します）", file=sys.stderr)
     return 0
 
 if __name__ == "__main__":
