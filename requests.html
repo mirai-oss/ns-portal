@@ -178,6 +178,7 @@ function nsCorpApply(c){
   if(!c||typeof c!=="object") return;
   NSCORP.mode=(c.mode==="corp"&&c.corporation_id)?"corp":"all";
   NSCORP.corporation_id=NSCORP.mode==="corp"?c.corporation_id:null; NSCORP.corp_code=c.corp_code||null; NSCORP.name=c.name||null;
+  try{ if(typeof renderApprovePanel==="function") renderApprovePanel(); }catch(e){}   // 会社を切り替えたら、一覧の「選んでいる会社と違います」の表示を更新する
 }
 function nsCorpBarDraw(){
   let bar=document.getElementById("corpbar");
@@ -336,6 +337,7 @@ function bankAttachmentPath(field,value){
 // 2026-11-10: 口座変更の承認は「どの支給回から新しい口座にするか」を承認する人が必ず選ぶ（自動では決めない）。
 //   選べる支給回は従業員ごと（hr_pay_change_config）。出力済みの回は、理由を入れた個別の確認・承認だけ。ハブ側が未適用なら従来どおり
 let PAY_RUNS={};
+let PAY_CORP={};   // 申請ID → {corporation_id, corp_name}（賃金・口座の申請が、どの会社のものか。決め方は承認と同じ＝サーバーの corp_pay_request_corps）
 // 2026-11-11: 賃金の変更は「本部確認 → 社長の最終承認」（共通承認基盤）。ルートが有効な申請は、段階と期限を表示して nippo の従業員ページで操作する。
 //   ハブ側が未適用（RPC なし）・ルートが無効のときは空のまま＝従来どおり
 let APV_CASES={};
@@ -361,12 +363,24 @@ async function loadApprovePanel(){
   let r=await authed(base+",effective_year_month,effective_date,request_reason,apply_note");
   if(!(r.ok&&Array.isArray(r.body))) r=await authed(base); // ハブ側が未適用（列が無い）ときは従来の読み方
   PENDING_PROFILE=(r.ok&&Array.isArray(r.body))?r.body:[];
-  PAY_RUNS={};
+  PAY_RUNS={}; PAY_CORP={};
+  // 賃金・口座の申請が、どの会社のものかを取る（会社の決め方は承認の窓口と同じ。画面では決めない。関数が未適用なら表示しないだけ）
+  try{
+    const ids=PENDING_PROFILE.filter(x=>x.field==="wage"||x.field==="bank_account").map(x=>x.id);
+    if(ids.length){ const cr=await authed("/rest/v1/rpc/corp_pay_request_corps",{method:"POST",body:JSON.stringify({p_ids:ids})}); if(cr.ok&&Array.isArray(cr.body)) cr.body.forEach(x=>{ PAY_CORP[x.request_id]={corporation_id:x.corporation_id,corp_name:x.corp_name}; }); }
+  }catch(e){}
   await loadApprovalCases();
   for(const q of PENDING_PROFILE.filter(x=>x.field==="bank_account")){
     try{ const c=await authed("/rest/v1/rpc/hr_pay_change_config",{method:"POST",body:JSON.stringify({p_user:q.user_id})}); if(c.ok&&c.body&&c.body.ok) PAY_RUNS[q.id]=c.body.runs||[]; }catch(e){}
   }
   renderApprovePanel();
+}
+function payCorpBadge(r){
+  if(r.field!=="wage"&&r.field!=="bank_account") return "";
+  const c=PAY_CORP[r.id]; if(!c) return "";
+  if(!c.corporation_id) return ` <span class="hist-meta" style="color:var(--warn)">🏢 会社を決められません</span>`;
+  const other=NSCORP.mode==="corp"&&NSCORP.corporation_id&&NSCORP.corporation_id!==c.corporation_id;
+  return ` <span class="hist-meta" style="${other?"color:var(--warn);font-weight:700":""}">🏢 ${esc(c.corp_name||"")}${other?"（選んでいる会社と違います。承認するには会社を切り替えてください）":""}</span>`;
 }
 function payRunSelectHtml(r){
   const runs=PAY_RUNS[r.id]; if(!runs) return "";
@@ -387,7 +401,7 @@ function renderApprovePanel(){
       const path=bankAttachmentPath(r.field,r.new_value);
       return `<div class="card" style="margin-top:10px">
         <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
-          <b>${esc(r.target?.name||"（不明）")}</b>
+          <b>${esc(r.target?.name||"（不明）")}</b>${payCorpBadge(r)}
           <span class="hist-meta">${EMP_FIELD_LABELS[r.field]||r.field}｜${new Date(r.requested_at).toLocaleString("ja-JP")}</span>
         </div>
         <div style="margin-top:4px;font-size:13px">
