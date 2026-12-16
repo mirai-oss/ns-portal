@@ -7,6 +7,11 @@
 
 ---
 
+## 2026-12-16 担当F: 24番F②の本番反映（社長OK・この画面）— 経費と変更申請を会社つきに
+- 順番どおり: ①経費SQL（expense_corp_guard＋expense_submit_c/approve_c/reject_c）適用 → ②Slack の経費承認SQL（approval_slack_decide の経費2行）適用 → ③expenses.html 公開 → ④requests.html 公開（賃金・口座の承認/却下は hr_pay_change_review_c・会社未選択/全グループ/別会社は止まる）。
+- 確認: 適用の直前に経費の承認待ち0件／既存の expense_submit・approve・reject は変更前後で同一（md5・権限）／guard は service_role のみ・_c は authenticated と service_role のみ／Pages built を確認し、公開ページに新しい文字列が入ったことを確認。
+- 戻し: supabase/2026-12-16_expense_corp_guard_ROLLBACK.sql ／ …_approval_slack_expense_corp_ROLLBACK.sql ／ 画面は該当コミットを戻す。次の実際の経費1件で画面か Slack の承認を確認する。
+
 ## 2026-12-16 担当B: 日報の賃金の画面2・3を公開（社長OK・nippo 615ca4e）
 - 公開した内容: 賃金設定・固定残業・スマレジ変更の取込・口座変更の申請を、会社を選んだ窓口（_c）へ切り替え。移籍・兼務・賃金コピーは移行先の会社を選んでいないと何も始めずに止める。賃金が入っていないときは赤字で知らせる。
 - 公開後の確認: Pages は built、配信ページに新しい処理が入っていることを確認。
