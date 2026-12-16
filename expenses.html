@@ -229,7 +229,7 @@ let ME=null;
    サーバー側では expense_*_c が「その人がその会社を扱えるか・その申請がその会社のものか」を確かめ、成功したときだけ記録する。
    申請を出す人（自分の申請の提出）は、申請の会社（店舗と利用日で決まる）を送る＝会社の選択は要らない */
 const NSCORP={embedded:false,mode:"all",corporation_id:null,corp_code:null,name:null};
-let NSCORP_OPTS=[], NSCORP_CAN_ALL=false;
+let NSCORP_OPTS=[], NSCORP_CAN_ALL=false, MY_CORPS=[];   // MY_CORPS: 自分が扱える会社（店舗なしの申請で「どの会社の経費か」を選ぶのに使う）
 const corpKey=()=>NSCORP.mode+"|"+(NSCORP.corporation_id||"");
 function nsCorpApply(c){
   if(!c||typeof c!=="object") return;
@@ -267,6 +267,7 @@ async function nsCorpInitStandalone(){
   }catch(e){}
 }
 async function nsCorpInit(){
+  try{ const l=await authed("/rest/v1/rpc/my_switchable_corps",{method:"POST",body:"{}"}); if(l.ok&&Array.isArray(l.body)) MY_CORPS=l.body; }catch(e){}
   try{
     if(window.parent&&window.parent!==window){
       NSCORP.embedded=true;
@@ -339,7 +340,7 @@ async function corpForStoreOn(storeId,useDate){
    申請3ステップ（金額→写真→用途）
    ============================================================ */
 let WIZ_STEP=1;
-let WIZ={amount:"",photos:[],use_date:todayStr(),store_id:null,category_id:null,purpose:"",memo:""};
+let WIZ={amount:"",photos:[],use_date:todayStr(),store_id:null,corp_id:null,category_id:null,purpose:"",memo:""};
 function resetWizard(){
   WIZ_STEP=1;
   WIZ={amount:"",photos:[],use_date:todayStr(),store_id:MY_STORES.map(applyStoreId).find(Boolean)||null,category_id:CATEGORIES[0]?CATEGORIES[0].id:null,purpose:"",memo:""};
@@ -381,6 +382,7 @@ function wizStepHtml(){
     <label>用途</label><textarea id="wz-purpose" rows="2" placeholder="例: 取引先訪問のタクシー代">${esc(WIZ.purpose)}</textarea>
     <label>利用日</label><input id="wz-date" type="date" value="${WIZ.use_date}">
     <label>店舗</label><select id="wz-store"><option value="">選択してください</option>${applyStores().map(s=>`<option value="${s.id}" ${WIZ.store_id===s.id?"selected":""}>${esc(s.name)}</option>`).join("")}</select>
+    <div id="wz-corp-wrap" style="display:${WIZ.store_id?"none":"block"}"><label>どの会社の経費か（店舗なしのとき）</label><select id="wz-corp">${MY_CORPS.length===1?"":'<option value="">選択してください</option>'}${MY_CORPS.map(c=>`<option value="${esc(c.corporation_id)}" ${(WIZ.corp_id||(MY_CORPS.length===1?c.corporation_id:""))===c.corporation_id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></div>
     <label>科目</label><select id="wz-category">${CATEGORIES.map(c=>`<option value="${c.id}" ${WIZ.category_id===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select>
     <label>備考（任意）</label><textarea id="wz-memo" rows="2">${esc(WIZ.memo)}</textarea>
     <div class="err" id="wz-msg3"></div>
@@ -421,7 +423,8 @@ function wireWizard(u){
     $("wz-back3").onclick=()=>{ WIZ_STEP=2; renderWizard(u); };
     $("wz-purpose").oninput=e=>WIZ.purpose=e.target.value;
     $("wz-date").onchange=e=>WIZ.use_date=e.target.value;
-    $("wz-store").onchange=e=>WIZ.store_id=e.target.value||null;
+    $("wz-store").onchange=e=>{ WIZ.store_id=e.target.value||null; const w=$("wz-corp-wrap"); if(w) w.style.display=WIZ.store_id?"none":"block"; };
+    if($("wz-corp")) $("wz-corp").onchange=e=>WIZ.corp_id=e.target.value||null;
     $("wz-category").onchange=e=>WIZ.category_id=e.target.value||null;
     $("wz-memo").oninput=e=>WIZ.memo=e.target.value;
     $("wz-savedraft").onclick=()=>saveWizard(u,false);
@@ -435,19 +438,32 @@ async function saveWizard(u,submit){
   const btn=submit?$("wz-submit"):$("wz-savedraft");
   btn.disabled=true; msg.className=""; msg.textContent=submit?"申請中…":"保存中…";
   try{
-    const corpId=WIZ.store_id?await corpForStoreOn(WIZ.store_id,WIZ.use_date):null;
-    // 2026-12-16: 提出は会社つきの窓口を通すため、会社を決める店舗が要る（店舗なしは下書き保存まで）
-    if(submit&&!corpId){ msg.className="err"; msg.textContent="提出するには、店舗を選んでください（会社を決めるために必要です）。店舗なしは下書きとして保存できます"; btn.disabled=false; return; }
+    // 会社: 店舗があれば「店舗＋利用日」の時点の運営法人。店舗なしのときは、画面で選んだ「どの会社の経費か」（1社の人は自動）
+    const corpId=WIZ.store_id?await corpForStoreOn(WIZ.store_id,WIZ.use_date):(WIZ.corp_id||(MY_CORPS.length===1?MY_CORPS[0].corporation_id:null));
+    // 2026-12-16: 提出は会社つきの窓口を通すため、会社が決まっていることが要る（下書きの保存は会社なしでも可）
+    if(submit&&!corpId){ msg.className="err"; msg.textContent="提出するには、「どの会社の経費か」を選んでください。選ばないときは下書きとして保存できます"; btn.disabled=false; return; }
     const payload={
       applicant_id:ME.id, use_date:WIZ.use_date, amount:+WIZ.amount, purpose:WIZ.purpose.trim(),
       category_id:WIZ.category_id||null, store_id:WIZ.store_id||null, corporation_id:corpId, memo:WIZ.memo.trim()||null,
     };
-    const r=await authed("/rest/v1/expense_requests",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify(payload)});
-    if(!r.ok||!r.body||!r.body[0]) throw new Error("作成できませんでした（"+r.status+"）");
-    const reqId=r.body[0].id;
+    // 2026-12-16: 提出に失敗して画面に戻り、もう一度押したとき、同じ下書きを使い回す（下書きが二重に増えない・写真も二重に上げない）
+    let reqId=WIZ.draft_id||null;
+    if(reqId){
+      const {applicant_id,...upd}=payload;
+      const ur=await authed(`/rest/v1/expense_requests?id=eq.${reqId}&status=eq.draft`,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify(upd)});
+      if(!ur.ok||!ur.body||!ur.body[0]){ WIZ.draft_id=null; reqId=null; }   // 下書きが無くなっていたら、新しく作り直す
+    }
+    if(!reqId){
+      const r=await authed("/rest/v1/expense_requests",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify(payload)});
+      if(!r.ok||!r.body||!r.body[0]) throw new Error("作成できませんでした（"+r.status+"）");
+      reqId=r.body[0].id; WIZ.draft_id=reqId;
+      WIZ.photos.forEach(p=>{ p.saved=false; });
+    }
     for(const p of WIZ.photos){
+      if(p.saved) continue;
       const path=await uploadPhoto(p.file);
       await authed("/rest/v1/expense_photos",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({request_id:reqId,storage_path:path,created_by:ME.id})});
+      p.saved=true;
     }
     if(submit){
       const sr=await authed("/rest/v1/rpc/expense_submit_c",{method:"POST",body:JSON.stringify({p_corp:corpId,p_request_id:reqId})});
