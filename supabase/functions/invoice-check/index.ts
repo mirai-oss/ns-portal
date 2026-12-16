@@ -78,6 +78,15 @@ Deno.serve(async (req: Request) => {
   const unresolvedLines = (lines ?? []).filter((l: any) => !l.resolved_store_id && !deptOkLineIds.has(String(l.id)) && !l.resolve_info?.no_store_needed).length;   // 人が「店舗は不要」とした行は確定扱い
   checks.push({ key: "vendor", label: "取引先が確定", status: inv.vendor_id ? "ok" : "ng", detail: inv.vendor_id ? undefined : "取引先マスタに結びついていません", reason: "vendor_unknown" });
   checks.push({ key: "corporation", label: "宛先の法人が確定", status: inv.corporation_id ? "ok" : "ng", reason: "corp_unresolved" });
+  // 2026-12-16: 「確認」の印（corp_needs_review）が付いている間は、承認待ちに進めない（人が会社を直す・番号を確認して「正しい」を押すと消える）
+  if (inv.corp_needs_review) {
+    const numSuspect = inv.auto_ocr?.number_suspect === true;
+    const corpCause = inv.auto_ocr?.corp_review !== false;   // 番号の疑いだけのとき（corp_review=false）は会社の理由を出さない
+    const parts: string[] = [];
+    if (numSuspect) parts.push("請求書番号を確認（振込先の番号を読み間違えた疑い）");
+    if (corpCause) parts.push("宛名（" + String(inv.addressee_company ?? "なし").slice(0, 40) + "）と会社を確認してください");
+    checks.push({ key: "corp_review", label: corpCause ? "会社の確認" : "請求書番号の確認", status: "ng", detail: parts.join("／"), reason: "corp_needs_review" });
+  }
   checks.push({ key: "stores", label: "明細の店舗が全て確定", status: !lines?.length ? "na" : unresolvedLines ? "ng" : "ok", detail: unresolvedLines ? `${unresolvedLines}行が未確定` : undefined, reason: "store_unresolved" });
   // 2026-12-10: 賃料の明細の金額が、割り当てた店舗の契約賃料（社内情報管理・税別）と合っているか。
   // 同じ家主の別の店舗の契約賃料と一致するときは、店舗の割り当て違いの疑いとして警告する（野村不動産の川崎店／新横浜の取り違え防止）

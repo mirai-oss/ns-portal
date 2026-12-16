@@ -638,7 +638,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-15-v228";
+const BUILD_TAG="2026-12-16-v229";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -7204,6 +7204,7 @@ function renderMailDetail(u){
           const intakeFormHtml=invoice?"":`<div class="step-card" id="step-info">
               <div class="step-card-head"><h3 class="step-title">請求情報の入力</h3></div>
               <div class="meta" style="color:var(--muted);font-size:11px;margin-bottom:8px">💡 自動で内容が抽出されるわけではありません。「🤖AIで自動入力」を押すか、下の欄に直接入力して保存すると、請求書として取り込まれます。</div>
+              ${corpReviewBannerHtml_(invoice)}
               <div class="ai-grid">
                 <div class="ai-field"><small>${isSales?"入金元":"請求元"}</small><input id="iv-vendor" value="${esc(invoice&&invoice.vendor_name||"")}"></div>
                 <div class="ai-field"><small>${isSales?"明細番号":"請求書番号"}</small><input id="iv-number" value="${esc(invoice&&invoice.invoice_number||"")}"></div>
@@ -7295,6 +7296,7 @@ function renderMailDetail(u){
                 return `<div class="step-summary" id="summary-info">${esc((invoice.vendor&&invoice.vendor.name)||invoice.vendor_name||"（請求元未入力）")}｜${yen(invoice.amount)}${invoice.due_date?"｜支払期限"+esc(fmtD(invoice.due_date)):""}${corpName?"｜"+esc(corpName):""}${Array.isArray(invoice.invoice_stores)&&invoice.invoice_stores.length?"｜"+unifiedStoreLabel(invoice):""} <button class="step-summary-edit" data-cardtoggle="info">詳細を見る▼</button></div>`;
               })():""}
               <div class="step-card-body" id="body-info" ${(invoice&&invoice.amount!=null)?"hidden":""}>
+              ${corpReviewBannerHtml_(invoice)}
               <div class="ai-grid">
                 <div class="ai-field"><small>${isSales?"入金元":"請求元"}</small><input id="iv-vendor" value="${esc(invoice&&invoice.vendor_name||"")}"></div>
                 <div class="ai-field"><small>${isSales?"明細番号":"請求書番号"}</small><input id="iv-number" value="${esc(invoice&&invoice.invoice_number||"")}"></div>
@@ -7608,6 +7610,7 @@ function wireDetailActions(u){
     document.addEventListener("click",e=>{ if(!panel.hidden&&!panel.contains(e.target)&&e.target!==toggle) panel.hidden=true; });
     // 対象法人を変えたら、他法人の店舗は選択肢から外し、既存の選択も新しい法人のものだけに絞り込む
     // （指示書§15。DB上の既存データを消すわけではなく、あくまでこの編集セッション中の選択の話）
+    if($("iv-corp-ok")) $("iv-corp-ok").onclick=()=>corpReviewOk_($("iv-corp-ok"),SELECTED.invoice.id,()=>{ SELECTED.invoice.corp_needs_review=false; SELECTED.invoice.corp_source="manual"; const b=$("iv-corp-review"); if(b) b.innerHTML="✓ 会社の確認を済みにしました"; });
     if($("iv-corp")) $("iv-corp").addEventListener("change",()=>{
       STORE_MS_STATE.corpId=$("iv-corp").value;
       const allowed=new Set(currentStores().map(s=>s.id));
@@ -8409,6 +8412,8 @@ function wireDetailActions(u){
       due_date:$("iv-duedate").value||null,
       invoice_status:$("iv-status").value,
       corporation_id:$("iv-corp").value||null,
+      // 2026-12-16: 会社を直して保存したら「会社を確認」の印を消す
+      ...((SELECTED.invoice&&SELECTED.invoice.corp_needs_review&&($("iv-corp").value||null)!==(SELECTED.invoice.corporation_id||null))?{corp_needs_review:false,corp_source:"manual"}:{}),
       // 2026-09-04変更：store_idは対象店舗複数選択の導入により、ここでは直接設定しない
       // （invoice_set_stores RPCが、保存後にinvoice_storesの内容から自動でミラーする）
       ...(isSales?{}:{linked_hq_step_id:LINKED_HQ_STEP?LINKED_HQ_STEP.id:null}),
@@ -9427,7 +9432,7 @@ async function renderUnifiedInvoiceTab(u){
   // 使っている列だけに絞った（請求書詳細モーダルは常に別途id指定でselect=*を取り直す設計の
   // ため、ここを絞っても詳細画面には一切影響しないことを調査済み）
   const [r,corpCache]=await perfTimed("unified_list_load",()=>Promise.all([
-    authed(`/rest/v1/invoices?select=id,pay_override,created_at,due_date,invoice_status,amount,biz_key,vendor_id,vendor_name,invoice_number,corporation_id,store_id,email_id,intake_source,ai_match_status,mf_journal_id,mf_journal_number,payment_status,payment_verified_at,duplicate_suspected,bank_account_change_detected,mf_registration_error,is_payroll_related,is_receivable_related,pl_fee_reflected_at,pl_fee_excluded_at,ad_cost_reflected_at,pl_fee_seisan_synced_at,target_year_month,current_stage,blocked_reason,auto_mode,corp_transition,rule_unstable,approved_by,approved_at,email:invoice_emails(mail_kind),vendor:vendors(name,vendor_bank_accounts(store_id,corporation_id,payment_method,bank_code,branch_code,account_number,is_current,mf_debit_tenant)),corp:corporations(name),store:stores!invoices_store_id_fkey(name),invoice_stores(store:stores(name)),linked_step:hq_task_steps!linked_hq_step_id(title)&order=created_at.desc&limit=500`),
+    authed(`/rest/v1/invoices?select=id,pay_override,created_at,due_date,invoice_status,amount,biz_key,vendor_id,vendor_name,invoice_number,corporation_id,store_id,email_id,intake_source,ai_match_status,mf_journal_id,mf_journal_number,payment_status,payment_verified_at,duplicate_suspected,bank_account_change_detected,mf_registration_error,is_payroll_related,is_receivable_related,pl_fee_reflected_at,pl_fee_excluded_at,ad_cost_reflected_at,pl_fee_seisan_synced_at,target_year_month,current_stage,blocked_reason,auto_mode,corp_transition,corp_needs_review,corp_source,addressee_company,number_suspect:auto_ocr->>number_suspect,corp_review_c:auto_ocr->>corp_review,rule_unstable,approved_by,approved_at,email:invoice_emails(mail_kind),vendor:vendors(name,vendor_bank_accounts(store_id,corporation_id,payment_method,bank_code,branch_code,account_number,is_current,mf_debit_tenant)),corp:corporations(name),store:stores!invoices_store_id_fkey(name),invoice_stores(store:stores(name)),linked_step:hq_task_steps!linked_hq_step_id(title)&order=created_at.desc&limit=500`),
     ensureCorpStoreCache(),
     dupLoad_(true),
   ]));
@@ -9455,7 +9460,8 @@ async function unifiedSetCorporation(u,invoiceId,corporationId){
   const row=UNIFIED_STATE.rows.find(r=>r.id===invoiceId);
   if(!row) return;
   const corp=(UNIFIED_STATE.corporations||[]).find(c=>c.id===corporationId);
-  await authed(`/rest/v1/invoices?id=eq.${invoiceId}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({corporation_id:corporationId||null,updated_at:new Date().toISOString()})});
+  await authed(`/rest/v1/invoices?id=eq.${invoiceId}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({corporation_id:corporationId||null,...(row.corp_needs_review?{corp_needs_review:false,corp_source:"manual"}:{}),updated_at:new Date().toISOString()})});
+  if(row.corp_needs_review){ row.corp_needs_review=false; row.corp_source="manual"; try{ await invdraftCall_("invoice-check",invoiceId); }catch(_){} }
   row.corporation_id=corporationId||null;
   row.corp=corp?{name:corp.name}:null;
   unifiedRender(u);
@@ -9525,7 +9531,7 @@ function unifiedRowHtml(r){
   return `<tr data-openmail="${r.email_id||""}" data-invoice-id="${r.id}" class="unified-row">
     <td>${fmtD(r.created_at)}</td>
     <td>${dueBadgeHtml(r)}</td>
-    <td><select class="unified-corp" data-id="${r.id}" style="font-size:11px;${r.corporation_id?"":"color:var(--m-amber)"}"><option value="">（未設定）</option>${(UNIFIED_STATE.corporations||[]).map(c=>`<option value="${esc(c.id)}" ${r.corporation_id===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></td>
+    <td><select class="unified-corp" data-id="${r.id}" style="font-size:11px;${r.corporation_id?"":"color:var(--m-amber)"}"><option value="">（未設定）</option>${(UNIFIED_STATE.corporations||[]).map(c=>`<option value="${esc(c.id)}" ${r.corporation_id===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select>${corpReviewBadge_(r)}</td>
     <td>${unifiedStoreLabel(r)}</td>
     <td><b>${esc((r.vendor&&r.vendor.name)||r.vendor_name||"—")}</b>${dupFlag_(r.id)}${r.intake_source==="infomart"?` <span class="invoice-status check" style="font-size:10px" title="インフォマートから自動取込（CSV・請求書PDF・店舗別明細で検算済み）。仕入高は、日次取込との差額でPLを置き換える対象です">🏪 Infomart</span>`:""}${unifiedHasCorpTransition_(r)?`<div style="color:#b45309;font-size:10px;font-weight:800">🏢 法人移行期間（宛先法人を確認）</div>`:""}${r.rule_unstable&&!r.mf_journal_id?`<div style="color:#b45309;font-size:10px;font-weight:800" title="直近90日に2回以上修正された取引先×明細です。毎回内容を確認してください">⚠️ ルール不安定（毎回確認）</div>`:""}${r.approved_by?`<div style="color:var(--muted);font-size:10px">承認: ${esc((UNIFIED_STATE.userNames&&UNIFIED_STATE.userNames.get(r.approved_by))||"—")} ${esc(String(r.approved_at||"").slice(5,10).replace("-","/"))}</div>`:""}${riskNote?`<div class="danger-text" style="color:var(--m-red);font-size:10px;font-weight:800">${esc(riskNote)}</div>`:""}</td>
     <td>${esc(r.invoice_number||"—")}</td>
@@ -9829,6 +9835,40 @@ async function dupLoad_(force){
   try{ return await DUP.loading; } finally{ DUP.loading=null; }
 }
 const dupPairsOf_=ids=>DUP.pairs.filter(p=>ids.includes(p.a.id)||ids.includes(p.b.id));
+// 2026-12-16 会社の確認の印（corp_needs_review）。宛名と会社が食い違う等のとき、一覧・詳細に「会社を確認」と根拠を出す。
+// 人が会社を直す、または「この会社で正しい」を押すと印が消える（消したあとに検算を回し、承認待ちに進めるようにする）
+function corpReviewParts_(r){   // 番号の読み間違いの疑い／会社の理由（一覧は auto_ocr の2項目だけ別名で取得・詳細は auto_ocr を直接読む）
+  const o=(r&&r.auto_ocr)||{};
+  const num=o.number_suspect===true||(r&&(r.number_suspect===true||r.number_suspect==="true"));
+  const corp=r&&r.auto_ocr!=null?o.corp_review!==false:(r&&r.corp_review_c!=="false");
+  return {num,corp};
+}
+function corpReviewReason_(r){
+  const p=corpReviewParts_(r); const out=[];
+  if(p.num) out.push("請求書番号を確認（振込先の番号を読み間違えた疑い）");
+  if(p.corp||!p.num){ const s={addressee:"宛名で決定",vendor_default:"取引先の標準を仮置き",none:"決められず",manual:"人が入力した会社",login:"ログインした会社"}[r&&r.corp_source]||"不明"; out.push("会社: 決めた根拠は"+s+(r&&r.addressee_company?"／宛名: "+r.addressee_company:"／宛名なし")); }
+  return out.join("／");
+}
+function corpReviewBadge_(r){
+  if(!(r&&r.corp_needs_review)) return "";
+  const p=corpReviewParts_(r); const head=(p.num&&!p.corp)?"⚠️番号を確認":"⚠️会社を確認";
+  const btn=r.corporation_id?` <button class="hq-btn" style="padding:2px 6px;font-size:10px" data-corp-ok="${esc(r.id)}">${(p.num&&!p.corp)?"番号を確認した":"この会社で正しい"}</button>`:`<br><small style="color:var(--m-amber)">会社を選ぶと印が消えます</small>`;
+  return ` <span class="invoice-status err" style="font-size:10px" title="${esc(corpReviewReason_(r))}">${head}</span><br><small style="color:var(--muted)">${esc(corpReviewReason_(r))}</small>${btn}`;
+}
+function corpReviewBannerHtml_(inv){   // 請求書の詳細の「確認してください」案内（会社が未設定のときは「正しい」ボタンを出さず、会社を選ぶと消える）
+  if(!(inv&&inv.corp_needs_review)) return "";
+  const p=corpReviewParts_(inv); const numOnly=p.num&&!p.corp;
+  const act=inv.corporation_id?`「対象法人」を直して保存するか、${numOnly?"番号を確認できたら":"今の会社で正しければ"} <button type="button" class="hq-btn" id="iv-corp-ok" style="padding:2px 8px;font-size:11px">${numOnly?"番号を確認した":"この会社で正しい"}</button>`:"「対象法人」を選んで保存すると、この印は消えます。";
+  return `<div id="iv-corp-review" style="background:var(--m-amber-bg,#fff7e0);border:1px solid var(--m-amber,#d9a400);border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:12px">⚠️ <b>${numOnly?"請求書番号を確認してください":"会社を確認してください"}</b><br>${esc(corpReviewReason_(inv))}<br>${act}</div>`;
+}
+async function corpReviewOk_(btn,id,after){
+  if(btn.disabled) return; btn.disabled=true; const old=btn.textContent; btn.textContent="処理中…";
+  const r=await authed(`/rest/v1/invoices?id=eq.${id}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({corp_needs_review:false,corp_source:"manual",updated_at:new Date().toISOString()})});
+  if(!r.ok){ btn.disabled=false; btn.textContent=old; alert("保存できませんでした。もう一度お試しください。"); return; }
+  btn.textContent="✓ 確認済み";
+  try{ await invdraftCall_("invoice-check",id); }catch(_){}
+  if(after) after();
+}
 function dupFlag_(id){ return dupPairsOf_([id]).length?' <span class="invoice-status err" style="font-size:10px" title="似た請求があります。上の「照らし合わせる」で確認してください">⚠️二重の疑い</span>':""; }
 function dupBannerHtml_(scope){
   if(!DUP.ok) return '<div style="margin-bottom:8px;font-size:12px;color:#b45309">⚠️ 二重の疑いを確認できませんでした。画面を再読み込みしてください。</div>';
@@ -10060,6 +10100,7 @@ function unifiedWireRowActions(u){
     openInvoiceDetail(u,tr.dataset.invoiceId);
   });
   document.querySelectorAll(".unified-corp").forEach(el=>el.onchange=()=>unifiedSetCorporation(u,el.dataset.id,el.value));
+  document.querySelectorAll("[data-corp-ok]").forEach(el=>el.onclick=e=>{ e.stopPropagation(); const id=el.dataset.corpOk; corpReviewOk_(el,id,()=>{ const row=UNIFIED_STATE.rows.find(x=>x.id===id); if(row){ row.corp_needs_review=false; row.corp_source="manual"; } unifiedRender(u); }); });
   document.querySelectorAll("[data-delete-invoice]").forEach(el=>el.onclick=e=>{ e.stopPropagation(); unifiedDeleteInvoice(u,el.dataset.deleteInvoice); });
 }
 // 2026-09-04削除: renderStandaloneHqLinkBox / openStandaloneInvoiceModal は

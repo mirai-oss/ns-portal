@@ -18,6 +18,7 @@
 //                                                         … auto_category='invoice_attachment' かつ未処理のメールをまとめて処理（既定=直近48時間）
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { extractZipAttachment } from "../_shared/zip-extract.ts";
+import { decideCorp, loadCorpTables, invoiceNumberLooksLikeAccount, otherNumberIsUnreliable, type CorpTables } from "../_shared/corp-resolve.ts";
 
 const cors: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -115,6 +116,10 @@ async function processUploadedInvoice(db: any, invoiceId: string, secret: string
   const readable = (atts ?? []).filter((a: any) => { const mt = String(a.mime_type ?? ""); return mt === "application/pdf" || mt.startsWith("image/"); });
   if (!readable.length) return { invoice_id: invoiceId, status: "skipped", reason: "PDF・画像の添付がありません" };
 
+  // 会社・店舗の表は、AI読み取り（費用がかかる）より前に読む。読めなければここで止める（請求書は下書きのまま残り、読み取りの費用はかからない）
+  let corpTables: CorpTables;
+  try { corpTables = await loadCorpTables(db); }
+  catch (e) { return { invoice_id: invoiceId, status: "error", reason: "会社・店舗の表を読めませんでした。少し待ってから、もう一度アップロードしてください（" + String((e as Error).message).slice(0, 100) + "）" }; }
   const ocrRes = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/invoice-ocr`, {
     method: "POST",
     headers: { "Content-Type": "application/json", apikey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, Authorization: `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}` },
@@ -140,10 +145,15 @@ async function processUploadedInvoice(db: any, invoiceId: string, secret: string
     const vendorName: string | null = f.vendor_name ?? null;
     const amount = f.amount != null && Number.isFinite(Number(f.amount)) ? Math.round(Number(f.amount)) : null;
     const dueDate: string | null = /^\d{4}-\d{2}-\d{2}$/.test(String(f.due_date ?? "")) ? f.due_date : null;
-    const invoiceNumber: string | null = f.invoice_number ? String(f.invoice_number).trim() : null;
+    // 請求書番号が、同じ書類の振込先の口座番号と同じなら、番号の読み間違い（2026-12 USENの二重の見逃しの原因）。番号なしとして扱い、取引先×支払期限×金額で重複を確認する
+    const invoiceNumberRaw: string | null = f.invoice_number ? String(f.invoice_number).trim() : null;
+    const numSuspect = invoiceNumberLooksLikeAccount(invoiceNumberRaw, f.bank_account_number);
+    const invoiceNumber: string | null = numSuspect ? null : invoiceNumberRaw;
     // 1件目は、人が入力した取引先・法人があればそれを優先
     const v = first && inv.vendor_id ? { id: inv.vendor_id as string, corp: null as string | null } : await resolveVendor(db, vendorName);
-    const corporationId = (first && inv.corporation_id) ? inv.corporation_id : (v?.corp ?? await resolveCorporation(db, f.addressee_company ?? null));
+    // 会社は「請求書の宛名」を最優先で決める（人が入れた会社はそのまま）。決めた根拠と、要確認の印を残す（2026-12-16 corp-resolve）
+    const cd = decideCorp({ addressee: f.addressee_company ?? null, vendorDefaultCorp: v?.corp ?? null, presetCorp: first ? (inv.corporation_id ?? null) : null }, corpTables);
+    const corporationId = cd.corporationId;
     const bizKey = bizKeyOf(v?.id ?? null, invoiceNumber, dueDate, amount);
     // 同じ請求書が既にあれば（自分自身を除く）、重複として印だけ付ける
     let dupId: string | null = null;
@@ -155,13 +165,21 @@ async function processUploadedInvoice(db: any, invoiceId: string, secret: string
       else if (v && dueDate && amount != null) q = q.in("vendor_id", vids).eq("due_date", dueDate).eq("amount", amount);
       else q = q.eq("id", "00000000-0000-0000-0000-000000000000");
       const { data: d1 } = await q.limit(1); dupId = d1?.[0]?.id ?? null;
+      // 番号が合わなくても見逃さない（届く順番で抜けないように）: 相手の番号が空・読み間違いなら、取引先×支払期限×金額が同じものを二重の疑いにする
+      if (!dupId && invoiceNumber && v && dueDate && amount != null) {
+        const { data: cands } = await db.from("invoices").select("id, invoice_number, auto_ocr").neq("invoice_status", "cancelled").neq("id", invoiceId)
+          .in("vendor_id", vids).eq("due_date", dueDate).eq("amount", amount).limit(20);
+        dupId = (cands ?? []).find((c: any) => otherNumberIsUnreliable(c))?.id ?? null;
+      }
     }
     const src = readable.find((a: any) => f.source_hint && String(a.file_name).includes(String(f.source_hint))) ?? readable[0];
     const fields: Record<string, unknown> = {
       vendor_name: vendorName ?? inv.vendor_name, invoice_number: invoiceNumber, amount, due_date: dueDate,
       vendor_id: v?.id ?? null, corporation_id: corporationId ?? null, biz_key: dupId ? null : bizKey,
       attachment_id: src?.id ?? null, source_attachment_id: src?.id ?? null,
-      intake_source: "upload_auto", auto_ocr: f, auto_mode: "auto", updated_at: nowIso,
+      intake_source: "upload_auto", auto_ocr: numSuspect ? { ...f, number_suspect: true, corp_review: cd.needsReview } : f, auto_mode: "auto", updated_at: nowIso,
+      addressee_company: f.addressee_company ? String(f.addressee_company).slice(0, 200) : null,
+      corp_source: cd.source, corp_needs_review: cd.needsReview || numSuspect,
     };
     if (first) {
       if (inv.vendor_name && !vendorName) fields.vendor_name = inv.vendor_name;
