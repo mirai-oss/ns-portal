@@ -1,15 +1,18 @@
 -- =============================================================
--- 賃金の入口を「選んだ会社」で守る（24番① 担当B・第1段階）  2026-12-16
+-- 賃金の入口を「選んだ会社」で守る（24番① 担当B・第1段階）  2026-12-16（司令塔の確認で4点を直した版）
 --   計画: docs/計画_賃金の画面を選んだ会社で絞る_担当B_2026-12-16.md
 -- やること（追加だけ・今ある関数と画面の動きは一切変えない）:
---   ・賃金の会社を決める小さな関数 corp_wage_target / corp_user_main
---   ・守りの関数 corp_wage_guard（会社の指定が無い・扱えない会社・賃金の会社と違う、のときに止める）
+--   ・賃金の会社を決める関数 corp_user_main / corp_wage_target（契約が渡されたら契約の会社だけを見る。主店舗には落とさない）
+--   ・守りの関数 corp_wage_guard（会社の指定なし／扱えない会社／賃金の会社が決まらない／賃金の会社と違う、は止める）
+--   ・記録の小さな関数 corp_log_if_ok（呼び先が ok:true を返したときだけ記録。確定済みで保留(ok:false)のときは記録しない）
 --   ・5つの入口の「会社つきの窓口」を新しい名前（末尾 _c）で追加。会社(p_corp)が最初の引数・必須。
 --       hr_save_wage_c / hr_pay_change_request_c / hr_pay_change_review_c / hr_wage_external_request_c / hr_set_fixed_ot_c
---     中身は、守り → 今ある関数をそのまま呼ぶ → corp_log_event で記録（個人名・口座・金額は入れない）。
+--     中身は、守り → 今ある関数をそのまま呼ぶ → 成功したときだけ記録（個人名・口座・金額は入れない）。
 --   ・今ある5つの関数（hr_save_wage など）には触らない。画面を1つずつ新しい窓口へ切り替え、最後に
 --     今の関数をログイン済みの人から呼べなくする（別の段階・別の社長OK）。サーバー経由（Slack など）は今のまま。
--- 守りの確認: 末尾で、新しい関数に anon/PUBLIC の実行権が無いことを確かめ、あれば例外で全体を元に戻す。
+-- 実行権: 窓口5つ=ログイン済みの人だけ（anon・PUBLIC・service_role なし）。守り・会社の決め方・記録の関数は
+--   窓口の中からだけ使うので、だれにも与えない（他人の所属会社を引けないようにする）。
+-- 守りの確認: 末尾で、上の実行権のとおりになっているかを確かめ、違えば例外で全体を元に戻す。
 -- 戻し方: 2026-12-16_wage_corp_guard_stage1_ROLLBACK.sql（新しい関数を消すだけ）。
 -- 実データ（氏名・ID・金額）はこのSQLに書かない。
 -- =============================================================
@@ -24,25 +27,36 @@ returns uuid language sql stable security definer set search_path = public as $$
     coalesce(p_date, current_date))
 $$;
 
--- 2. 賃金の会社: スマレジ契約の会社（兼務の人は契約ごとに別）。契約から決まらないときは本人の主店舗の会社
+-- 2. 賃金の会社: 契約が渡されたら、そのスマレジ契約の会社だけ（兼務は契約ごとに別。契約の会社が空なら null のまま＝主店舗には落とさない）。
+--    契約が渡されないとき（口座など）だけ、本人の主店舗の会社
 create or replace function public.corp_wage_target(p_contract text, p_user uuid, p_date date)
 returns uuid language sql stable security definer set search_path = public as $$
-  select coalesce(
-    (select c.corporation_id from smaregi_contracts c where c.contract_id = p_contract),
-    public.corp_user_main(p_user, p_date))
+  select case when p_contract is not null
+              then (select c.corporation_id from smaregi_contracts c where c.contract_id = p_contract)
+              else public.corp_user_main(p_user, p_date) end
 $$;
 
--- 3. 守り: 会社の指定が無い／自分が扱えない会社／対象の会社と違う、は止める
+-- 3. 守り: 会社の指定なし／自分が扱えない会社／賃金の会社が決まらない／賃金の会社と違う、は止める
 create or replace function public.corp_wage_guard(p_corp uuid, p_target uuid)
 returns void language plpgsql stable security definer set search_path = public as $$
 begin
   if auth.uid() is null then raise exception 'ログインが必要です'; end if;
   if p_corp is null then raise exception '会社を選んでください'; end if;
   if p_corp not in (select public.my_corp_ids()) then raise exception '選んだ会社を扱う権限がありません'; end if;
-  if p_target is not null and p_target <> p_corp then raise exception 'この賃金は、選んだ会社のものではありません'; end if;
+  if p_target is null then raise exception '賃金の会社を決められません'; end if;
+  if p_target <> p_corp then raise exception 'この賃金は、選んだ会社のものではありません'; end if;
 end $$;
 
--- 4. 会社つきの窓口（5つ）。会社が最初の引数・必須。
+-- 4. 記録: 呼び先が ok:true を返したときだけ（確定済みで保留 ok:false のときは「承認した」と記録しない）
+create or replace function public.corp_log_if_ok(p_result jsonb, p_action text, p_corp uuid, p_target text, p_target_id text, p_detail jsonb)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce((p_result ->> 'ok')::boolean, false) then
+    perform public.corp_log_event(p_action, p_corp, p_target, p_target_id, coalesce(p_detail, '{}'::jsonb));
+  end if;
+end $$;
+
+-- 5. 会社つきの窓口（5つ）。会社が最初の引数・必須。
 create or replace function public.hr_save_wage_c(
   p_corp uuid, p_user uuid, p_contract text, p_division integer, p_store uuid, p_wage integer, p_holiday integer, p_date date, p_actor uuid default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
@@ -50,7 +64,7 @@ declare r jsonb;
 begin
   perform public.corp_wage_guard(p_corp, public.corp_wage_target(p_contract, p_user, p_date));
   r := public.hr_save_wage(p_user, p_contract, p_division, p_store, p_wage, p_holiday, p_date, p_actor);
-  perform public.corp_log_event('wage.save', p_corp, 'wage', null, jsonb_build_object('division', p_division));
+  perform public.corp_log_if_ok(r, 'wage.save', p_corp, 'wage', r ->> 'id', jsonb_build_object('division', p_division));
   return r;
 end $$;
 
@@ -66,25 +80,27 @@ begin
   end if;
   perform public.corp_wage_guard(p_corp, v_target);
   r := public.hr_pay_change_request(p_user, p_kind, p_payload, p_effective_date, p_year_month, p_reason, p_actor);
-  perform public.corp_log_event(case when p_kind = 'wage' then 'wage.change_request' else 'bank.change_request' end, p_corp, p_kind, null, '{}'::jsonb);
+  perform public.corp_log_if_ok(r, case when p_kind = 'wage' then 'wage.change_request' else 'bank.change_request' end, p_corp, p_kind, r ->> 'request_id', '{}'::jsonb);
   return r;
 end $$;
 
 create or replace function public.hr_pay_change_review_c(
   p_corp uuid, p_request uuid, p_approve boolean, p_reason text default null, p_actor uuid default null, p_force_closed boolean default false, p_year_month text default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare r jsonb; q profile_change_requests%rowtype; v_target uuid;
+declare r jsonb; q profile_change_requests%rowtype; v_target uuid; v_prefix text;
 begin
   select * into q from profile_change_requests where id = p_request;
   if q.id is null then raise exception '対象の申請が見つかりません'; end if;
   if q.field = 'wage' then
     v_target := public.corp_wage_target(q.payload ->> 'contract_id', q.user_id, q.effective_date);
+    v_prefix := 'wage';
   else
     v_target := public.corp_user_main(q.user_id, current_date);
+    v_prefix := 'bank';
   end if;
   perform public.corp_wage_guard(p_corp, v_target);
   r := public.hr_pay_change_review(p_request, p_approve, p_reason, p_actor, p_force_closed, p_year_month);
-  perform public.corp_log_event(case when p_approve then 'wage.change_approve' else 'wage.change_reject' end, p_corp, q.field, p_request::text, '{}'::jsonb);
+  perform public.corp_log_if_ok(r, v_prefix || case when p_approve then '.change_approve' else '.change_reject' end, p_corp, q.field, p_request::text, '{}'::jsonb);
   return r;
 end $$;
 
@@ -97,7 +113,7 @@ begin
   if e.id is null then raise exception '対象が見つかりません'; end if;
   perform public.corp_wage_guard(p_corp, public.corp_wage_target(e.contract_id, e.user_id, e.effective_date));
   r := public.hr_wage_external_request(p_id, p_reason, p_actor);
-  perform public.corp_log_event('wage.external_import', p_corp, 'wage_external', p_id::text, '{}'::jsonb);
+  perform public.corp_log_if_ok(r, 'wage.external_import', p_corp, 'wage_external', p_id::text, '{}'::jsonb);
   return r;
 end $$;
 
@@ -110,39 +126,46 @@ begin
   if w.id is null then raise exception '賃金の行が見つかりません'; end if;
   perform public.corp_wage_guard(p_corp, public.corp_wage_target(w.contract_id, w.user_id, w.effective_date));
   r := public.hr_set_fixed_ot(p_id, p_state, p_amount, p_minutes);
-  perform public.corp_log_event('wage.fixed_ot', p_corp, 'wage', p_id::text, jsonb_build_object('state', p_state));
+  perform public.corp_log_if_ok(r, 'wage.fixed_ot', p_corp, 'wage', p_id::text, jsonb_build_object('state', p_state));
   return r;
 end $$;
 
--- 5. 実行権: ログイン済みの人とサーバーだけ（anon・PUBLIC には与えない）
-revoke all on function public.corp_user_main(uuid, date), public.corp_wage_target(text, uuid, date), public.corp_wage_guard(uuid, uuid) from public, anon;
-grant execute on function public.corp_user_main(uuid, date), public.corp_wage_target(text, uuid, date), public.corp_wage_guard(uuid, uuid) to authenticated, service_role;
-revoke all on function public.hr_save_wage_c(uuid, uuid, text, integer, uuid, integer, integer, date, uuid) from public, anon;
-revoke all on function public.hr_pay_change_request_c(uuid, uuid, text, jsonb, date, text, text, uuid) from public, anon;
-revoke all on function public.hr_pay_change_review_c(uuid, uuid, boolean, text, uuid, boolean, text) from public, anon;
-revoke all on function public.hr_wage_external_request_c(uuid, uuid, text, uuid) from public, anon;
-revoke all on function public.hr_set_fixed_ot_c(uuid, uuid, text, integer, integer) from public, anon;
-grant execute on function public.hr_save_wage_c(uuid, uuid, text, integer, uuid, integer, integer, date, uuid) to authenticated, service_role;
-grant execute on function public.hr_pay_change_request_c(uuid, uuid, text, jsonb, date, text, text, uuid) to authenticated, service_role;
-grant execute on function public.hr_pay_change_review_c(uuid, uuid, boolean, text, uuid, boolean, text) to authenticated, service_role;
-grant execute on function public.hr_wage_external_request_c(uuid, uuid, text, uuid) to authenticated, service_role;
-grant execute on function public.hr_set_fixed_ot_c(uuid, uuid, text, integer, integer) to authenticated, service_role;
+-- 6. 実行権（Supabase の既定で anon・authenticated・service_role に付くので、すべて明示的に外してから必要なものだけ付ける）
+--    内部の関数4つ: だれにも与えない（窓口の中＝定義者の権限からだけ使う）
+revoke all on function public.corp_user_main(uuid, date), public.corp_wage_target(text, uuid, date), public.corp_wage_guard(uuid, uuid),
+  public.corp_log_if_ok(jsonb, text, uuid, text, text, jsonb) from public, anon, authenticated, service_role;
+--    窓口5つ: ログイン済みの人だけ
+revoke all on function public.hr_save_wage_c(uuid, uuid, text, integer, uuid, integer, integer, date, uuid) from public, anon, authenticated, service_role;
+revoke all on function public.hr_pay_change_request_c(uuid, uuid, text, jsonb, date, text, text, uuid) from public, anon, authenticated, service_role;
+revoke all on function public.hr_pay_change_review_c(uuid, uuid, boolean, text, uuid, boolean, text) from public, anon, authenticated, service_role;
+revoke all on function public.hr_wage_external_request_c(uuid, uuid, text, uuid) from public, anon, authenticated, service_role;
+revoke all on function public.hr_set_fixed_ot_c(uuid, uuid, text, integer, integer) from public, anon, authenticated, service_role;
+grant execute on function public.hr_save_wage_c(uuid, uuid, text, integer, uuid, integer, integer, date, uuid) to authenticated;
+grant execute on function public.hr_pay_change_request_c(uuid, uuid, text, jsonb, date, text, text, uuid) to authenticated;
+grant execute on function public.hr_pay_change_review_c(uuid, uuid, boolean, text, uuid, boolean, text) to authenticated;
+grant execute on function public.hr_wage_external_request_c(uuid, uuid, text, uuid) to authenticated;
+grant execute on function public.hr_set_fixed_ot_c(uuid, uuid, text, integer, integer) to authenticated;
 
--- 6. 守りの確認: 新しい関数に anon / PUBLIC の実行権があれば、全体を元に戻す
+-- 7. 守りの確認: 実行権が上のとおりでなければ、全体を元に戻す
 do $$
-declare r record;
+declare r record; n int := 0;
 begin
-  for r in select p.oid, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-            where n.nspname = 'public' and p.proname in ('corp_user_main','corp_wage_target','corp_wage_guard',
-              'hr_save_wage_c','hr_pay_change_request_c','hr_pay_change_review_c','hr_wage_external_request_c','hr_set_fixed_ot_c') loop
-    if has_function_privilege('anon', r.oid, 'execute') then
-      raise exception '関数 % に anon の実行権があります。全体を元に戻します', r.proname;
+  for r in select p.oid, p.proname from pg_proc p join pg_namespace pn on pn.oid = p.pronamespace
+            where pn.nspname = 'public' and p.proname in ('corp_user_main','corp_wage_target','corp_wage_guard','corp_log_if_ok') loop
+    if has_function_privilege('anon', r.oid, 'execute') or has_function_privilege('authenticated', r.oid, 'execute')
+       or has_function_privilege('service_role', r.oid, 'execute') then
+      raise exception '内部の関数 % にだれかの実行権があります。全体を元に戻します', r.proname;
     end if;
   end loop;
-  if (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-       where n.nspname = 'public' and p.proname in ('hr_save_wage_c','hr_pay_change_request_c','hr_pay_change_review_c','hr_wage_external_request_c','hr_set_fixed_ot_c')) <> 5 then
-    raise exception '会社つきの窓口が5つそろっていません。全体を元に戻します';
-  end if;
+  for r in select p.oid, p.proname from pg_proc p join pg_namespace pn on pn.oid = p.pronamespace
+            where pn.nspname = 'public' and p.proname in ('hr_save_wage_c','hr_pay_change_request_c','hr_pay_change_review_c','hr_wage_external_request_c','hr_set_fixed_ot_c') loop
+    n := n + 1;
+    if has_function_privilege('anon', r.oid, 'execute') or has_function_privilege('service_role', r.oid, 'execute')
+       or not has_function_privilege('authenticated', r.oid, 'execute') then
+      raise exception '窓口 % の実行権が想定と違います。全体を元に戻します', r.proname;
+    end if;
+  end loop;
+  if n <> 5 then raise exception '会社つきの窓口が5つそろっていません。全体を元に戻します'; end if;
 end $$;
 
 commit;
