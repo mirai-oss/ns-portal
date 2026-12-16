@@ -39,7 +39,7 @@ while i<len(src):
     else: out.append('<p>%s</p>'%inline(l))
     i+=1
 while stack: out.append('</li></%s>'%stack.pop()[0])
-page="""<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Googleカレンダー連携 Google側の準備</title>
+page="""<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>"""+html.escape(next((l[2:].strip() for l in src if l.startswith("# ")),"手順書"))+"""</title>
 <style>body{font-family:-apple-system,"Hiragino Sans",sans-serif;max-width:820px;margin:24px auto;padding:0 16px;line-height:1.8;color:#222}
 h1{font-size:22px;border-bottom:3px solid #1a73e8;padding-bottom:8px}h2{font-size:18px;margin-top:32px;background:#e8f0fe;padding:8px 12px;border-radius:6px}
 code{background:#f1f3f4;padding:1px 6px;border-radius:4px;font-size:90%;word-break:break-all}pre{background:#202124;color:#fff;padding:12px 14px;border-radius:8px;overflow-x:auto}pre code{background:none;color:#fff;padding:0}
