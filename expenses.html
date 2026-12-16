@@ -451,7 +451,20 @@ async function saveWizard(u,submit){
     if(reqId){
       const {applicant_id,...upd}=payload;
       const ur=await authed(`/rest/v1/expense_requests?id=eq.${reqId}&status=eq.draft`,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify(upd)});
-      if(!ur.ok||!ur.body||!ur.body[0]){ WIZ.draft_id=null; reqId=null; }   // 下書きが無くなっていたら、新しく作り直す
+      // 通信の失敗や 5xx のときは、作り直さない（前の提出が通っているかもしれず、二重に申請が立つため）
+      if(!ur.ok) throw new Error("通信できませんでした。もう一度押してください");
+      if(!ur.body||!ur.body[0]){
+        // 0件: その番号の今の状態を読み直す。すでに提出済みなら新しく作らない。本当に無くなっているとき（削除済み）だけ作り直す
+        const cur=await authed(`/rest/v1/expense_requests?id=eq.${reqId}&select=id,status`);
+        if(!cur.ok||!Array.isArray(cur.body)) throw new Error("通信できませんでした。もう一度押してください");
+        const st=cur.body[0]?cur.body[0].status:null;
+        if(st&&st!=="draft"){
+          alert("この申請は、もう提出されています。「自分の申請」の一覧で確認してください");
+          resetWizard(); VIEW="mine"; await loadMine(); renderMine(u); return;
+        }
+        if(st==="draft") throw new Error("下書きを更新できませんでした。もう一度押してください");
+        WIZ.draft_id=null; reqId=null;   // 削除済み: 新しく作り直す
+      }
     }
     if(!reqId){
       const r=await authed("/rest/v1/expense_requests",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify(payload)});
