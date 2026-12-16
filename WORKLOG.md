@@ -7,6 +7,11 @@
 
 ---
 
+## 2026-12-16 司令塔: 24番 午後の本番反映（B・F）を確認
+- 読み取りで確認: 日報の賃金の画面2・3、経費の会社つきの窓口、Slack の経費承認、申請の画面。中身・権限・公開ページとも想定どおり。承認待ちは経費も賃金・口座も0件。
+- 決めたこと: 会社を確かめる関数は payroll_corp_gate に寄せる。勤怠の異常チェックの条件（Slack に金額は書かない）。
+- 待ち: 集計4表の鍵（社長・担当Aの画面）・本部タスクの画面の確認（社長）・請求書3件の会計ソフト側の会社（経理）・実際の経費1件での確認。
+
 ## 2026-12-16 担当F: 24番F②の本番反映（社長OK・この画面）— 経費と変更申請を会社つきに
 - 順番どおり: ①経費SQL（expense_corp_guard＋expense_submit_c/approve_c/reject_c）適用 → ②Slack の経費承認SQL（approval_slack_decide の経費2行）適用 → ③expenses.html 公開 → ④requests.html 公開（賃金・口座の承認/却下は hr_pay_change_review_c・会社未選択/全グループ/別会社は止まる）。
 - 確認: 適用の直前に経費の承認待ち0件／既存の expense_submit・approve・reject は変更前後で同一（md5・権限）／guard は service_role のみ・_c は authenticated と service_role のみ／Pages built を確認し、公開ページに新しい文字列が入ったことを確認。
