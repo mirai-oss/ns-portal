@@ -1,0 +1,22 @@
+-- 戻し方（3b）: 入口を消して、元の関数の名前を戻す。補助関数と切り替え関数も消す。
+begin;
+drop function if exists public.payroll_payment_change(uuid, text, text, boolean, text);
+alter function public.payroll_payment_change__impl(uuid, text, text, boolean, text) rename to payroll_payment_change;
+grant execute on function public.payroll_payment_change(uuid, text, text, boolean, text) to authenticated, service_role;
+drop function if exists public.payroll_bank_account_delete(uuid, text);
+alter function public.payroll_bank_account_delete__impl(uuid, text) rename to payroll_bank_account_delete;
+grant execute on function public.payroll_bank_account_delete(uuid, text) to authenticated, service_role;
+drop function if exists public.payroll_month_payment_correct(uuid, text, text, text);
+alter function public.payroll_month_payment_correct__impl(uuid, text, text, text) rename to payroll_month_payment_correct;
+grant execute on function public.payroll_month_payment_correct(uuid, text, text, text) to authenticated, service_role;
+drop function if exists public.cash_handoff_complete(uuid, text, text);
+alter function public.cash_handoff_complete__impl(uuid, text, text) rename to cash_handoff_complete;
+grant execute on function public.cash_handoff_complete(uuid, text, text) to authenticated, service_role;
+drop function if exists public.cash_handoff_cancel(uuid, text, text, text, jsonb, boolean);
+alter function public.cash_handoff_cancel__impl(uuid, text, text, text, jsonb, boolean) rename to cash_handoff_cancel;
+grant execute on function public.cash_handoff_cancel(uuid, text, text, text, jsonb, boolean) to authenticated, service_role;
+drop function if exists public.payroll_corp_gate_any(uuid[], text, text, uuid);
+drop function if exists public.payroll_cash_corps(uuid, text, text);
+drop function if exists public.payroll_person_corps(uuid, text);
+drop function if exists public.payroll_corp_guard_3b_enforce();
+commit;
