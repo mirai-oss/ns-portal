@@ -7,6 +7,9 @@
 
 ---
 
+## 2026-12-16 店舗別の画像日報にデータ取得の取り直しを追加（社長OK・本番反映済み）
+- tori-dashboard scripts/daily-report-card.mjs: データ取得(vm)が一時的に失敗したら20秒おきに最大3回まで試す（4xxは取り直さない。保存と Slack 送信はやり直さない）。手元の模擬サーバーで 500→200／500×3／401 の呼び出し回数を確認。定時配信での動作は未確認（12/17 12:09 が初回）。
+
 ## 2026-12-16 担当F: Slack の経費承認・差戻しを会社つきの窓口へ（下書き・未適用）
 - supabase/2026-12-16_approval_slack_expense_corp.sql（戻し=…_ROLLBACK.sql）。approval_slack_decide の経費の枝で、expense_approve / expense_reject の代わりに expense_approve_c / expense_reject_c を申請の会社つきで呼ぶ（会社未設定は Slack では処理せず、理由を返す）。ほかの種類は変えない。先に expense_corp_guard.sql の適用が必要。
 - 本番で取り消す前提の試験（外部送信は空にして実行・最後に取り消し）: 扱える人=通る／扱えない人=止まり理由を返す／会社未設定=止まる／差戻しも同じ／ほかの種類は同じ。本番は変更なし。
