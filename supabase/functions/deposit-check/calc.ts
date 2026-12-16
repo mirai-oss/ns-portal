@@ -3,7 +3,7 @@
 //   lag=0 の店舗は「その日の売上まで」、lag=1 の店舗は「前日までの売上」を入金する。
 //   差異（レジ金差異）は、その日の売上と同じ扱いで残高に足す。
 export type Day = { date: string; cash: number; dep: number; vr: number };
-export type Result = { date: string; dep: number; expected: number; gap: number; cumAfter: number; mismatch: boolean; bundled?: boolean };
+export type Result = { date: string; dep: number; expected: number; gap: number; cumAfter: number; mismatch: boolean };
 
 const floor1000 = (n: number) => Math.floor(Math.max(n, 0) / 1000) * 1000;
 
