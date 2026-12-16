@@ -402,7 +402,21 @@ Deno.serve(async (req) => {
         await isV2(sb, wf.id);
         const division = Number(body.division), wage = Number(body.wage), date = String(body.date ?? ""), C = body.contract_id ? String(body.contract_id) : wf.contract_id;
         const who = await actorName(sb, body.actor_id);
-        const { data, error } = await sb.rpc("hr_save_wage", { p_user: wf.user_id, p_contract: C, p_division: division, p_store: null, p_wage: wage, p_holiday: null, p_date: date, p_actor: body.actor_id });
+        // 2026-12-16 担当B: 賃金を書く前に、操作した人がこの契約の会社を扱えるかを確かめる（担当Dの payroll_corp_gate・DBの関数は変えない）。
+        //   書く前に止めるので「賃金だけ書かれる／スマレジだけ送られる」途中の状態にならない。止まったときは、今の保存失敗と同じ知らせ（スレッドの ⚠️）に流す
+        let gateMsg: string | null = null;
+        try {
+          const { data: ct } = await sb.from("smaregi_contracts").select("corporation_id").eq("contract_id", C ?? "").maybeSingle();
+          if (!ct?.corporation_id) gateMsg = "賃金の会社を決められません（契約の会社が空・または契約が見つかりません）";
+          else {
+            const { data: gate, error: ge } = await sb.rpc("payroll_corp_gate", { p_corp: ct.corporation_id, p_actor: body.actor_id });
+            if (ge) gateMsg = ge.message;
+            else if (!gate) gateMsg = "操作者が特定できません";
+          }
+        } catch (e) { gateMsg = `会社の確認ができませんでした: ${(e as Error)?.message ?? e}`; }
+        const { data, error } = gateMsg
+          ? { data: null as { ok?: boolean } | null, error: { message: gateMsg } }
+          : await sb.rpc("hr_save_wage", { p_user: wf.user_id, p_contract: C, p_division: division, p_store: null, p_wage: wage, p_holiday: null, p_date: date, p_actor: body.actor_id });
         if (error || !data?.ok) {
           const msg = error?.message ?? "保存できませんでした";
           const { data: pn } = await sb.from("onboarding_workflows").select("slack_parent_notification_id").eq("id", wf.id).maybeSingle();
