@@ -33,10 +33,24 @@ select u.*, now(), case when u.source_table = 'infomart-siire' then 'B' else 'A'
      or (u.source_table = 'infomart-siire' and u.raw_name like '✅ ダッシュボード転記完了%')
    );
 
+-- 安全確認1: 控えがちょうど18件（A=15・B=3）でなければ、全部取り消す（条件で選ぶ形のため、対象が増えていても気づけないのを防ぐ）
+do $g$ declare n_all int; n_a int; n_b int; begin
+  select count(*), count(*) filter (where grp = 'A'), count(*) filter (where grp = 'B') into n_all, n_a, n_b from public.kd_unresolved_names_closed_20261217;
+  if n_all <> 18 or n_a <> 15 or n_b <> 3 then
+    raise exception '閉じる対象が想定と違います（全体 %・A %・B %。想定は 18・15・3）。全部取り消します', n_all, n_a, n_b;
+  end if;
+end $g$;
+
 -- 控えにある行だけ閉じる（ほかの行・あとから増えた行には触らない）
 update public.kd_unresolved_names u
    set status = 'resolved', resolved_at = coalesce(u.resolved_at, now())
   from public.kd_unresolved_names_closed_20261217 c
  where c.id = u.id and u.status = 'open';
+
+-- 安全確認2: 閉じたあとの未解決（open）がちょうど28件でなければ、全部取り消す
+do $g$ declare n_open int; begin
+  select count(*) into n_open from public.kd_unresolved_names where status = 'open';
+  if n_open <> 28 then raise exception '閉じたあとの未解決が28件ではありません（%件）。全部取り消します', n_open; end if;
+end $g$;
 
 commit;
