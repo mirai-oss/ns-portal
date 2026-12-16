@@ -168,6 +168,59 @@ async function notifyCredentialApprovers(text){
    状態
    ============================================================ */
 let ME=null, HAS_BANK=false, CRED_ELIGIBLE=false, CORPS=[], PROFILE_APPROVER=false, PENDING_PROFILE=null;
+/* 2026-12-16 担当F（法人切り分け 24番 F①）: 賃金・口座の承認と却下を「選んだ会社」で行う。
+   読み方は本部タスク画面と同じ（window.parent.getActiveCorp() ／ postMessage ns-active-corp・ns-active-corp-request）。
+   ポータルの外で単独で開いたときは、画面の上の「会社」で選ぶ（このタブだけの値）。会社が未選択・「全グループ」のときは、確認や理由の入力より前に止める。
+   サーバー側では hr_pay_change_review_c が「その人がその会社を扱えるか・その申請がその会社のものか」を確かめ、成功したときだけ記録する */
+const NSCORP={embedded:false,mode:"all",corporation_id:null,corp_code:null,name:null};
+let NSCORP_OPTS=[], NSCORP_CAN_ALL=false;
+function nsCorpApply(c){
+  if(!c||typeof c!=="object") return;
+  NSCORP.mode=(c.mode==="corp"&&c.corporation_id)?"corp":"all";
+  NSCORP.corporation_id=NSCORP.mode==="corp"?c.corporation_id:null; NSCORP.corp_code=c.corp_code||null; NSCORP.name=c.name||null;
+}
+function nsCorpBarDraw(){
+  let bar=document.getElementById("corpbar");
+  if(!bar){ bar=document.createElement("div"); bar.id="corpbar"; bar.style.cssText="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 12px;margin:0 0 8px;background:var(--card);border:1px solid var(--line);border-radius:10px"; const w=document.querySelector(".wrap"); if(w) w.insertBefore(bar,w.firstChild); }
+  if(NSCORP_OPTS.length<2&&!NSCORP_CAN_ALL){ bar.innerHTML=`🏢 <b>${esc(NSCORP.name||"")}</b>`; return; }  // 1社だけの人には選択肢を出さない
+  const opts=(NSCORP_CAN_ALL?[`<option value="all" ${NSCORP.mode==="all"?"selected":""}>全グループ</option>`]:[])
+    .concat(NSCORP_OPTS.map(c=>`<option value="${esc(c.corporation_id)}" ${NSCORP.mode==="corp"&&NSCORP.corporation_id===c.corporation_id?"selected":""}>${esc(c.name)}</option>`)).join("");
+  bar.innerHTML=`<span>🏢 会社</span><select id="corpbarsel" style="width:auto;margin:0">${opts}</select><span class="hist-meta">このタブだけの設定です</span>`;
+  document.getElementById("corpbarsel").onchange=e=>{
+    const v=e.target.value;
+    if(v==="all") nsCorpApply({mode:"all"});
+    else { const c=NSCORP_OPTS.find(x=>x.corporation_id===v); if(!c) return; nsCorpApply({mode:"corp",corporation_id:v,corp_code:c.corp_code,name:c.name}); }
+    try{ sessionStorage.setItem("ns_active_corp_tab",v); }catch(_){}
+  };
+}
+async function nsCorpInitStandalone(){
+  try{
+    const [g,l]=await Promise.all([authed("/rest/v1/rpc/active_corp_get",{method:"POST",body:"{}"}),authed("/rest/v1/rpc/my_switchable_corps",{method:"POST",body:"{}"})]);
+    if(!g.ok||!l.ok||!g.body) return;   // 取れないときは未選択のまま（賃金・口座の承認は「会社を選んでください」で止まる）
+    NSCORP_OPTS=Array.isArray(l.body)?l.body:[]; NSCORP_CAN_ALL=!!g.body.can_select_all;
+    const byId=Object.fromEntries(NSCORP_OPTS.map(c=>[c.corporation_id,c]));
+    let cur=g.body;
+    try{ const t=sessionStorage.getItem("ns_active_corp_tab"); if(t==="all"&&NSCORP_CAN_ALL) cur={mode:"all"}; else if(t&&byId[t]) cur={mode:"corp",corporation_id:t,corp_code:byId[t].corp_code,name:byId[t].name}; }catch(e){}
+    nsCorpApply(cur); nsCorpBarDraw();
+  }catch(e){}
+}
+async function nsCorpInit(){
+  try{
+    if(window.parent&&window.parent!==window){
+      NSCORP.embedded=true;
+      const ask=()=>{ try{ if(typeof window.parent.getActiveCorp==="function") nsCorpApply(window.parent.getActiveCorp()); window.parent.postMessage({type:"ns-active-corp-request"},location.origin); }catch(e){} };
+      ask();
+      // ポータルの法人スイッチの準備が遅れて空のときは、少し待って聞き直す（最大4回）
+      let n=0; const iv=setInterval(()=>{ n++; try{ const c=window.parent.getActiveCorp&&window.parent.getActiveCorp(); if(c){ nsCorpApply(c); clearInterval(iv); } }catch(e){ clearInterval(iv); } if(n>=4) clearInterval(iv); },700);
+      return;
+    }
+  }catch(e){}
+  await nsCorpInitStandalone();
+}
+window.addEventListener("message",e=>{
+  if(e.origin!==location.origin||!e.data||e.data.type!=="ns-active-corp") return;
+  nsCorpApply(e.data.corp);
+});
 // portal.htmlの「申請」グループから?tab=personal/systemで初期タブを直接指定できる
 let TAB=new URLSearchParams(location.search).get("tab")==="system"?"system":"personal";
 let P_CATEGORY="", C_KIND="new", C_CORP="", C_LIST=null, C_CATFILTER="すべて", C_Q="", C_CREDID="", C_FIELD="secret";
@@ -205,6 +258,7 @@ async function main(){
   if(!u){sess.clear();renderLogin();return}
   if(u.is_active===false){renderLogin();return}
   ME=u;
+  await nsCorpInit();
   // 2026-09-02バグ修正: 個人情報はハブのpublic.employee_profiles/usersが実体
   // （旧: info.employeesは役員名簿的な別の小さなテーブルで、一般社員は誰も
   // 紐付いておらず「従業員情報が見つかりません」になっていた）
@@ -361,9 +415,13 @@ async function viewAttachment(path){
 async function reviewProfileRequest(id,approve){
   const req=(PENDING_PROFILE||[]).find(x=>x.id===id);
   const msg0=$("approveMsg");
-  // 2026-11-10: 口座・賃金の変更は、共通の承認（hr_pay_change_review）に通す。口座は支給回を選ぶ・却下は理由が必須
-  if(req&&(req.field==="wage"||(req.field==="bank_account"&&PAY_RUNS[id]))){
-    const args={p_request:id,p_approve:approve};
+  // 2026-11-10: 口座・賃金の変更は、共通の承認（2026-12-16 からは会社つきの hr_pay_change_review_c 経由）に通す。口座は支給回を選ぶ・却下は理由が必須
+  if(req&&(req.field==="wage"||req.field==="bank_account")){
+    // 2026-12-16: 会社つきの窓口（hr_pay_change_review_c）へ。会社が未選択・「全グループ」なら、確認や理由の入力より前に止める
+    if(NSCORP.mode!=="corp"||!NSCORP.corporation_id){ if(msg0) msg0.innerHTML=`<div class="msg-err">会社を選んでください。画面の上の会社の切り替えで、この変更の対象の会社を選んでから、承認・却下してください。</div>`; return; }
+    // 口座は、支給回の情報が取れていないとき（古い経路へ回ると会社の確認を通らないため）、承認を止める。却下は会社つきの窓口で行う
+    if(approve&&req.field==="bank_account"&&!PAY_RUNS[id]){ if(msg0) msg0.innerHTML=`<div class="msg-err">支給回の情報が取れないため、承認できません。画面を再読み込みしてからやり直してください。</div>`; return; }
+    const args={p_corp:NSCORP.corporation_id,p_request:id,p_approve:approve};
     if(!approve){
       const why=prompt("却下の理由を入れてください（必須）"); if(!why||!why.trim()) return;
       args.p_reason=why.trim();
@@ -378,7 +436,7 @@ async function reviewProfileRequest(id,approve){
         args.p_force_closed=true; args.p_reason=why.trim();
       }else if(!confirm(`この口座変更を承認しますか？\n${label} から新しい口座で振り込みます。それより前の支給回は、いまの口座のままです。`)) return;
     }else if(!confirm("この賃金変更を承認しますか？（承認すると登録され、スマレジへの同期の対象になります）")) return;
-    const r2=await authed("/rest/v1/rpc/hr_pay_change_review",{method:"POST",body:JSON.stringify(args)});
+    const r2=await authed("/rest/v1/rpc/hr_pay_change_review_c",{method:"POST",body:JSON.stringify(args)});
     if(!r2.ok||(r2.body&&r2.body.ok===false)){ if(msg0) msg0.innerHTML=`<div class="msg-err">${esc((r2.body&&(r2.body.error||r2.body.message))||"処理できませんでした")}</div>`; return; }
     await loadApprovePanel();
     const m1=$("approveMsg"); if(m1&&approve&&r2.body&&r2.body.note) m1.innerHTML=`<div class="msg-ok">${esc(r2.body.note)}</div>`;
