@@ -15237,7 +15237,7 @@ function payrollOpenBankModal(userId){
     const requestChange=async()=>{
       // 2026-12-16: 会社つきの窓口（hr_pay_change_request_c）へ。会社はここで1回だけ決める（以降は途中で切り替わっても、この会社で最後まで）。
       // 未選択・「全グループ」のときは、理由の入力より前に止める。担当B（日報）・担当F（requests.html）と同じ作り
-      if(NSCORP.mode!=="corp"||!NSCORP.corporation_id){ msg.textContent="会社を選んでください。画面の上の会社の切り替えで、この口座の持ち主の会社を選んでから、もう一度行ってください。"; $("pb-save").disabled=false; return false; }
+      if(NSCORP.mode!=="corp"||!NSCORP.corporation_id){ msg.textContent=NSCORP.embedded?"会社を選んでください。画面の上の会社の切り替えで、この口座の持ち主の会社を選んでから、もう一度行ってください。":"ポータルから請求書の画面を開いて、会社を選んでください。"; $("pb-save").disabled=false; return false; }
       const corpId=NSCORP.corporation_id;
       const why=prompt("登録済みの支払方法・口座の変更は「申請 → 別の人の承認」が必要です。\n変更の理由を入れてください（例: 本人から口座変更の連絡）。\n承認されるまで、いまの口座のまま振り込みます。");
       if(!why||!why.trim()) return false;
