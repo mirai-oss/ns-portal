@@ -1,4 +1,4 @@
--- 賃金コピー失敗の本部タスクの試験（取り消す前提）: 関数を作り、試験し、最後に必ず例外で止めて全部取り消す。赤い文章の S1〜S8 がすべて OK なら合格（赤い文章が出るのが正常です）
+-- 賃金コピー失敗の本部タスクの試験（取り消す前提）: 関数を作り、試験し、最後に必ず例外で止めて全部取り消す。赤い文章の S1〜S9 がすべて OK なら合格（赤い文章が出るのが正常です）
 begin;
 
 create or replace function public.hq_add_wage_copy_task(p_user uuid, p_contract text, p_reason text default null)
