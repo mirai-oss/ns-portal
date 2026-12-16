@@ -8,6 +8,11 @@
 
 ---
 
+## 2026-12-16 担当B: Slack賃金保存の会社確認を配備・日報の「賃金コピー失敗→本部タスク」呼び出しを公開（社長OK）
+- onboarding-notify（84dc252）を --no-verify-jwt で配備（version 28・認証の設定は検証OFFのまま・本番を取り直して一致を確認）。直前の差分は足した行だけ。次の入社時の賃金1件で、保存→スマレジ反映まで通るかを見る（確認待ち）。
+- 日報（nippo 92b6450）を公開（Pages built・配信ページに反映）。関数 hq_add_wage_copy_task は未適用のため、失敗しても本体の処理は止まらず本部タスクはまだ作られない。
+- 戻し方: onboarding-notify=84dc252の前の版を配備し直す／日報=615ca4eに戻す。
+
 ## 2026-12-16 担当F: 組1・組3・変更申請の会社名を本番反映（社長OK・この画面。社内情報の1人はトーホーだけ）
 - 順番どおり: (a)corp_pay_request_corps 適用 → (b)鍵 tenant_gate_expense_requests / tenant_gate_vendor_bank_accounts（restrictive・select・authenticated・登録表は gate_applied）→ (c)info.can_access_corp にポータルの所属を足す → (a)requests.html 公開（Pages built・公開ページに入ったことを確認）。
 - 反映後の確認: 在職143人の見え方は反映前の比較と同じ（経費申請: 0行131人・50行6人・自分の申請等6人／口座: 161行6人・0行137人）。社内情報の会社の見える数は 1/2/2/2/4×5（トーホーだけにした1人が1）。既存の鍵は経費6本・口座2本のまま（足しただけ）。
