@@ -3,7 +3,7 @@
 --   理由: 切替後は v_user_corporations_expected から「店舗由来のトーホー所属」の根拠が消え、毎朝の差分チェックが
 --         「自動で入れた所属が今の所属店舗・契約と合わなくなった人」として #人事 へ通知し続けるため。
 -- 対象: source='auto_store'・トーホー・いま有効・在職で、切替後の「有るべき所属」に無い人（予行の試算=30人。ほかのトーホー行を持つ人は0人）。
--- 変えること: ①その行に終了日（切替日の前日）を入れる（削除しない＝履歴は残る）②その人の LiveGate の有効な所属（すでに全員が持っている）を主たる所属にする。
+-- 変えること: ①その行に終了日（2026-10-31＝トーホーの運営法人の期間の終わりに合わせる。担当A推奨・切替日に左右されない）を入れる（削除しない＝履歴は残る）②その人の LiveGate の有効な所属（すでに全員が持っている）を主たる所属にする。
 -- 変えないこと: LiveGate など他の所属・手入力(manual)の所属・退職者の行・社内情報管理側の別の所属表（info.user_corporations）。
 begin;
 
@@ -19,7 +19,7 @@ select uc.id, uc.user_id
                     where e.user_id = uc.user_id and e.corporation_id = uc.corporation_id);
 
 do $$
-declare n int; v_end date := current_date - 1; v_lg uuid := 'd5d1c4ac-660c-43cf-9f9b-36b7cdfcc32b';
+declare n int; v_end date := date '2026-10-31'; v_lg uuid := 'd5d1c4ac-660c-43cf-9f9b-36b7cdfcc32b';
 begin
   select count(*) into n from _uc_close;
   if n <> 30 then raise exception '対象が想定（30人）と違います（%人）。中止します。人数を確かめ直してください', n; end if;
