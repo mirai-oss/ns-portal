@@ -24,18 +24,9 @@ export function checkStoreMonth(carry: number, days: Day[]): Result[] {
   return out;
 }
 
-// まとめ入金（2026-12-17）: 前日に入金が無く（dep=0）その分が「不足」で出ていて、当日の「多い」が前日の不足とちょうど同額のときは、
-// 前日分とまとめて入金したものとして要確認から外す（bundled=true）。毎日同額ずれる、のような本当のずれは外れない（前日が入金0の場合だけ）。
-export function applyBundledDeposits(res: Result[], days: Day[]): Result[] {
-  return res.map((r, i) => {
-    const p = res[i - 1], pd = days[i - 1];
-    if (r.mismatch && p && pd && pd.dep === 0 && p.gap !== 0 && p.gap + r.gap === 0) return { ...r, mismatch: false, bundled: true };
-    return r;
-  });
-}
-
 const yen = (n: number) => Math.abs(Math.round(n)).toLocaleString("ja-JP") + "円";
-export type Hold = { store: string; reason: string };
+// waitable=待てば直る保留（取込待ち・現金売上の反映待ち）／false=待っても直らない（口座の登録なし・対応表なし）
+export type Hold = { store: string; reason: string; waitable: boolean };
 export function buildText(date: string, alerts: { store: string; r: Result }[], holds: Hold[] = []): string {
   const [, m, d] = date.split("-");
   const lines = alerts.map(({ store, r }) => {
