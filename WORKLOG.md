@@ -8,6 +8,12 @@
 
 ---
 
+## 2026-12-16 担当D: 24番D① 3c（一覧の絞り込み）を本番適用（社長OK・この画面）
+- 絞った3本: cash_handoff_targets_raw（cash_handoff_targets も同時に）／cash_handoff_wage_holds／payroll_month_methods（入口＋__impl・d4102ce）。「その人の給与の会社（現金手渡しは記録の契約の会社も）のうち1つでも扱えれば見せる」・会社不明は見せる・ログインなしは絞らない・会社単位の止め（stop_contract_ids）は絞らない・賃金の保留は一覧に見える人から落とさない。
+- 画面から閉じた2本: payroll_corp_users／pay_transfer_pending_holds（中身は無変更・authenticated と anon の実行権を外しただけ。呼び出し元の振込の準備・固定・見張りは SECURITY DEFINER で動く）。直接の呼び出しは、実行の統計・API記録・各リポで0件を確認済み。
+- 照合: 元の関数の中身は適用前と同じ／入口3本は匿名不可・ログイン中可／閉じた2本は匿名・ログイン中とも「権限がありません」／社長の身分で振込の準備が正常に返る。見え方は156項目のうち、トーホーだけのチーム1人の現金手渡しの対象が 45→43（LiveGate契約だけの2人）だけ変わり、ほかは同じ。
+- 戻し: supabase/2026-12-16_payroll_corp_guard_3c_ROLLBACK.sql（grant 2行＋改名を戻す）。
+
 ## 2026-12-16 担当D: 給与の人指定の5操作に「会社の確認」を記録のみで本番適用（社長OK・この画面）
 - 対象: 支払方法の変更・口座の削除・確定後の月の訂正・現金手渡しの完了・現金手渡しの取り消し（supabase/2026-12-16_payroll_corp_guard_3b.sql・a6ecee5）。入口＋__impl の形（3a と同じ）。
 - **いまは何も止まらない**（切り替え payroll_corp_guard_3b_enforce() = false）。会社を扱えない操作は通し、corp_activity_log に「<操作>.would_block」（操作者・会社・年月だけ）を残す。
