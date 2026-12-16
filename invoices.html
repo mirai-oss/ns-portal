@@ -638,7 +638,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-16-v230";
+const BUILD_TAG="2026-12-16-v231";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -15235,12 +15235,16 @@ function payrollOpenBankModal(userId){
     // 2026-11-10: 口座の直接編集の禁止フラグが ON で、すでに登録がある人の変更は「申請 → 別の人の承認」に回す。承認されるまで今の口座のまま。
     // 初回の登録と入社手続き中の人は従来どおり（ハブ側が直接の保存を通す。通らなかったときだけ申請に切り替える）
     const requestChange=async()=>{
+      // 2026-12-16: 会社つきの窓口（hr_pay_change_request_c）へ。会社はここで1回だけ決める（以降は途中で切り替わっても、この会社で最後まで）。
+      // 未選択・「全グループ」のときは、理由の入力より前に止める。担当B（日報）・担当F（requests.html）と同じ作り
+      if(NSCORP.mode!=="corp"||!NSCORP.corporation_id){ msg.textContent="会社を選んでください。画面の上の会社の切り替えで、この口座の持ち主の会社を選んでから、もう一度行ってください。"; $("pb-save").disabled=false; return false; }
+      const corpId=NSCORP.corporation_id;
       const why=prompt("登録済みの支払方法・口座の変更は「申請 → 別の人の承認」が必要です。\n変更の理由を入れてください（例: 本人から口座変更の連絡）。\n承認されるまで、いまの口座のまま振り込みます。");
       if(!why||!why.trim()) return false;
       const {user_id:_u,updated_by:_b,updated_at:_a,...acct}=payload;
       $("pb-save").disabled=true; msg.textContent="申請中…";
-      const rq=await authed("/rest/v1/rpc/hr_pay_change_request",{method:"POST",body:JSON.stringify({p_user:userId,p_kind:"bank_account",p_payload:acct,p_reason:why.trim()})});
-      if(!rq.ok){ msg.textContent=(rq.body&&rq.body.message)||"申請できませんでした"; $("pb-save").disabled=false; return false; }
+      const rq=await authed("/rest/v1/rpc/hr_pay_change_request_c",{method:"POST",body:JSON.stringify({p_corp:corpId,p_user:userId,p_kind:"bank_account",p_payload:acct,p_reason:why.trim()})});
+      if(!rq.ok||(rq.body&&rq.body.ok===false)){ msg.textContent=(rq.body&&(rq.body.error||rq.body.message))||"申請できませんでした"; $("pb-save").disabled=false; return false; }
       msg.className="err msg-ok"; msg.textContent="口座変更を申請しました（別の人の承認待ち）。どの支給回から変えるかは、承認する人が選びます。";
       setTimeout(async()=>{ history.back(); await payrollLoad(); payrollRender(); updateMailSummaryBar(); },1500);
       return true;
