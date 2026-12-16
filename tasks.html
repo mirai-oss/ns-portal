@@ -436,6 +436,14 @@ async function corpGuard(corporation_id,task_id){
   return {ok:true};
 }
 async function corpDo(t){ const g=await corpGuard(t.corporation_id,t.id); if(!g.ok){ alert(g.msg); return false; } return true; }
+// タスクのidしか手元に無い処理（毎日の画面・まとめて完了）用。見つからないときは法人が分からないので止める
+function corpTaskById(id){
+  const pools=[typeof CUR_TASK!=="undefined"?[CUR_TASK]:[],TASKS||[],DAILY_TASKS||[],SEARCH_RESULTS||[],PAST_TASKS||[]];
+  for(const a of pools){ const f=a.find(x=>x&&x.id===id); if(f) return f; }
+  return null;
+}
+async function corpDoId(id){ const t=corpTaskById(id); if(!t){ alert("このタスクの法人が分からないため処理できません。画面を開き直してください"); return false; } return corpDo(t); }
+async function corpDoTpl(tpl){ const g=await corpGuard(tpl&&tpl.corporation_id,null); if(!g.ok){ alert(g.msg); return false; } return true; }
 // 処理が成功したあと（個人名・金額は入れない）
 function corpLog(action,corporation_id,task_id){
   if(!corporation_id) return;
@@ -2078,6 +2086,7 @@ function wireBulkDone(taskIdOf,onDone){
       if(!ids.length) return;
       const label=btn.dataset.bulklabel||"店舗別チェック";
       if(!confirm(`「${label}」の未完了 ${ids.length}店舗をまとめて完了にします。よろしいですか？`)) return;
+      { const tid0=taskIdOf(ids[0]); if(!tid0||!(await corpDoId(tid0))) return; }
       const payload={completed_at:new Date().toISOString()};
       if(btn.dataset.bulkbinary==="1") payload.judgement="ok";
       btn.disabled=true;
@@ -2086,6 +2095,7 @@ function wireBulkDone(taskIdOf,onDone){
       const taskId=taskIdOf(ids[0]);
       if(taskId){
         await logActivity(taskId,"step_complete",`「${label}」を${ids.length}店舗まとめて完了`);
+        { const tk=corpTaskById(taskId); if(tk) corpLog("hq_step_bulk_complete",tk.corporation_id,taskId); }
         await notifyStepEvent(ids[ids.length-1],"step_complete");
       }
       await onDone();
@@ -2327,8 +2337,10 @@ async function registerTaskAsTemplate(t,u){
     alert_before3:true, alert_before1:true, alert_due:true, alert_overdue_daily:true,
     created_by:ME.id,
   };
+  if(!(await corpDo(t))) return;
   const tr=await authed("/rest/v1/hq_task_templates",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify(payload)});
   if(!tr.ok||!tr.body||!tr.body[0]){ if(msg) msg.textContent="テンプレートを作成できませんでした（"+tr.status+"）"; return; }
+  corpLog("hq_template_from_task",t.corporation_id,t.id);
   const tpl=tr.body[0];
   for(let i=0;i<steps.length;i++){
     const s=steps[i];
@@ -2370,6 +2382,7 @@ function wireDetail(t,u){
   wireBulkDone(()=>t.id,async()=>{ OPEN_STEP=null; CUR_TASK=await fetchTaskDetail(t.id); syncTaskIntoBoardList(CUR_TASK); renderDetail(u); });
   if($("memosave")) $("memosave").onclick=async()=>{
     const msg=$("memomsg"); msg.textContent="保存中…";
+    if(!(await corpDo(t))){ msg.textContent=""; return; }
     const memo=$("taskmemo").value;
     const r=await authed(`/rest/v1/hq_tasks?id=eq.${t.id}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({memo:memo||null})});
     if(!r.ok){ msg.textContent="保存できませんでした"; return; }
@@ -2381,9 +2394,11 @@ function wireDetail(t,u){
     const steps=sortedSteps(t).filter(s=>s.completed_at);
     if(!steps.length)return;
     const last=steps.reduce((a,b)=>new Date(a.completed_at)>new Date(b.completed_at)?a:b);
+    if(!(await corpDo(t))) return;
     const r=await authed(`/rest/v1/hq_task_steps?id=eq.${last.id}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({completed_at:null,judgement:null,issue_note:null})});
     if(!r.ok){ msg.textContent="取り消せませんでした（権限がない可能性があります）"; return; }
     await logActivity(t.id,"step_reopen",`工程「${last.title}」の完了を取り消し`,last.id);
+    corpLog("hq_task_reopen",t.corporation_id,t.id);
     CUR_TASK=await fetchTaskDetail(t.id); syncTaskIntoBoardList(CUR_TASK); renderDetail(u);
   };
   if($("totemplate")) $("totemplate").onclick=()=>registerTaskAsTemplate(t,u);
@@ -2444,6 +2459,7 @@ function wireDetail(t,u){
       const newDueTime=document.querySelector(`[data-steptime="${sid}"]`).value||null;
       if(!newTitle){ if(msg) msg.textContent="工程名を入力してください"; return; }
       if(!confirmMissingAssignment([{title:newTitle,hasAssignee:newAssignees.length>0,hasDue:!!newDue}])) return;
+      if(!(await corpDo(t))) return;
       if(msg){ msg.className="err"; msg.textContent="保存中…"; }
       btn.disabled=true;
       const r=await authed(`/rest/v1/hq_task_steps?id=eq.${sid}`,{method:"PATCH",headers:{Prefer:"return=minimal"},
@@ -2455,6 +2471,7 @@ function wireDetail(t,u){
       if(oldAssignees.join(",")!==newAssignees.join(",")) changes.push(`担当: ${oldAssignees.length?oldAssignees.map(userName).join("・"):"未定"}→${newAssignees.length?newAssignees.map(userName).join("・"):"未定"}`);
       if((step.due_date||null)!==newDue||(step.due_time||null)!==newDueTime) changes.push(`期限: ${fmtDD(step.due_date,step.due_time)}→${fmtDD(newDue,newDueTime)}`);
       if(changes.length) await logActivity(t.id,"comment",`工程「${step.title}」を編集（${changes.join("・")}）`,sid);
+      if(changes.length) corpLog("hq_step_edit",t.corporation_id,t.id);
       CUR_TASK=await fetchTaskDetail(t.id);
       await syncTaskDueDate(CUR_TASK); // 工程の期限を編集したら全体期限（最終工程の期限）も同期する
       CUR_TASK=await fetchTaskDetail(t.id); syncTaskIntoBoardList(CUR_TASK); renderDetail(u);
@@ -2504,6 +2521,7 @@ function wireDetail(t,u){
   document.querySelectorAll("[data-chkitem]").forEach(cb=>{
     cb.onchange=async()=>{
       const id=cb.dataset.chkitem, checked=cb.checked;
+      if(!(await corpDo(t))){ cb.checked=!checked; return; }
       cb.disabled=true;
       const r=await authed(`/rest/v1/hq_step_checklist_items?id=eq.${id}`,{method:"PATCH",headers:{Prefer:"return=minimal"},
         body:JSON.stringify(checked?{checked_at:new Date().toISOString(),checked_by:ME.id}:{checked_at:null,checked_by:null})});
@@ -2517,6 +2535,7 @@ function wireDetail(t,u){
       const input=document.querySelector(`[data-chknew="${sid}"]`);
       const title=(input.value||"").trim();
       if(!title) return;
+      if(!(await corpDo(t))) return;
       btn.disabled=true;
       const r=await authed("/rest/v1/hq_step_checklist_items",{method:"POST",headers:{Prefer:"return=minimal"},
         body:JSON.stringify({step_id:sid,title,sort_order:100})});
@@ -2537,6 +2556,7 @@ function wireDetail(t,u){
       if(newTitle===null) return;
       const trimmed=newTitle.trim();
       if(!trimmed) return;
+      if(!(await corpDo(t))) return;
       const r=await authed(`/rest/v1/hq_step_checklist_items?id=eq.${id}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({title:trimmed})});
       if(!r.ok){ alert("更新できませんでした"); return; }
       CUR_TASK=await fetchTaskDetail(t.id); syncTaskIntoBoardList(CUR_TASK); renderDetail(u);
@@ -2546,6 +2566,7 @@ function wireDetail(t,u){
     btn.onclick=async()=>{
       if(!confirm("このチェック項目を削除しますか？"))return;
       const id=btn.dataset.chkdel;
+      if(!(await corpDo(t))) return;
       const r=await authed(`/rest/v1/hq_step_checklist_items?id=eq.${id}`,{method:"DELETE"});
       if(!r.ok){ alert("削除できませんでした"); return; }
       CUR_TASK=await fetchTaskDetail(t.id); syncTaskIntoBoardList(CUR_TASK); renderDetail(u);
@@ -2566,6 +2587,7 @@ function wireDetail(t,u){
       const sid=btn.dataset.procsave;
       const ta=document.querySelector(`[data-procedit="${sid}"]`);
       const note=(ta.value||"").trim()||null;
+      if(!(await corpDo(t))) return;
       btn.disabled=true;
       const r=await authed(`/rest/v1/hq_task_steps?id=eq.${sid}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({procedure_note:note})});
       if(!r.ok){ alert("保存できませんでした"); btn.disabled=false; return; }
@@ -2639,6 +2661,7 @@ function wireDetail(t,u){
       const step=sortedSteps(t).find(s=>s.id===sid);
       const payload=step?.action_payload||{};
       const msg=$("onbline-msg-"+sid);
+      if(!(await corpDo(t))) return;
       btn.disabled=true; if(msg){ msg.className="err"; msg.textContent="送信中…"; }
       try{
         const s2=sess.get();
@@ -2647,6 +2670,7 @@ function wireDetail(t,u){
         if(j.ok){
           if(msg){ msg.className="err msg-ok"; msg.textContent="LINEで登録案内を送信しました"; }
           await logActivity(t.id,"comment","LINEで入社登録案内を送信",sid);
+          corpLog("hq_line_guide_send",t.corporation_id,t.id);
         } else if(j.fallback_text){
           if(msg){ msg.className="err"; msg.textContent=(j.error?j.error+"。":"")+"下の文言をコピーして手動で送ってください"; }
           const wrap=$("onbline-copywrap-"+sid), ta=$("onbline-copytext-"+sid);
@@ -2665,6 +2689,7 @@ function wireDetail(t,u){
     const m=$("offb-msg-"+sid); if(m){ m.className="err"; m.textContent=text; }
   };
   const offbFinish=async(sid,withLine)=>{
+    if(!(await corpDo(t))) return false;   // LINEを送る前・工程を完了にする前・退職の最終処理（ログイン停止・スマレジ）の前に、法人を確かめる
     const step=sortedSteps(t).find(s=>s.id===sid);
     const p=step?.action_payload||{};
     if(withLine){
@@ -2678,6 +2703,7 @@ function wireDetail(t,u){
     }
     const r2=await authed(`/rest/v1/hq_task_steps?id=eq.${sid}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({completed_at:new Date().toISOString()})});
     if(!r2.ok){ offbFail(sid,"配布は完了しましたが、工程を完了にできませんでした。「この工程を完了」を押してください。"); return false; }
+    corpLog("hq_step_complete",t.corporation_id,t.id);
     // 2026-10-03(B) v4: 源泉徴収票が済んだので、退職日を過ぎていれば停止してスマレジへも反映する（失敗しても工程の完了は有効。毎朝の自動停止も同じ判定をする）
     try{
       const fr=await authed("/rest/v1/rpc/hr_finalize_retirement",{method:"POST",body:JSON.stringify({p_user:p.user_id})});
@@ -2707,6 +2733,7 @@ function wireDetail(t,u){
       if(!(f.type==="application/pdf"||/\.pdf$/i.test(f.name))){ msg.textContent="PDFファイルを選択してください"; return; }
       if(f.size>10*1024*1024){ msg.textContent="ファイルが大きすぎます（10MBまで）"; return; }
       if(!p.user_id||!p.year){ msg.textContent="対象者または年の情報がありません（工程データを確認してください）"; return; }
+      if(!(await corpDo(t))) return;   // ファイルを上げる前に確かめる
       btn.disabled=true; msg.textContent="アップロード中…";
       try{
         const path=`${p.user_id}/withholding_${p.year}.pdf`;
@@ -2869,6 +2896,7 @@ function wireDetail(t,u){
       if(!label){$("lk-msg").textContent="ラベルを入力してください";return}
       payload.label=label; payload.credential_ref=$("lk-ref").value.trim()||null;
     }
+    if(!(await corpDo(t))) return;
     $("lk-msg").textContent="追加中…";
     const r=await authed("/rest/v1/hq_task_links",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify(payload)});
     if(!r.ok){$("lk-msg").textContent="追加できませんでした";return}
@@ -2877,6 +2905,7 @@ function wireDetail(t,u){
   };
   document.querySelectorAll("[data-dellink]").forEach(b=>b.onclick=async()=>{
     if(!confirm("このリンクを削除しますか？"))return;
+    if(!(await corpDo(t))) return;
     await authed(`/rest/v1/hq_task_links?id=eq.${b.dataset.dellink}`,{method:"DELETE"});
     CUR_TASK=await fetchTaskDetail(t.id); syncTaskIntoBoardList(CUR_TASK); renderDetail(u);
   });
@@ -2885,7 +2914,9 @@ function wireDetail(t,u){
   });
   if($("taskphoto")) $("taskphoto").onchange=async e=>{
     const f=e.target.files[0]; if(!f)return;
-    const msg=$("taskphotomsg"); msg.textContent="アップロード中…";
+    const msg=$("taskphotomsg"); msg.textContent="";
+    if(!(await corpDo(t))){ e.target.value=""; return; }
+    msg.textContent="アップロード中…";
     try{
       const path=await uploadPhoto(f);
       const r=await authed("/rest/v1/hq_task_photos",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({task_id:t.id,storage_path:path,uploaded_by:ME.id})});
@@ -3197,9 +3228,11 @@ function wireDaily(u){
       let step=null,parentTask=null;
       for(const t2 of DAILY_TASKS){ const s=sortedSteps(t2).find(x=>x.id===sid); if(s){step=s;parentTask=t2;break;} }
       if(!step)return;
+      if(!(await corpDo(parentTask))) return;
       const r=await authed(`/rest/v1/hq_task_steps?id=eq.${sid}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({completed_at:null,judgement:null,issue_note:null})});
       if(!r.ok){ alert("取り消せませんでした（権限がない可能性があります）"); return; }
       await logActivity(parentTask.id,"step_reopen",`「${step.title}」の完了を取り消し`,sid);
+      corpLog("hq_step_reopen",parentTask.corporation_id,parentTask.id);
       await fetchDaily(); renderDaily(u);
     };
   });
@@ -3209,6 +3242,7 @@ function wireDaily(u){
       let step=null,parentTask=null;
       for(const t of DAILY_TASKS){ const s=sortedSteps(t).find(x=>x.id===sid); if(s){step=s;parentTask=t;break;} }
       if(!step)return;
+      if(!(await corpDo(parentTask))) return;
       const payload={completed_at:new Date().toISOString()};
       if(step.is_binary){
         const jv=$("djudge-"+sid)?.value;
@@ -3232,6 +3266,7 @@ function wireDaily(u){
         const r=await authed(`/rest/v1/hq_task_steps?id=eq.${sid}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify(payload)});
         if(!r.ok){ alert("完了にできませんでした"); btn.disabled=false; return; }
         await logActivity(parentTask.id,"step_complete",`「${step.title}」完了`+(payload.issue_note?` — 異常あり: ${payload.issue_note}`:""),sid);
+        corpLog("hq_step_complete",parentTask.corporation_id,parentTask.id);
         await notifyStepEvent(sid,"step_complete");
         if(payload.judgement==="issue") await notifyStepEvent(sid,"issue_reported");
       }catch(e){ alert("エラー: "+e.message); btn.disabled=false; return; }
@@ -3388,13 +3423,17 @@ function refreshTplList(u){
   document.querySelectorAll("[data-tpltoggle]").forEach(b=>b.onclick=async()=>{
     const tpl=TEMPLATES.find(x=>x.id===b.dataset.tpltoggle); if(!tpl) return;
     if(tpl.is_active&&!confirm(`「${tpl.title}」を停止します（生成済みのタスクは残ります。あとで再開できます）。よろしいですか？`)) return;
+    if(!(await corpDoTpl(tpl))) return;
     const r=await authed(`/rest/v1/hq_task_templates?id=eq.${tpl.id}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({is_active:!tpl.is_active})});
     if(!r.ok){ alert("変更できませんでした（権限を確認してください）"); return; }
+    corpLog(tpl.is_active?"hq_template_stop":"hq_template_resume",tpl.corporation_id,tpl.id);
     await fetchTemplates(); renderTemplates(u);
   });
   document.querySelectorAll("[data-tpldel]").forEach(b=>b.onclick=async()=>{
     if(!confirm("このテンプレートを削除しますか？（生成済みのタスクは残ります）"))return;
+    const dtpl=TEMPLATES.find(x=>x.id===b.dataset.tpldel); if(!dtpl||!(await corpDoTpl(dtpl))) return;
     await authed(`/rest/v1/hq_task_templates?id=eq.${b.dataset.tpldel}`,{method:"DELETE"});
+    corpLog("hq_template_delete",dtpl.corporation_id,dtpl.id);
     await fetchTemplates(); refreshTplList(u);
   });
 }
@@ -3432,9 +3471,14 @@ function renderTemplates(u){
     if(!ids.length){ msg.textContent="停止するテンプレートにチェックを入れてください"; return; }
     if(todayStr()<ACCT_STOP_FROM){ msg.textContent=ACCT_STOP_FROM+"以降に押せます"; return; }
     if(!confirm(`${ids.length}件のテンプレートを停止します（生成済みのタスクは残ります。あとで再開できます）。よろしいですか？`)) return;
+    const stopTpls=ids.map(i=>TEMPLATES.find(x=>x.id===i)).filter(Boolean);
+    for(const cid of [...new Set(stopTpls.map(x=>x.corporation_id))]){   // 会社ごとに確かめる（1社でも扱えなければ全体を止める）
+      const g=await corpGuard(cid,null); if(!g.ok){ msg.textContent=g.msg; return; }
+    }
     msg.textContent="停止中…";
     const r=await authed(`/rest/v1/hq_task_templates?id=in.(${ids.join(",")})`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({is_active:false})});
     if(!r.ok){ msg.textContent="停止できませんでした（権限を確認してください）"; return; }
+    for(const cid of [...new Set(stopTpls.map(x=>x.corporation_id))]) corpLog("hq_template_stop_bulk",cid,null);
     await fetchTemplates(); renderTemplates(u);
     $("acct-msg").className="err msg-ok"; $("acct-msg").textContent=`${ids.length}件を停止しました`;
   };
@@ -3467,6 +3511,7 @@ function tplRowHtml(tpl){
 /* E-3(B1): テンプレートの複製（工程・通知設定ごと。複製後は内容確認のため停止中で作成） */
 async function duplicateTemplate(u,tpl){
   if(!confirm(`「${tpl.title}」を複製します。工程・通知設定もまるごとコピーし、複製後は内容を確認できるよう停止中の状態で作成されます。よろしいですか？`)) return;
+  if(!(await corpDoTpl(tpl))) return;
   const stepsR=await authed(`/rest/v1/hq_task_template_steps?template_id=eq.${tpl.id}&order=sort_order`);
   const srcSteps=(stepsR.ok&&Array.isArray(stepsR.body))?stepsR.body:[];
   let memberIds=[];
@@ -3487,6 +3532,7 @@ async function duplicateTemplate(u,tpl){
   const r=await authed("/rest/v1/hq_task_templates",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify(payload)});
   if(!r.ok||!r.body||!r.body[0]){ alert("複製できませんでした"); return; }
   const newId=r.body[0].id;
+  corpLog("hq_template_duplicate",tpl.corporation_id,newId);
   if(srcSteps.length){
     await authed("/rest/v1/hq_task_template_steps",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify(
       srcSteps.map(s=>({template_id:newId,title:s.title,assignee_id:s.assignee_id||null,assignee_ids:s.assignee_ids||null,offset_days:s.offset_days||0,due_time:s.due_time||null,sort_order:s.sort_order,kind:s.kind||"step",store_scope:s.store_scope||null,store_ids:s.store_ids||null,is_binary:!!s.is_binary,requires_photo:!!s.requires_photo}))
@@ -4014,6 +4060,10 @@ function renderCsvPreview(u){
 async function commitCsvImport(u){
   const msg=$("csv-msg"); msg.className="err"; msg.textContent="取り込み中…";
   const btn=$("csv-commit"); btn.disabled=true;
+  for(const name of [...new Set(CSV_PARSED.templates.map(x=>x.corp))]){   // 取り込む前に、法人ごとに確かめる（1社でも扱えなければ全体を止める）
+    const cr=CORPS.find(c=>c.name===name); const g=await corpGuard(cr&&cr.id,null);
+    if(!g.ok){ msg.textContent=g.msg; btn.disabled=false; return; }
+  }
   let ok=0,fail=0;
   for(const t of CSV_PARSED.templates){
     const r=await authed("/rest/v1/hq_task_templates",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify({
