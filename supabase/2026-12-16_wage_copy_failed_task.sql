@@ -36,10 +36,10 @@ begin
   v_reason := left(regexp_replace(coalesce(p_reason, ''), '[0-9０-９,，]{4,}', '…', 'g'), 120);   -- 金額らしい長い数字は書かない
   v_title := '賃金コピーの確認（' || v_name || 'さん・' || v_corp || '）';
   select t.id into v_task from hq_tasks t
-   where t.deleted_at is null and t.status <> 'done' and t.title = v_title and t.corp = v_corp order by t.created_at desc limit 1;
+   where t.deleted_at is null and t.status <> 'done' and t.title = v_title and t.corporation_id = v_corp_id order by t.created_at desc limit 1;
   if v_task is null then
-    insert into hq_tasks (title, corp, freq, target_date, due_date, notes, description, visibility, created_by, related_user_id)
-    values (v_title, v_corp, 'once', v_today, v_today + 1, '', '賃金のコピーが自動でできなかった項目だけを載せています（金額は書きません）。', 'all', null, p_user)
+    insert into hq_tasks (title, corp, corporation_id, freq, target_date, due_date, notes, description, visibility, created_by, related_user_id)
+    values (v_title, v_corp, v_corp_id, 'once', v_today, v_today + 1, '', '賃金のコピーが自動でできなかった項目だけを載せています（金額は書きません）。', 'all', null, p_user)
     returning id into v_task;
     insert into hq_task_activity(task_id, actor_id, kind, detail) values (v_task, auth.uid(), 'create', '賃金のコピーが自動でできなかったため自動作成');
   end if;

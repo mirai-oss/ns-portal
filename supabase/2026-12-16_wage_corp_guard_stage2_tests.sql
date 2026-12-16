@@ -1,5 +1,5 @@
 -- 第2段階の試験（取り消す前提）: 適用の中身を1つの取引の中で実行し、試験し、戻しも実行して前と同じかを比べ、最後に必ず例外で止めて全部取り消す。
--- 結果は赤い文章（S1〜S23 と R1〜R4 がすべて OK なら合格）。赤い文章が出るのが正常です。本番には何も残りません。
+-- 結果は赤い文章（S1〜S24 と R1〜R5 がすべて OK なら合格）。赤い文章が出るのが正常です。本番には何も残りません。
 begin;
 
 -- 0. 適用前の確認（足りないものがあれば、何も変えずに止まる）／すでに適用済みなら止まる
@@ -153,6 +153,7 @@ begin
   for r in select s.fn, s.args, s.acl_roles from public.corp_stage2_snapshot s loop
     execute format('revoke all on function public.%I(%s) from public, anon, authenticated, service_role', r.fn, r.args);
     foreach rl in array r.acl_roles loop
+      continue when rl in ('public', 'anon');   -- 2026-12-16 意図した変更: 元の review_profile_change_request だけ PUBLIC・anon にも実行権があった。付け直さない（ログイン済みとサーバーだけ）
       execute format('grant execute on function public.%I(%s) to %s', r.fn, r.args, rl);
     end loop;
   end loop;
@@ -163,7 +164,7 @@ comment on function public.onboarding_wage_submit(uuid, jsonb, uuid, text, boole
 comment on function public.onboarding_wage_decide(uuid, boolean, text, uuid, text) is '入口。本体は onboarding_wage_decide_core。古い SQL で上書きすると会社の確認が消える';
 comment on function public.hr_approval_act(uuid, text, text, uuid, jsonb) is '入口。本体は hr_approval_act_core。古い SQL で上書きすると会社の確認が消える';
 comment on function public.hr_approval_act_c(uuid, uuid, text, text, uuid, jsonb) is '会社つきの入口。本体は hr_approval_act_core。古い SQL で上書きすると会社の確認が消える';
-comment on function public.review_profile_change_request(uuid, boolean, text) is '入口。本体は review_profile_change_request_core。賃金・口座は通さない。古い SQL で上書きすると会社の確認が消える';
+comment on function public.review_profile_change_request(uuid, boolean, text) is '入口。本体は review_profile_change_request_core。賃金・口座は通さない。2026-12-16 意図した変更: PUBLIC・anon の実行権は外した（ログイン済みとサーバーだけ）。古い SQL で上書きすると会社の確認が消える';
 
 -- 6. 守りの確認
 do $$
@@ -176,8 +177,6 @@ begin
     if has_function_privilege('anon', r.oid, 'execute') or has_function_privilege('authenticated', r.oid, 'execute')
        or has_function_privilege('service_role', r.oid, 'execute') then raise exception '内部の関数 % にだれかの実行権があります。全体を元に戻します', r.proname; end if;
   end loop;
-  if has_table_privilege('anon', 'public.corp_stage2_snapshot', 'select') or has_table_privilege('authenticated', 'public.corp_stage2_snapshot', 'select') then
-    raise exception '控えの表をだれかが読めます。全体を元に戻します'; end if;
   if has_table_privilege('anon', 'public.corp_stage2_snapshot', 'select') or has_table_privilege('authenticated', 'public.corp_stage2_snapshot', 'select') then
     raise exception '控えの表をだれかが読めます。全体を元に戻します'; end if;
   if n <> 7 then raise exception '内部の関数が7つそろっていません。全体を元に戻します'; end if;
@@ -244,14 +243,12 @@ begin
   perform set_config('request.jwt.claim.sub', v_ceo::text, true);
   perform set_config('request.jwt.claims', json_build_object('sub', v_ceo::text, 'role', 'authenticated')::text, true);
   -- 古い承認: 賃金・口座の申請は通さない（実在の申請が無くても、見張りの文面では止まらず元の関数へ進む＝別の文面になる）
-  v_r := gen_random_uuid();
-  begin
-    insert into profile_change_requests(id, user_id, field, new_value, status, requested_by) values (v_r, v_ceo, 'bank_account', 'test', 'pending', v_ceo);
-    v_ok := false; begin perform review_profile_change_request(v_r, true, null); exception when others then v_ok := sqlerrm like '%会社を選んで行う画面%'; end;
-  exception when others then
-    v_ok := true; begin perform review_profile_change_request(gen_random_uuid(), true, null); exception when others then v_ok := sqlerrm not like '%会社を選んで行う画面%'; end;
-  end;
-  v_res := v_res || 'S15=' || case when v_ok then 'OK' else 'NG' end || ' ';
+  -- 古い承認: 実在する賃金・口座の申請（読むだけ・書き換わらない。見張りが最初に止める）で確かめる。見本の行が無ければ、理由つきで NG にする
+  select id into v_r from profile_change_requests where field in ('wage', 'bank_account') order by requested_at limit 1;
+  if v_r is null then v_ok := false; v_m := '見本の申請が見つかりません';
+  else v_ok := false; begin perform review_profile_change_request(v_r, true, null); exception when others then v_m := sqlerrm; v_ok := v_m like '%会社を選んで行う画面%'; end;
+  end if;
+  v_res := v_res || 'S15=' || case when v_ok then 'OK' else 'NG(' || left(coalesce(v_m, '止まらなかった'), 60) || ')' end || ' ';
   -- 共通の承認・入社時の賃金: 存在しないものは止まる
   v_ok := false; begin perform hr_approval_act(gen_random_uuid(), 'approve', null, null, '{}'::jsonb); exception when others then v_ok := sqlerrm like '%見つかりません%'; end;
   v_res := v_res || 'S16=' || case when v_ok then 'OK' else 'NG' end || ' ';
@@ -271,12 +268,17 @@ begin
       and not has_function_privilege('service_role', 'public.hr_approval_act_c(uuid, uuid, text, text, uuid, jsonb)', 'execute');
   v_res := v_res || 'S21=' || case when v_ok then 'OK' else 'NG' end || ' ';
   -- 見張りの実行権が、適用前の控え（元の関数）と同じ
-  v_ok := not exists (select 1 from corp_stage2_snap_copy c where ((select coalesce((select array_agg(g order by g) from (select distinct case when a.grantee = 0 then 'public' else r.rolname::text end as g from aclexplode(coalesce((select p2.proacl from pg_proc p2 where p2.oid = to_regprocedure(format('public.%I(%s)', c.fn, c.args))), acldefault('f', (select p3.proowner from pg_proc p3 where p3.oid = to_regprocedure(format('public.%I(%s)', c.fn, c.args)))))) a left join pg_roles r on r.oid = a.grantee where a.privilege_type = 'EXECUTE') s where g in ('public','anon','authenticated','service_role')),'{}'))) is distinct from c.acl_roles);
+  v_ok := not exists (select 1 from corp_stage2_snap_copy c where ((select coalesce((select array_agg(g order by g) from (select distinct case when a.grantee = 0 then 'public' else r.rolname::text end as g from aclexplode(coalesce((select p2.proacl from pg_proc p2 where p2.oid = to_regprocedure(format('public.%I(%s)', c.fn, c.args))), acldefault('f', (select p3.proowner from pg_proc p3 where p3.oid = to_regprocedure(format('public.%I(%s)', c.fn, c.args)))))) a left join pg_roles r on r.oid = a.grantee where a.privilege_type = 'EXECUTE') s where g in ('authenticated','service_role')),'{}'))) is distinct from array(select x from unnest(c.acl_roles) x where x in ('authenticated', 'service_role') order by x));
   v_res := v_res || 'S22=' || case when v_ok then 'OK' else 'NG' end || ' ';
   -- 目印（COMMENT）が付いている
   v_ok := (select count(*) from pg_proc p where p.oid in (to_regprocedure('public.onboarding_wage_submit(uuid, jsonb, uuid, text, boolean)'), to_regprocedure('public.hr_approval_act(uuid, text, text, uuid, jsonb)'),
            to_regprocedure('public.review_profile_change_request(uuid, boolean, text)')) and obj_description(p.oid, 'pg_proc') like '入口。本体は%') = 3;
   v_res := v_res || 'S23=' || case when v_ok then 'OK' else 'NG' end || ' ';
+  -- 匿名（ログインなし）と PUBLIC は、見張り・窓口のどれも呼べない（review_profile_change_request の PUBLIC・anon は意図して外した）
+  v_ok := not exists (select 1 from pg_proc p where p.oid in (to_regprocedure('public.onboarding_wage_submit(uuid, jsonb, uuid, text, boolean)'), to_regprocedure('public.onboarding_wage_decide(uuid, boolean, text, uuid, text)'),
+           to_regprocedure('public.hr_approval_act(uuid, text, text, uuid, jsonb)'), to_regprocedure('public.hr_approval_act_c(uuid, uuid, text, text, uuid, jsonb)'), to_regprocedure('public.review_profile_change_request(uuid, boolean, text)'))
+           and has_function_privilege('anon', p.oid, 'execute'));
+  v_res := v_res || 'S24=' || case when v_ok then 'OK' else 'NG' end || ' ';
   perform set_config('app.stage2_res', v_res, true);
 end $$;
 
@@ -304,12 +306,13 @@ begin
   for r in select s.fn, s.args, s.acl_roles, s.src_md5 from public.corp_stage2_snapshot s loop
     execute format('revoke all on function public.%I(%s) from public, anon, authenticated, service_role', r.fn, r.args);
     foreach rl in array r.acl_roles loop
+      continue when rl in ('public', 'anon');   -- 控えには PUBLIC・anon も残っているが、開け直さない（意図した変更）
       execute format('grant execute on function public.%I(%s) to %s', r.fn, r.args, rl);
     end loop;
     select md5(p.prosrc) into v_md5 from pg_proc p where p.oid = to_regprocedure(format('public.%I(%s)', r.fn, r.args));
     if v_md5 is distinct from r.src_md5 then raise exception '% の中身が前と違います。戻しを取り消します', r.fn; end if;
-    execute 'select coalesce(' || '(select array_agg(g order by g) from (select distinct case when a.grantee = 0 then ''public'' else r.rolname::text end as g from aclexplode(coalesce((select p2.proacl from pg_proc p2 where p2.oid = $1), acldefault(''f'', (select p3.proowner from pg_proc p3 where p3.oid = $1)))) a left join pg_roles r on r.oid = a.grantee where a.privilege_type = ''EXECUTE'') s where g in (''public'',''anon'',''authenticated'',''service_role''))' || ', ''{}'')' into v_acl using to_regprocedure(format('public.%I(%s)', r.fn, r.args));
-    if v_acl is distinct from r.acl_roles then raise exception '% の実行権が前と違います。戻しを取り消します', r.fn; end if;
+    execute 'select coalesce(' || '(select array_agg(g order by g) from (select distinct case when a.grantee = 0 then ''public'' else r.rolname::text end as g from aclexplode(coalesce((select p2.proacl from pg_proc p2 where p2.oid = $1), acldefault(''f'', (select p3.proowner from pg_proc p3 where p3.oid = $1)))) a left join pg_roles r on r.oid = a.grantee where a.privilege_type = ''EXECUTE'') s where g in (''authenticated'',''service_role''))' || ', ''{}'')' into v_acl using to_regprocedure(format('public.%I(%s)', r.fn, r.args));
+    if v_acl is distinct from array(select x from unnest(r.acl_roles) x where x in ('authenticated', 'service_role') order by x) then raise exception '% の実行権が前と違います（PUBLIC・anon を除く）。戻しを取り消します', r.fn; end if;
   end loop;
 end $$;
 comment on function public.onboarding_wage_submit(uuid, jsonb, uuid, text, boolean) is null;
@@ -330,7 +333,7 @@ begin
   v_ok := not exists (select 1 from corp_stage2_snap_copy c
                        where (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure(format('public.%I(%s)', c.fn, c.args))) is distinct from c.src_md5);
   v_res := v_res || 'R1=' || case when v_ok then 'OK' else 'NG' end || ' ';
-  v_ok := not exists (select 1 from corp_stage2_snap_copy c where ((select coalesce((select array_agg(g order by g) from (select distinct case when a.grantee = 0 then 'public' else r.rolname::text end as g from aclexplode(coalesce((select p2.proacl from pg_proc p2 where p2.oid = to_regprocedure(format('public.%I(%s)', c.fn, c.args))), acldefault('f', (select p3.proowner from pg_proc p3 where p3.oid = to_regprocedure(format('public.%I(%s)', c.fn, c.args)))))) a left join pg_roles r on r.oid = a.grantee where a.privilege_type = 'EXECUTE') s where g in ('public','anon','authenticated','service_role')),'{}'))) is distinct from c.acl_roles);
+  v_ok := not exists (select 1 from corp_stage2_snap_copy c where ((select coalesce((select array_agg(g order by g) from (select distinct case when a.grantee = 0 then 'public' else r.rolname::text end as g from aclexplode(coalesce((select p2.proacl from pg_proc p2 where p2.oid = to_regprocedure(format('public.%I(%s)', c.fn, c.args))), acldefault('f', (select p3.proowner from pg_proc p3 where p3.oid = to_regprocedure(format('public.%I(%s)', c.fn, c.args)))))) a left join pg_roles r on r.oid = a.grantee where a.privilege_type = 'EXECUTE') s where g in ('authenticated','service_role')),'{}'))) is distinct from array(select x from unnest(c.acl_roles) x where x in ('authenticated', 'service_role') order by x));
   v_res := v_res || 'R2=' || case when v_ok then 'OK' else 'NG' end || ' ';
   v_ok := to_regprocedure('public.corp_guard_actor(uuid, uuid)') is null and to_regprocedure('public.hr_approval_act_c(uuid, uuid, text, text, uuid, jsonb)') is null
       and to_regprocedure('public.onboarding_wage_submit_core(uuid, jsonb, uuid, text, boolean)') is null and to_regclass('public.corp_stage2_snapshot') is null;
@@ -338,5 +341,7 @@ begin
   v_ok := (select count(*) from pg_proc p where p.oid in (to_regprocedure('public.onboarding_wage_submit(uuid, jsonb, uuid, text, boolean)'), to_regprocedure('public.onboarding_wage_decide(uuid, boolean, text, uuid, text)'),
            to_regprocedure('public.hr_approval_act(uuid, text, text, uuid, jsonb)'), to_regprocedure('public.review_profile_change_request(uuid, boolean, text)')) and obj_description(p.oid, 'pg_proc') is null) = 4;
   v_res := v_res || 'R4=' || case when v_ok then 'OK' else 'NG' end || ' ';
-  raise exception '試験の結果（赤い文章が出るのが正常です。全部元に戻っています。S1〜S23 と R1〜R4 がすべて OK なら合格）: %', v_res;
+  v_ok := not exists (select 1 from corp_stage2_snap_copy c where has_function_privilege('anon', to_regprocedure(format('public.%I(%s)', c.fn, c.args)), 'execute'));
+  v_res := v_res || 'R5=' || case when v_ok then 'OK' else 'NG' end || ' ';
+  raise exception '試験の結果（赤い文章が出るのが正常です。全部元に戻っています。S1〜S24 と R1〜R5 がすべて OK なら合格）: %', v_res;
 end $$;

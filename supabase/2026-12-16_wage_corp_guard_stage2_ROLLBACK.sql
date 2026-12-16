@@ -24,12 +24,13 @@ begin
   for r in select s.fn, s.args, s.acl_roles, s.src_md5 from public.corp_stage2_snapshot s loop
     execute format('revoke all on function public.%I(%s) from public, anon, authenticated, service_role', r.fn, r.args);
     foreach rl in array r.acl_roles loop
+      continue when rl in ('public', 'anon');   -- 控えには PUBLIC・anon も残っているが、開け直さない（意図した変更）
       execute format('grant execute on function public.%I(%s) to %s', r.fn, r.args, rl);
     end loop;
     select md5(p.prosrc) into v_md5 from pg_proc p where p.oid = to_regprocedure(format('public.%I(%s)', r.fn, r.args));
     if v_md5 is distinct from r.src_md5 then raise exception '% の中身が前と違います。戻しを取り消します', r.fn; end if;
-    execute 'select coalesce(' || '(select array_agg(g order by g) from (select distinct case when a.grantee = 0 then ''public'' else r.rolname::text end as g from aclexplode(coalesce((select p2.proacl from pg_proc p2 where p2.oid = $1), acldefault(''f'', (select p3.proowner from pg_proc p3 where p3.oid = $1)))) a left join pg_roles r on r.oid = a.grantee where a.privilege_type = ''EXECUTE'') s where g in (''public'',''anon'',''authenticated'',''service_role''))' || ', ''{}'')' into v_acl using to_regprocedure(format('public.%I(%s)', r.fn, r.args));
-    if v_acl is distinct from r.acl_roles then raise exception '% の実行権が前と違います。戻しを取り消します', r.fn; end if;
+    execute 'select coalesce(' || '(select array_agg(g order by g) from (select distinct case when a.grantee = 0 then ''public'' else r.rolname::text end as g from aclexplode(coalesce((select p2.proacl from pg_proc p2 where p2.oid = $1), acldefault(''f'', (select p3.proowner from pg_proc p3 where p3.oid = $1)))) a left join pg_roles r on r.oid = a.grantee where a.privilege_type = ''EXECUTE'') s where g in (''authenticated'',''service_role''))' || ', ''{}'')' into v_acl using to_regprocedure(format('public.%I(%s)', r.fn, r.args));
+    if v_acl is distinct from array(select x from unnest(r.acl_roles) x where x in ('authenticated', 'service_role') order by x) then raise exception '% の実行権が前と違います（PUBLIC・anon を除く）。戻しを取り消します', r.fn; end if;
   end loop;
 end $$;
 comment on function public.onboarding_wage_submit(uuid, jsonb, uuid, text, boolean) is null;

@@ -159,6 +159,7 @@ begin
   for r in select s.fn, s.args, s.acl_roles from public.corp_stage2_snapshot s loop
     execute format('revoke all on function public.%I(%s) from public, anon, authenticated, service_role', r.fn, r.args);
     foreach rl in array r.acl_roles loop
+      continue when rl in ('public', 'anon');   -- 2026-12-16 意図した変更: 元の review_profile_change_request だけ PUBLIC・anon にも実行権があった。付け直さない（ログイン済みとサーバーだけ）
       execute format('grant execute on function public.%I(%s) to %s', r.fn, r.args, rl);
     end loop;
   end loop;
@@ -169,7 +170,7 @@ comment on function public.onboarding_wage_submit(uuid, jsonb, uuid, text, boole
 comment on function public.onboarding_wage_decide(uuid, boolean, text, uuid, text) is '入口。本体は onboarding_wage_decide_core。古い SQL で上書きすると会社の確認が消える';
 comment on function public.hr_approval_act(uuid, text, text, uuid, jsonb) is '入口。本体は hr_approval_act_core。古い SQL で上書きすると会社の確認が消える';
 comment on function public.hr_approval_act_c(uuid, uuid, text, text, uuid, jsonb) is '会社つきの入口。本体は hr_approval_act_core。古い SQL で上書きすると会社の確認が消える';
-comment on function public.review_profile_change_request(uuid, boolean, text) is '入口。本体は review_profile_change_request_core。賃金・口座は通さない。古い SQL で上書きすると会社の確認が消える';
+comment on function public.review_profile_change_request(uuid, boolean, text) is '入口。本体は review_profile_change_request_core。賃金・口座は通さない。2026-12-16 意図した変更: PUBLIC・anon の実行権は外した（ログイン済みとサーバーだけ）。古い SQL で上書きすると会社の確認が消える';
 
 -- 6. 守りの確認
 do $$
@@ -182,8 +183,6 @@ begin
     if has_function_privilege('anon', r.oid, 'execute') or has_function_privilege('authenticated', r.oid, 'execute')
        or has_function_privilege('service_role', r.oid, 'execute') then raise exception '内部の関数 % にだれかの実行権があります。全体を元に戻します', r.proname; end if;
   end loop;
-  if has_table_privilege('anon', 'public.corp_stage2_snapshot', 'select') or has_table_privilege('authenticated', 'public.corp_stage2_snapshot', 'select') then
-    raise exception '控えの表をだれかが読めます。全体を元に戻します'; end if;
   if has_table_privilege('anon', 'public.corp_stage2_snapshot', 'select') or has_table_privilege('authenticated', 'public.corp_stage2_snapshot', 'select') then
     raise exception '控えの表をだれかが読めます。全体を元に戻します'; end if;
   if n <> 7 then raise exception '内部の関数が7つそろっていません。全体を元に戻します'; end if;
