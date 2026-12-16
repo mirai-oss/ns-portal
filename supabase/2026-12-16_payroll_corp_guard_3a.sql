@@ -4,7 +4,8 @@
 -- 確認の関数は第2段階の payroll_corp_gate を使う（新しい確認の仕組みは作らない・gate は変更しない）。
 -- ・サーバーの自動処理（サービス鍵・操作者なし）は従来どおり通る（銀行取得ジョブ・照合のサーバー関数など）。
 -- ・バッチ／行／証憑から法人を出す小さな補助関数だけ足す（確認はしない）。
--- ・hq_check_payroll_task_item は法人IDが空なら確認しない（現金手渡しの完了から内部で呼ばれるため。現金手渡しは 3b で契約の法人を確認する）。
+-- ・hq_check_payroll_task_item は、p_kind='transfer'（振込）で法人IDがあるときだけ確認する。'cash'（現金手渡し）は 3b までは確認しない
+--   （本番の cash_handoff_complete が、契約の法人IDつきで内部から呼ぶ。止めると、法人を扱えない店長・チームの完了で本部タスクのチェックだけ付かなくなる）。
 -- ・証憑の追加・不在の記録は、バッチを指定したときバッチの法人と引数の法人が同じことも確認（法人を偽って別法人のバッチに付けるのを防ぐ）。
 --   手動確認は、証憑を指定したとき証憑の法人とバッチの法人が同じことを確認。
 begin;
@@ -70,7 +71,7 @@ returns jsonb language plpgsql security definer set search_path = public as $$
 declare v_corp uuid; v_uid uuid;
 begin
   v_corp := p_corp_id;
-  if v_corp is not null then v_uid := public.payroll_corp_gate(v_corp); end if;
+  if v_corp is not null and p_kind = 'transfer' then v_uid := public.payroll_corp_gate(v_corp); end if;   -- 'cash'（現金手渡し）は、3b までは今までどおり確認しない（cash_handoff_complete が契約の法人IDつきで内部から呼ぶため。止めると店長・チームの完了で本部タスクのチェックだけ付かなくなる）
   return public.hq_check_payroll_task_item__impl(p_year_month, p_kind, p_person_name, p_corp_id);
 end $$;
 
