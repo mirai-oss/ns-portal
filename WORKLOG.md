@@ -8,6 +8,11 @@
 
 ---
 
+## 2026-12-16 担当F: 組1・組3・変更申請の会社名を本番反映（社長OK・この画面。社内情報の1人はトーホーだけ）
+- 順番どおり: (a)corp_pay_request_corps 適用 → (b)鍵 tenant_gate_expense_requests / tenant_gate_vendor_bank_accounts（restrictive・select・authenticated・登録表は gate_applied）→ (c)info.can_access_corp にポータルの所属を足す → (a)requests.html 公開（Pages built・公開ページに入ったことを確認）。
+- 反映後の確認: 在職143人の見え方は反映前の比較と同じ（経費申請: 0行131人・50行6人・自分の申請等6人／口座: 161行6人・0行137人）。社内情報の会社の見える数は 1/2/2/2/4×5（トーホーだけにした1人が1）。既存の鍵は経費6本・口座2本のまま（足しただけ）。
+- 戻し: supabase/2026-12-16_corp_keys_expense_vendorbank_ROLLBACK.sql ／ …_info_can_access_corp_portal_ROLLBACK.sql ／ …_corp_pay_request_corps_ROLLBACK.sql ／ 画面は該当コミットを戻す。
+
 ## 2026-12-16 担当B: 第2段階の試験で見つかった権限の差を直した（c3e1d16・未適用）
 - 社長の試験が適用の中の守りの確認で止まった（本番には何も残っていないことを司令塔が確認）。原因: 本番の古い承認の入口だけ、ログインなしにも実行の権利が開いていた。
 - 直し: 適用・戻しとも、その関数の匿名の実行権は付け直さない（意図した変更として COMMENT と設計書に記載）。試験の比較は「匿名を除いて控えと同じ」＋匿名が呼べない確認を追加。S15は実在の申請で確かめ、止まった理由を出す形に。
