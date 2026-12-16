@@ -109,6 +109,8 @@ body.embed-mode .app{display:block}
 #dashNew .det .d.warn{color:var(--red)}
 #dashNew .l1{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
 #dashNew .det .d i{font-style:normal;color:var(--muted);margin-right:4px}
+#dashNew .conf{margin:8px 0;padding:8px 12px;border-radius:10px;background:var(--ybg);color:var(--yel);font-size:14px;font-weight:600}
+#dashNew .conf button{margin-left:8px;border:1px solid var(--line);background:var(--panel);color:var(--blue);border-radius:8px;padding:4px 10px;font-size:12px;cursor:pointer}
 #dashNew .goto{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0;font-size:12px;color:var(--muted)}
 #dashNew .goto button,#dashNew .goto a{border:1px solid var(--line);background:var(--panel);color:var(--blue);border-radius:8px;padding:6px 10px;font-size:12px;text-decoration:none;cursor:pointer}
 </style>
@@ -425,6 +427,64 @@ body.embed-mode .app{display:block}
     if (row && Object.prototype.hasOwnProperty.call(row, 'answer_agent_name')) return { name: String(row.answer_agent_name || ''), from: String(row.answer_from || '') };
     var a = agentInfo(row); return { name: a.name, from: a.name ? 'task' : '' };
   }
+  // ---- 作業のぶつかり（古い「競合の可能性」の数え直し・司令塔 12/17）----------------------------------
+  // 同じフォルダ（同じPC・同じ作業場所）の未保存の変更を、各画面がそれぞれ報告しているだけでは、ぶつかりではない。
+  //   作業場所＝ PC ＋ フォルダ名 ＋ ブランチ。同じ作業場所は1つと数える。
+  //   ・同じブランチを別のPCで編集中（両方のPCに未保存の変更があるときだけ） ／ ・同じファイルを別の作業場所で変更中 ／ ・同じタスクを複数の画面が実行中 → ぶつかりの可能性（数える）
+  //   ・mainブランチを直接編集中 → お知らせ（数えない・作業場所ごとに1件）
+  //   ※ いまの報告にはフォルダ名（worktree の名前）までしか入っていない。同じリポジトリの別の worktree（フォルダ名が違う）どうしの同じファイルは、
+  //     まだ見分けられない（リポジトリの本当の名前を道具が送るようにする別の案）。
+  function workWarnings(sessions, opt) {
+    opt = opt || {};
+    var dev = opt.deviceName || function (id) { return id || '不明'; }, taskText = opt.taskText || function (id) { return id; };
+    var conflicts = [], notices = [];
+    function place(s) { return (s.device_id || '') + '|' + (s.repository || '') + '|' + (s.branch || ''); }
+    var byRB = {};
+    sessions.forEach(function (s) { if (!s.repository || !s.branch) return; var k = s.repository + ' / ' + s.branch; (byRB[k] = byRB[k] || []).push(s); });
+    Object.keys(byRB).forEach(function (k) {
+      var arr = byRB[k], devs = {}; arr.forEach(function (s) { if (s.changed_files_count > 0) devs[s.device_id || ''] = 1; });   // 同じブランチを開いているだけ（変更0件）はぶつかりではない。両方のPCに未保存の変更があるときだけ
+      var names = Object.keys(devs);
+      if (names.length > 1) conflicts.push('同じブランチを別のPCで編集中: ' + k + '（' + names.map(function (d) { return dev(d); }).join('・') + '）');
+      var seen = {};
+      arr.forEach(function (s) {
+        if (['main', 'master'].indexOf(s.branch) < 0 || !(s.changed_files_count > 0)) return;
+        var pk = place(s); if (seen[pk]) return; seen[pk] = 1;
+        var n = 0; arr.forEach(function (x) { if (place(x) === pk && x.changed_files_count > n) n = x.changed_files_count; });
+        notices.push('mainブランチを直接編集中: ' + s.repository + '（' + dev(s.device_id) + '・変更' + n + '件）');
+      });
+    });
+    var byTask = {};
+    sessions.forEach(function (s) { if (!s.current_task_id) return; (byTask[s.current_task_id] = byTask[s.current_task_id] || []).push(s); });
+    Object.keys(byTask).forEach(function (tid) { if (byTask[tid].length > 1) conflicts.push('同じタスクを複数の画面が実行中: ' + taskText(tid)); });
+    var byFile = {};
+    sessions.forEach(function (s) { (Array.isArray(s.changed_files) ? s.changed_files : []).forEach(function (f) { var k = (s.repository || '') + ':' + f; (byFile[k] = byFile[k] || {})[place(s)] = 1; }); });
+    Object.keys(byFile).forEach(function (k) {
+      if (Object.keys(byFile[k]).length > 1) { var f = k.split(':').slice(1).join(':'); conflicts.push('同じファイルを別の作業場所で変更中: ' + k.split(':')[0] + ' の ' + f + (/supabase\/.*\.sql/.test(f) ? '（⚠️migration同時変更）' : '')); }
+    });
+    var u = {}; conflicts = conflicts.filter(function (x) { if (u[x]) return false; u[x] = 1; return true; });
+    return { conflicts: conflicts, notices: notices };
+  }
+  // 定期ジョブの失敗（24時間以内）。dev_status の problems と同じ数え方: ジョブが実際に動いた時刻(metadata.at)で24時間・同じジョブがそのあと成功していれば外す・同じジョブは1件
+  var ISO_FULL = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d+)?(Z|[+-]\d{2}:?\d{2})$/;
+  function eventTimeMs(e) {
+    var at = e && e.metadata && e.metadata.at;
+    if (typeof at === 'string' && ISO_FULL.test(at) && Number(at.slice(8, 10)) <= new Date(Date.UTC(Number(at.slice(0, 4)), Number(at.slice(5, 7)), 0)).getUTCDate()) { var t = Date.parse(at.replace(/([+-]\d{2})(\d{2})$/, '$1:$2')); if (!isNaN(t)) return t; }
+    return Date.parse(e.created_at);
+  }
+  function jobKey(e) { var m = e.metadata || {}; return (m.job || '') + '|' + (m.source || '') + '|' + (m.repo || ''); }
+  function jobFailures(runs, nowMs) {
+    var FAIL = ['failure', 'failed', 'error'], OKS = ['success', 'succeeded', 'ok'], seen = {}, out = [];
+    runs.filter(function (e) { return e.event_type === 'job_run' || (e.metadata && e.metadata.job); }).map(function (e) { return { e: e, t: eventTimeMs(e) }; })
+      .sort(function (a, b) { return b.t - a.t; }).forEach(function (x) {
+        var m = x.e.metadata || {}; if (FAIL.indexOf(m.status) < 0) return;
+        if (!(x.t > nowMs - 24 * 3600 * 1000)) return;
+        var k = jobKey(x.e); if (seen[k]) return;
+        var later = runs.some(function (y) { var my = y.metadata || {}; return jobKey(y) === k && OKS.indexOf(my.status) >= 0 && eventTimeMs(y) > x.t; });
+        if (later) return;
+        seen[k] = 1; out.push({ job: m.job || '', at: x.t });
+      });
+    return out;
+  }
   function band(vm) { return vm.band; }
 
   function viewModel(state, now) {
@@ -485,7 +545,7 @@ body.embed-mode .app{display:block}
   }
 
   var api = { ALL_SCOPES: ALL_SCOPES, LIST_SCOPES: LIST_SCOPES, SCOPE_LABEL: SCOPE_LABEL, STAGES: STAGES, classifyFailure: classifyFailure, validateAnswer: validateAnswer,
-              emptyState: emptyState, syncAll: syncAll, viewModel: viewModel, stageMarks: stageMarks, displayAgent: displayAgent, agentInfo: agentInfo, parseDetail: parseDetail, answerInfo: answerInfo, ownerType: ownerType, OWNER_TYPES: OWNER_TYPES, typeCounts: typeCounts, mismatchOf: mismatchOf, ago: ago, hhmm: hhmm, md: md };
+              emptyState: emptyState, syncAll: syncAll, viewModel: viewModel, stageMarks: stageMarks, displayAgent: displayAgent, agentInfo: agentInfo, workWarnings: workWarnings, jobFailures: jobFailures, parseDetail: parseDetail, answerInfo: answerInfo, ownerType: ownerType, OWNER_TYPES: OWNER_TYPES, typeCounts: typeCounts, mismatchOf: mismatchOf, ago: ago, hhmm: hhmm, md: md };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DashLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -513,6 +573,8 @@ body.embed-mode .app{display:block}
       return '<span class="mk ' + x.state + '" title="' + esc(x.label) + '"><i>' + esc(x.label) + '</i>' + sym + '</span>';
     }).join('') + '</span>';
   }
+  // 作業のぶつかりは、本物が1件以上あるときだけ1行。中身は「AI / PC稼働状況」の画面（警告の一覧は新しいトップに出さない）
+  function conflictLine(n) { return n > 0 ? '<p class="conf">⚠ 作業のぶつかり ' + esc(n) + '件 <button data-goto="agents">詳しく見る</button></p>' : ''; }
   function breakdownTxt(b) { return '判断 ' + b.decide + '・操作 ' + b.operate + '・承認 ' + b.approve + '・未登録 ' + b.unregistered; }
   function oldTag(list) { return list.old ? '<span class="tag old">古い情報 ' + esc(L.hhmm(new Date(list.okAt).toISOString())) + '</span>' : ''; }
 
@@ -571,8 +633,8 @@ body.embed-mode .app{display:block}
     return '<section class="card list" id="list-' + key + '">' + head + pre + body + '</section>';
   }
 
-  function render(vm, now, expanded, openKeys) {
-    expanded = expanded || {}; openKeys = openKeys || {};
+  function render(vm, now, expanded, openKeys, extra) {
+    expanded = expanded || {}; openKeys = openKeys || {}; extra = extra || {};
     var b = vm.band, t = vm.times;
     var times = '<div class="times"><span>最後の同期 <b>' + (t.lastSync ? esc(L.hhmm(new Date(t.lastSync).toISOString(), true)) : '—') + '</b></span>' +
       '<span>記録の最終更新 <b>' + (t.dataUpdated ? esc(L.hhmm(t.dataUpdated)) + '（' + esc(L.ago(now, t.dataUpdated)) + '）' : '—') + '</b></span>' +
@@ -586,7 +648,7 @@ body.embed-mode .app{display:block}
     // 今までの詳細画面は残してある。1回押せば行ける（?v=1 を手で打たなくてよい）
     var goto = '<nav class="goto" aria-label="今までの詳細画面"><span>今までの詳細画面:</span>' +
       '<button data-goto="tasks">優先順位・かんばん（全タスク）</button><button data-goto="agents">LIVE・稼働中のPC（AI / PC稼働状況）</button><button data-goto="history">直近の実行（実行・変更履歴）</button><a href="?v=1">前のトップ画面</a></nav>';
-    return '<div class="band ' + b.tone + '" role="status"><b>' + esc(b.title) + '</b>' + (b.sub ? '<span>' + esc(b.sub) + '</span>' : '') + '</div>' + times + nums + review + goto +
+    return '<div class="band ' + b.tone + '" role="status"><b>' + esc(b.title) + '</b>' + (b.sub ? '<span>' + esc(b.sub) + '</span>' : '') + '</div>' + times + nums + review + conflictLine(extra.conflicts) + goto +
       listHtml(vm, 'owner_wait', now, expanded, openKeys) + listHtml(vm, 'in_progress', now, expanded, openKeys) + listHtml(vm, 'problems', now, expanded, openKeys) + listHtml(vm, 'recent_done', now, expanded, openKeys) +
       (expanded.in_review ? listHtml(vm, 'in_review', now, expanded, openKeys) : '') +
       '<p class="foot">数え方の版 ' + esc(t.version || '—') + '。数字も一覧も、台帳の1つの答えだけから出しています。<a href="?v=1">前の画面に戻す</a></p>';
@@ -712,29 +774,11 @@ function kpiData(){
   const blocked=DB.tasks.filter(t=>t.status==="blocked").length;
   return {now:open.filter(t=>t.status==="in_progress").length, open:open.length, waiting, doneToday, activeDev, blocked};
 }
-function gitWarnings(){
-  const w=[]; const fresh=DB.sessions.filter(isFresh);
-  const byBranch={};
-  fresh.forEach(s=>{ if(!s.repository||!s.branch) return; const k=s.repository+" / "+s.branch;(byBranch[k]=byBranch[k]||[]).push(s); });
-  for(const [k,arr] of Object.entries(byBranch)){
-    if(arr.length>1) w.push(`同じブランチを複数セッションが編集中: ${k}（${arr.map(s=>s.agent_name||s.session_key).join("・")}）`);
-    arr.forEach(s=>{ if(["main","master"].includes(s.branch)&&s.changed_files_count>0) w.push(`mainブランチを直接編集中: ${s.repository}（${s.agent_name||s.session_key}・変更${s.changed_files_count}件）`); });
-  }
-  const byTask={};
-  fresh.forEach(s=>{ if(!s.current_task_id) return;(byTask[s.current_task_id]=byTask[s.current_task_id]||[]).push(s); });
-  for(const [tid,arr] of Object.entries(byTask)){
-    if(arr.length>1){ const t=taskById(tid); w.push(`同じタスクを複数セッションが実行中: ${t?tkNo(t)+" "+t.title:tid}`); }
-  }
-  const byFile={};
-  fresh.forEach(s=>{ (Array.isArray(s.changed_files)?s.changed_files:[]).forEach(f=>{ const k=s.repository+":"+f;(byFile[k]=byFile[k]||new Set()).add(s.session_key); }); });
-  for(const [k,set] of Object.entries(byFile)){
-    if(set.size>1){ const f=k.split(":").slice(1).join(":");
-      w.push(`同じファイルを複数セッションが変更中: ${k.split(":")[0]} の ${f}${/supabase\/.*\.sql/.test(f)?"（⚠️migration同時変更）":""}`); }
-  }
-  const dayAgo=Date.now()-24*3600*1000;
-  DB.jobRuns.filter(e=>e.metadata?.status==="failure"&&new Date(e.created_at)>dayAgo)
-    .forEach(e=>w.push(`定期ジョブ失敗（24h以内）: ${JOB_LABEL[e.metadata.job]||e.metadata.job}`));
-  return [...new Set(w)];
+function gitWarnings(){   // 数え方は DashLogic（stage4/dashboard_logic.js）。同じ作業場所（PC＋フォルダ＋ブランチ）の変更は1つ
+  const r=DashLogic.workWarnings(DB.sessions.filter(isFresh),{deviceName:deviceName,taskText:tid=>{const t=taskById(tid);return t?tkNo(t)+" "+t.title:tid;}});
+  const w=r.conflicts.slice();
+  if(DASH_V===1) DashLogic.jobFailures(DB.jobRuns,Date.now()).forEach(j=>w.push(`定期ジョブ失敗（24h以内）: ${JOB_LABEL[j.job]||j.job}`));   // 新しいトップでは「問題・停止中」に出る（同じ数え方）
+  return {list:[...new Set(w)],notices:r.notices};
 }
 
 /* ====== 描画 ====== */
@@ -793,10 +837,12 @@ function renderKpis(){ const k=kpiData();
   <div class="card kpi"><small>稼働端末</small><b>${k.activeDev}台</b></div>
   <div class="card kpi"><small>ブロック中</small><b style="color:var(--red)">${k.blocked}件</b></div>`;
 }
-function renderWarn(){ const w=gitWarnings(); const el=$("warnbar");
-  if(!w.length){ el.style.display="none"; $("liveBadge").textContent="● LIVE同期"; $("liveBadge").className="badge green"; return; }
-  el.style.display="block"; el.innerHTML="<b>⚠️ 競合の可能性</b><ul>"+w.map(x=>`<li>${esc(x)}</li>`).join("")+"</ul>";
-  $("liveBadge").textContent="⚠ 警告 "+w.length+"件"; $("liveBadge").className="badge orange";
+function renderWarn(){ const g=gitWarnings(), w=g.list, el=$("warnbar");
+  DASH.conflicts=w.length; if(DASH_V===2&&DASH.state) dashDraw();   // 新しいトップの「作業のぶつかり n件」の1行
+  const note=g.notices.length?`<div style="margin-top:6px;color:#857d76">お知らせ（数えません）: ${g.notices.map(esc).join(" ／ ")}</div>`:"";
+  if(!w.length){ el.style.display=(DASH_V===2&&g.notices.length)?"block":"none"; el.innerHTML="<b>作業のぶつかりはありません</b>"+note; $("liveBadge").textContent="● LIVE同期"; $("liveBadge").className="badge green"; return; }
+  el.style.display="block"; el.innerHTML="<b>⚠️ 作業のぶつかりの可能性</b><ul>"+w.map(x=>`<li>${esc(x)}</li>`).join("")+"</ul>"+note;
+  $("liveBadge").textContent=(DASH_V===2?"⚠ 作業のぶつかり ":"⚠ 警告 ")+w.length+"件"; $("liveBadge").className="badge orange";
 }
 function sessionCard(s){
   const st=liveState(s); const dead=["stale","disconnected","stopped"].includes(st);
@@ -1037,7 +1083,8 @@ function dashMoveOldBlocks(){
   // 今の画面の機能は消さず、移し先へ（04_screen.md の6章）。要素の id はそのまま＝今の描画関数がそのまま使える
   const into=(pageId,el,first)=>{ const pg=$(pageId); if(!el||!pg) return; first?pg.insertBefore(el,pg.firstChild):pg.appendChild(el); };
   into("agents",$("kpis"),true);          // 稼働端末などの数字 → AI / PC稼働状況の上
-  into("agents",$("dLive"));              // ライブカード → AI / PC稼働状況
+  into("agents",$("dLive"));
+  into("agents",$("warnbar"),true);       // 作業のぶつかりの中身 → AI / PC稼働状況（新しいトップには1行だけ出す）              // ライブカード → AI / PC稼働状況
   into("tasks",$("dPrio"));               // 優先順位 → 全タスク
   into("tasks",$("dKanban"));             // かんばん（承認／却下ボタンもここ）→ 全タスク
   into("history",$("dRecent"));           // 最近の動き → 実行・変更履歴
@@ -1054,7 +1101,7 @@ function dashDraw(){
   const now=Date.now(), vm=DashLogic.viewModel(DASH.state,now);
   // 15秒ごとの読み直しでも、開いた詳細は開いたまま・画面の位置は動かさない
   const y=window.scrollY, box=$("dashNew");
-  box.innerHTML=DashRender.render(vm,now,DASH.expanded,DASH.open);
+  box.innerHTML=DashRender.render(vm,now,DASH.expanded,DASH.open,{conflicts:DASH.conflicts});
   if(Math.abs(window.scrollY-y)>1) window.scrollTo(0,y);
 }
 async function loadDash(){
