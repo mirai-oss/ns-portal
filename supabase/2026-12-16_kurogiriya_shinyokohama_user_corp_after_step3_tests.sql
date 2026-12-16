@@ -1,3 +1,4 @@
+-- 【使わない】担当Fの1本(2026-12-16_shinyokohama_user_corp_close)に統合。このファイルは実行しないこと。
 -- テスト（取り消す前提）: ③を模擬(stores更新)→付け替えSQL→チェックの差分が0になるか、2回流しても同じか、戻しで元に戻るか
 begin;
 create temp table res(k text, v text);
