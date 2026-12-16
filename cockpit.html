@@ -40,6 +40,77 @@ body.embed-mode .sidebar,body.embed-mode .mobnav{display:none}
 body.embed-mode .app{display:block}
 @media(max-width:1100px){.kpis{grid-template-columns:repeat(3,1fr)}.live{grid-template-columns:1fr 1fr}.people{grid-template-columns:1fr 1fr}}
 @media(max-width:760px){.app{display:block}.sidebar{display:none}.mobnav{display:flex}.content{padding:12px}.kpis,.live,.grid2,.people{grid-template-columns:1fr 1fr}.prompt{grid-template-columns:1fr}.form{border-right:0;border-bottom:1px solid var(--line)}.event{grid-template-columns:80px minmax(0,1fr) 70px}.event span:nth-child(2){display:none}}
+
+/* ===== 新しいトップ画面（段階4・2026-12-17）。#dashNew の中だけに効く ===== */
+#dashNew{--panel:#fff;--ink:#332f2b;--muted:#857d76;--line:#e6e1db;--green:#3d8f66;--gbg:#e8f5ee;--red:#c0392b;--rbg:#fdecea;--yel:#8a5a1d;--ybg:#fff4e7;--gray:#6f6962;--gbg2:#eeebe7;--blue:#2f6fb7;font-size:15px;line-height:1.55}
+#dashNew .band{border-radius:10px;padding:10px 14px;margin:8px 0;display:flex;flex-direction:column;gap:2px}
+#dashNew .band b{font-size:16px}
+#dashNew .band span{font-size:13px}
+#dashNew .band.green{background:var(--gbg);color:var(--green)}
+#dashNew .band.red{background:var(--rbg);color:var(--red)}
+#dashNew .band.yellow{background:var(--ybg);color:var(--yel)}
+#dashNew .times{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--muted);margin:2px 2px 10px}
+#dashNew .times b{color:var(--ink);font-weight:600}
+#dashNew .times .gray{color:var(--gray)}
+#dashNew .nums{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+@media(min-width:700px){#dashNew .nums{grid-template-columns:repeat(4,1fr)}}
+#dashNew .num{display:block;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;text-decoration:none;color:var(--ink);min-height:96px}
+#dashNew .num small{display:block;color:var(--muted);font-size:13px}
+#dashNew .num strong{display:block;font-size:34px;line-height:1.15}
+#dashNew .num em{display:block;font-style:normal;font-size:12px;color:var(--muted);min-height:18px}
+#dashNew .num.alert strong{color:var(--red)}
+#dashNew .num.unknown{border-style:dashed}
+#dashNew .num.unknown strong{color:var(--muted)}
+#dashNew .num.oldinfo{background:var(--gbg2)}
+#dashNew .num.oldinfo em{color:var(--yel)}
+#dashNew .review{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin:10px 0 4px;padding:8px 12px;border-radius:10px;background:var(--gbg2);color:var(--gray);font-size:13px;text-decoration:none}
+#dashNew .review b{font-size:15px;color:var(--ink)}
+#dashNew .review em{font-style:normal}
+#dashNew .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:14px 0}
+#dashNew .card h2{font-size:16px;margin:0 0 6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#dashNew .card h2 em{font-style:normal;color:var(--muted);font-size:13px;font-weight:400}
+#dashNew ul{list-style:none;margin:0;padding:0}
+#dashNew li{padding:9px 0;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:2px}
+#dashNew li:first-child{border-top:0}
+#dashNew li b{font-weight:600}
+#dashNew .sub{font-size:13px;color:var(--ink)}
+#dashNew .meta{font-size:12px;color:var(--muted)}
+#dashNew .note{font-size:12px;color:var(--muted);margin:8px 0 0}
+#dashNew .blank{color:var(--yel);background:var(--ybg);border-radius:6px;padding:0 6px;font-size:12px}
+#dashNew .msg{margin:6px 0;padding:8px 10px;border-radius:8px;font-size:14px}
+#dashNew .msg.bad{background:var(--rbg);color:var(--red)}
+#dashNew .msg.none{background:var(--gbg2);color:var(--gray)}
+#dashNew .tag{font-size:11px;border-radius:999px;padding:1px 8px;margin-left:4px;white-space:nowrap}
+#dashNew .tag.warn{background:var(--ybg);color:var(--yel)}
+#dashNew .tag.old{background:var(--gbg2);color:var(--gray)}
+#dashNew .tag.ok{background:var(--gbg);color:var(--green)}
+#dashNew .marks{display:flex;gap:6px;flex-wrap:wrap;margin-top:3px}
+#dashNew .mk{font-size:12px;border:1px solid var(--line);border-radius:6px;padding:1px 7px;display:inline-flex;gap:4px}
+#dashNew .mk i{font-style:normal;color:var(--muted)}
+#dashNew .mk.done{background:var(--gbg);color:var(--green);border-color:transparent}
+#dashNew .mk.todo{border-color:var(--yel);color:var(--yel)}
+#dashNew .mk.na{color:var(--muted);border-style:dashed}
+#dashNew .legacy{display:inline-block;width:fit-content;font-size:12px;background:var(--gbg2);color:var(--gray);border-radius:6px;padding:1px 8px;margin-top:3px}
+#dashNew .more{margin-top:8px;border:1px solid var(--line);background:transparent;color:var(--blue);border-radius:8px;padding:8px 12px;font-size:14px;width:100%}
+#dashNew .foot{font-size:12px;color:var(--muted);margin-top:18px}
+#dashNew .foot a{color:var(--blue);margin-left:6px}
+#dashNew .num .brk{display:block;font-size:11px;color:var(--muted);margin-top:2px;line-height:1.4}
+#dashNew .brk2{font-size:12px;color:var(--muted);margin:0 0 4px}
+#dashNew details>summary{list-style:none;cursor:pointer;display:flex;flex-direction:column;gap:2px}
+#dashNew details>summary::-webkit-details-marker{display:none}
+#dashNew summary u{color:var(--blue)}
+#dashNew .tp{align-self:flex-start;font-size:12px;border-radius:6px;padding:1px 8px;font-weight:600}
+#dashNew .tp-decide{background:#e7f0fb;color:var(--blue)}
+#dashNew .tp-operate{background:var(--gbg);color:var(--green)}
+#dashNew .tp-approve{background:var(--rbg);color:var(--red)}
+#dashNew .tp-none{background:var(--ybg);color:var(--yel)}
+#dashNew .ap{align-self:flex-start;font-size:13px;font-weight:700;color:var(--red)}
+#dashNew .det{display:flex;flex-direction:column;gap:3px;margin-top:6px;padding:8px 10px;background:var(--gbg2);border-radius:8px;font-size:13px}
+#dashNew .det .d.warn{color:var(--red)}
+#dashNew .l1{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+#dashNew .det .d i{font-style:normal;color:var(--muted);margin-right:4px}
+#dashNew .goto{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0;font-size:12px;color:var(--muted)}
+#dashNew .goto button,#dashNew .goto a{border:1px solid var(--line);background:var(--panel);color:var(--blue);border-radius:8px;padding:6px 10px;font-size:12px;text-decoration:none;cursor:pointer}
 </style>
 </head>
 <body>
@@ -76,17 +147,20 @@ body.embed-mode .app{display:block}
 <div class="warnbar" id="warnbar"></div>
 
 <section id="dashboard" class="page active">
+<div id="dashNew"></div>
+<div id="dashOld">
 <div class="kpis" id="kpis"></div>
-<div class="section"><div><h2>LIVE｜今、誰がどこを動かしているか</h2><p>別PCを含むClaude Codeセッションを見える化（90秒応答なし=応答なし・10分=切断）</p></div></div>
-<div class="live" id="liveCards"></div>
+<div id="dLive"><div class="section"><div><h2>LIVE｜今、誰がどこを動かしているか</h2><p>別PCを含むClaude Codeセッションを見える化（90秒応答なし=応答なし・10分=切断）</p></div></div>
+<div class="live" id="liveCards"></div></div>
 <div class="grid2">
-<div><div class="section"><div><h2>優先順位</h2><p>次に何を動かすか（未完了タスクを優先度順）</p></div></div><div class="card priority" id="prioList"></div></div>
-<div><div class="section"><div><h2>あなたの確認待ち</h2><p>中山さんの判断・作業を待っているもの</p></div></div><div class="card priority" id="waitList"></div></div>
+<div id="dPrio"><div class="section"><div><h2>優先順位</h2><p>次に何を動かすか（未完了タスクを優先度順）</p></div></div><div class="card priority" id="prioList"></div></div>
+<div id="dWait"><div class="section"><div><h2>あなたの確認待ち</h2><p>中山さんの判断・作業を待っているもの</p></div></div><div class="card priority" id="waitList"></div></div>
 </div>
-<div class="section"><div><h2>タスク進捗</h2><p>これから・進行中・確認待ち・完了（今日）</p></div><button class="btn primary" onclick="openTask(null)">＋追加</button></div>
-<div class="kanban" id="kanban"></div>
-<div class="section"><div><h2>直近の実行・変更</h2><p>どの端末・誰が何をしたか（最新15件）</p></div></div>
-<div class="card activity" id="recentEvents"></div>
+<div id="dKanban"><div class="section"><div><h2>タスク進捗</h2><p>これから・進行中・確認待ち・完了（今日）</p></div><button class="btn primary" onclick="openTask(null)">＋追加</button></div>
+<div class="kanban" id="kanban"></div></div>
+<div id="dRecent"><div class="section"><div><h2>直近の実行・変更</h2><p>どの端末・誰が何をしたか（最新15件）</p></div></div>
+<div class="card activity" id="recentEvents"></div></div>
+</div>
 </section>
 
 <section id="tasks" class="page">
@@ -184,6 +258,345 @@ body.embed-mode .app{display:block}
 <script src="ns-form.js"></script>
 <script src="ns-realtime.js"></script>
 <script>
+/* 新しいトップ画面の部品（stage4 の dashboard_logic.js / dashboard_render.js と同じ中身） */
+// 新しいトップ画面の「読み方」の部品（画面を描く部分とは分けてある。手元の試験が node で直接読む）。
+// 数字も一覧も dev_status の答えだけから出す。画面では数え直さない。失敗・古い・権限なしを「0件」に見せない。
+(function (root) {
+  'use strict';
+  var LIST_SCOPES = ['owner_wait', 'in_progress', 'problems', 'recent_done', 'in_review'];
+  var ALL_SCOPES = ['summary'].concat(LIST_SCOPES);
+  var COUNT_KEY = { owner_wait: 'owner_wait', in_progress: 'in_progress', problems: 'problems', in_review: 'in_review' };   // summary.counts のどれと一覧が対応するか
+  var SCOPE_LABEL = { summary: '数字', owner_wait: '社長の確認待ち', in_progress: '進行中', problems: '問題・停止中', recent_done: '最近完了', in_review: 'AIの確認待ち' };
+  var STAGES = [['impl', '実装'], ['test', 'テスト'], ['prod', '本番'], ['screen', '画面確認']];
+  var STALE_MS = 24 * 3600 * 1000;
+
+  // ---- 失敗の見分け（7通り + 一部だけ） -------------------------------------------------
+  // 受け取る失敗: {kind:'network'} {kind:'http',status} {kind:'shape',why}（答えの形が違う）
+  function classifyFailure(f) {
+    if (f && f.kind === 'network') return { code: 'network', text: 'ネットにつながりません' };
+    if (f && f.kind === 'http') {
+      if (f.status === 401) return { code: 'login', text: 'ログインが切れました。ログインし直してください' };
+      if (f.status === 403) return { code: 'forbidden', text: '権限がありません（マスターのみ）' };
+      if (f.status >= 500) return { code: 'server', text: 'サーバーが失敗しました（' + f.status + '）' };
+      return { code: 'server', text: '読み込みに失敗しました（' + f.status + '）' };
+    }
+    return { code: 'bad', text: '答えの形が想定と違います' };
+  }
+
+  // 答えの形を確かめる。問題なければ null、あれば理由。権限なしは関数が {error:'forbidden'} で返す（件数0と区別する）
+  function validateAnswer(scope, a) {
+    if (!a || typeof a !== 'object') return { forbidden: false, why: '答えが空' };
+    if (a.error === 'forbidden') return { forbidden: true, why: '権限なし' };
+    if (scope === 'summary') {
+      var c = a.counts;
+      if (!c || typeof c !== 'object') return { forbidden: false, why: 'counts がない' };
+      var need = ['in_progress', 'in_review', 'owner_wait', 'problems', 'done_today'];
+      for (var i = 0; i < need.length; i++) if (typeof c[need[i]] !== 'number' || c[need[i]] < 0 || !isFinite(c[need[i]])) return { forbidden: false, why: 'counts.' + need[i] + ' が数字でない' };
+      if (!Array.isArray(a.partial)) return { forbidden: false, why: 'partial がない' };
+      if (typeof a.data_updated_at !== 'string' || isNaN(Date.parse(a.data_updated_at))) return { forbidden: false, why: 'data_updated_at がない' };
+      return null;
+    }
+    if (!Array.isArray(a.rows) || typeof a.count !== 'number') return { forbidden: false, why: 'rows / count がない' };
+    return null;
+  }
+
+  // ---- 状態の持ち方: 読めたら入れ替え、失敗したら「前に読めた分」を残して札を付ける ---------
+  function emptyState() {
+    var s = {}; ALL_SCOPES.forEach(function (k) { s[k] = { data: null, okAt: null, err: null }; });
+    return { scopes: s, lastFullSyncAt: null };
+  }
+  // 数字と一覧の件数が合うか（一覧の件数＝数字。合わなければ警告・どちらも「0件」にしない）
+  function mismatchOf(sc) {
+    var mismatch = [], sum = sc.summary.data, c = sum ? sum.counts : null;
+    if (!c) return mismatch;
+    ['owner_wait', 'in_progress', 'problems', 'in_review'].forEach(function (k) {
+      var d = sc[k].data; if (d && (d.rows.length !== d.count || d.count !== c[COUNT_KEY[k]])) mismatch.push(k);
+    });
+    // 種類の内訳（判断・操作・承認・未登録）の合計は、確認待ちの件数と同じでなければならない
+    var ot = c.owner_types, ow = sc.owner_wait.data;
+    if (ot && typeof ot === 'object') {
+      var tot = (ot.decide || 0) + (ot.operate || 0) + (ot.approve || 0) + (ot.unregistered || 0), bad = tot !== c.owner_wait;
+      if (!bad && ow && ow.rows.length === ow.count) { var tc = typeCounts(ow.rows); bad = tc.decide !== ot.decide || tc.operate !== ot.operate || tc.approve !== ot.approve || tc.unregistered !== ot.unregistered; }
+      if (bad && mismatch.indexOf('owner_wait') < 0) mismatch.push('owner_wait');
+    }
+    var rd = sc.recent_done.data;
+    if (rd && (rd.rows.length !== rd.count || (typeof rd.count_today === 'number' && rd.count_today !== c.done_today) || rd.rows.filter(function (r) { return r.is_today; }).length !== c.done_today)) mismatch.push('recent_done');   // 数字を押すと開く「今日の行」の数も、数字と同じでなければ警告
+    return mismatch;
+  }
+  // 6本を同時に読むので、読んでいる途中で台帳が変わると一瞬だけ食い違う。食い違ったら1回だけ読み直し、それでも合わなければ赤にする
+  async function syncAll(source, prev, now) {
+    var next = await syncOnce(source, prev, now);
+    var again = false;
+    if (!ALL_SCOPES.some(function (k) { return next.scopes[k].err; }) && mismatchOf(next.scopes).length) { again = true; next = await syncOnce(source, prev, now); }
+    next.reread = again;   // 試験用: 読み直したか
+    return next;
+  }
+  async function syncOnce(source, prev, now) {
+    var next = { scopes: {}, lastFullSyncAt: prev ? prev.lastFullSyncAt : null };
+    var results = await Promise.all(ALL_SCOPES.map(function (sc) { return fetchOne(source, sc); }));
+    var allOk = true;
+    ALL_SCOPES.forEach(function (sc, i) {
+      var p = prev && prev.scopes[sc] ? prev.scopes[sc] : { data: null, okAt: null, err: null };
+      var r = results[i];
+      if (r.ok) next.scopes[sc] = { data: r.data, okAt: now, err: null };
+      else { allOk = false; next.scopes[sc] = { data: p.data, okAt: p.okAt, err: r.err }; }   // 前の情報を残す
+    });
+    if (allOk) next.lastFullSyncAt = now;   // 全部成功した時刻だけ「最後の同期」にする
+    return next;
+  }
+  async function fetchOne(source, scope) {
+    var a;
+    try { a = await source(scope); }
+    catch (e) { return { ok: false, err: classifyFailure(e) }; }
+    var v = validateAnswer(scope, a);
+    if (v && v.forbidden) return { ok: false, err: classifyFailure({ kind: 'http', status: 403 }) };
+    if (v) return { ok: false, err: { code: 'bad', text: '答えの形が想定と違います（' + SCOPE_LABEL[scope] + '：' + v.why + '）' } };
+    return { ok: true, data: a };
+  }
+
+  // ---- 見せ方（画面はこの結果をそのまま描く）-------------------------------------------------
+  function ago(now, iso) {
+    var t = Date.parse(iso); if (isNaN(t)) return '';
+    var m = Math.floor((now - t) / 60000);
+    if (m < 1) return 'たった今'; if (m < 60) return m + '分前';
+    var h = Math.floor(m / 60); if (h < 24) return h + '時間前';
+    return Math.floor(h / 24) + '日前';
+  }
+  function hhmm(iso, withSec) {
+    var t = Date.parse(iso); if (isNaN(t)) return '';
+    var o = { timeZone: 'Asia/Tokyo', hour: '2-digit', minute: '2-digit', hour12: false }; if (withSec) o.second = '2-digit';
+    return new Intl.DateTimeFormat('ja-JP', o).format(new Date(t));
+  }
+  function md(iso) {
+    var t = Date.parse(iso); if (isNaN(t)) return '';
+    return new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric' }).format(new Date(t));
+  }
+  function stageMarks(row) {
+    var have = row.stages || [], need = row.required_stages || [];
+    if (!have.length && !need.length) return { legacy: true, marks: [] };       // 印が1つも無く、必要な印も決まっていない＝旧記録（✓も×も付けない）
+    return { legacy: false, marks: STAGES.map(function (s) {
+      var st = have.indexOf(s[0]) >= 0 ? 'done' : (need.indexOf(s[0]) >= 0 ? 'todo' : 'na');
+      return { key: s[0], label: s[1], state: st };
+    }) };
+  }
+  // 担当の表示名。agent-e → 担当E ／ 分からないID（英小文字だけの名前）は「未記入」扱い（空を返す）／ 日本語の名前はそのまま
+  var AGENT_NAMES = { orchestrator: '司令塔', window: '窓口', 'mac-mini': 'Mac mini', audit: '監査', owner: '社長' };
+  function displayAgent(v) {
+    v = String(v == null ? '' : v).trim(); if (!v) return '';
+    var m = /^agent-([a-z])$/.exec(v); if (m) return '担当' + m[1].toUpperCase();
+    if (AGENT_NAMES[v]) return AGENT_NAMES[v];
+    if (/^[a-z][a-z0-9_-]*$/.test(v)) return '';
+    return v;
+  }
+  // 担当の「名前｜領域」。名前と領域は台帳側（dev_status の agent_name / agent_area＝領域の表は1か所）が返す。
+  //   古い版の答え（その欄が無い）なら、担当名の変換だけ（領域なし）。名前が空なら「未登録」（画面が出す）。推測しない。
+  function agentInfo(row) {
+    var name, area;
+    if (row && Object.prototype.hasOwnProperty.call(row, 'agent_name')) { name = String(row.agent_name || ''); area = String(row.agent_area || ''); }
+    else { name = displayAgent(row && row.agent); area = ''; }
+    return { name: name, area: area, label: name ? (area ? name + '｜' + area : name) : '' };
+  }
+  // 社長の確認待ちの3種類。種類は台帳の承認の種類（owner_action）だけから決める。題名や文章からは推測しない。無ければ「種類 未登録」
+  var OWNER_TYPES = { decide: '判断が必要', operate: '操作が必要', approve: '承認が必要' };
+  function ownerType(row) {
+    var k = row && row.owner_action; if (OWNER_TYPES[k]) return { key: k, label: OWNER_TYPES[k], registered: true };
+    return { key: '', label: '種類 未登録', registered: false };
+  }
+  function typeCounts(rows) {
+    var c = { decide: 0, operate: 0, approve: 0, unregistered: 0 };
+    rows.forEach(function (r) { var k = ownerType(r).key; if (k) c[k]++; else c.unregistered++; });
+    return c;
+  }
+  // 承認の詳細は「対象・影響・戻し方」。影響の欄は台帳の表に無いので、detail に「対象：…」「影響：…」「戻し方：…」と行を分けて書く決まり。
+  //   戻し方は表の rollback_to があればそちら。書かれていなければ空（画面は「未記入」）
+  function parseDetail(row) {
+    var out = { target: '', impact: '', rollback: String((row && row.rollback_to) || ''), rest: '' }, rest = [];
+    String((row && row.detail) || '').split(/\r?\n/).forEach(function (ln) {
+      var m = /^\s*(対象|影響|戻し方)\s*[:：]\s*(.*)$/.exec(ln);
+      if (m) { var k = m[1] === '対象' ? 'target' : (m[1] === '影響' ? 'impact' : 'rollback'); if (k !== 'rollback' || !out.rollback) out[k] = m[2]; }
+      else if (ln.trim()) rest.push(ln.trim());
+    });
+    out.rest = rest.join(' ');
+    return out;
+  }
+  // 答える画面: 承認をお願いした画面（answer_agent_name）を先に使う。無ければタスクの担当（from='task'）。無ければ空＝「未登録」。
+  //   古い版の答え（answer の欄が無い）なら、行の担当から。
+  function answerInfo(row) {
+    if (row && Object.prototype.hasOwnProperty.call(row, 'answer_agent_name')) return { name: String(row.answer_agent_name || ''), from: String(row.answer_from || '') };
+    var a = agentInfo(row); return { name: a.name, from: a.name ? 'task' : '' };
+  }
+  function band(vm) { return vm.band; }
+
+  function viewModel(state, now) {
+    var sc = state.scopes, errs = [], mismatch = [];
+    ALL_SCOPES.forEach(function (k) { if (sc[k].err) errs.push({ scope: k, err: sc[k].err, hasOld: !!sc[k].data, okAt: sc[k].okAt }); });
+    var sum = sc.summary.data, c = sum ? sum.counts : null;
+    mismatch = mismatchOf(sc);
+    // 帯
+    var b;
+    var login = errs.filter(function (e) { return e.err.code === 'login'; })[0];
+    var forb = errs.filter(function (e) { return e.err.code === 'forbidden'; })[0];
+    if (login) b = { tone: 'red', title: 'ログインし直してください', sub: 'ログインが切れました。' + (sum ? 'さっきの情報を表示中です。' : '') };
+    else if (forb) b = { tone: 'red', title: '権限がありません', sub: 'この画面はマスターだけが見られます。数字は 0件 ではなく「読めない」状態です。' };
+    else if (errs.length) {
+      var names = errs.length >= 3 ? 'いくつかの情報' : errs.map(function (e) { return SCOPE_LABEL[e.scope]; }).join('・');
+      var anyOld = errs.some(function (e) { return e.hasOld; });
+      var lastOk = state.lastFullSyncAt ? hhmm(new Date(state.lastFullSyncAt).toISOString()) : null;
+      b = { tone: 'red', title: '同期 失敗', sub: names + 'が読めません。' + (anyOld && lastOk ? lastOk + ' の情報を表示中（「古い情報」の札つき）' : 'まだ読めた情報がありません') };
+      if (errs.length === 1 || errs.every(function (e) { return e.err.code === errs[0].err.code; })) b.sub += '［' + errs[0].err.text + '］';
+    } else if (mismatch.length) b = { tone: 'red', title: '数字と一覧が合いません', sub: mismatch.map(function (k) { return SCOPE_LABEL[k]; }).join('・') + 'の件数が食い違っています。正しい数字が分からないので、0件とは表示しません。' };
+    else if (sum && sum.partial.length) b = { tone: 'yellow', title: '一部の記録が読めません', sub: sum.partial.join('・') + '（台帳の外の記録）。台帳の数字は読めています。' };
+    else if (sum && (sum.freshness === 'stale' || now - Date.parse(sum.data_updated_at) > STALE_MS)) b = { tone: 'yellow', title: '台帳が24時間更新されていません', sub: '書き込む側が止まっている可能性があります（画面が開いているだけでは新しくなりません）。' };
+    else if (sum) b = { tone: 'green', title: '同期 正常', sub: '' };
+    else b = { tone: 'red', title: '同期 失敗', sub: 'まだ読めた情報がありません' };
+
+    function num(scopeKey, countKey, label, listScope) {
+      var sErr = sc.summary.err, d = c ? c[countKey] : null;
+      var listErr = listScope && sc[listScope].err;
+      var bad = mismatch.indexOf(listScope || '') >= 0;
+      var val = (d === null || bad) ? null : d;
+      var note = bad ? '合いません' : (d === null ? '読めませんでした' : (sErr ? '古い情報 ' + (sc.summary.okAt ? hhmm(new Date(sc.summary.okAt).toISOString()) : '') : (listErr ? '一覧が読めません' : '')));
+      return { key: scopeKey, label: label, value: val, display: val === null ? '—' : String(val), note: note, oldInfo: d !== null && !bad && !!sErr, target: listScope };
+    }
+    var numbers = [
+      num('in_progress', 'in_progress', '進行中', 'in_progress'),
+      num('owner_wait', 'owner_wait', '社長の確認待ち', 'owner_wait'),
+      num('problems', 'problems', '問題・停止中', 'problems'),
+      num('done_today', 'done_today', '今日完了', 'recent_done')
+    ];
+    var ot = c && c.owner_types && typeof c.owner_types === 'object' ? c.owner_types : null;
+    var ownerBreakdown = (ot && numbers[1].value !== null) ? { decide: ot.decide || 0, operate: ot.operate || 0, approve: ot.approve || 0, unregistered: ot.unregistered || 0 } : null;
+    var rv = sc.in_review, rvBad = mismatch.indexOf('in_review') >= 0;
+    var review = { value: (c && !rvBad) ? c.in_review : null, display: (c && !rvBad) ? String(c.in_review) : '—', oldInfo: !!(rv.err && rv.data), err: rv.err };
+    function list(k) {
+      var s = sc[k], d = s.data;
+      return { scope: k, label: SCOPE_LABEL[k], todayRows: (d && k === 'recent_done') ? d.rows.filter(function (r) { return r.is_today; }) : null, rows: d ? d.rows : null, count: d ? d.count : null, err: s.err, old: !!(s.err && d), okAt: s.okAt,
+               mismatch: mismatch.indexOf(k) >= 0, showRows: !!d && mismatch.indexOf(k) < 0 };
+    }
+    return {
+      band: b, numbers: numbers, ownerBreakdown: ownerBreakdown, review: review, devices: sum ? sum.devices : [],
+      times: {
+        lastSync: state.lastFullSyncAt, dataUpdated: sum ? sum.data_updated_at : null, devicesResponded: sum ? sum.devices_responded_at : null,
+        generated: sum ? sum.generated_at : null, version: sum ? sum.definitions_version : null
+      },
+      lists: { owner_wait: list('owner_wait'), in_progress: list('in_progress'), problems: list('problems'), recent_done: list('recent_done'), in_review: list('in_review') },
+      mismatch: mismatch, errors: errs
+    };
+  }
+
+  var api = { ALL_SCOPES: ALL_SCOPES, LIST_SCOPES: LIST_SCOPES, SCOPE_LABEL: SCOPE_LABEL, STAGES: STAGES, classifyFailure: classifyFailure, validateAnswer: validateAnswer,
+              emptyState: emptyState, syncAll: syncAll, viewModel: viewModel, stageMarks: stageMarks, displayAgent: displayAgent, agentInfo: agentInfo, parseDetail: parseDetail, answerInfo: answerInfo, ownerType: ownerType, OWNER_TYPES: OWNER_TYPES, typeCounts: typeCounts, mismatchOf: mismatchOf, ago: ago, hhmm: hhmm, md: md };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DashLogic = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+// 新しいトップ画面の「描き方」。viewModel（dashboard_logic.js が作る）を HTML の文字列にするだけ。数え直さない。
+(function (root) {
+  'use strict';
+  var L = (typeof require !== 'undefined' && typeof module !== 'undefined') ? require('./dashboard_logic.js') : root.DashLogic;
+  var LIMIT = { owner_wait: 5, recent_done: 5, in_progress: 99, problems: 99, in_review: 10 };
+  var KIND = { job_run: 'ジョブの失敗',  blocked: '止まっている', failure: '失敗', error: '失敗', delivery_failed: '送れなかった', report_failed: '報告できなかった', overdue: '受け取りが遅れている', unsent: '未送信の報告', conflict: '作業がぶつかりそう' };
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+  // 担当は「担当E｜本部タスク」。名前が分からないものは「担当 未登録」（推測しない）。領域が無い担当（司令塔など）は名前だけ
+  function agentTxt(r) { var a = L.agentInfo(r); return a.name ? esc(a.label) : '<span class="blank">担当 未登録</span>'; }
+  // 対象システム＝台帳の project／repository。空なら「対象システム 未登録」（担当の領域から推測しない）
+  function sysTxt(r) { return r.system ? '対象 ' + esc(r.system) : '<span class="blank">対象システム 未登録</span>'; }
+  function nextTxt(r) { return r.next_action ? '<span class="sub">次の作業: ' + esc(r.next_action) + '</span>' : '<span class="sub"><span class="blank">次の作業が未登録</span></span>'; }
+  function optText(o) { if (o == null) return ''; if (typeof o === 'string') return o; return o.label || o.text || o.answer || o.value || ''; }
+  // 更新の時刻は「最後に実際に動いた時刻」(last_work_at)。台帳の整理で更新しただけの updated_at は使わない
+  function upd(r, now) { return r.last_work_at ? '更新 ' + esc(L.ago(now, r.last_work_at)) : '<span class="blank">更新 未記入</span>'; }
+  function marksHtml(row) {
+    var m = L.stageMarks(row);
+    if (m.legacy) return '<span class="legacy">旧記録</span>';
+    return '<span class="marks">' + m.marks.map(function (x) {
+      var sym = x.state === 'done' ? '✓' : (x.state === 'todo' ? 'まだ' : '－');
+      return '<span class="mk ' + x.state + '" title="' + esc(x.label) + '"><i>' + esc(x.label) + '</i>' + sym + '</span>';
+    }).join('') + '</span>';
+  }
+  function breakdownTxt(b) { return '判断 ' + b.decide + '・操作 ' + b.operate + '・承認 ' + b.approve + '・未登録 ' + b.unregistered; }
+  function oldTag(list) { return list.old ? '<span class="tag old">古い情報 ' + esc(L.hhmm(new Date(list.okAt).toISOString())) + '</span>' : ''; }
+
+  function rowHtml(scope, r, now, openKeys) {
+    if (scope === 'owner_wait') {
+      var ty = L.ownerType(r), key = 'ow-' + (r.task_no || r.title);
+      function line(label, v) { return '<span class="sub">' + label + ': ' + (v ? esc(v) : '<span class="blank">未記入</span>') + '</span>'; }
+      function dline(label, v) { return '<span class="d">' + label + ': ' + (v ? esc(v) : '<span class="blank">未記入</span>') + '</span>'; }
+      var optHtml = (r.options || []).map(function (o) { var t = optText(o); return t ? '「' + esc(t) + '」' : ''; }).join(' ').trim();
+      var wait = esc(L.ago(now, r.requested_at).replace('前', '')), pd = L.parseDetail(r), ans = L.answerInfo(r), isAp = ty.key === 'approve';
+      function dd(label, v) { return '<span class="d"><i>' + label + '</i> ' + (v ? esc(v) : '<span class="blank">未記入</span>') + '</span>'; }
+      // 一覧は 1件4〜5行: ①種類の札＋（承認なら本番公開などの言葉）＋題名 ②担当｜領域 ／ 対象・待ち時間・詳しく見る ③社長がすること ④おすすめ
+      var summary = '<summary><span class="l1"><span class="tp tp-' + (ty.key || 'none') + '">' + esc(ty.label) + '</span>' +
+        (isAp && r.approve_label ? '<span class="ap">' + esc(r.approve_label) + '</span>' : '') + '<b>' + esc(r.title) + '</b></span>' +
+        '<span class="sub">' + agentTxt(r) + ' ／ ' + sysTxt(r) + '・待ち ' + wait + '・<u>詳しく見る</u></span>' +
+        line('社長がすること', r.next_action) + line('おすすめ', r.recommendation) + '</summary>';
+      var ansHtml = (r.options && r.options.length && optHtml)
+        ? '<span class="d"><i>' + (isAp ? '答えの文（そのまま入力）' : '選択肢') + '</i> ' + optHtml + '</span>'
+        : '<span class="d"><i>' + (isAp ? '答えの文' : '選択肢') + '</i> <span class="blank">' + (isAp ? '未登録' : '未記入') + '</span></span>';
+      var scr = ans.name ? esc(ans.name) + 'の画面' + (isAp && ans.from === 'task' ? '（依頼した画面の記録が無いので、担当の画面）' : '') : '<span class="blank">未登録</span>';
+      var det = '<div class="det">' + dd('理由', r.reason) + dd('答えたあと', r.after_action) + ansHtml +
+        (isAp ? dd('対象', pd.target) + dd('影響', pd.impact) + dd('戻し方', pd.rollback) : (pd.rollback ? dd('戻し方', pd.rollback) : '')) +
+        (pd.rest ? '<span class="d"><i>内容</i> ' + esc(pd.rest) + '</span>' : '') +
+        '<span class="d"><i>答える画面</i> ' + scr + '</span>' +
+        (isAp ? '<span class="d warn">この画面で見た・押したことは承認になりません。承認は、答える画面で社長が答えの文を送ったときだけです。</span>' : '') + '</div>';
+      return '<li><details data-key="' + esc(key) + '"' + (openKeys && openKeys[key] ? ' open' : '') + '>' + summary + det + '</details></li>';
+    }
+    if (scope === 'in_progress') return '<li><b>' + esc(r.title) + '</b><span class="meta">' + agentTxt(r) + ' ／ ' + sysTxt(r) + '・' + upd(r, now) + (r.stale_item ? ' <span class="tag warn">情報が古い</span>' : '') + '</span>' +
+      nextTxt(r) + (r.blocker ? '<span class="sub">止まっている理由: ' + esc(r.blocker) + '</span>' : '') + '</li>';
+    if (scope === 'in_review') return '<li><b>' + esc(r.title) + '</b><span class="meta">' + agentTxt(r) + ' ／ ' + sysTxt(r) + '・' + upd(r, now) + '</span>' + nextTxt(r) + '</li>';
+    if (scope === 'problems') {   // 出来事の行は title が空で返る。種類と内容から見出しを作る（推測はしない）
+      var kindTxt = KIND[r.kind] || '問題', head = r.title ? r.title : kindTxt + (r.task_no ? '（TK-' + esc(r.task_no) + '）' : '');
+      return '<li><b>' + esc(head) + '</b>' + (r.detail ? '<span class="sub">' + (r.title ? esc(kindTxt) + '：' : '') + esc(r.detail) + '</span>' : (r.title ? '' : '<span class="sub"><span class="blank">内容 未記入</span></span>')) + '<span class="meta">' + esc(L.ago(now, r.since)) + 'から</span></li>';
+    }
+    if (scope === 'recent_done') return '<li><b>' + esc(r.title) + '</b><span class="meta">' + agentTxt(r) + '・' + esc(L.md(r.completed_at)) + (r.is_today ? ' <span class="tag ok">今日</span>' : '') + '</span>' + marksHtml(r) + '</li>';
+    return '';
+  }
+
+  function listHtml(vm, key, now, expanded, openKeys) {
+    var l = vm.lists[key], todayOnly = key === 'recent_done' && expanded.recent_done === 'today';
+    var cnt = l.showRows ? (key === 'recent_done' ? (todayOnly ? '' : '（今日 ' + vm.numbers[3].display + '件）') : '<em>' + l.count + '件</em>') : '';
+    var head = '<h2>' + esc(todayOnly ? '今日完了' : l.label) + (todayOnly ? '<em>' + esc(vm.numbers[3].display) + '件</em>' : (key === 'recent_done' ? '<em>' + cnt + '</em>' : cnt)) + oldTag(l) + '</h2>';
+    var body;
+    if (l.mismatch) body = '<p class="msg bad">数字と一覧の件数が合いません。正しい件数が分からないので、表示しません。</p>';
+    else if (!l.rows) body = '<p class="msg bad">読めませんでした（' + esc(l.err ? l.err.text : '') + '）。0件という意味ではありません。</p>';
+    else if (!l.rows.length) body = '<p class="msg none">いま、ありません。</p>';
+    else {
+      var pool = todayOnly ? l.todayRows : l.rows;
+      var lim = expanded[key] ? 9999 : LIMIT[key], shown = pool.slice(0, lim);
+      body = '<ul>' + shown.map(function (r) { return rowHtml(key, r, now, openKeys); }).join('') + '</ul>' +
+        (todayOnly ? '<button class="more" data-more="recent_done">最近の完了をすべて見る</button>' : (pool.length > shown.length ? '<button class="more" data-more="' + key + '">すべて見る（あと ' + (pool.length - shown.length) + '件）</button>' : (expanded[key] && pool.length > LIMIT[key] ? '<button class="more" data-more="' + key + '">たたむ</button>' : '')));
+      if (key === 'recent_done') body += '<p class="note">「旧記録」＝印が付く前に完了した作業です（✓も×も付けていません）。</p>';
+    }
+    var pre = '';
+    if (key === 'owner_wait' && l.showRows) pre = (vm.ownerBreakdown ? '<p class="brk2">' + breakdownTxt(vm.ownerBreakdown) + '</p>' : '') + '<p class="note">この画面には承認ボタンはありません。見た・押したことは承認になりません。</p>';
+    return '<section class="card list" id="list-' + key + '">' + head + pre + body + '</section>';
+  }
+
+  function render(vm, now, expanded, openKeys) {
+    expanded = expanded || {}; openKeys = openKeys || {};
+    var b = vm.band, t = vm.times;
+    var times = '<div class="times"><span>最後の同期 <b>' + (t.lastSync ? esc(L.hhmm(new Date(t.lastSync).toISOString(), true)) : '—') + '</b></span>' +
+      '<span>記録の最終更新 <b>' + (t.dataUpdated ? esc(L.hhmm(t.dataUpdated)) + '（' + esc(L.ago(now, t.dataUpdated)) + '）' : '—') + '</b></span>' +
+      '<span class="gray">PC・画面の応答 ' + (t.devicesResponded ? esc(L.hhmm(t.devicesResponded)) + '（' + esc(L.ago(now, t.devicesResponded)) + '）' : '—') + '</span></div>';
+    var nums = '<div class="nums">' + vm.numbers.map(function (n) {
+      var cls = 'num ' + n.key + (n.value === null ? ' unknown' : '') + (n.oldInfo ? ' oldinfo' : '') + (n.key === 'problems' && n.value > 0 ? ' alert' : '');
+      return '<a class="' + cls + '" href="#list-' + n.target + '" data-open="' + n.target + '"' + (n.key === 'done_today' ? ' data-filter="today"' : '') + '><small>' + esc(n.label) + '</small><strong>' + esc(n.display) + '</strong><em>' + esc(n.note || '') + '</em></a>';
+    }).join('') + '</div>';
+    var rv = vm.review;
+    var review = '<a class="review' + (rv.value === null ? ' unknown' : '') + '" href="#list-in_review" data-open="in_review"><span>AIが証拠を確かめている作業</span><b>' + esc(rv.display) + '件</b><em>社長の確認ではありません</em>' + (rv.oldInfo ? '<span class="tag old">古い情報</span>' : '') + '</a>';
+    // 今までの詳細画面は残してある。1回押せば行ける（?v=1 を手で打たなくてよい）
+    var goto = '<nav class="goto" aria-label="今までの詳細画面"><span>今までの詳細画面:</span>' +
+      '<button data-goto="tasks">優先順位・かんばん（全タスク）</button><button data-goto="agents">LIVE・稼働中のPC（AI / PC稼働状況）</button><button data-goto="history">直近の実行（実行・変更履歴）</button><a href="?v=1">前のトップ画面</a></nav>';
+    return '<div class="band ' + b.tone + '" role="status"><b>' + esc(b.title) + '</b>' + (b.sub ? '<span>' + esc(b.sub) + '</span>' : '') + '</div>' + times + nums + review + goto +
+      listHtml(vm, 'owner_wait', now, expanded, openKeys) + listHtml(vm, 'in_progress', now, expanded, openKeys) + listHtml(vm, 'problems', now, expanded, openKeys) + listHtml(vm, 'recent_done', now, expanded, openKeys) +
+      (expanded.in_review ? listHtml(vm, 'in_review', now, expanded, openKeys) : '') +
+      '<p class="foot">数え方の版 ' + esc(t.version || '—') + '。数字も一覧も、台帳の1つの答えだけから出しています。<a href="?v=1">前の画面に戻す</a></p>';
+  }
+  var api = { render: render, esc: esc, LIMIT: LIMIT };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DashRender = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
 /* ====== 認証・セッション（export.html/index.htmlと完全に同一・変更禁止部分）====== */
 const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
 const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr"; // 公開用キー（秘密情報ではない）
@@ -264,6 +677,7 @@ const isFresh=s=>["running","waiting","blocked"].includes(liveState(s));
 
 /* ====== データ読み込み ====== */
 async function loadAll(manual){
+  loadDash();   // 新しいトップ画面（?v=1 のときは何もしない）。失敗しても今の読み込みは止めない
   const q=(p)=>authed("/rest/v1/"+p);
   const [dv,ss,tk,ev,ap,inst,jr]=await Promise.all([
     q("ck_devices?select=*&order=device_key"),
@@ -615,6 +1029,52 @@ async function saveInstr(){
 }
 function downloadInstr(){ const b=new Blob([$("gOut").textContent],{type:"text/markdown"}),a=document.createElement("a");
   a.href=URL.createObjectURL(b); a.download="claude-code-instruction.md"; a.click(); }
+
+/* ====== 新しいトップ画面（段階4）。?v=1 で前の画面に戻る ====== */
+const DASH_V=new URLSearchParams(location.search).get("v")==="1"?1:2;
+const DASH={state:null,expanded:{},open:{},busy:false};   // open＝押して開いた詳細（読み直しで閉じない）
+function dashMoveOldBlocks(){
+  // 今の画面の機能は消さず、移し先へ（04_screen.md の6章）。要素の id はそのまま＝今の描画関数がそのまま使える
+  const into=(pageId,el,first)=>{ const pg=$(pageId); if(!el||!pg) return; first?pg.insertBefore(el,pg.firstChild):pg.appendChild(el); };
+  into("agents",$("kpis"),true);          // 稼働端末などの数字 → AI / PC稼働状況の上
+  into("agents",$("dLive"));              // ライブカード → AI / PC稼働状況
+  into("tasks",$("dPrio"));               // 優先順位 → 全タスク
+  into("tasks",$("dKanban"));             // かんばん（承認／却下ボタンもここ）→ 全タスク
+  into("history",$("dRecent"));           // 最近の動き → 実行・変更履歴
+  if($("dWait")) $("dWait").style.display="none";   // 「あなたの確認待ち」→ 新しい ① へ
+  if($("dashOld")) $("dashOld").style.display="none";
+}
+async function dashSource(scope){
+  let r; try{ r=await authed("/rest/v1/rpc/dev_status",{method:"POST",body:JSON.stringify({p_scope:scope})}); }catch(e){ throw {kind:"network"}; }
+  if(!r.ok) throw {kind:"http",status:r.status};
+  return r.body;
+}
+function dashDraw(){
+  if(!DASH.state) return;
+  const now=Date.now(), vm=DashLogic.viewModel(DASH.state,now);
+  // 15秒ごとの読み直しでも、開いた詳細は開いたまま・画面の位置は動かさない
+  const y=window.scrollY, box=$("dashNew");
+  box.innerHTML=DashRender.render(vm,now,DASH.expanded,DASH.open);
+  if(Math.abs(window.scrollY-y)>1) window.scrollTo(0,y);
+}
+async function loadDash(){
+  if(DASH_V!==2||DASH.busy) return; DASH.busy=true;
+  try{
+    if(!DASH.state) DASH.state=DashLogic.emptyState();
+    DASH.state=await DashLogic.syncAll(dashSource,DASH.state,Date.now());
+  }catch(e){ /* syncAll は失敗を状態に入れて返す。ここに来るのは想定外だけ → 描き直さず前の表示を残す */ }
+  DASH.busy=false; dashDraw();
+}
+if(DASH_V===2){
+  dashMoveOldBlocks();
+  $("dashNew").addEventListener("toggle",e=>{ const d=e.target; if(d&&d.matches&&d.matches("details[data-key]")){ if(d.open) DASH.open[d.getAttribute("data-key")]=true; else delete DASH.open[d.getAttribute("data-key")]; } },true);
+  $("dashNew").addEventListener("click",e=>{
+    const gt=e.target.closest("[data-goto]"); if(gt){ const pg=gt.getAttribute("data-goto"); show(pg,document.querySelector('.nav-btn[data-page="'+pg+'"]')); window.scrollTo(0,0); e.preventDefault(); return; }
+    const m=e.target.closest("[data-more]"); if(m){ const k=m.getAttribute("data-more"); DASH.expanded[k]=!DASH.expanded[k]; dashDraw(); e.preventDefault(); return; }
+    const o=e.target.closest("[data-open]"); if(o){ const k=o.getAttribute("data-open"); DASH.expanded[k]=o.getAttribute("data-filter")||true; dashDraw(); const el=$("list-"+k); if(el) el.scrollIntoView({block:"start"}); e.preventDefault(); }
+  });
+  $("dashNew").innerHTML='<p style="color:#857d76">読み込み中…</p>';
+}
 
 /* ====== ナビ ====== */
 function show(id,btn){ document.querySelectorAll(".page").forEach(x=>x.classList.remove("active")); $(id).classList.add("active");
