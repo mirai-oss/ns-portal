@@ -25,12 +25,16 @@ export function checkStoreMonth(carry: number, days: Day[]): Result[] {
 }
 
 const yen = (n: number) => Math.abs(Math.round(n)).toLocaleString("ja-JP") + "円";
-export function buildText(date: string, alerts: { store: string; r: Result }[]): string {
+// waitable=待てば直る保留（取込待ち・現金売上の反映待ち）／false=待っても直らない（口座の登録なし・対応表なし）
+export type Hold = { store: string; reason: string; waitable: boolean };
+export function buildText(date: string, alerts: { store: string; r: Result }[], holds: Hold[] = []): string {
   const [, m, d] = date.split("-");
   const lines = alerts.map(({ store, r }) => {
     const what = r.gap > 0 ? `${yen(r.gap)} 多い` : `${yen(r.gap)} 少ない`;
     const bal = r.cumAfter < 0 ? `過剰入金 ${yen(r.cumAfter)}` : `小銭残高 ${yen(r.cumAfter)}`;
     return `・${store}：入金 ${yen(r.dep)}／合う額 ${yen(r.expected)}（${what}）／入金後の${bal}`;
   });
-  return `【入金チェック】${+m}/${+d} 分 要確認 ${alerts.length}店\n${lines.join("\n")}\n※入金管理で「＋差異」を入れて調整できます。次の入金は、この残高を引いた額にそろえてください。`;
+  const holdText = holds.length ? `\n※確認できなかった店（${holds.length}店）：${holds.map((h) => `${h.store}（${h.reason}）`).join("、")}` : "";
+  if (!alerts.length) return `【入金チェック】${+m}/${+d} 分 ${holds.length}店は確認できませんでした${holdText}`;
+  return `【入金チェック】${+m}/${+d} 分 要確認 ${alerts.length}店\n${lines.join("\n")}\n※入金管理で「＋差異」を入れて調整できます。次の入金は、この残高を引いた額にそろえてください。${holdText}`;
 }
