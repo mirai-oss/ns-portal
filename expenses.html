@@ -124,7 +124,7 @@ table.mg th{color:var(--muted);font-weight:600;font-size:11.5px;background:var(-
 <div class="wrap">
 <div id="app"><div class="spin">読み込み中…</div></div>
 </div>
-<script>window.NS_SAVE_RPCS=["expense_approve","expense_reject","expense_submit"];</script>
+<script>window.NS_SAVE_RPCS=["expense_approve","expense_reject","expense_submit","expense_approve_c","expense_reject_c","expense_submit_c"];</script>
 <script src="save-status.js"></script>
 <script src="ns-form.js"></script>
 <script src="ns-realtime.js"></script>
@@ -223,6 +223,71 @@ function todayStr(){ const d=new Date(); return d.getFullYear()+"-"+String(d.get
    グローバル状態
    ============================================================ */
 let ME=null;
+/* 2026-12-16 担当F（法人切り分け 24番 F②）: 経費の承認・差戻し・一覧を「選んだ会社」で行う。
+   読み方は本部タスク画面と同じ（window.parent.getActiveCorp() ／ postMessage ns-active-corp・ns-active-corp-request）。
+   ポータルの外で単独で開いたときは、画面の上の「会社」で選ぶ（このタブだけの値）。承認・差戻しは、会社が未選択・「全グループ」なら止める。
+   サーバー側では expense_*_c が「その人がその会社を扱えるか・その申請がその会社のものか」を確かめ、成功したときだけ記録する。
+   申請を出す人（自分の申請の提出）は、申請の会社（店舗と利用日で決まる）を送る＝会社の選択は要らない */
+const NSCORP={embedded:false,mode:"all",corporation_id:null,corp_code:null,name:null};
+let NSCORP_OPTS=[], NSCORP_CAN_ALL=false, MY_CORPS=[];   // MY_CORPS: 自分が扱える会社（店舗なしの申請で「どの会社の経費か」を選ぶのに使う）
+const corpKey=()=>NSCORP.mode+"|"+(NSCORP.corporation_id||"");
+function nsCorpApply(c){
+  if(!c||typeof c!=="object") return;
+  NSCORP.mode=(c.mode==="corp"&&c.corporation_id)?"corp":"all";
+  NSCORP.corporation_id=NSCORP.mode==="corp"?c.corporation_id:null; NSCORP.corp_code=c.corp_code||null; NSCORP.name=c.name||null;
+}
+// 会社が切り替わったとき、承認の一覧・管理の一覧だけ描き直す（申請の入力中の画面は触らない）
+function nsCorpChanged(){
+  try{ if(typeof ME!=="undefined"&&ME&&typeof VIEW!=="undefined"){ if(VIEW==="approve") renderApprove(ME); else if(VIEW==="manage") renderManage(ME); } }catch(e){}
+}
+function nsCorpBarDraw(){
+  let bar=document.getElementById("corpbar");
+  if(!bar){ bar=document.createElement("div"); bar.id="corpbar"; bar.style.cssText="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 12px;margin:0 0 8px;background:var(--card);border:1px solid var(--line);border-radius:10px"; const a=document.getElementById("app"); if(a&&a.parentNode) a.parentNode.insertBefore(bar,a); }
+  if(NSCORP_OPTS.length<2&&!NSCORP_CAN_ALL){ bar.innerHTML=`🏢 <b>${esc(NSCORP.name||"")}</b>`; return; }  // 1社だけの人には選択肢を出さない
+  const opts=(NSCORP_CAN_ALL?[`<option value="all" ${NSCORP.mode==="all"?"selected":""}>全グループ</option>`]:[])
+    .concat(NSCORP_OPTS.map(c=>`<option value="${esc(c.corporation_id)}" ${NSCORP.mode==="corp"&&NSCORP.corporation_id===c.corporation_id?"selected":""}>${esc(c.name)}</option>`)).join("");
+  bar.innerHTML=`<span>🏢 会社</span><select id="corpbarsel" style="width:auto;margin:0">${opts}</select><span class="meta">このタブだけの設定です</span>`;
+  document.getElementById("corpbarsel").onchange=e=>{
+    const v=e.target.value, before=corpKey();
+    if(v==="all") nsCorpApply({mode:"all"});
+    else { const c=NSCORP_OPTS.find(x=>x.corporation_id===v); if(!c) return; nsCorpApply({mode:"corp",corporation_id:v,corp_code:c.corp_code,name:c.name}); }
+    try{ sessionStorage.setItem("ns_active_corp_tab",v); }catch(_){}
+    if(before!==corpKey()) nsCorpChanged();
+  };
+}
+async function nsCorpInitStandalone(){
+  try{
+    const [g,l]=await Promise.all([authed("/rest/v1/rpc/active_corp_get",{method:"POST",body:"{}"}),authed("/rest/v1/rpc/my_switchable_corps",{method:"POST",body:"{}"})]);
+    if(!g.ok||!l.ok||!g.body) return;   // 取れないときは未選択のまま（承認・差戻しは「会社を選んでください」で止まる）
+    NSCORP_OPTS=Array.isArray(l.body)?l.body:[]; NSCORP_CAN_ALL=!!g.body.can_select_all;
+    const byId=Object.fromEntries(NSCORP_OPTS.map(c=>[c.corporation_id,c]));
+    let cur=g.body;
+    try{ const t=sessionStorage.getItem("ns_active_corp_tab"); if(t==="all"&&NSCORP_CAN_ALL) cur={mode:"all"}; else if(t&&byId[t]) cur={mode:"corp",corporation_id:t,corp_code:byId[t].corp_code,name:byId[t].name}; }catch(e){}
+    nsCorpApply(cur); nsCorpBarDraw();
+  }catch(e){}
+}
+async function nsCorpInit(){
+  try{ const l=await authed("/rest/v1/rpc/my_switchable_corps",{method:"POST",body:"{}"}); if(l.ok&&Array.isArray(l.body)) MY_CORPS=l.body; }catch(e){}
+  try{
+    if(window.parent&&window.parent!==window){
+      NSCORP.embedded=true;
+      const ask=()=>{ try{ if(typeof window.parent.getActiveCorp==="function") nsCorpApply(window.parent.getActiveCorp()); window.parent.postMessage({type:"ns-active-corp-request"},location.origin); }catch(e){} };
+      ask();
+      // ポータルの法人スイッチの準備が遅れて空のときは、少し待って聞き直す（最大4回）
+      let n=0; const iv=setInterval(()=>{ n++; try{ const c=window.parent.getActiveCorp&&window.parent.getActiveCorp(); if(c){ const b=corpKey(); nsCorpApply(c); if(b!==corpKey()) nsCorpChanged(); clearInterval(iv); } }catch(e){ clearInterval(iv); } if(n>=4) clearInterval(iv); },700);
+      return;
+    }
+  }catch(e){}
+  await nsCorpInitStandalone();
+}
+window.addEventListener("message",e=>{
+  if(e.origin!==location.origin||!e.data||e.data.type!=="ns-active-corp") return;
+  const before=corpKey(); nsCorpApply(e.data.corp);
+  if(before!==corpKey()) nsCorpChanged();
+});
+// 一覧の絞り込み: 会社を選んでいるときはその会社の申請だけ。会社が未設定の申請は、どの会社を選んでいても出す（処理はできない）
+const corpMatch=r=>NSCORP.mode!=="corp"||!NSCORP.corporation_id||!r.corporation_id||r.corporation_id===NSCORP.corporation_id;
+const corpBadge=r=>r.corporation_id?"":' <span class="meta" style="color:var(--warn)">【会社未設定】</span>';
 let CATEGORIES=[], STORES=[], CORPS=[], MY_STORES=[];
 // 2026-12-01: 申請で選べるのは直営店とグループ運営の店舗だけ（取れないときは null＝全店）。一覧の絞り込みや名前の表示は全店のまま
 // 社長・本部・マスターは全店舗と「本部」を選べる
@@ -275,7 +340,7 @@ async function corpForStoreOn(storeId,useDate){
    申請3ステップ（金額→写真→用途）
    ============================================================ */
 let WIZ_STEP=1;
-let WIZ={amount:"",photos:[],use_date:todayStr(),store_id:null,category_id:null,purpose:"",memo:""};
+let WIZ={amount:"",photos:[],use_date:todayStr(),store_id:null,corp_id:null,category_id:null,purpose:"",memo:""};
 function resetWizard(){
   WIZ_STEP=1;
   WIZ={amount:"",photos:[],use_date:todayStr(),store_id:MY_STORES.map(applyStoreId).find(Boolean)||null,category_id:CATEGORIES[0]?CATEGORIES[0].id:null,purpose:"",memo:""};
@@ -317,6 +382,7 @@ function wizStepHtml(){
     <label>用途</label><textarea id="wz-purpose" rows="2" placeholder="例: 取引先訪問のタクシー代">${esc(WIZ.purpose)}</textarea>
     <label>利用日</label><input id="wz-date" type="date" value="${WIZ.use_date}">
     <label>店舗</label><select id="wz-store"><option value="">選択してください</option>${applyStores().map(s=>`<option value="${s.id}" ${WIZ.store_id===s.id?"selected":""}>${esc(s.name)}</option>`).join("")}</select>
+    <div id="wz-corp-wrap" style="display:${WIZ.store_id?"none":"block"}"><label>どの会社の経費か（店舗なしのとき）</label><select id="wz-corp">${MY_CORPS.length===1?"":'<option value="">選択してください</option>'}${MY_CORPS.map(c=>`<option value="${esc(c.corporation_id)}" ${(WIZ.corp_id||(MY_CORPS.length===1?c.corporation_id:""))===c.corporation_id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></div>
     <label>科目</label><select id="wz-category">${CATEGORIES.map(c=>`<option value="${c.id}" ${WIZ.category_id===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select>
     <label>備考（任意）</label><textarea id="wz-memo" rows="2">${esc(WIZ.memo)}</textarea>
     <div class="err" id="wz-msg3"></div>
@@ -357,7 +423,8 @@ function wireWizard(u){
     $("wz-back3").onclick=()=>{ WIZ_STEP=2; renderWizard(u); };
     $("wz-purpose").oninput=e=>WIZ.purpose=e.target.value;
     $("wz-date").onchange=e=>WIZ.use_date=e.target.value;
-    $("wz-store").onchange=e=>WIZ.store_id=e.target.value||null;
+    $("wz-store").onchange=e=>{ WIZ.store_id=e.target.value||null; const w=$("wz-corp-wrap"); if(w) w.style.display=WIZ.store_id?"none":"block"; };
+    if($("wz-corp")) $("wz-corp").onchange=e=>WIZ.corp_id=e.target.value||null;
     $("wz-category").onchange=e=>WIZ.category_id=e.target.value||null;
     $("wz-memo").oninput=e=>WIZ.memo=e.target.value;
     $("wz-savedraft").onclick=()=>saveWizard(u,false);
@@ -371,20 +438,48 @@ async function saveWizard(u,submit){
   const btn=submit?$("wz-submit"):$("wz-savedraft");
   btn.disabled=true; msg.className=""; msg.textContent=submit?"申請中…":"保存中…";
   try{
-    const corpId=WIZ.store_id?await corpForStoreOn(WIZ.store_id,WIZ.use_date):null;
+    // 会社: 店舗があれば「店舗＋利用日」の時点の運営法人。店舗なしのときは、画面で選んだ「どの会社の経費か」（1社の人は自動）
+    const corpId=WIZ.store_id?await corpForStoreOn(WIZ.store_id,WIZ.use_date):(WIZ.corp_id||(MY_CORPS.length===1?MY_CORPS[0].corporation_id:null));
+    // 2026-12-16: 提出は会社つきの窓口を通すため、会社が決まっていることが要る（下書きの保存は会社なしでも可）
+    if(submit&&!corpId){ msg.className="err"; msg.textContent="提出するには、「どの会社の経費か」を選んでください。選ばないときは下書きとして保存できます"; btn.disabled=false; return; }
     const payload={
       applicant_id:ME.id, use_date:WIZ.use_date, amount:+WIZ.amount, purpose:WIZ.purpose.trim(),
       category_id:WIZ.category_id||null, store_id:WIZ.store_id||null, corporation_id:corpId, memo:WIZ.memo.trim()||null,
     };
-    const r=await authed("/rest/v1/expense_requests",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify(payload)});
-    if(!r.ok||!r.body||!r.body[0]) throw new Error("作成できませんでした（"+r.status+"）");
-    const reqId=r.body[0].id;
+    // 2026-12-16: 提出に失敗して画面に戻り、もう一度押したとき、同じ下書きを使い回す（下書きが二重に増えない・写真も二重に上げない）
+    let reqId=WIZ.draft_id||null;
+    if(reqId){
+      const {applicant_id,...upd}=payload;
+      const ur=await authed(`/rest/v1/expense_requests?id=eq.${reqId}&status=eq.draft`,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify(upd)});
+      // 通信の失敗や 5xx のときは、作り直さない（前の提出が通っているかもしれず、二重に申請が立つため）
+      if(!ur.ok) throw new Error("通信できませんでした。もう一度押してください");
+      if(!ur.body||!ur.body[0]){
+        // 0件: その番号の今の状態を読み直す。すでに提出済みなら新しく作らない。本当に無くなっているとき（削除済み）だけ作り直す
+        const cur=await authed(`/rest/v1/expense_requests?id=eq.${reqId}&select=id,status`);
+        if(!cur.ok||!Array.isArray(cur.body)) throw new Error("通信できませんでした。もう一度押してください");
+        const st=cur.body[0]?cur.body[0].status:null;
+        if(st&&st!=="draft"){
+          alert("この申請は、もう提出されています。「自分の申請」の一覧で確認してください");
+          resetWizard(); VIEW="mine"; await loadMine(); renderMine(u); return;
+        }
+        if(st==="draft") throw new Error("下書きを更新できませんでした。もう一度押してください");
+        WIZ.draft_id=null; reqId=null;   // 削除済み: 新しく作り直す
+      }
+    }
+    if(!reqId){
+      const r=await authed("/rest/v1/expense_requests",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify(payload)});
+      if(!r.ok||!r.body||!r.body[0]) throw new Error("作成できませんでした（"+r.status+"）");
+      reqId=r.body[0].id; WIZ.draft_id=reqId;
+      WIZ.photos.forEach(p=>{ p.saved=false; });
+    }
     for(const p of WIZ.photos){
+      if(p.saved) continue;
       const path=await uploadPhoto(p.file);
       await authed("/rest/v1/expense_photos",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({request_id:reqId,storage_path:path,created_by:ME.id})});
+      p.saved=true;
     }
     if(submit){
-      const sr=await authed("/rest/v1/rpc/expense_submit",{method:"POST",body:JSON.stringify({p_request_id:reqId})});
+      const sr=await authed("/rest/v1/rpc/expense_submit_c",{method:"POST",body:JSON.stringify({p_corp:corpId,p_request_id:reqId})});
       if(!sr.ok){
         const em=(sr.body&&sr.body.message)||"提出できませんでした";
         msg.className="err"; msg.textContent=em+"（下書きとしては保存されています。「自分の申請」から再提出できます）"; btn.disabled=false; return;
@@ -451,7 +546,7 @@ async function loadApprove(){
 function renderApprove(u){
   VIEW="approve";
   $("app").innerHTML=shellHtml(u,`
-    <div id="approve-list">${APPROVE_LIST.length?APPROVE_LIST.map(approveCardHtml).join(""):'<div class="empty">承認待ちの申請はありません 🎉</div>'}</div>
+    <div id="approve-list">${APPROVE_LIST.filter(corpMatch).length?APPROVE_LIST.filter(corpMatch).map(approveCardHtml).join(""):'<div class="empty">承認待ちの申請はありません 🎉</div>'}</div>
   `);
   wireShell(u);
   document.querySelectorAll("[data-openreq]").forEach(el=>el.onclick=()=>openReqDetail(u,el.dataset.openreq,"approve"));
@@ -459,7 +554,7 @@ function renderApprove(u){
 function approveCardHtml(r){
   return `<div class="reqcard" data-openreq="${r.id}">
     <div class="rhead"><span class="amt">${yen(r.amount)}</span><span class="meta">${fmtDT(r.applied_at)}</span></div>
-    <div class="purpose">${esc(r.applicant&&r.applicant.name||"—")} — ${esc(r.purpose)}</div>
+    <div class="purpose">${esc(r.applicant&&r.applicant.name||"—")} — ${esc(r.purpose)}${corpBadge(r)}</div>
     <div class="meta">${fmtD(r.use_date)}${r.store?" ／ "+esc(r.store.name):""}${r.category?" ／ "+esc(r.category.name):""}</div>
   </div>`;
 }
@@ -511,9 +606,13 @@ async function openReqDetail(u,reqId,fromView){
   $("closereqmodal").onclick=()=>modal.remove();
   if(canAct){
     $("req-approve").onclick=async()=>{
+      // 2026-12-16: 会社つきの窓口（expense_approve_c）。会社が未選択・「全グループ」なら、処理より前に止める
+      if(NSCORP.mode!=="corp"||!NSCORP.corporation_id){ $("req-msg").textContent="会社を選んでください（画面の上の会社の切り替えで、この申請の会社を選んでから承認してください）"; return; }
+      if(!req.corporation_id){ $("req-msg").textContent="この申請は会社が未設定のため、承認できません。本部に会社の設定を依頼してください"; return; }
+      if(req.corporation_id!==NSCORP.corporation_id){ $("req-msg").textContent="この申請は、選んでいる会社のものではありません。会社を切り替えてください"; return; }
       $("req-approve").disabled=true;
       $("req-msg").textContent="処理中…";
-      const r=await authed("/rest/v1/rpc/expense_approve",{method:"POST",body:JSON.stringify({p_request_id:reqId})});
+      const r=await authed("/rest/v1/rpc/expense_approve_c",{method:"POST",body:JSON.stringify({p_corp:NSCORP.corporation_id,p_request_id:reqId})});
       if(!r.ok){ $("req-msg").textContent=(r.body&&r.body.message)||"承認できませんでした"; $("req-approve").disabled=false; return; }
       await sendNotifications(r.body);
       modal.remove(); await loadApprove(); renderApprove(u);
@@ -522,8 +621,11 @@ async function openReqDetail(u,reqId,fromView){
     $("req-rejectsend").onclick=async()=>{
       const reason=$("req-reason").value.trim();
       if(!reason){ $("req-msg").textContent="差戻し理由を入力してください"; return; }
+      if(NSCORP.mode!=="corp"||!NSCORP.corporation_id){ $("req-msg").textContent="会社を選んでください（画面の上の会社の切り替えで、この申請の会社を選んでから差し戻してください）"; return; }
+      if(!req.corporation_id){ $("req-msg").textContent="この申請は会社が未設定のため、差戻しできません。本部に会社の設定を依頼してください"; return; }
+      if(req.corporation_id!==NSCORP.corporation_id){ $("req-msg").textContent="この申請は、選んでいる会社のものではありません。会社を切り替えてください"; return; }
       $("req-msg").textContent="処理中…";
-      const r=await authed("/rest/v1/rpc/expense_reject",{method:"POST",body:JSON.stringify({p_request_id:reqId,p_reason:reason})});
+      const r=await authed("/rest/v1/rpc/expense_reject_c",{method:"POST",body:JSON.stringify({p_corp:NSCORP.corporation_id,p_request_id:reqId,p_reason:reason})});
       if(!r.ok){ $("req-msg").textContent=(r.body&&r.body.message)||"差戻せませんでした"; return; }
       await sendNotifications(r.body);
       modal.remove(); await loadApprove(); renderApprove(u);
@@ -570,7 +672,8 @@ function filteredMgmt(){
   return MGMT_LIST.filter(r=>{
     if(MGMT_FILTER.month && r.use_date.slice(0,7)!==MGMT_FILTER.month) return false;
     if(MGMT_FILTER.store && r.store_id!==MGMT_FILTER.store) return false;
-    if(MGMT_FILTER.corp && r.corporation_id!==MGMT_FILTER.corp) return false;
+    if(NSCORP.mode=="corp"&&NSCORP.corporation_id){ if(r.corporation_id&&r.corporation_id!==NSCORP.corporation_id) return false; }   // 会社を選んでいるときは、その会社（と会社未設定）だけ
+    else if(MGMT_FILTER.corp && r.corporation_id!==MGMT_FILTER.corp) return false;
     if(MGMT_FILTER.status && r.status!==MGMT_FILTER.status) return false;
     return true;
   });
@@ -754,6 +857,7 @@ async function main(){
     $("app").innerHTML='<div class="card"><b>経費の申請は社員のみです。</b><div style="margin-top:8px;color:var(--muted);font-size:13px">立て替えた経費がある場合は、店長か本部に伝えてください。</div></div>';
     return;
   }
+  await nsCorpInit();
   await fetchMasters();
   resetWizard();
   const ar=await authed(`/rest/v1/expense_requests?approver_id=eq.${u.id}&status=eq.pending&select=id`);
