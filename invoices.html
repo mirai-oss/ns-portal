@@ -3948,8 +3948,13 @@ function nsCorpInit_(){
     }
   }catch(e){}
 }
-const NSCORP_GATED_TABS=["unified","transfers","receivableSoon"];   // 処理する画面。見る画面（ダッシュボード等）は「全グループ」でも動く
+const NSCORP_GATED_TABS=["unified","transfers","receivableSoon","payroll"];   // 処理する画面。見る画面（ダッシュボード等）は「全グループ」でも動く
 function nsCorpNeedPick_(){ return NSCORP.embedded&&NSCORP.mode!=="corp"&&NSCORP_GATED_TABS.includes(TAB); }
+/* 2026-12-16 担当D（24番）: 給与タブは、給与を扱う法人（トーホー・LiveGate）だけ。他の法人（N-Style・SK など）を選んでいるときは、処理に入らず案内を出す */
+function nsCorpPayrollNone_(){ return NSCORP.embedded&&NSCORP.mode==="corp"&&TAB==="payroll"&&!PAYROLL_CORPS.some(c=>c.code===NSCORP.corp_code); }
+function nsCorpPayrollNoneHtml_(){
+  return `<div class="card" style="text-align:center;padding:36px 16px"><div style="font-size:16px;font-weight:700;margin-bottom:8px">この法人には、給与の処理がありません</div><div class="meta" style="font-size:13px">給与を扱うのは ${PAYROLL_CORPS.map(c=>esc(c.label)).join("・")} です。ポータル上部の法人スイッチで切り替えてください。</div></div>`;
+}
 window.addEventListener("message",e=>{
   if(e.origin!==location.origin||!e.data||e.data.type!=="ns-active-corp") return;
   const before=NSCORP.mode+"|"+NSCORP.corporation_id;
@@ -3958,6 +3963,11 @@ window.addEventListener("message",e=>{
     // 法人が変わったら、前の法人の分で読み込んでいた集計（期限超過・現金売上照合・売上入金のバッジ）を捨てて、読み直す
     try{ OVERDUE_CACHE={at:0,data:null}; }catch(_){}
     try{ CASHRECON_STATE.ym=null; }catch(_){}
+    // 2026-12-16 担当D: 給与タブで開いていた画面（口座・振込日・仕訳プレビュー）は、前の法人のまま処理が進まないよう閉じる。一括生成などの結果も捨てる
+    if(TAB==="payroll"){
+      try{ ["payrollBankModal","transferDateModal","payrollPreviewModal"].forEach(id=>{ const m=document.getElementById(id); if(m) m.remove(); }); }catch(_){}
+      try{ PAYROLL_STATE.autoResults=new Map(); PAYROLL_STATE.autoResultsYm=null; PAYROLL_STATE.dryResults=null; PAYROLL_STATE.dryResultsYm=null; }catch(_){}
+    }
     try{ loadAcBadgeCounts().catch(()=>{}); }catch(_){}
     if(typeof ME!=="undefined"&&ME&&NSCORP_GATED_TABS.includes(TAB)) renderTabBody(ME);
   }
@@ -4008,6 +4018,7 @@ async function renderTabBody(u){
   // 防御的なガードを入れて、少なくとも「真っ赤なエラーバナー」で処理が止まって見えることは防ぐ
   const tb=$("tabbody"); if(!tb) return;
   if(nsCorpNeedPick_()){ tb.innerHTML=nsCorpPickHtml_(); return; }
+  if(nsCorpPayrollNone_()){ tb.innerHTML=nsCorpPayrollNoneHtml_(); return; }
   tb.innerHTML='<div class="spin">読み込み中…</div>';
   updateMailSummaryBar();
   if(TAB==="dashboard") await renderAccountingDashboardTab(u);
@@ -12057,7 +12068,9 @@ function payrollYmDefault(){
 async function renderPayrollTab(u){
   $("tabbody").innerHTML=`<section class="invoice-list active"><div class="card" style="padding:16px"><div class="spin" style="padding:20px 0">読み込み中…</div></div></section>`;
   if(!PAYROLL_STATE.yearMonth) PAYROLL_STATE.yearMonth=payrollYmDefault();
+  const k0=payrollCorpDef_().key;
   await payrollLoad();
+  if(payrollCorpDef_().key!==k0) return renderPayrollTab(u);   // 2026-12-16 読み込み中に法人が切り替わった: 前の法人の分を出さず、新しい法人でやり直す
   payrollRender();
   updateMailSummaryBar(); // データ読込後に人数・件数が確定するので再描画
 }
@@ -12066,7 +12079,10 @@ async function renderPayrollTab(u){
 // 行はスマレジの契約（sf_payroll_sync.contract_id→smaregi_contracts.corporation_id）で分け、MFの事業者・部門・科目・仕訳の型・登録記録は選んだ法人ごとに扱う。
 // 運営会社（店舗の運営関係）は「その月の末日」で引く（10月分=トーホー・11月分以降=LiveGate）。
 const PAYROLL_CORPS=[{key:"toho",label:"トーホー",code:"toho",tenant:"default"},{key:"livegate",label:"LiveGate",code:"livegate",tenant:"livegate"}];
-function payrollCorpDef_(){ let k=PAYROLL_STATE.corpKey; if(!k){ try{ k=localStorage.getItem("payrollCorpKey")||"toho"; }catch(e){ k="toho"; } PAYROLL_STATE.corpKey=k; } return PAYROLL_CORPS.find(c=>c.key===k)||PAYROLL_CORPS[0]; }
+function payrollCorpDef_(){
+  // 2026-12-16 担当D（24番）: ポータルの中では、上部の法人スイッチに従う（給与の法人はトーホー／LiveGate）。ポータルの外で単独で開いたときは、下の独自ボタン（今までどおり）
+  if(NSCORP.embedded&&NSCORP.mode==="corp"){ const d=PAYROLL_CORPS.find(c=>c.code===NSCORP.corp_code); if(d){ PAYROLL_STATE.corpKey=d.key; return d; } }
+  let k=PAYROLL_STATE.corpKey; if(!k){ try{ k=localStorage.getItem("payrollCorpKey")||"toho"; }catch(e){ k="toho"; } PAYROLL_STATE.corpKey=k; } return PAYROLL_CORPS.find(c=>c.key===k)||PAYROLL_CORPS[0]; }
 function payrollTenantId(){ return payrollCorpDef_().tenant; }
 function payrollCorpIdOf_(code){ const c=(PAYROLL_STATE.corporations||[]).find(x=>x.corp_code===code); return c?c.id:null; }
 function payrollCorpId(){ return payrollCorpIdOf_(payrollCorpDef_().code); }
@@ -12091,6 +12107,10 @@ function payrollRelationsAt_(ym){
   }
   for(const x of (PAYROLL_STATE.relationsNow||[])) if(!seen.has(x.store_id)) out.push(x);
   return out;
+}
+function payrollCorpPillsHtml_(){
+  if(NSCORP.embedded&&NSCORP.mode==="corp") return `<div class="pr-corp-pills" style="margin-top:8px"><label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px">法人（MF事業者）</label><b>${esc(payrollCorpDef_().label)}</b><div class="meta" style="font-size:11px;margin-top:2px">ポータル上部の法人スイッチで切り替えます</div></div>`;
+  return `<div class="pr-corp-pills" style="margin-top:8px"><label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px">法人（MF事業者）</label>${PAYROLL_CORPS.map(c=>`<button class="hq-btn payroll-corp-pill${payrollCorpDef_().key===c.key?" primary":""}" data-corpkey="${c.key}" style="margin-right:6px">${esc(c.label)}</button>`).join("")}</div>`;
 }
 function payrollWireCorpPills_(){
   document.querySelectorAll(".payroll-corp-pill").forEach(el=>el.onclick=async()=>{
@@ -14516,7 +14536,7 @@ function payrollRender(){
           <div class="card pr-hero-side">
             <label>対象月を変更</label>
             <input id="payroll-ym" type="month" value="${esc(PAYROLL_STATE.yearMonth)}" max="${payrollYmDefault()}">
-            <div class="pr-corp-pills" style="margin-top:8px"><label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px">法人（MF事業者）</label>${PAYROLL_CORPS.map(c=>`<button class="hq-btn payroll-corp-pill${payrollCorpDef_().key===c.key?" primary":""}" data-corpkey="${c.key}" style="margin-right:6px">${esc(c.label)}</button>`).join("")}</div>
+            ${payrollCorpPillsHtml_()}
           </div>
         </div>
       </section>`;
@@ -14551,7 +14571,7 @@ function payrollRender(){
         <div class="card pr-hero-side">
           <label>対象月を変更</label>
           <input id="payroll-ym" type="month" value="${esc(PAYROLL_STATE.yearMonth)}" max="${payrollYmDefault()}">
-          <div class="pr-corp-pills" style="margin-top:8px"><label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px">法人（MF事業者）</label>${PAYROLL_CORPS.map(c=>`<button class="hq-btn payroll-corp-pill${payrollCorpDef_().key===c.key?" primary":""}" data-corpkey="${c.key}" style="margin-right:6px">${esc(c.label)}</button>`).join("")}</div>
+          ${payrollCorpPillsHtml_()}
           <div class="pr-sync-box"><span>給与データ<br><b>✓ 取得済み</b></span><button class="btn" id="payroll-sync-now">🔄 スマレジから今すぐ取得</button></div>
           <div class="err" id="payroll-sync-msg" style="margin-top:6px"></div>
           <div data-payroll-status style="margin-top:10px;padding:6px 10px;border-radius:8px;font-size:12px;background:var(--line);color:var(--muted)">確定状態を確認中…</div>
