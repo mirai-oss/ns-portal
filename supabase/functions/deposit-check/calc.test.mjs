@@ -15,3 +15,19 @@ r=checkStoreMonth(-6146-502+0,[{date:'2026-12-10',cash:33275,dep:26000,vr:0}]); 
 r=checkStoreMonth(0,[{date:'2026-12-10',cash:104545,dep:104000,vr:0}]); eq(r[0].mismatch,false,'当日分でOK');
 r=checkStoreMonth(883+101359-101359,[{date:'2026-12-11',cash:50000,dep:103000,vr:0}]); eq(r[0].mismatch,true,'どちらにも合わない');
 console.log(buildText('2026-12-03',[{store:'鳥一代 新橋',r:checkStoreMonth(26001,[{date:'2026-12-03',cash:44854,dep:77000,vr:0}],0)[0]}]));
+// --- 2026-12-17 まとめ入金・保留 ---
+import { applyBundledDeposits } from './calc.ts';
+{ // 前日入金0で不足16,000→当日+16,000は、まとめ入金として外れる（実例の形）
+  const days=[{date:'2026-12-14',cash:28800,dep:0,vr:0},{date:'2026-12-15',cash:103000,dep:164000,vr:0}];
+  const res=checkStoreMonth(16500,days);
+  const out=applyBundledDeposits(res,days);
+  eq([res[1].mismatch,out[1].mismatch,out[1].bundled===true],[true,false,true],'まとめ入金は外れる(前日0入金)');
+}
+{ // 毎日同額ずれる(前日が入金あり)は外れない
+  const days=[{date:'2026-12-03',cash:44854,dep:77000,vr:0},{date:'2026-12-04',cash:58308,dep:59000,vr:0}];
+  const res=checkStoreMonth(26001,days); const out=applyBundledDeposits(res,days);
+  eq(out.map(x=>x.mismatch),res.map(x=>x.mismatch),'連続ずれは隠さない');
+}
+{ const a=[{store:'A店',r:checkStoreMonth(26001,[{date:'2026-12-03',cash:44854,dep:77000,vr:0}])[0]}];
+  eq(buildText('2026-12-03',a,[{store:'B店',reason:'PayPay取込待ち'}]).includes('確認できなかった店（1店）：B店（PayPay取込待ち）'),true,'保留を文末に出す');
+  eq(buildText('2026-12-03',[],[{store:'B店',reason:'口座の登録が見つからない'}]).startsWith('【入金チェック】12/3 分 1店は確認できませんでした'),true,'要確認0でも保留だけ出す'); }
