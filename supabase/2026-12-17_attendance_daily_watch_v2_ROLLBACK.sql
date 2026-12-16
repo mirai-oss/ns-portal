@@ -1,5 +1,13 @@
+-- ★注意: v1 に戻すと、送り先が社員全員が入っている部屋（#勤怠確認）に戻ります。
+--   戻すときは、毎朝の予定（attendance-daily-watch）を必ず「外したまま」にすること。
+--   予定が登録されているあいだは、この戻しは止まります（下の確認）。
 -- v2 → v1 に戻す（関数の本体だけ。記録表・突合せ関数は触らない）
 begin;
+do $g$ begin
+  if exists (select 1 from cron.job where jobname = 'attendance-daily-watch') then
+    raise exception '毎朝の予定（attendance-daily-watch）が登録されています。先に select cron.unschedule(''attendance-daily-watch''); で外してから、この戻しを実行してください（v1 は社員全員が入っている部屋へ送る作りのため）';
+  end if;
+end $g$;
 create or replace function public.attendance_daily_watch(p_send boolean default false, p_first_run boolean default false, p_today date default null)
 returns jsonb language plpgsql security definer set search_path to 'public', 'net', 'extensions' as $$
 declare
