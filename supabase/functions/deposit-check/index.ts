@@ -48,7 +48,17 @@ Deno.serve(async (req) => {
     const carryOf = new Map((carry.data ?? []).map((c: any) => [c.store_id, Number(c.carry) || 0]));
     const asOf = new Map((opening.data ?? []).map((o: any) => [o.store_id, o.as_of_date]));
 
+    // 2026-12-16 社長決定: 入金チェックの法人は「賃貸借契約法人（無ければ運営法人）」だけ（運営法人の画面には出さない）。
+    //   運営法人は期間表 store_corporation_periods（無ければ stores.corporation_id）。賃貸借の記録が無い店は、これまでと同じ値。
     const corpOf = new Map((st.data ?? []).map((x: any) => [x.id, x.corporation_id]));
+    const per = await sb.from("store_corporation_periods").select("store_id, corporation_id, valid_from, valid_to").in("store_id", ids).lte("valid_from", date);
+    const operatorOn = (sid: string): string | null => {
+      const hit = (per.error ? [] : (per.data ?? [])).filter((p: any) => p.store_id === sid && (!p.valid_to || p.valid_to >= date)).sort((a: any, b: any) => String(b.valid_from).localeCompare(String(a.valid_from)))[0];
+      return hit?.corporation_id ?? corpOf.get(sid) ?? null;
+    };
+    const leaseOn = async (sid: string): Promise<string | null> => {
+      try { const r = await sb.rpc("store_lease_corp_for_view", { p_store: sid, p_date: date }); return r.error ? null : (r.data ?? null); } catch { return null; }
+    };
     const logRows: any[] = [];
     const alerts: { store: string; r: any }[] = [];
     const skipped: string[] = [];
@@ -67,7 +77,7 @@ Deno.serve(async (req) => {
       const last = res.find((r) => r.date === date);
       if (last && last.mismatch) alerts.push({ store: name.get(sid) ?? "", r: last });
       // 結果を表に残す（本部の未処理ダッシュボードが「最新の要確認の店舗数」を法人別に数えるため・2026-12-15）
-      if (last) logRows.push({ check_date: date, store_id: sid, corporation_id: corpOf.get(sid) ?? null, mismatch: last.mismatch, deposit: last.dep, expected: last.expected, gap: last.gap });
+      if (last) logRows.push({ check_date: date, store_id: sid, corporation_id: (await leaseOn(sid)) ?? operatorOn(sid), mismatch: last.mismatch, deposit: last.dep, expected: last.expected, gap: last.gap });
     }
     // 記録に失敗しても、通知（要確認の一覧）は止めない
     let logged = 0, logError: string | null = null;
