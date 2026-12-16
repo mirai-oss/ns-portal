@@ -151,4 +151,14 @@ grant execute on function public.hr_payroll_wage_hold_release_decide(uuid, text,
 revoke all on function public.hr_payroll_wage_hold_release_cancel(uuid, text, uuid) from public, anon;
 grant execute on function public.hr_payroll_wage_hold_release_cancel(uuid, text, uuid) to authenticated, service_role;
 
+-- 6) 注意書き（次に別の担当が、古い SQL で元の名前の関数を上書きしないように）
+comment on function public.hq_create_payroll_tasks(text, text, uuid) is '入口（24番・2026-12-16）。本体は hq_create_payroll_tasks__impl。古い SQL で create or replace すると、会社の確認と記録が消える。戻すときは 2026-12-16_payroll_corp_guard_ROLLBACK.sql。';
+comment on function public.hq_cancel_payroll_preview(text, uuid) is '入口（24番・2026-12-16）。本体は hq_cancel_payroll_preview__impl。古い SQL で create or replace すると、会社の確認と記録が消える。戻すときは 2026-12-16_payroll_corp_guard_ROLLBACK.sql。';
+comment on function public.hq_cancel_payroll_tasks(text, uuid, text, boolean) is '入口（24番・2026-12-16）。本体は hq_cancel_payroll_tasks__impl。古い SQL で create or replace すると、会社の確認と記録が消える。戻すときは 2026-12-16_payroll_corp_guard_ROLLBACK.sql。';
+comment on function public.payroll_finalized_status(text, uuid) is '入口（24番・2026-12-16）。本体は payroll_finalized_status__impl。古い SQL で create or replace すると、会社の確認と記録が消える。戻すときは 2026-12-16_payroll_corp_guard_ROLLBACK.sql。';
+comment on function public.hr_payroll_wage_guard_status(text, uuid) is '入口（24番・2026-12-16）。本体は hr_payroll_wage_guard_status__impl。古い SQL で create or replace すると、会社の確認と記録が消える。戻すときは 2026-12-16_payroll_corp_guard_ROLLBACK.sql。';
+comment on function public.hr_payroll_wage_hold_release_request(text, uuid, uuid, text, uuid) is '入口（24番・2026-12-16）。本体は hr_payroll_wage_hold_release_request__impl。古い SQL で create or replace すると、会社の確認と記録が消える。戻すときは 2026-12-16_payroll_corp_guard_ROLLBACK.sql。';
+comment on function public.hr_payroll_wage_hold_release_decide(uuid, text, text, uuid) is '入口（24番・2026-12-16）。本体は hr_payroll_wage_hold_release_decide__impl。古い SQL で create or replace すると、会社の確認と記録が消える。戻すときは 2026-12-16_payroll_corp_guard_ROLLBACK.sql。';
+comment on function public.hr_payroll_wage_hold_release_cancel(uuid, text, uuid) is '入口（24番・2026-12-16）。本体は hr_payroll_wage_hold_release_cancel__impl。古い SQL で create or replace すると、会社の確認と記録が消える。戻すときは 2026-12-16_payroll_corp_guard_ROLLBACK.sql。';
+
 commit;
