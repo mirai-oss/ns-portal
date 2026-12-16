@@ -506,7 +506,8 @@
 **2026-12-16（Mac mini の画面・精算の現金売上が二重だった件）**
 - 原因: 11月分で、レジ照合の反映（sd_apiCashSync）が先に行を作り、あとから自動連携（settle_ext_upsert）が連携元キーの無いその行を見ずに追加した。既存の二重警告は費目名が同じ場合だけで素通り
 - 本番で実施: 川崎じんべぇ 2026-11 のレジ照合側の行を論理削除（settle_lines id=2942・戻すときは deleted_at を null に）
-- 未反映（社長の承認待ち）: 再発防止SQL・警告の拡張・毎朝のSlack通知。seisan-dashboard のローカルブランチ fix-settle-cash-dup（f7bce58・未push）
+- 本番反映済み（社長OK）: `settle_ext_upsert` が連携元なしの現金売上の行を引き継ぐ（seisan-dashboard `supabase/2026-12-16_settle_ext_cash_nodup.sql`・戻しは `_ROLLBACK`）／seisan-api v20（二重の警告を拡張・定期処理で毎朝Slackに知らせる）。seisan-dashboard へpush済み
+- 未確認: 毎朝のSlack通知が実際に届くか（二重が無い日は何も送らない）
 
 **2026-12-16（Mac mini の画面・kd_pl_entries が3重になり更新が中止され続けた件。社長OK・本番適用済み）**
 - 原因: 09:52 に入れ替えが3つ同時に走り、`kd_replace_entries`（削除→挿入）が重ならず、同じ内容が3組残った → 以後は「半分未満」の安全装置で毎回中止
