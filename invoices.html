@@ -638,7 +638,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-16-v229";
+const BUILD_TAG="2026-12-16-v230";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -13783,7 +13783,7 @@ async function payrollEditAction(kind){
     const r=await authed(`/rest/v1/payroll_journal_records?year_month=eq.${ym}&tenant_id=eq.${payrollTenantId()}&user_id=${inList(targets)}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({paid_at:now,paid_by:ME.id})});
     if(!r.ok){ alert("振込済みの記録に失敗しました"); return; }
     targets.forEach(id=>{ const rec=payrollRecordFor(id); if(rec){ rec.paid_at=now; rec.paid_by=ME.id; } const uname=nameOf(id);
-      authed("/rest/v1/rpc/hq_check_payroll_task_item",{method:"POST",body:JSON.stringify({p_year_month:ym,p_kind:"transfer",p_person_name:uname})}).catch(()=>{}); });
+      authed("/rest/v1/rpc/hq_check_payroll_task_item",{method:"POST",body:JSON.stringify({p_year_month:ym,p_kind:"transfer",p_person_name:uname,p_corp_id:payrollCorpId()||null})}).catch(()=>{}); });
     finish(`${targets.length}名を振込済みにしました。`);
   }else if(kind==="hide"){
     if(!confirm(`${ids.length}名を${ym}分の一覧から非表示にします。\n（下の「この月は非表示にしている人」からいつでも復活できます）\n\nよろしいですか？`)) return;
@@ -15015,7 +15015,7 @@ function wirePayrollRowActions(){
     if(payUname){
       authed("/rest/v1/rpc/hq_check_payroll_task_item",{
         method:"POST",
-        body:JSON.stringify({p_year_month:PAYROLL_STATE.yearMonth,p_kind:"transfer",p_person_name:payUname})
+        body:JSON.stringify({p_year_month:PAYROLL_STATE.yearMonth,p_kind:"transfer",p_person_name:payUname,p_corp_id:payrollCorpId()||null})
       }).catch(()=>{});
     }
     payrollRender(); updateMailSummaryBar();
