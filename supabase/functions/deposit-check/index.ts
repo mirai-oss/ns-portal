@@ -140,9 +140,13 @@ Deno.serve(async (req) => {
       if (done.error) throw new Error("runs: " + done.error.message);
       const doneSet = new Set((done.data ?? []).map((r: any) => r.check_date));
       const todo = dates.filter((d) => !doneSet.has(d)).sort();
-      const out: any[] = [];
-      for (const d of todo) out.push(await runOne(sb, d, true, d === jstYesterday() ? lastSlot : true));
-      return json({ ok: true, ran: todo.length, results: out });
+      // 日ごとに分ける: 1日が失敗しても止めず、次の日へ進む（失敗した日は印が付かないので次の回で再試行・返事の errors に残す）
+      const out: any[] = [], errors: { date: string; error: string }[] = [];
+      for (const d of todo) {
+        try { out.push(await runOne(sb, d, true, d === jstYesterday() ? lastSlot : true)); }
+        catch (e) { errors.push({ date: d, error: String(e).slice(0, 200) }); }
+      }
+      return json({ ok: errors.length === 0, ran: todo.length, results: out, errors });
     }
     const date: string = /^\d{4}-\d{2}-\d{2}$/.test(body.date ?? "") ? body.date : jstYesterday();
     const r = await evaluate(sb, date, false);
