@@ -13359,7 +13359,7 @@ async function payrollWageGuardLoad(force){
     PAYROLL_STATE.wageGuardKey=key;
     let data=null;
     try{
-      const r=await authed("/rest/v1/rpc/hr_payroll_wage_guard_status",{method:"POST",body:JSON.stringify({p_year_month:PAYROLL_STATE.yearMonth,p_corp_id:null})});
+      const r=await authed("/rest/v1/rpc/hr_payroll_wage_guard_status",{method:"POST",body:JSON.stringify({p_year_month:PAYROLL_STATE.yearMonth,p_corp_id:payrollCorpId()||null})});   // 2026-12-16 24番: 選んでいる法人の分だけ読む（サーバー側も法人を確認する）
       if(r&&r.ok&&r.body&&r.body.enabled===true&&Array.isArray(r.body.corporations)) data=r.body;   // 未適用（404）・権限なし・スイッチ OFF は「出さない」
     }catch(e){ data=null; }
     if(PAYROLL_STATE.wageGuardKey!==key) return;   // 読み込み中に年月・法人が変わった → 古い結果は捨てる
