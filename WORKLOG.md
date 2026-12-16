@@ -7,6 +7,11 @@
 
 ---
 
+## 2026-12-16 担当F: Slack の経費承認・差戻しを会社つきの窓口へ（下書き・未適用）
+- supabase/2026-12-16_approval_slack_expense_corp.sql（戻し=…_ROLLBACK.sql）。approval_slack_decide の経費の枝で、expense_approve / expense_reject の代わりに expense_approve_c / expense_reject_c を申請の会社つきで呼ぶ（会社未設定は Slack では処理せず、理由を返す）。ほかの種類は変えない。先に expense_corp_guard.sql の適用が必要。
+- 本番で取り消す前提の試験（外部送信は空にして実行・最後に取り消し）: 扱える人=通る／扱えない人=止まり理由を返す／会社未設定=止まる／差戻しも同じ／ほかの種類は同じ。本番は変更なし。
+- 経費の本部タスクの会社のずれは0件（ひな形が未設定のため本部タスクは作られていない）。
+
 ## 2026-12-16 担当F: 24番F ①②の下書き（賃金・口座の承認画面／経費の提出・承認・差戻し）を作成（未適用・未公開）
 - ①requests.html: 賃金・口座の承認/却下を会社つきの窓口 hr_pay_change_review_c へ・会社未選択は処理より前に止める（下書き＝公開しない枝 draft-f-requests-corp）。
 - ②経費: SQL 下書き supabase/2026-12-16_expense_corp_guard.sql（expense_corp_guard＋expense_submit_c / expense_approve_c / expense_reject_c・戻しあり）と、画面の下書き（公開しない枝 draft-f-expenses-corp）。本番での取り消す前提の試験に通過（会社が違う・未選択・会社未設定は止まる／承認済みへの承認は本来のエラー）。本番は変えていない。
