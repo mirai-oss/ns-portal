@@ -2,9 +2,9 @@
 --   試験用のPDFの記録（保管場所の表への行。中身なし）を入れ、最後に全部取り消します。実際のファイルには触れません。
 begin;
 create or replace function public.payroll_pdf_names(p_month text, p_user_ids uuid[])
-returns table(user_id uuid, name text)
+returns table(user_id uuid, name text, checked boolean)
 language plpgsql stable security definer set search_path = public, storage as $function$
-declare v_uid uuid := auth.uid(); v_master boolean := false; v_ids uuid[];
+declare v_uid uuid := auth.uid(); v_master boolean := false; v_ids uuid[]; v_denied uuid[];
 begin
   -- 呼べる人: 給与を見られる人（有効なマスター、または labor_cost_view を持つ人）。サーバー(service_role)も可。匿名は不可
   if v_uid is null then
@@ -32,12 +32,15 @@ begin
         or exists (select 1 from user_corporations uc where uc.user_id = x and uc.valid_from <= current_date and (uc.valid_to is null or uc.valid_to >= current_date)
                    and uc.corporation_id in (select public.my_corp_ids()));
   end if;
+  select coalesce(array_agg(distinct d), '{}') into v_denied from unnest(p_user_ids) d where not (d = any(v_ids));   -- 見てはいけない人（確認できません）
   return query
-    select i.u, substr(o.name, 38)
-      from unnest(v_ids) as i(u)
-      join storage.objects o on o.bucket_id = 'payroll-pdfs' and o.name like i.u::text || '/' || p_month || '%'
-     where o.name ~ ('^[0-9a-f-]{36}/' || p_month || '(_[0-9]+)?\.pdf$')
-     order by i.u, o.name;
+    (select i.u, substr(o.name, 38), true
+       from unnest(v_ids) as i(u)
+       join storage.objects o on o.bucket_id = 'payroll-pdfs' and o.name like i.u::text || '/' || p_month || '%'
+      where o.name ~ ('^[0-9a-f-]{36}/' || p_month || '(_[0-9]+)?\.pdf$')
+      order by i.u, o.name)
+    union all
+    (select d.u, null::text, false from unnest(v_denied) as d(u) order by d.u);
 end $function$;
 revoke all on function public.payroll_pdf_names(text, uuid[]) from public, anon;
 grant execute on function public.payroll_pdf_names(text, uuid[]) to authenticated, service_role;
@@ -60,8 +63,8 @@ begin
   -- S1 マスターで、A の 2026-11 だけが（本体＋連番）名前だけで返る
   perform set_config('request.jwt.claim.sub', v_master::text, true);
   perform set_config('request.jwt.claims', json_build_object('sub', v_master::text, 'role', 'authenticated')::text, true);
-  select array_agg(r.name order by r.name) into v_names from public.payroll_pdf_names('2026-11', array[v_a]) r;
-  v_res := v_res || 'S1=' || case when v_names = array['2026-11.pdf', '2026-11_101.pdf'] then 'OK' else 'NG' end || ' ';
+  select array_agg(r.name order by r.name) into v_names from public.payroll_pdf_names('2026-11', array[v_a]) r where r.checked;
+  v_res := v_res || 'S1=' || case when v_names = array['2026-11.pdf', '2026-11_101.pdf'] and (select count(*) from public.payroll_pdf_names('2026-11', array[v_a]) r where not r.checked) = 0 then 'OK' else 'NG' end || ' ';
   -- S2 指定していない人（B）は返らない／指定すれば返る
   select count(*) into v_n from public.payroll_pdf_names('2026-11', array[v_a]) where user_id = v_b;
   v_ok := v_n = 0 and (select count(*) from public.payroll_pdf_names('2026-11', array[v_a, v_b]) where user_id = v_b) = 1;
@@ -81,10 +84,11 @@ begin
   if v_hq is not null then
     perform set_config('request.jwt.claim.sub', v_hq::text, true);
     perform set_config('request.jwt.claims', json_build_object('sub', v_hq::text, 'role', 'authenticated')::text, true);
-    select count(*) into v_n from public.payroll_pdf_names('2026-11', array[v_a, v_b]);
+    select count(*) into v_n from public.payroll_pdf_names('2026-11', array[v_a, v_b]) r where r.checked and r.name is not null;   -- 見てよい人: checked=true・name あり
     delete from user_corporations where user_id = v_hq;            -- この試験の中だけ（最後に取り消す）
-    v_ok := v_n >= 0 and (select count(*) from public.payroll_pdf_names('2026-11', array[v_a, v_b])) = 0;
-    v_res := v_res || 'S5=' || case when v_ok then 'OK' else 'NG' end || '（所属あり=' || v_n || '行→所属なし=0行） ';
+    v_ok := (select count(*) from public.payroll_pdf_names('2026-11', array[v_a, v_b]) r where r.checked) = 0               -- 見てはいけない人のファイルは返らない
+        and (select count(*) from public.payroll_pdf_names('2026-11', array[v_a, v_b]) r where not r.checked and r.name is null) = 2;   -- 1人1行の「確認できません」
+    v_res := v_res || 'S5=' || case when v_ok then 'OK' else 'NG' end || '（所属あり=' || v_n || '行→所属なし=確認できません2人） ';
   else v_res := v_res || 'S5=対象なし '; end if;
   -- S6 匿名は呼べない／ログイン中・サーバーは呼べる
   v_ok := not has_function_privilege('anon', 'public.payroll_pdf_names(text, uuid[])', 'execute')
