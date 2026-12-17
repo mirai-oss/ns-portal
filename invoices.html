@@ -13905,8 +13905,10 @@ function payrollRowHtml(row){
 // 「CSV作成履歴」「法人/事業所列」に対応する実データはこのアプリに存在しないため、
 // 前者3つは常に0名（該当なし）、支払確認は振込完了と同じ扱い、CSV履歴・法人/事業所列は
 // 今回表示していない（正直に省略。実装完了報告に記載）
+// 2026-12-17: 支給額が0円（以下）の人は、振込の対象でも「口座未登録」でもない（払う額が無い）ので、振込の数と口座の数から外す
+function payrollNoPay_(r){ return !((Number(r&&r.net_pay)||0)>0); }
 function payrollAlertCounts(rows){
-  const bankMissing=rows.filter(r=>!payrollBankFor(r.user_id)).length;
+  const bankMissing=rows.filter(r=>!payrollNoPay_(r)&&!payrollBankFor(r.user_id)).length;
   const patternMissing=rows.filter(r=>{
     const asg=payrollAssignmentFor(r.user_id), rec=payrollRecordFor(r.user_id);
     return !rec&&!(asg&&asg.template_id);
@@ -13920,7 +13922,7 @@ function payrollAlertCounts(rows){
 // prep/registered/paidは銀行振込対象（現金以外）だけに絞り、total/cashは従来どおり全員基準のまま残す
 function payrollKpiCounts(rows){
   const isCash=r=>{const b=payrollBankFor(r.user_id);return b&&b.payment_method==="cash";};
-  const bankRows=rows.filter(r=>!isCash(r));
+  const bankRows=rows.filter(r=>!isCash(r)&&!payrollNoPay_(r));
   const registered=bankRows.filter(r=>payrollRecordFor(r.user_id));
   const paid=registered.filter(r=>{const rec=payrollRecordFor(r.user_id);return rec&&rec.paid_at;});
   const cash=rows.filter(isCash);
@@ -14599,6 +14601,7 @@ function payrollRender(){
   if(!PAYROLL_STATE.quickFilter) PAYROLL_STATE.quickFilter="all";
   const hiddenIds=PAYROLL_STATE.hiddenUserIds||new Set();
   const allRows=(PAYROLL_STATE.rows||[]).filter(r=>!hiddenIds.has(r.user_id));
+  const payAll=allRows.filter(r=>!payrollNoPay_(r));   // 支給額が0円（以下）の人を除いた人数（口座確認の分母）
   const alerts=payrollAlertCounts(allRows);
   const alertTotal=alerts.bankMissing+alerts.patternMissing;
   const kpi=payrollKpiCounts(allRows);
@@ -14643,7 +14646,7 @@ function payrollRender(){
         <div class="pr-progress-head"><div><h2>今月の処理進捗</h2><p>今月の給与振込がどこで止まっているかを確認</p></div></div>
         <div class="pr-progress-flow">
           <div class="pr-pstep done"><small>STEP 1</small><b>給与データ取得・計算済み</b><div class="count">${allRows.length} / ${allRows.length}</div><div class="bar"><span style="width:100%"></span></div></div>
-          <div class="pr-pstep ${alerts.bankMissing?"warn":"done"}"><small>STEP 2</small><b>口座確認</b><div class="count">${allRows.length-alerts.bankMissing} / ${allRows.length}</div><div class="bar"><span style="width:${allRows.length?Math.round((allRows.length-alerts.bankMissing)/allRows.length*100):0}%"></span></div></div>
+          <div class="pr-pstep ${alerts.bankMissing?"warn":"done"}"><small>STEP 2</small><b>口座確認</b><div class="count">${payAll.length-alerts.bankMissing} / ${payAll.length}</div><div class="bar"><span style="width:${payAll.length?Math.round((payAll.length-alerts.bankMissing)/payAll.length*100):0}%"></span></div></div>
           <div class="pr-pstep current"><small>STEP 3</small><b>振込データ作成</b><div class="count">${kpi.registered.n+kpi.paid.n} / ${kpi.bankTotal.n}</div><div class="bar"><span style="width:${kpi.bankTotal.n?Math.round((kpi.registered.n+kpi.paid.n)/kpi.bankTotal.n*100):0}%"></span></div></div>
           <div class="pr-pstep current"><small>STEP 4</small><b>振込</b><div class="count">${kpi.paid.n} / ${kpi.bankTotal.n}</div><div class="bar"><span style="width:${kpi.bankTotal.n?Math.round(kpi.paid.n/kpi.bankTotal.n*100):0}%"></span></div></div>
           <div class="pr-pstep"><small>STEP 5</small><b>支払確認</b><div class="count">${kpi.paid.n} / ${kpi.bankTotal.n}</div><div class="bar"><span style="width:${kpi.bankTotal.n?Math.round(kpi.paid.n/kpi.bankTotal.n*100):0}%"></span></div></div>
