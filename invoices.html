@@ -12328,6 +12328,8 @@ async function payrollLoad(){
   // 給与明細PDF（担当Bが用意したStorageバケット payroll-pdfs・{user_id}/{year_month}[_n].pdf規約。
   // 2026-09-07: 複数枚対応のためファイル一覧を保持するよう変更）が
   // この月・この従業員分に既にあるかを一括で確認し、一覧に📎バッジ（件数つき）を出せるようにする
+  // 2026-12-17: 最初の読み込みでは、法人の一覧（上で読み込み）がまだ無いため、振込予定日の問い合わせが「法人なし」で出て空になっていた。法人が分かったあとで取り直す
+  if(!PAYROLL_STATE.transferScheduledDate){ const cid=payrollCorpId(); if(cid){ try{ const sr=await authed(`/rest/v1/payroll_transfer_schedule?year_month=eq.${ym}&corporation_id=eq.${cid}&select=scheduled_date`); if(sr&&sr.ok&&Array.isArray(sr.body)&&sr.body[0]) PAYROLL_STATE.transferScheduledDate=sr.body[0].scheduled_date; }catch(e){} } }
   const pdfLists=await Promise.all(PAYROLL_STATE.rows.map(row=>payrollListPdfFiles(row.user_id,ym)));
   PAYROLL_STATE.rows.forEach((row,i)=>{ row._pdfFiles=pdfLists[i]; row._hasPdf=pdfLists[i].length>0; });
 }
@@ -14216,9 +14218,13 @@ async function payrollReconAct_(act,d){
   }
   const ym=PAYROLL_STATE.yearMonth, corpId=payrollCorpId(), corpLabel=payrollCorpDef_().label; if(!ym||!corpId) return;
   if(act==="freeze"){
+    // 2026-12-17: 予定の表（CSV 出力のときに記録した振込日）を、ここで取り直す。表と違う日付では固めない（違う日で固まる心配があるため）
+    let tableDate=null; try{ const sr=await authed(`/rest/v1/payroll_transfer_schedule?year_month=eq.${ym}&corporation_id=eq.${corpId}&select=scheduled_date`); if(sr&&sr.ok&&Array.isArray(sr.body)&&sr.body[0]) tableDate=sr.body[0].scheduled_date; }catch(e){}
+    if(tableDate) PAYROLL_STATE.transferScheduledDate=tableDate;
     const date=(prompt("振込指定日（銀行で指定した、お金が振り込まれる日）を確かめてください。\n書き方の例: 2026-11-13",PAYROLL_STATE.transferScheduledDate||"")||"").trim();
     if(!date) return;
     if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||isNaN(Date.parse(date))){ alert("日付は 2026-11-13 のように書いてください。"); return; }
+    if(tableDate&&date!==tableDate){ alert(`入力した日付（${date}）が、記録されている振込予定日（${tableDate}）と違います。\n\n間違った日で固まらないよう、固めていません。記録のとおり ${tableDate} で、もう一度やり直してください。`); return; }
     if(!confirm(`${ym.replace("-","年")}月分・${corpLabel}の振込予定を固めます。\n振込指定日: ${date}\n\n・いまの「だれに・いくら・どの口座へ」を、そのまま記録します。\n・銀行への振込は行いません（記録するだけです）。\n・固めたあとは、人数と金額を変えられません。\n\nよろしいですか？`)) return;
     ui.busy=true; ui.msg=null;
     let r=null; try{ r=await authed("/rest/v1/rpc/payroll_transfer_batch_freeze",{method:"POST",body:JSON.stringify({p_year_month:ym,p_corp_id:corpId,p_scheduled_date:date,p_skip_unready:false})}); }catch(e){ r=null; }
