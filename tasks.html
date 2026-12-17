@@ -572,6 +572,10 @@ window.addEventListener("popstate",e=>{
   fn();
 });
 let TASKS=[];             // ボード表示範囲のタスク（工程埋め込み）
+/* 2026-12-17 担当E: 一覧のカード・リストに「チェック 14/32」（いまの工程にチェックリストがあるとき）。
+   開いている（完了でない）タスクの「いまの工程」の分だけ、2列（工程・チェック日時）を1回で数える（全件は読まない）。
+   読めなかったときは 0 と出さず、ボードの上に「確認できません」と出す（CHK_STATE="error"）。 */
+let CHK_COUNTS={}, CHK_STATE="idle";
 let SEARCHQ="";
 let SEARCH_RESULTS=null;  // 検索中はこちらを表示
 // 2026-11-30: 「タイトルのみ」を既定にする（選び方はこの端末に覚える）。本文なども探したときは、どこに入っていたかを抜き出して見せる
@@ -743,6 +747,24 @@ async function fetchBoard(){
   const ms=monthStartStr();
   const r=await authed(`/rest/v1/hq_tasks?select=*,hq_task_steps(*)&or=(status.neq.done,and(status.eq.done,completed_at.gte.${ms}))&deleted_at=is.null&order=target_date.desc`);
   TASKS=(r.ok&&Array.isArray(r.body))?r.body:[];
+  await fetchChkCounts();
+}
+const curStepOf=t=>t.status==="done"?null:(sortedSteps(t).find(s=>!s.completed_at)||null);
+const chkOf=t=>{ const c=curStepOf(t); return c?(CHK_COUNTS[c.id]||null):null; };
+const hasOpenCashTask=()=>TASKS.some(t=>t.status!=="done"&&/現金手渡し/.test(t.title||""));
+async function fetchChkCounts(){
+  try{
+    const ids=[]; TASKS.forEach(t=>{ const c=curStepOf(t); if(c) ids.push(c.id); });
+    if(!ids.length){ CHK_COUNTS={}; CHK_STATE="ok"; return; }
+    const next={};
+    for(let i=0;i<ids.length;i+=100){
+      const r=await authed(`/rest/v1/hq_step_checklist_items?select=step_id,checked_at&step_id=in.(${ids.slice(i,i+100).join(",")})`);
+      // 1000行ちょうど以上は、途中で切られている可能性がある → 数えない（誤った数字を出さない）
+      if(!r.ok||!Array.isArray(r.body)||r.body.length>=1000){ CHK_COUNTS={}; CHK_STATE="error"; return; }
+      r.body.forEach(x=>{ const c=next[x.step_id]||(next[x.step_id]={done:0,total:0}); c.total++; if(x.checked_at) c.done++; });
+    }
+    CHK_COUNTS=next; CHK_STATE="ok";
+  }catch(e){ CHK_COUNTS={}; CHK_STATE="error"; }
 }
 let SEARCH_SEQ=0;
 const searchPlaceholder=()=>SEARCH_TITLE_ONLY?"タイトルを検索（過去分含む）":"タイトル・注意事項・工程名・コメントを検索（過去分含む）";
@@ -826,7 +848,33 @@ async function fetchTaskDetail(id){
     task._stepChecklist=scl.ok?scl.body:[];
     task._invoiceLinks=(li&&li.ok&&Array.isArray(li.body.invoices))?li.body.invoices:[];
   } else { task._stepPhotos=[]; task._stepLinks=[]; task._stepChecklist=[]; task._invoiceLinks=[]; }
+  task._cash=await fetchCashProgress(task);
   return task;
+}
+/* 2026-12-17 担当E: 現金手渡しのタスクの「引き出し 4/5・受け渡し 1/5」。読み取り関数 hq_cash_task_progress（金額は返さない・
+   見える人の範囲は今の権限のまま）。現金手渡しのタスクだけ呼ぶ。読めなかったときは null（画面は「確認できません」と出す） */
+const isCashTask=t=>/現金手渡し/.test((t&&t.title)||"");
+async function fetchCashProgress(t){
+  if(!isCashTask(t)) return undefined;
+  try{
+    const r=await authed("/rest/v1/rpc/hq_cash_task_progress",{method:"POST",body:JSON.stringify({p_task_id:t.id})});
+    return (r.ok&&r.body&&r.body.ok)?r.body:null;
+  }catch(e){ return null; }
+}
+const CASH_SIGN_URL="https://mirai-oss.github.io/nippo/?page=cashhandoff";
+function cashProgressHtml(t){
+  if(!isCashTask(t)) return "";
+  const p=t._cash;
+  const link=`<a class="linkbtn" href="${CASH_SIGN_URL}" target="_blank" rel="noopener">✍️ 手渡しサインの画面を開く</a>`;
+  if(!p||!p.is_cash) return `<div class="notes-box" id="cash-prog" style="margin-top:8px">💴 現金手渡しの進み具合: 確認できません ${link}</div>`;
+  const wd=(p.withdraw_visible&&p.withdrawn!=null)?`引き出し <b>${p.withdrawn}/${p.total}</b> ・ `:"";
+  const left=(p.pending_both||[]);
+  return `<div class="notes-box" id="cash-prog" style="margin-top:8px">💴 ${wd}受け渡し <b>${p.handed}/${p.total}</b>
+    ${p.withdraw_visible?"":`<div class="meta" style="margin-top:4px">引き出しの状況は、見られる権限の人にだけ表示されます</div>`}
+    ${p.handed>=p.total&&p.total>0?`<div style="margin-top:4px">✅ 全員の受け渡しが済みました</div>`:
+      (p.withdraw_visible&&left.length?`<div style="margin-top:4px">受け渡しがまだで、引き出しもまだの人: ${left.map(esc).join("・")}${p.pending_both_more?` ほか${p.pending_both_more}名`:""}</div>`:"")}
+    <div style="margin-top:6px">${link}</div>
+  </div>`;
 }
 
 /* ---------- ボード ---------- */
@@ -869,6 +917,9 @@ function syncTaskIntoBoardList(task){
   if(!task) return;
   const idx=TASKS.findIndex(x=>x.id===task.id);
   if(idx>=0) TASKS[idx]=task;
+  if(CHK_STATE==="ok"&&Array.isArray(task._stepChecklist)){   // 詳細で取った分で、一覧のチェックの数も合わせる（この工程の分だけ）
+    sortedSteps(task).forEach(st=>{ const l=task._stepChecklist.filter(c=>c.step_id===st.id); if(l.length) CHK_COUNTS[st.id]={done:l.filter(c=>c.checked_at).length,total:l.length}; else delete CHK_COUNTS[st.id]; });
+  }
   if(SEARCH_RESULTS){
     const sidx=SEARCH_RESULTS.findIndex(x=>x.id===task.id);
     if(sidx>=0) SEARCH_RESULTS[sidx]=task;
@@ -961,6 +1012,7 @@ function taskCardHtml(t){
          見づらいという要望のため、工程期日（バッジ・並び替えと同じ基準）を主役にして全体は添える -->
     ${sig.cur?`<div class="meta"><b>工程期日 ${fmtDD(sig.cur.due_date,sig.cur.due_time)}</b> ／ 全体 ${fmtDD(t.due_date,t.due_time)}</div>`:`<div class="meta">期限 ${fmtDD(t.due_date,t.due_time)}</div>`}
     ${steps.length?`<div class="meta">工程 ${doneCount}/${steps.length} 完了</div>`:""}
+    ${(()=>{ const c=chkOf(t); return c&&c.total>0?`<div class="meta chk-line">✅ チェック ${c.done}/${c.total}</div>`:""; })()}
     ${t.exception_reason?`<div class="meta">⚠️ ${esc(excReasonLabel(t.exception_reason))}</div>`:""}
     ${t.memo?`<div class="memo-line">📝 ${esc((t.memo.split("\n")[0]||"").slice(0,60))}</div>`:""}
     ${sig.cur?`<div class="now">いま: ${esc(sig.cur.title)}（${esc(stepAssigneeNames(sig.cur))}）</div>`:""}
@@ -976,7 +1028,7 @@ function dueBadgeHtml(sig){
   return "";
 }
 /* E-3(B6): かんばんに加えてリスト（テーブル）表示・列ソート */
-const LIST_COLS=[{key:"title",label:"タイトル"},{key:"corp",label:"法人"},{key:"freq",label:"頻度"},{key:"status",label:"状態"},{key:"due",label:"工程期日"},{key:"progress",label:"進捗"}];
+const LIST_COLS=[{key:"title",label:"タイトル"},{key:"corp",label:"法人"},{key:"freq",label:"頻度"},{key:"status",label:"状態"},{key:"due",label:"工程期日"},{key:"progress",label:"進捗"},{key:"chk",label:"チェック"}];
 // 2026-08-31(E-5): 「期限が近い順」や一覧の期日は、全体期限ではなく「いま止まっている
 // 工程（未完了のうち最初）の期日」を使う（全工程完了時はcomputeSignal().curがnullになる
 // ので、その場合だけ全体期限にフォールバックする）
@@ -993,6 +1045,7 @@ function listSortValue(t,col){
     case "status": return {todo:0,doing:1,done:2}[t.status]??9;
     case "due": { const d=currentDueOf(t); return (d.due_date||"9999")+(d.due_time||"99:99"); }
     case "progress": return steps.length?steps.filter(s=>s.completed_at).length/steps.length:-1;
+    case "chk": { const c=chkOf(t); return c&&c.total>0?c.done/c.total:-1; }
   }
   return "";
 }
@@ -1016,6 +1069,7 @@ function listViewHtml(list){
         <td>${STATUS_LABEL[t.status]}</td>
         <td>${(()=>{const d=currentDueOf(t);return fmtDD(d.due_date,d.due_time);})()}</td>
         <td>${total?`${done}/${total}`:"—"}</td>
+        <td>${(()=>{ const c=chkOf(t); return c&&c.total>0?`${c.done}/${c.total}`:"—"; })()}</td>
       </tr>`;
     }).join("")||`<tr><td colspan="${LIST_COLS.length}">該当するタスクがありません</td></tr>`}</tbody>
   </table></div>`;
@@ -1175,6 +1229,7 @@ function renderBoard(u){
     </div>
   </div>
   ${SEARCH_RESULTS!==null?`<div class="card" style="margin:10px 0"><b>「${esc(SEARCH_WORD)}」の検索結果: ${list.length}件</b><span class="meta" style="margin:0 8px">${SEARCH_TITLE_ONLY?"タイトルのみ":"タイトル・注意事項・工程名・コメント"}</span> <button class="linkbtn" id="clearsearch">検索をやめる</button>${SEARCH_TITLE_ONLY&&!list.length?`<div class="meta">本文やコメントも探すときは「タイトルのみ」のチェックを外してください。</div>`:""}</div>`:""}
+  ${CHK_STATE==="error"?`<div class="notes-box" id="chk-err" style="margin:10px 0">⚠ チェックの件数を読み込めませんでした（0件という意味ではありません）。しばらくしてから画面を更新してください。</div>`:""}
   ${BOARD_VIEW==="list"?listViewHtml(list):BOARD_VIEW==="calendar"?calendarViewHtml(list):`<div class="board">
     <div class="col"><h2>未着手 <b>(${cols.todo.length})</b></h2>${cols.todo.map(taskCardHtml).join("")||'<div class="empty-col">なし</div>'}</div>
     <div class="col"><h2>進行中 <b>(${cols.doing.length})</b></h2>${cols.doing.map(taskCardHtml).join("")||'<div class="empty-col">なし</div>'}</div>
@@ -1365,6 +1420,7 @@ function renderDetail(u){
       ${(NSCORP.mode==="corp"&&!corpMatch(t))?`<div class="notes-box" style="margin-top:8px">🏢 これは「${esc(t.corp)}」のタスクです（いま選んでいる会社は「${esc(NSCORP.name||"")}」）。</div>`:""}
       ${t.description?`<div class="desc">${richTextHtml(t.description)}</div>`:""}
       <div class="progress"><span style="width:${pct}%"></span></div>
+      ${cashProgressHtml(t)}
       <div class="meta">工程 ${doneCount} / ${steps.length} 完了 ／ 対象日 ${fmtD(t.target_date)} ／ 期限 ${fmtDD(t.due_date,t.due_time)}${t.status==="done"?" ／ "+fmtDT(t.completed_at)+" 完了":""}</div>
       <!-- 2026-09-11: 会計処理の例外連携で自動発行されたタスクは、発生理由・元画面リンクを
            表示する（§9-13「タスクにinvoice_id/receivable_id・発生理由...元画面リンクを持たせる」） -->
@@ -4575,6 +4631,29 @@ try{ if(window.NsRealtime){
       renderDaily(ME); window.scrollTo(0,y);
     }
   },{defer:()=>VIEW==="detail"||VIEW==="daily"?rtBusyDetail():rtBusy()});
+  /* 2026-12-17 担当E: 手渡しサインが1人ぶん変わったとき（既にある合図 ns:cash）に、開いている画面のチェックの数を軽く取り直す。
+     ・ボード: 現金手渡しの開いているタスクがあるときだけ、2列の数え直し1回（変わったときだけ描き直す）
+     ・詳細: 現金手渡しのタスクを開いているときだけ、そのタスクの分のチェックと進み具合を取り直す
+     ・合図は数秒まとめられ、保存が確定するのを少し待つ。入力中・窓が開いているときは描き直さない */
+  NsRealtime.on("ns:cash",async()=>{
+    if(!ME) return;
+    await new Promise(r=>setTimeout(r,1500));
+    const y=window.scrollY;
+    if(VIEW==="board"){
+      if(!hasOpenCashTask()) return;
+      const before=JSON.stringify(CHK_COUNTS)+CHK_STATE;
+      await fetchChkCounts();
+      if(rtBusy()||before===JSON.stringify(CHK_COUNTS)+CHK_STATE) return;
+      renderBoard(ME); window.scrollTo(0,y);
+    }else if(VIEW==="detail"&&CUR_TASK&&isCashTask(CUR_TASK)){
+      const id=CUR_TASK.id, ids=sortedSteps(CUR_TASK).map(s=>s.id);
+      const [scl,cash]=await Promise.all([ids.length?authed(`/rest/v1/hq_step_checklist_items?step_id=in.(${ids.join(",")})&order=sort_order`):Promise.resolve({ok:true,body:[]}),fetchCashProgress(CUR_TASK)]);
+      if(VIEW!=="detail"||!CUR_TASK||CUR_TASK.id!==id||rtBusyDetail()) return;
+      const nl=(scl.ok&&Array.isArray(scl.body))?scl.body:CUR_TASK._stepChecklist;
+      if(JSON.stringify(nl)===JSON.stringify(CUR_TASK._stepChecklist)&&JSON.stringify(cash)===JSON.stringify(CUR_TASK._cash)) return;
+      CUR_TASK._stepChecklist=nl; CUR_TASK._cash=cash; syncTaskIntoBoardList(CUR_TASK); renderDetail(ME); window.scrollTo(0,y);
+    }
+  },{defer:()=>VIEW==="detail"?rtBusyDetail():rtBusy()});
   NsRealtime.on("ns:notifications",async()=>{
     if(!ME||VIEW!=="board"||rtBusy()) return;
     await fetchNotifications();
