@@ -54,7 +54,7 @@ begin
   select u.id into v_hq from users u where u.is_active and not coalesce(u.is_master, false) and has_feature(u.id, 'labor_cost_view') order by u.id limit 1;
   select u.id into v_none from users u where u.is_active and not coalesce(u.is_master, false) and not has_feature(u.id, 'labor_cost_view') order by u.id limit 1;
   select id into v_a from users where is_active and id not in (coalesce(v_master, v_hq), coalesce(v_hq, v_master)) order by id limit 1;
-  select id into v_b from users where is_active and id not in (v_a, v_master) order by id desc limit 1;
+  select id into v_b from users where is_active and id not in (v_a, coalesce(v_master, v_a), coalesce(v_hq, v_a)) order by id desc limit 1;
   -- 試験用の記録（A: 2026-11 と 2026-11_101 と 2026-10 と 形の違うもの／B: 2026-11）
   insert into storage.objects (bucket_id, name) values
     ('payroll-pdfs', v_a::text || '/2026-11.pdf'), ('payroll-pdfs', v_a::text || '/2026-11_101.pdf'),

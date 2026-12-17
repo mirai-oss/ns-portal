@@ -75,6 +75,7 @@ begin
 end $$;
 revoke all on function public.cron_run_details_cleanup(interval, integer, integer) from public, anon, authenticated;
 grant execute on function public.cron_run_details_cleanup(interval, integer, integer) to service_role;
+comment on function public.cron_run_details_cleanup(interval, integer, integer) is 'cron.job_run_details の古い記録を、保存期間（既定7日・3日未満は断る）より古いものだけ小分けで消す。注意: 見張り(monitor_watch)に、許される間隔が保存期間より長い定期実行（週1回・月1回など）を足すときは、先に保存期間をそれより長くすること（さもないと最後の成功の記録が消え、止まったと誤って知らせる）。';
 
 do $$ begin
   if exists (select 1 from cron.job where jobname = 'cron-run-details-cleanup') then perform cron.unschedule('cron-run-details-cleanup'); end if;

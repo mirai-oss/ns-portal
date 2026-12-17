@@ -78,6 +78,7 @@ begin
 end $$;
 revoke all on function public.cron_run_details_cleanup(interval, integer, integer) from public, anon, authenticated;
 grant execute on function public.cron_run_details_cleanup(interval, integer, integer) to service_role;
+comment on function public.cron_run_details_cleanup(interval, integer, integer) is 'cron.job_run_details の古い記録を、保存期間（既定7日・3日未満は断る）より古いものだけ小分けで消す。注意: 見張り(monitor_watch)に、許される間隔が保存期間より長い定期実行（週1回・月1回など）を足すときは、先に保存期間をそれより長くすること（さもないと最後の成功の記録が消え、止まったと誤って知らせる）。';
 
 do $$ begin
   if exists (select 1 from cron.job where jobname = 'cron-run-details-cleanup') then perform cron.unschedule('cron-run-details-cleanup'); end if;
@@ -92,7 +93,7 @@ on conflict (key) do nothing;
 
 do $t$
 declare v_res text := ''; v_old jsonb; v_new jsonb; v_ok boolean; t0 timestamptz; v_old_ms numeric; v_new_ms numeric;
-  v_n integer; v_c_old integer; v_c_new integer; v_map jsonb; w record;
+  v_n integer; v_n2 integer; v_c_old integer; v_c_new integer; v_map jsonb; w record;
 begin
   select v::jsonb into v_old from _t where k = 'old'; select v::numeric into v_old_ms from _t where k = 'old_ms';
   t0 := clock_timestamp(); v_new := public.monitor_check(false); v_new_ms := round(extract(epoch from (clock_timestamp() - t0)) * 1000);
@@ -118,15 +119,23 @@ begin
        and abs(extract(epoch from ((v_map ->> w.cron_jobname)::timestamptz - monitor_last_ok(w.key)))) > 600 then v_ok := false; end if;
   end loop;
   v_res := v_res || 'S4=' || case when v_ok then 'OK' else 'NG' end || ' ';
-  -- S5 古い記録の掃除: 試験用の記録（10日前8件・1日前4件）を入れ、5件ずつ消す
+  -- S5 古い記録の掃除（本物の行は1件も消さない作り）: 試験用の行を「11年前」で入れ、保存期間 3650 日で呼ぶ（本物でそれより古い行は無い）。
+  --    11年前の行 12件・1日前の行 4件。5件ずつ×2回までなら 10件だけ消え、2件が残る（上限と小分けの確認）。続けて呼ぶと残り2件が消える。1日前の4件は消えない。
   insert into cron.job_run_details (jobid, job_pid, database, username, command, status, return_message, start_time, end_time)
-    select null, 0, 'postgres', 'postgres', '__retention_test_old__', 'succeeded', 'test', now() - interval '10 days', now() - interval '10 days' + interval '1 second' from generate_series(1, 8);
+    select null, 0, 'postgres', 'postgres', '__retention_test_old__', 'succeeded', 'test', now() - interval '4015 days', now() - interval '4015 days' + interval '1 second' from generate_series(1, 12);
   insert into cron.job_run_details (jobid, job_pid, database, username, command, status, return_message, start_time, end_time)
     select null, 0, 'postgres', 'postgres', '__retention_test_new__', 'succeeded', 'test', now() - interval '1 day', now() - interval '1 day' + interval '1 second' from generate_series(1, 4);
-  v_n := public.cron_run_details_cleanup(interval '7 days', 5, 100);
+  v_n := public.cron_run_details_cleanup(interval '3650 days', 5, 2);
   select count(*) into v_c_old from cron.job_run_details where command = '__retention_test_old__';
   select count(*) into v_c_new from cron.job_run_details where command = '__retention_test_new__';
-  v_res := v_res || 'S5=' || case when v_c_old = 0 and v_c_new = 4 and v_n >= 8 then 'OK' else 'NG' end || '（消えた件数=' || v_n || '） ';
+  v_ok := v_n = 10 and v_c_old = 2 and v_c_new = 4;
+  v_n2 := public.cron_run_details_cleanup(interval '3650 days', 5, 2);
+  select count(*) into v_c_old from cron.job_run_details where command = '__retention_test_old__';
+  select count(*) into v_c_new from cron.job_run_details where command = '__retention_test_new__';
+  v_ok := v_ok and v_n2 = 2 and v_c_old = 0 and v_c_new = 4;
+  -- 既定の保存期間が 7 日であること（関数の引数の既定値を読んで確かめる）
+  v_ok := v_ok and (select pg_get_function_arguments('public.cron_run_details_cleanup(interval, integer, integer)'::regprocedure)) like '%p_keep interval DEFAULT ''7 days''::interval%';
+  v_res := v_res || 'S5=' || case when v_ok then 'OK' else 'NG' end || '（1回目=' || v_n || '件・2回目=' || v_n2 || '件） ';
   -- S6 保存期間が短すぎる指定は断る
   v_ok := false; begin perform public.cron_run_details_cleanup(interval '1 day'); exception when others then v_ok := sqlerrm like '%3日以上%'; end;
   v_res := v_res || 'S6=' || case when v_ok then 'OK' else 'NG' end || ' ';
