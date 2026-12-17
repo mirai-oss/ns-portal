@@ -15619,3 +15619,10 @@ Q5/Q6の回答を受け、設計メモ§9〜§10を確定し担当別指示書�
 - 順番どおりに実施: ①main の deposit-check = 本番(download して一致を確認) → ②Edge deposit-check 配備(--no-verify-jwt・従来のGitHub手動dryも成功) → ③tori-dashboard の deposit-check.yml の schedule 行を外した(f22471a・手動は残す) → ④SQL 適用(表3・関数3・pg_cron `deposit-check-evening` `0 8-12 * * *` active・初回の「適用前」印 12/13〜12/15 の3日)。
 - 戻し: supabase/2026-12-17_deposit_check_evening_ROLLBACK.sql を流す → deposit-check.yml の schedule 行を戻す → Edge を main(旧版)へ戻す。
 - 見る: 17時台の deposit_check_runs の印・送った件数・deposit_check_log の12/16分が届いた値で上書きされること・芝の鳥一代の帳尻。
+
+## 2026-12-17 担当A: 売上ダッシュボードの読み直しの直し（TK-192）を本番公開（社長OK「売上ダッシュボードの読み直しの直し、本番に公開 OK」）
+- 公開: tori-dashboard main 60e1a37（app.js・index.html の版 v335）。pages/builds=built・公開中の app.js / index.html は手元と同一(sha一致)。DB・GAS は変更なし。
+- 直ったこと: 読み直し中は前の数字を残す(空にしない)・読み直しは同時に1つ(続けた合図は1回にまとめ、8秒以内は予約・上限3分で必ず終了)・失敗したら「◯時◯分の数字」と表示(全部取れた時刻だけを進める)・ログアウトで画面の数字と控え(toriCache_)を消す/控えに利用者番号を付ける・ログアウトの理由と空の理由を kd_perf_log に記録(個人情報・鍵なし)。
+- 試験: tests/tk192.test.mjs 29項目・tests/harness(本番につながない試験ページ)で直す前後を比較（空だった時間 1.7秒→0・途中失敗で媒体が消えたまま残る不具合を解消・連続の合図 全体読み直し6回→1回・ログアウト後の残り 451行→0・別の利用者に前の人の店3つが見える→0・更新後の合計は最初から読み直した合計と一致）。
+- 戻し: 前の版(v334=c714d51)へ戻す(git revert 60e1a37 → push)。
+- 公開後の確認: 1時間後に失敗の記録(kd_perf_log)と公開ファイルの一致を見る。期間・法人の切り替えは社長に画面で一言いただく。夜中2時台の失敗集中は別の調べ。
