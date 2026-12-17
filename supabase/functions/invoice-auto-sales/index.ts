@@ -116,13 +116,29 @@ const toInt = (v: unknown) => (v != null && Number.isFinite(Number(v)) ? Math.ro
 const monthEnd = (ym: string) => { const [y, m] = ym.split("-").map(Number); return `${ym}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`; };
 
 
+// 運営会社の切り替え（例: 黒霧屋 新横浜 2026-11〜 トーホー→LiveGate）。型（seisan_statement_rules）の period_overrides = [{from:"YYYY-MM", exp_payee_vendor?, exp_payable_sub?, sales_enabled?:false}]。
+// 対象月以前で一番新しい1件を重ねる。発行の入口（seisanIssued）とメールの入口（buildSeisan）の両方で必ずこの関数を通す（同じ取引先＝同じ重複の鍵になり、二重に作られない）。
+const hasPeriodOverrides = (rule: any) => Array.isArray(rule?.period_overrides) && rule.period_overrides.length > 0;
+function applyRulePeriod(rule0: any, ym: string | null): any {
+  if (!rule0 || !ym || !hasPeriodOverrides(rule0)) return rule0;
+  const ov = rule0.period_overrides.filter((o: any) => /^\d{4}-\d{2}$/.test(String(o?.from ?? "")) && String(o.from) <= ym).sort((a: any, b: any) => String(b.from).localeCompare(String(a.from)))[0];
+  if (!ov) return rule0;
+  return { ...rule0,
+    ...(ov.exp_payee_vendor ? { exp_payee_vendor: ov.exp_payee_vendor } : {}),
+    ...(ov.exp_payable_sub != null ? { exp_payable_sub: ov.exp_payable_sub } : {}),
+    ...(ov.sales_enabled === false ? { sales_enabled: false, _sales_off_by_period: true } : {}) };
+}
+
 // ---- 業務委託精算書（N-Style→トーホー）: 1通から2つの仕訳の下書き（トーホー=売上／N-Style=支払）を作る（2026-10-15）----
 async function buildSeisan(db: any, email: any, att: any, ex: any, firstEmailRow: boolean): Promise<{ ids: string[]; note: string }> {
   const total = toInt(ex.total_gross), feeNet = toInt(ex.fee_net), tax = toInt(ex.tax);
   const ym = /^\d{4}-\d{2}$/.test(String(ex.target_month ?? "")) ? String(ex.target_month) : null;
   const store = norm(ex.store_name);
   const { data: rules } = await db.from("seisan_statement_rules").select("*").eq("is_active", true);
-  const rule = (rules ?? []).find((r: any) => (r.store_patterns ?? []).some((p: string) => store.includes(norm(p))));
+  const rule0 = (rules ?? []).find((r: any) => (r.store_patterns ?? []).some((p: string) => store.includes(norm(p))));
+  // 運営会社が切り替わる店で、対象月が読み取れないときは、推測せず作らない（要確認として記録だけ残す）
+  if (rule0 && hasPeriodOverrides(rule0) && !ym) return { ids: [], note: "要確認: 対象月が読み取れず、運営会社が切り替わる店のため、自動では作りませんでした" };
+  const rule = applyRulePeriod(rule0, ym);
   const mo = ym ? `${Number(ym.slice(5, 7))}月` : "";
   const date = ym ? monthEnd(ym) : String(email.received_at ?? "").slice(0, 10);
   const nowIso = new Date().toISOString();
@@ -143,6 +159,7 @@ async function buildSeisan(db: any, email: any, att: any, ex: any, firstEmailRow
   ] : [{ side: "sales", tenant: "default", corp: null, vendor: "株式会社N-Style" }, { side: "expense", tenant: "nstyle", corp: null, vendor: "有限会社トーホーエージェンシー" }];
   const notes: string[] = [];
   let emailRowUsed = !firstEmailRow;
+  if (rule?._sales_off_by_period) notes.push("トーホー売上は作らない（この月から運営会社が変わったため。新しい運営会社側の売上は、経理の答えが出るまで作らない）");
   // 売上側（トーホー）の型が未確認の店舗は、売上の下書きを作らない（sales_enabled=false）
   for (const sp of specs.filter((x) => !(rule && rule.sales_enabled === false && x.side === "sales"))) {
     const problems: string[] = []; const checks: any[] = []; const warnings: string[] = [];
@@ -215,8 +232,9 @@ async function seisanIssued(db: any, b: any) {
   const total = toInt(b.transfer), feeNet = toInt(b.transfer_ex), tax = toInt(b.tax);
   if (!store || !ym || total == null || total <= 0) return { status: "skipped", reason: "店舗・対象月・金額が不正です" };
   const { data: rules } = await db.from("seisan_statement_rules").select("*").eq("is_active", true);
-  const rule = (rules ?? []).find((r: any) => (r.store_patterns ?? []).some((p: string) => norm(store).includes(norm(p))));
-  if (!rule) return { status: "skipped", reason: `店舗「${store}」の仕訳の型が未登録です（seisan_statement_rules）` };
+  const rule0 = (rules ?? []).find((r: any) => (r.store_patterns ?? []).some((p: string) => norm(store).includes(norm(p))));
+  if (!rule0) return { status: "skipped", reason: `店舗「${store}」の仕訳の型が未登録です（seisan_statement_rules）` };
+  const rule = applyRulePeriod(rule0, ym);
   const mo = `${Number(ym.slice(5, 7))}月`;
   const date = monthEnd(ym); const nowIso = new Date().toISOString();
   // 2026-11-20: 支払期日は仕訳日（対象月末）とは別。月末を過ぎてから精算書を発行した場合は、発行した月の末日にする（作った瞬間に期日超過になるのを防ぐ）
