@@ -13905,8 +13905,8 @@ function payrollRowHtml(row){
 // 「CSV作成履歴」「法人/事業所列」に対応する実データはこのアプリに存在しないため、
 // 前者3つは常に0名（該当なし）、支払確認は振込完了と同じ扱い、CSV履歴・法人/事業所列は
 // 今回表示していない（正直に省略。実装完了報告に記載）
-// 2026-12-17: 支給額が0円（以下）の人は、振込の対象でも「口座未登録」でもない（払う額が無い）ので、振込の数と口座の数から外す
-function payrollNoPay_(r){ return !((Number(r&&r.net_pay)||0)>0); }
+// 2026-12-17: 支給額が数字で入っていて0円の人は、振込の対象でも「口座未登録」でもない（払う額が無い）ので、振込の数と口座の数から外す（外した人数は画面に出す）
+function payrollNoPay_(r){ const v=r&&r.net_pay; if(v===null||v===undefined||String(v).trim()==='') return false; const n=Number(v); return Number.isFinite(n)&&n===0; }   // 金額が数字で入っていて 0 のときだけ。null・空・数字でない値・マイナスは「分からない」ので、これまでどおり数に残す
 function payrollAlertCounts(rows){
   const bankMissing=rows.filter(r=>!payrollNoPay_(r)&&!payrollBankFor(r.user_id)).length;
   const patternMissing=rows.filter(r=>{
@@ -13970,7 +13970,7 @@ function payrollBankPill(r){
 function payrollMatchesQuick(r,q){
   const rec=payrollRecordFor(r.user_id), b=payrollBankFor(r.user_id);
   if(q==="all") return true;
-  if(q==="attention") return !b || !(payrollAssignmentFor(r.user_id)&&payrollAssignmentFor(r.user_id).template_id) && !rec;
+  if(q==="attention") return (!b&&!payrollNoPay_(r)) || !(payrollAssignmentFor(r.user_id)&&payrollAssignmentFor(r.user_id).template_id) && !rec;   // 口座未登録は、支給0円の人を数えない（カードの数と合わせる）
   // 2026-09-10修正：KPIカードの集計（payrollKpiCounts）を銀行振込対象（現金以外）だけに絞った
   // のに合わせ、カードをクリックしたときの絞り込みも同じ基準にする（現金支払の人は「振込データ
   // 作成待ち」等のチップをクリックしたときに混ざって出てこないように）
@@ -14221,7 +14221,8 @@ async function payrollReconAct_(act,d){
   const ym=PAYROLL_STATE.yearMonth, corpId=payrollCorpId(), corpLabel=payrollCorpDef_().label; if(!ym||!corpId) return;
   if(act==="freeze"){
     // 2026-12-17: 予定の表（CSV 出力のときに記録した振込日）を、ここで取り直す。表と違う日付では固めない（違う日で固まる心配があるため）
-    let tableDate=null; try{ const sr=await authed(`/rest/v1/payroll_transfer_schedule?year_month=eq.${ym}&corporation_id=eq.${corpId}&select=scheduled_date`); if(sr&&sr.ok&&Array.isArray(sr.body)&&sr.body[0]) tableDate=sr.body[0].scheduled_date; }catch(e){}
+    let tableDate=null, tableOk=false; try{ const sr=await authed(`/rest/v1/payroll_transfer_schedule?year_month=eq.${ym}&corporation_id=eq.${corpId}&select=scheduled_date`); if(sr&&sr.ok&&Array.isArray(sr.body)){ tableOk=true; if(sr.body[0]) tableDate=sr.body[0].scheduled_date; } }catch(e){}
+    if(!tableOk){ alert("予定日を確認できません。少し待ってから、もう一度やり直してください。\n（まだ固めていません）"); return; }   // 読めなかったとき（通信・時間切れ・権限）は、固めない。「行が無い」と分かったときだけ、従来どおり手入力できる
     if(tableDate) PAYROLL_STATE.transferScheduledDate=tableDate;
     const date=(prompt("振込指定日（銀行で指定した、お金が振り込まれる日）を確かめてください。\n書き方の例: 2026-11-13",PAYROLL_STATE.transferScheduledDate||"")||"").trim();
     if(!date) return;
@@ -14601,7 +14602,8 @@ function payrollRender(){
   if(!PAYROLL_STATE.quickFilter) PAYROLL_STATE.quickFilter="all";
   const hiddenIds=PAYROLL_STATE.hiddenUserIds||new Set();
   const allRows=(PAYROLL_STATE.rows||[]).filter(r=>!hiddenIds.has(r.user_id));
-  const payAll=allRows.filter(r=>!payrollNoPay_(r));   // 支給額が0円（以下）の人を除いた人数（口座確認の分母）
+  const payAll=allRows.filter(r=>!payrollNoPay_(r));   // 支給額が0円の人を除いた人数（口座確認の分母）
+  const noPayN=allRows.length-payAll.length;   // 外した人数（画面に出す）
   const alerts=payrollAlertCounts(allRows);
   const alertTotal=alerts.bankMissing+alerts.patternMissing;
   const kpi=payrollKpiCounts(allRows);
@@ -14651,6 +14653,7 @@ function payrollRender(){
           <div class="pr-pstep current"><small>STEP 4</small><b>振込</b><div class="count">${kpi.paid.n} / ${kpi.bankTotal.n}</div><div class="bar"><span style="width:${kpi.bankTotal.n?Math.round(kpi.paid.n/kpi.bankTotal.n*100):0}%"></span></div></div>
           <div class="pr-pstep"><small>STEP 5</small><b>支払確認</b><div class="count">${kpi.paid.n} / ${kpi.bankTotal.n}</div><div class="bar"><span style="width:${kpi.bankTotal.n?Math.round(kpi.paid.n/kpi.bankTotal.n*100):0}%"></span></div></div>
         </div>
+        ${noPayN?`<div style="margin-top:8px;font-size:12px;color:var(--muted)">支給額が0円のため、振込・口座の数に入れていない人: ${noPayN}名</div>`:""}
       </div>${payrollReconHtml()}
 
       <div class="pr-kpis">

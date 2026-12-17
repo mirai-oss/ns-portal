@@ -33,7 +33,57 @@ test("支給があって口座が無い人は、これまでどおり口座未�
   const k = t.kpi(rows2);
   assert.equal(k.bankTotal.n, 54); assert.equal(k.cash.n, 1);   // 53 + 口座なし(支給あり)。現金は別
 });
-test("支給額が空(null)の人も、0円と同じ扱い", () => {
+test("0円と分かる人だけ外す: null・空・数字でない・マイナスは「分からない」ので数に残す（払い漏れを隠さない）", () => {
   const t = make({}, {});
-  assert.equal(t.noPay({ net_pay: null }), true); assert.equal(t.noPay({ net_pay: "0" }), true); assert.equal(t.noPay({ net_pay: "1200" }), false);
+  assert.equal(t.noPay({ net_pay: 0 }), true); assert.equal(t.noPay({ net_pay: "0" }), true); assert.equal(t.noPay({ net_pay: "0.0" }), true);
+  assert.equal(t.noPay({ net_pay: null }), false); assert.equal(t.noPay({}), false); assert.equal(t.noPay({ net_pay: "" }), false); assert.equal(t.noPay({ net_pay: "abc" }), false);
+  assert.equal(t.noPay({ net_pay: -500 }), false); assert.equal(t.noPay({ net_pay: "1200" }), false);
+});
+test("null・マイナスの人は、口座が無ければ口座未登録に数え、振込の対象にも残る", () => {
+  const rows3 = [{ user_id: "n1", net_pay: null }, { user_id: "m1", net_pay: -300 }, { user_id: "z", net_pay: 0 }];
+  const t = make({}, {});
+  assert.equal(t.alerts(rows3).bankMissing, 2);
+  assert.equal(t.kpi(rows3).bankTotal.n, 2);
+});
+// 固めるボタンの処理（実物の文を取り出して、画面の部品は作り物にして動かす）
+const f0 = html.indexOf('if(act==="freeze"){');
+const f1 = html.indexOf("return payrollReconLoad(true);", f0);
+assert.ok(f0 > 0 && f1 > f0, "固めるボタンの処理が見つかりません");
+const freezeBody = html.slice(f0 + 'if(act==="freeze"){'.length, f1) + "return 'done';";
+function runFreeze({ scheduleResp, scheduleThrows, typed }) {
+  const calls = { rpc: 0, alerts: [], prompts: 0 };
+  const authed = async (path) => {
+    if (path.includes("payroll_transfer_schedule")) { if (scheduleThrows) throw new Error("timeout"); return scheduleResp; }
+    if (path.includes("payroll_transfer_batch_freeze")) { calls.rpc++; return { ok: true, body: { ok: true, count: 53 } }; }
+    return { ok: false, body: null };
+  };
+  const PAYROLL_STATE = { transferScheduledDate: null };
+  const ui = {}; const ym = "2026-11", corpId = "c1", corpLabel = "トーホー";
+  const prompt = () => { calls.prompts++; return typed; };
+  const alert = (m) => calls.alerts.push(m); const confirm = () => true;
+  const payrollReconErrText_ = () => "err"; const payrollReconLoad = async () => {};
+  const fn = new Function("authed", "PAYROLL_STATE", "ui", "ym", "corpId", "corpLabel", "prompt", "alert", "confirm", "payrollReconErrText_", "payrollReconLoad", "return (async()=>{" + freezeBody + "})()");
+  return fn(authed, PAYROLL_STATE, ui, ym, corpId, corpLabel, prompt, alert, confirm, payrollReconErrText_, payrollReconLoad).then((r) => ({ r, calls, PAYROLL_STATE }));
+}
+test("予定の表が読めなかった（通信・権限）→ 固めない・手入力の日付は通さない", async () => {
+  const x = await runFreeze({ scheduleResp: { ok: false, body: null }, typed: "2026-12-15" });
+  assert.equal(x.calls.rpc, 0); assert.equal(x.calls.prompts, 0); assert.match(x.calls.alerts[0], /予定日を確認できません/);
+  const y = await runFreeze({ scheduleThrows: true, typed: "2026-12-15" });
+  assert.equal(y.calls.rpc, 0); assert.match(y.calls.alerts[0], /予定日を確認できません/);
+});
+test("予定の表に行が無い（読めて、空）→ 従来どおり手入力で固められる", async () => {
+  const x = await runFreeze({ scheduleResp: { ok: true, body: [] }, typed: "2026-12-15" });
+  assert.equal(x.calls.rpc, 1); assert.equal(x.calls.alerts.length, 0);
+});
+test("予定の表の日付と同じ → 固める・違う日付 → 固めずに止める", async () => {
+  const ok = await runFreeze({ scheduleResp: { ok: true, body: [{ scheduled_date: "2026-12-15" }] }, typed: "2026-12-15" });
+  assert.equal(ok.calls.rpc, 1);
+  const ng = await runFreeze({ scheduleResp: { ok: true, body: [{ scheduled_date: "2026-12-15" }] }, typed: "2026-12-14" });
+  assert.equal(ng.calls.rpc, 0); assert.match(ng.calls.alerts[0], /違います/);
+});
+test("外した人数の1行と「要対応」の絞り込みが、カードの数と合う（0円の人は口座未登録に出ない）", () => {
+  assert.match(html, /支給額が0円のため、振込・口座の数に入れていない人: \$\{noPayN\}名/);
+  assert.match(html, /\$\{noPayN\?`/);   // 0名のときは出さない
+  const q0 = html.indexOf("function payrollMatchesQuick(");
+  assert.ok(html.slice(q0, q0 + 600).includes('(!b&&!payrollNoPay_(r))'));
 });
