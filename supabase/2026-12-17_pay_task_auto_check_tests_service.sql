@@ -222,7 +222,7 @@ begin
   select id into b from payroll_transfer_batches where year_month='2026-11' and batch_kind='regular' and corporation_id=(select id from corporations where corp_code='toho');
   select step_id, task_id into step, ptask from payroll_task_links where year_month='2026-11' and kind='transfer' and corporation_id=(select id from corporations where corp_code='toho');
   select step_id into lgstep from payroll_task_links where year_month='2026-11' and kind='transfer' and corporation_id=(select id from corporations where corp_code='livegate');
-  select task_id into ctask from transfer_confirm_task_links where kind='payroll' and scope_key=payroll_task_scope('2026-11', (select id from corporations where corp_code='toho'));
+  select hq_task_id into ctask from transfer_confirm_task_links where kind='payroll' and scope_key=payroll_task_scope('2026-11', (select id from corporations where corp_code='toho'));
   select count(*) into fail0 from payroll_transfer_recon_events where batch_id=b and reason like '%反映に失敗%';
   insert into _t(k,v) select 'confirm_task_before', t.status||'/'||(select count(*) filter (where completed_at is not null) from hq_task_steps s where s.task_id=t.id) from hq_tasks t where t.id=ctask;
   insert into _t(k,v) select 'paid_before', count(*)::text from payroll_journal_records j join payroll_transfer_batch_lines l on l.user_id=j.user_id and l.year_month=j.year_month where l.batch_id=b and j.tenant_id='default' and j.paid_at is not null;
