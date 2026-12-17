@@ -12376,7 +12376,7 @@ async function payrollLoad(){
   //   関数が無い・失敗したときは、同時に出す数を4つまでに絞った従来の方法へ戻る。同じ月は5分間おぼえて、画面を開き直しても取り直さない（アップロード・削除のときは消す）
   const pdfMap=await payrollListPdfNamesMap_(PAYROLL_STATE.rows.map(row=>row.user_id),ym);
   const pdfCorpKey=payrollCorpDef_().key;
-  PAYROLL_STATE.rows.forEach(row=>{ const files=payrollPickCorpPdfs_(pdfMap.get(row.user_id)||[],pdfCorpKey); row._pdfFiles=files; row._hasPdf=files.length>0; });
+  PAYROLL_STATE.rows.forEach(row=>{ const files=payrollPickCorpPdfs_(pdfMap.get(row.user_id)||[],pdfCorpKey); row._pdfFiles=files; row._hasPdf=files.length>0; row._pdfUnknown=!!(pdfMap.unk&&pdfMap.unk.has(row.user_id)); });
 }
 // 2026-09-07修正：担当Bスレッドからの依頼「給与明細PDFの複数枚アップロードに対応してほしい
 // （事業所ごとに明細が分かれていて3〜4枚になる人もいる）」に対応。nippo側は既にpayroll-pdfs
@@ -12409,12 +12409,14 @@ async function payrollListPdfNamesMap_(userIds,ym){
   const hit=PAYROLL_PDF_CACHE[ym];
   if(hit&&Date.now()-hit.at<PAYROLL_PDF_CACHE_MS&&ids.every(id=>hit.map.has(id))) return hit.map;
   const map=new Map(ids.map(id=>[id,[]]));
+  const unk=new Set();   // 関数が「この人の分は見る権限がない（確認できません）」と返した人（checked=false の行）。「📎なし」とは区別して見せる
+  map.unk=unk;
   let done=false;
   if(ids.length){
     try{   // ① 1回の問い合わせ（読み取り専用のDB関数。名前だけ返る）
       const r=await authed("/rest/v1/rpc/payroll_pdf_names",{method:"POST",body:JSON.stringify({p_month:ym,p_user_ids:ids})});
       if(r&&r.ok&&Array.isArray(r.body)){
-        for(const x of r.body){ const uid=x&&x.user_id; let nm=x&&x.name; if(!uid||!nm) continue; nm=String(nm); if(nm.includes("/")) nm=nm.split("/").pop(); if(map.has(uid)) map.get(uid).push(nm); }
+        for(const x of r.body){ const uid=x&&x.user_id; if(uid&&x.checked===false){ unk.add(uid); continue; } let nm=x&&x.name; if(!uid||!nm) continue; nm=String(nm); if(nm.includes("/")) nm=nm.split("/").pop(); if(map.has(uid)) map.get(uid).push(nm); }
         done=true;
       }
     }catch(e){ done=false; }
@@ -13939,7 +13941,9 @@ function payrollRowHtml(row){
     ?(pdfFiles.length===1
       ?`<span title="給与明細PDFあり（登録時に証憑として添付されます）">📎</span> <button class="linkbtn" style="color:var(--blue);font-size:11px;background:none;border:none;cursor:pointer;padding:0" data-payroll-pdf-open="${esc(row.user_id)}" data-payroll-pdf-file="${esc(pdfFiles[0])}" title="PDFを開いて内容を確認">開く</button> <button class="linkbtn" style="color:var(--accent);font-size:11px;background:none;border:none;cursor:pointer;padding:0" data-payroll-pdf-delete="${esc(row.user_id)}" data-payroll-pdf-file="${esc(pdfFiles[0])}" title="添付を間違えたPDFを削除">削除</button>`
       :`<div title="給与明細PDF${pdfFiles.length}枚あり（登録時に全枚数を証憑として添付します）">📎${pdfFiles.length}枚</div>`+pdfFiles.map((fn,i)=>`<div style="font-size:10px;margin-top:2px">${i+1}枚目 <button class="linkbtn" style="color:var(--blue);font-size:10px;background:none;border:none;cursor:pointer;padding:0" data-payroll-pdf-open="${esc(row.user_id)}" data-payroll-pdf-file="${esc(fn)}">開く</button> <button class="linkbtn" style="color:var(--accent);font-size:10px;background:none;border:none;cursor:pointer;padding:0" data-payroll-pdf-delete="${esc(row.user_id)}" data-payroll-pdf-file="${esc(fn)}">削除</button></div>`).join(""))
-    :`<span style="color:var(--muted)" title="給与明細PDF未アップロード">－</span>`;
+    :(row._pdfUnknown
+      ?`<span style="color:var(--red,#c5221f);font-size:11px" title="この人の給与明細PDFは、あなたの権限では確認できません（アップロード済みかどうかは分かりません）">確認できません</span>`
+      :`<span style="color:var(--muted)" title="給与明細PDF未アップロード">－</span>`);
   const bank=payrollBankFor(row.user_id);
   const bankPill=payrollBankPill(row);
   const bankBtn=`${bankPill}<br><button class="linkbtn" style="font-size:10px;background:none;border:none;color:var(--blue);cursor:pointer;padding:0;margin-top:3px" data-payroll-bank="${esc(row.user_id)}">${bank?"編集":"登録"}</button>`;

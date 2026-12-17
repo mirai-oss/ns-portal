@@ -54,3 +54,11 @@ test("画面側: 読み込みは1人ずつの Promise.all をやめ、アップ�
   assert.ok(/payrollListPdfNamesMap_\(PAYROLL_STATE\.rows\.map/.test(html));
   assert.equal((html.match(/payrollPdfCacheClear_\(\);/g) || []).length, 2);
 });
+
+test("見られない人（checked=false の行）は、「ファイルなし」ではなく unk に入る。見られる人は従来どおり", async () => {
+  const t = make({ rpc: () => ({ ok: true, body: [{ user_id: "u0", name: "2026-11.pdf", checked: true }, { user_id: "u1", name: null, checked: false }] }), perUser: () => [] });
+  const m = await t.map(["u0", "u1", "u2"], "2026-11");
+  assert.deepEqual(m.get("u0"), ["2026-11.pdf"]);
+  assert.deepEqual(m.get("u1"), []);
+  assert.equal(m.unk.has("u1"), true); assert.equal(m.unk.has("u0"), false); assert.equal(m.unk.has("u2"), false);   // u2 は見られるがファイルが無い＝「なし」
+});
