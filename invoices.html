@@ -12372,8 +12372,11 @@ async function payrollLoad(){
   // この月・この従業員分に既にあるかを一括で確認し、一覧に📎バッジ（件数つき）を出せるようにする
   // 2026-12-17: 最初の読み込みでは、法人の一覧（上で読み込み）がまだ無いため、振込予定日の問い合わせが「法人なし」で出て空になっていた。法人が分かったあとで取り直す
   if(!PAYROLL_STATE.transferScheduledDate){ const cid=payrollCorpId(); if(cid){ try{ const sr=await authed(`/rest/v1/payroll_transfer_schedule?year_month=eq.${ym}&corporation_id=eq.${cid}&select=scheduled_date`); if(sr&&sr.ok&&Array.isArray(sr.body)&&sr.body[0]) PAYROLL_STATE.transferScheduledDate=sr.body[0].scheduled_date; }catch(e){} } }
-  const pdfLists=await Promise.all(PAYROLL_STATE.rows.map(row=>payrollListPdfFiles(row.user_id,ym)));
-  PAYROLL_STATE.rows.forEach((row,i)=>{ row._pdfFiles=pdfLists[i]; row._hasPdf=pdfLists[i].length>0; });
+  // 2026-12-17 担当D（担当Bの案）: 従業員1人ごとに保存場所へ一覧取得を出す（87〜202回）のをやめ、DB関数 payroll_pdf_names で1回にまとめる。
+  //   関数が無い・失敗したときは、同時に出す数を4つまでに絞った従来の方法へ戻る。同じ月は5分間おぼえて、画面を開き直しても取り直さない（アップロード・削除のときは消す）
+  const pdfMap=await payrollListPdfNamesMap_(PAYROLL_STATE.rows.map(row=>row.user_id),ym);
+  const pdfCorpKey=payrollCorpDef_().key;
+  PAYROLL_STATE.rows.forEach(row=>{ const files=payrollPickCorpPdfs_(pdfMap.get(row.user_id)||[],pdfCorpKey); row._pdfFiles=files; row._hasPdf=files.length>0; });
 }
 // 2026-09-07修正：担当Bスレッドからの依頼「給与明細PDFの複数枚アップロードに対応してほしい
 // （事業所ごとに明細が分かれていて3〜4枚になる人もいる）」に対応。nippo側は既にpayroll-pdfs
@@ -12391,6 +12394,39 @@ function payrollPickCorpPdfs_(names,corpKey){
   const base=PAYROLL_PDF_CORP_BASE[corpKey];
   const tagged=names.filter(n=>{ const no=payrollPdfNo_(n); return no>base&&no<base+100; });
   return tagged.length?tagged:names.filter(n=>payrollPdfNo_(n)<=100);
+}
+// 2026-12-17: 月ごとの一覧のおぼえ書き（5分）。{ym:{at,map:Map(user_id→ファイル名の配列)}}。アップロード・削除のときは payrollPdfCacheClear_() で消す
+const PAYROLL_PDF_CACHE={}; const PAYROLL_PDF_CACHE_MS=5*60*1000;
+function payrollPdfCacheClear_(){ for(const k of Object.keys(PAYROLL_PDF_CACHE)) delete PAYROLL_PDF_CACHE[k]; }
+// 名前の並び（本体→_2→_3…）をそろえる共通の並べ替え
+function payrollSortPdfNames_(names,ym){
+  const no=n=>{ const m=String(n).match(/_(\d+)\.pdf$/); return m?Number(m[1]):1; };
+  return names.slice().sort((a,b)=>no(a)-no(b));
+}
+// この月・この人たちの給与明細PDFのファイル名を、まとめて返す（Map: user_id → [ファイル名]）。人数ぶん、保存場所へ問い合わせない
+async function payrollListPdfNamesMap_(userIds,ym){
+  const ids=[...new Set((userIds||[]).filter(Boolean))];
+  const hit=PAYROLL_PDF_CACHE[ym];
+  if(hit&&Date.now()-hit.at<PAYROLL_PDF_CACHE_MS&&ids.every(id=>hit.map.has(id))) return hit.map;
+  const map=new Map(ids.map(id=>[id,[]]));
+  let done=false;
+  if(ids.length){
+    try{   // ① 1回の問い合わせ（読み取り専用のDB関数。名前だけ返る）
+      const r=await authed("/rest/v1/rpc/payroll_pdf_names",{method:"POST",body:JSON.stringify({p_month:ym,p_user_ids:ids})});
+      if(r&&r.ok&&Array.isArray(r.body)){
+        for(const x of r.body){ const uid=x&&x.user_id; let nm=x&&x.name; if(!uid||!nm) continue; nm=String(nm); if(nm.includes("/")) nm=nm.split("/").pop(); if(map.has(uid)) map.get(uid).push(nm); }
+        done=true;
+      }
+    }catch(e){ done=false; }
+    if(!done){   // ② 関数が使えないとき: 従来の1人ずつ。ただし同時に出すのは4つまで
+      let next=0;
+      const worker=async()=>{ while(next<ids.length){ const id=ids[next++]; try{ map.set(id,await payrollListAllPdfFiles_(id,ym)); }catch(e){ map.set(id,[]); } } };
+      await Promise.all([worker(),worker(),worker(),worker()]);
+    }
+  }
+  for(const [id,names] of map) map.set(id,payrollSortPdfNames_(names,ym));
+  PAYROLL_PDF_CACHE[ym]={at:Date.now(),map};
+  return map;
 }
 async function payrollListPdfFiles(userId,yearMonth){
   return payrollPickCorpPdfs_(await payrollListAllPdfFiles_(userId,yearMonth),payrollCorpDef_().key);
@@ -12507,6 +12543,7 @@ async function payrollDeletePdf(userId,yearMonth,fileName){
     headers:{apikey:SUPA_KEY,Authorization:"Bearer "+(await freshToken()),"Content-Type":"application/json"},
     body:JSON.stringify({prefixes:[`${userId}/${fileName||`${yearMonth}.pdf`}`]}),
   });
+  payrollPdfCacheClear_();   // 2026-12-17: 一覧のおぼえ書きを消す
   return r.ok;
 }
 // PDFファイル名から従業員を推定（氏名の空白除去・部分一致。完全な自動判定はせず、必ず人が確認・修正できる形で使う）
@@ -15209,6 +15246,7 @@ async function payrollUploadPdfs(){
   msg.className=fail.length?"err":"err msg-ok";
   msg.textContent=`アップロード完了: ${okCount}件成功`+(fail.length?`／失敗: ${fail.join("、")}`:"")+"。一覧を更新します…";
   $("payroll-pdf-upload").disabled=false;
+  payrollPdfCacheClear_();   // 2026-12-17: 一覧のおぼえ書きを消して、次の読み込みで取り直す
   setTimeout(async()=>{ await payrollLoad(); payrollRender(); },900);
 }
 
