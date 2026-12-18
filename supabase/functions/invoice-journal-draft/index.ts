@@ -161,6 +161,7 @@ Deno.serve(async (req: Request) => {
 
   const debitLines: any[] = [];
   let unstable = false;
+  let rateAssumed = false;
   for (const l of lines ?? []) {
     const rule = pickRule(l);
     if (!rule) { if (rules.length) problems.push(`行${l.line_no}: この明細に合う行ルールがありません`); continue; }
@@ -169,6 +170,8 @@ Deno.serve(async (req: Request) => {
     let rate: number | null = l.tax_rate != null ? Number(l.tax_rate) : null;
     if (rate == null && breakdown.length === 1) rate = Number(breakdown[0].rate);
     if (rate == null && Array.isArray(rule.expected_tax_rates) && rule.expected_tax_rates.length === 1) rate = Number(rule.expected_tax_rates[0]);
+    // 2026-12-18: 電気・水道・ガス・通信の請求書は明細に税率が書かれないことが多い（合計だけ）。税率がまだ決まらず、科目が水道光熱費・通信費のときだけ10%を仮置きして、注意書きを出す（税率を人が確認できるようにする）
+    if (rate == null && /^(水道光熱費|通信費)/.test(String(rule.account_name ?? ""))) { rate = 10; rateAssumed = true; }
     const bsLine = isBsAccountName(rule.account_name);   // BS科目は税区分を使わない（対象外）ので、税率の想定チェックは不要
     if (bsLine) { /* 税率問題なし */ }
     else if (rate == null) problems.push(`行${l.line_no}: 税率が読み取れず、特定できません`);
@@ -208,6 +211,7 @@ Deno.serve(async (req: Request) => {
       rule: { id: rule.id, version: rule.version, source: rule.source },
     });
   }
+  if (rateAssumed) warnings.push("税率が読み取れない明細は、水道光熱費・通信費のため10%と仮置きしました。請求書の税率を確認してください");
   if (unstable) problems.push("ルール不安定（直近90日に2回以上修正された取引先×明細があります）。毎回確認してください");
 
   // 貸方と1円調整
