@@ -121,10 +121,11 @@ begin
   v_res := v_res || 'S4=' || case when v_ok then 'OK' else 'NG' end || ' ';
   -- S5 古い記録の掃除（本物の行は1件も消さない作り）: 試験用の行を「11年前」で入れ、保存期間 3650 日で呼ぶ（本物でそれより古い行は無い）。
   --    11年前の行 12件・1日前の行 4件。5件ずつ×2回までなら 10件だけ消え、2件が残る（上限と小分けの確認）。続けて呼ぶと残り2件が消える。1日前の4件は消えない。
-  insert into cron.job_run_details (jobid, job_pid, database, username, command, status, return_message, start_time, end_time)
-    select null, 0, 'postgres', 'postgres', '__retention_test_old__', 'succeeded', 'test', now() - interval '4015 days', now() - interval '4015 days' + interval '1 second' from generate_series(1, 12);
-  insert into cron.job_run_details (jobid, job_pid, database, username, command, status, return_message, start_time, end_time)
-    select null, 0, 'postgres', 'postgres', '__retention_test_new__', 'succeeded', 'test', now() - interval '1 day', now() - interval '1 day' + interval '1 second' from generate_series(1, 4);
+  --    通し番号（runid_seq）は postgres ロールでは使えないため、番号は自分で指定する（今ある最大の番号より十分大きい値。試験の最後に必ず全部取り消されるので本番には残らない）。
+  insert into cron.job_run_details (runid, jobid, job_pid, database, username, command, status, return_message, start_time, end_time)
+    select (select coalesce(max(runid), 0) from cron.job_run_details) + 1000000 + g, null, 0, 'postgres', 'postgres', '__retention_test_old__', 'succeeded', 'test', now() - interval '4015 days', now() - interval '4015 days' + interval '1 second' from generate_series(1, 12) g;
+  insert into cron.job_run_details (runid, jobid, job_pid, database, username, command, status, return_message, start_time, end_time)
+    select (select coalesce(max(runid), 0) from cron.job_run_details) + 2000000 + g, null, 0, 'postgres', 'postgres', '__retention_test_new__', 'succeeded', 'test', now() - interval '1 day', now() - interval '1 day' + interval '1 second' from generate_series(1, 4) g;
   v_n := public.cron_run_details_cleanup(interval '3650 days', 5, 2);
   select count(*) into v_c_old from cron.job_run_details where command = '__retention_test_old__';
   select count(*) into v_c_new from cron.job_run_details where command = '__retention_test_new__';

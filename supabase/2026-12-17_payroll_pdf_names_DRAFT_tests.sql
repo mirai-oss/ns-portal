@@ -53,17 +53,22 @@ begin
   select id into v_master from users where is_active and is_master order by id limit 1;
   select u.id into v_hq from users u where u.is_active and not coalesce(u.is_master, false) and has_feature(u.id, 'labor_cost_view') order by u.id limit 1;
   select u.id into v_none from users u where u.is_active and not coalesce(u.is_master, false) and not has_feature(u.id, 'labor_cost_view') order by u.id limit 1;
-  select id into v_a from users where is_active and id not in (coalesce(v_master, v_hq), coalesce(v_hq, v_master)) order by id limit 1;
-  select id into v_b from users where is_active and id not in (v_a, coalesce(v_master, v_a), coalesce(v_hq, v_a)) order by id desc limit 1;
+  -- A・B は「給与明細PDFの記録が1件もない人」から選ぶ（本物の記録と名前が重ならないようにするため。試験用の行は最後に必ず取り消される）
+  select u.id into v_a from users u where u.is_active and u.id not in (coalesce(v_master, v_hq), coalesce(v_hq, v_master))
+     and not exists (select 1 from storage.objects o where o.bucket_id = 'payroll-pdfs' and o.name like u.id::text || '/%') order by u.id limit 1;
+  select u.id into v_b from users u where u.is_active and u.id not in (v_a, coalesce(v_master, v_a), coalesce(v_hq, v_a))
+     and not exists (select 1 from storage.objects o where o.bucket_id = 'payroll-pdfs' and o.name like u.id::text || '/%') order by u.id desc limit 1;
+  if v_a is null or v_b is null then raise exception '試験の準備に失敗: PDFの記録がない有効な人が2人見つかりません'; end if;
   -- 試験用の記録（A: 2026-11 と 2026-11_101 と 2026-10 と 形の違うもの／B: 2026-11）
   insert into storage.objects (bucket_id, name) values
     ('payroll-pdfs', v_a::text || '/2026-11.pdf'), ('payroll-pdfs', v_a::text || '/2026-11_101.pdf'),
     ('payroll-pdfs', v_a::text || '/2026-10.pdf'), ('payroll-pdfs', v_a::text || '/2026-11_x.pdf'),
     ('payroll-pdfs', v_b::text || '/2026-11.pdf');
   -- S1 マスターで、A の 2026-11 だけが（本体＋連番）名前だけで返る
+  --    並べ替えは文字コード順（collate "C"）に固定する（データベースの標準の並びだと「_101」が「.」より前に来るため）
   perform set_config('request.jwt.claim.sub', v_master::text, true);
   perform set_config('request.jwt.claims', json_build_object('sub', v_master::text, 'role', 'authenticated')::text, true);
-  select array_agg(r.name order by r.name) into v_names from public.payroll_pdf_names('2026-11', array[v_a]) r where r.checked;
+  select array_agg(r.name order by r.name collate "C") into v_names from public.payroll_pdf_names('2026-11', array[v_a]) r where r.checked;
   v_res := v_res || 'S1=' || case when v_names = array['2026-11.pdf', '2026-11_101.pdf'] and (select count(*) from public.payroll_pdf_names('2026-11', array[v_a]) r where not r.checked) = 0 then 'OK' else 'NG' end || ' ';
   -- S2 指定していない人（B）は返らない／指定すれば返る
   select count(*) into v_n from public.payroll_pdf_names('2026-11', array[v_a]) where user_id = v_b;
