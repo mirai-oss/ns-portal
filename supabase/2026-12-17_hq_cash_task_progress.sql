@@ -29,7 +29,7 @@ begin
   end if;
 
   with items as (
-    select i.id, i.title, (i.checked_at is not null) as handed,
+    select i.id, i.title, i.sort_order, (i.checked_at is not null) as handed,
            replace(replace(i.title, ' ', ''), chr(12288), '') as nm
       from hq_step_checklist_items i where i.step_id = v_link.step_id
   ),
@@ -37,19 +37,19 @@ begin
   -- 名前が1人に決まらない（見つからない／同じ名前が2人以上）項目は「確認できない人」として別に数える
   --（引き出しの「まだ」には入れない）
   matches as (
-    select it.id as item_id, it.handed, count(u.id) as n_users
+    select it.id as item_id, it.title, it.sort_order, it.handed, count(u.id) as n_users
       from items it
       left join users u on replace(replace(u.name, ' ', ''), chr(12288), '') = it.nm
-     group by it.id, it.handed
+     group by it.id, it.title, it.sort_order, it.handed
   ),
   pairs as (
-    select m.item_id, m.handed, m.n_users, u.id as user_id
+    select m.item_id, m.title, m.sort_order, m.handed, m.n_users, u.id as user_id
       from matches m
       left join items it on it.id = m.item_id
       left join users u on m.n_users = 1 and replace(replace(u.name, ' ', ''), chr(12288), '') = it.nm
   ),
   rows_ as (
-    select p.item_id, p.handed, p.n_users, s.id as sig_id, s.user_id, s.year_month, s.contract_id, s.store_id,
+    select p.item_id, p.title, p.sort_order, p.handed, p.n_users, s.id as sig_id, s.user_id, s.year_month, s.contract_id, s.store_id,
            (s.withdrawn_at is not null) as withdrawn
       from pairs p
       left join sf_cash_handoff_signatures s
@@ -57,21 +57,16 @@ begin
        and exists (select 1 from smaregi_contracts sc where sc.contract_id = s.contract_id and sc.corporation_id = v_link.corporation_id)
   ),
   per_item as (
-    select item_id, bool_or(handed) as handed, max(n_users) <> 1 as unresolved, coalesce(bool_or(withdrawn), false) as withdrawn,
+    select item_id, min(title) as title, min(sort_order) as sort_order, bool_or(handed) as handed, max(n_users) <> 1 as unresolved, coalesce(bool_or(withdrawn), false) as withdrawn,
            -- 行があって、その行を今の人が見られないものが1つでもあれば false
            coalesce(bool_and(sig_id is null or (cash_handoff_can_write(store_id) and payroll_actor_sees_cash_row(user_id, year_month, contract_id))), true) as visible
       from rows_ group by item_id
   )
-  select count(*), count(*) filter (where handed), count(*) filter (where withdrawn), coalesce(bool_and(visible), true), count(*) filter (where unresolved)
-    into v_total, v_handed, v_withdrawn, v_vis, v_unres
+  select count(*), count(*) filter (where handed), count(*) filter (where withdrawn), coalesce(bool_and(visible), true), count(*) filter (where unresolved),
+         array_agg(title order by sort_order) filter (where not handed and not withdrawn and not unresolved),
+         count(*) filter (where not handed and not withdrawn and not unresolved)
+    into v_total, v_handed, v_withdrawn, v_vis, v_unres, v_pending, v_pending_n
     from per_item;
-
-  if v_vis then
-    select array_agg(x.title order by x.sort_order), count(*) into v_pending, v_pending_n
-      from (select it.title, it.sort_order from hq_step_checklist_items it
-             join per_item pi on pi.item_id = it.id
-            where not pi.handed and not pi.withdrawn and not pi.unresolved) x;
-  end if;
 
   return jsonb_build_object(
     'ok', true, 'is_cash', true, 'year_month', v_link.year_month,
