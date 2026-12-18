@@ -76,7 +76,7 @@ Deno.serve(async (req) => {
     try {
       const { journals, pages, notes } = await scanTenant(p.tenant, p.ranges);
       const agg = aggregate(journals);
-      const payload = { ranges: p.ranges, journals_scanned: journals.length, pages, notes, branches_scanned: agg.branches_scanned, items: agg.items, series: agg.series };
+      const payload = { ranges: p.ranges, journals_scanned: journals.length, pages, notes, branches_scanned: agg.branches_scanned, items: agg.items, series: agg.series, exec_lines: agg.exec_lines };
       const { error } = await sb.from("mf_journal_report_results").insert({ run_id: runId, tenant_id: p.tenant, payload });
       if (error) throw new Error("保存に失敗: " + error.message);
       summary.push(summarize(p.tenant, journals.length, agg));

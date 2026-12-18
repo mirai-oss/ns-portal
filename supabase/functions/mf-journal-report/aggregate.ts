@@ -14,6 +14,8 @@ export function partnerKind(name: unknown): "corp" | "person" | "none" {
 }
 
 export type Item = { account: string; sub_account: string; dept: string; hq_like: boolean; month: string; side: "debit" | "credit"; count: number; total: number; partners: { corp: number; person: number; none: number } };
+// 役員報酬・地代家賃系の仕訳1件ごとの記録（結果の表の中だけ。名前・摘要・取引先は持たない。返り値・ログには出さない）
+export type ExecLine = { journal_id: string; number: string; date: string; month: string; dept: string; account: string; sub_account: string; side: "debit" | "credit"; amount: number };
 export type Series = { account: string; dept: string; hq_like: boolean; months: number; first_month: string; last_month: string; same_amount: boolean; distinct_amounts: number };
 
 export function aggregate(journals: any[]) {
@@ -22,6 +24,7 @@ export function aggregate(journals: any[]) {
   const monthsOf = new Map<string, Set<string>>();      // account|dept → 月
   const sums = new Map<string, Map<string, number>>();  // account|dept → 月ごとの借方合計（毎月同額かの判定に使う）
   let branchesScanned = 0;
+  const execLines: ExecLine[] = [];
   for (const j of journals ?? []) {
     const month = String(j?.transaction_date ?? "").slice(0, 7);
     if (!/^\d{4}-\d{2}$/.test(month)) continue;
@@ -35,6 +38,7 @@ export function aggregate(journals: any[]) {
         const dept = String(s.department_name ?? "").trim() || "(空欄)";
         const key = `${an}|${sub}|${dept}|${month}|${side}`;
         const it = items.get(key) ?? { account: an, sub_account: sub, dept, hq_like: dept === "(空欄)" || HQ_DEPT_RE.test(dept), month, side, count: 0, total: 0, partners: { corp: 0, person: 0, none: 0 } };
+        execLines.push({ journal_id: String(j?.id ?? ""), number: String(j?.number ?? ""), date: String(j?.transaction_date ?? ""), month, dept, account: an, sub_account: sub, side, amount: Number(s.value ?? 0) });
         it.count++;
         it.total += Number(s.value ?? 0);   // 月ごとの合計（DBの結果の表にだけ保存する。連絡・ログ・Edgeの返り値には出さない）
         it.partners[partnerKind(s.trade_partner_name)]++;
@@ -57,7 +61,7 @@ export function aggregate(journals: any[]) {
   void amounts;
   const list = [...items.values()].sort((a, b) => (a.account + a.sub_account + a.dept + a.month + a.side).localeCompare(b.account + b.sub_account + b.dept + b.month + b.side));
   series.sort((a, b) => (a.account + a.dept).localeCompare(b.account + b.dept));
-  return { items: list, series, branches_scanned: branchesScanned };
+  return { items: list, series, branches_scanned: branchesScanned, exec_lines: execLines.sort((a, b) => (a.date + String(a.number).padStart(12, "0")).localeCompare(b.date + String(b.number).padStart(12, "0"))) };
 }
 
 // Edge の返り値用（pg_net の応答に残る）。金額は入れない
