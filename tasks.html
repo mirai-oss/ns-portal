@@ -575,7 +575,8 @@ let TASKS=[];             // ボード表示範囲のタスク（工程埋め込
 /* 2026-12-17 担当E: 一覧のカード・リストに「チェック 14/32」（いまの工程にチェックリストがあるとき）。
    開いている（完了でない）タスクの「いまの工程」の分だけ、2列（工程・チェック日時）を1回で数える（全件は読まない）。
    読めなかったときは 0 と出さず、ボードの上に「確認できません」と出す（CHK_STATE="error"）。 */
-let CHK_COUNTS={}, CHK_STATE="idle";
+let CHK_COUNTS={}, CHK_STATE="idle", CHK_SEQ=0;
+const rtBusy_=()=>(window.NsRealtime&&NsRealtime.typing&&NsRealtime.typing())||!!document.querySelector('body > div[style*="position:fixed"]');
 let SEARCHQ="";
 let SEARCH_RESULTS=null;  // 検索中はこちらを表示
 // 2026-11-30: 「タイトルのみ」を既定にする（選び方はこの端末に覚える）。本文なども探したときは、どこに入っていたかを抜き出して見せる
@@ -747,12 +748,19 @@ async function fetchBoard(){
   const ms=monthStartStr();
   const r=await authed(`/rest/v1/hq_tasks?select=*,hq_task_steps(*)&or=(status.neq.done,and(status.eq.done,completed_at.gte.${ms}))&deleted_at=is.null&order=target_date.desc`);
   TASKS=(r.ok&&Array.isArray(r.body))?r.body:[];
-  await fetchChkCounts();
+  // 一覧は先に出す。チェックの数は、あとから取って入れる（DBが遅くても一覧が遅れないように）
+  CHK_STATE="loading"; CHK_COUNTS={};
+  const seq=++CHK_SEQ;
+  fetchChkCounts().then(()=>{
+    if(seq!==CHK_SEQ||VIEW!=="board"||typeof rtBusy_==="function"&&rtBusy_()) return;
+    const y=window.scrollY; renderBoard(ME); window.scrollTo(0,y);
+  });
 }
 const curStepOf=t=>t.status==="done"?null:(sortedSteps(t).find(s=>!s.completed_at)||null);
 const chkOf=t=>{ const c=curStepOf(t); return c?(CHK_COUNTS[c.id]||null):null; };
 const hasOpenCashTask=()=>TASKS.some(t=>t.status!=="done"&&/現金手渡し/.test(t.title||""));
 async function fetchChkCounts(){
+  const mySeq=CHK_SEQ;
   try{
     const ids=[]; TASKS.forEach(t=>{ const c=curStepOf(t); if(c) ids.push(c.id); });
     if(!ids.length){ CHK_COUNTS={}; CHK_STATE="ok"; return; }
@@ -760,11 +768,13 @@ async function fetchChkCounts(){
     for(let i=0;i<ids.length;i+=100){
       const r=await authed(`/rest/v1/hq_step_checklist_items?select=step_id,checked_at&step_id=in.(${ids.slice(i,i+100).join(",")})`);
       // 1000行ちょうど以上は、途中で切られている可能性がある → 数えない（誤った数字を出さない）
+      if(mySeq!==CHK_SEQ) return;   // もっと新しい読み込みが始まっていたら、この結果は捨てる
       if(!r.ok||!Array.isArray(r.body)||r.body.length>=1000){ CHK_COUNTS={}; CHK_STATE="error"; return; }
       r.body.forEach(x=>{ const c=next[x.step_id]||(next[x.step_id]={done:0,total:0}); c.total++; if(x.checked_at) c.done++; });
     }
+    if(mySeq!==CHK_SEQ) return;
     CHK_COUNTS=next; CHK_STATE="ok";
-  }catch(e){ CHK_COUNTS={}; CHK_STATE="error"; }
+  }catch(e){ if(mySeq===CHK_SEQ){ CHK_COUNTS={}; CHK_STATE="error"; } }
 }
 let SEARCH_SEQ=0;
 const searchPlaceholder=()=>SEARCH_TITLE_ONLY?"タイトルを検索（過去分含む）":"タイトル・注意事項・工程名・コメントを検索（過去分含む）";
@@ -869,10 +879,12 @@ function cashProgressHtml(t){
   if(!p||!p.is_cash) return `<div class="notes-box" id="cash-prog" style="margin-top:8px">💴 現金手渡しの進み具合: 確認できません ${link}</div>`;
   const wd=(p.withdraw_visible&&p.withdrawn!=null)?`引き出し <b>${p.withdrawn}/${p.total}</b> ・ `:"";
   const left=(p.pending_both||[]);
+  const unres=Number(p.unresolved||0);
   return `<div class="notes-box" id="cash-prog" style="margin-top:8px">💴 ${wd}受け渡し <b>${p.handed}/${p.total}</b>
     ${p.withdraw_visible?"":`<div class="meta" style="margin-top:4px">引き出しの状況は、見られる権限の人にだけ表示されます</div>`}
     ${p.handed>=p.total&&p.total>0?`<div style="margin-top:4px">✅ 全員の受け渡しが済みました</div>`:
       (p.withdraw_visible&&left.length?`<div style="margin-top:4px">受け渡しがまだで、引き出しもまだの人: ${left.map(esc).join("・")}${p.pending_both_more?` ほか${p.pending_both_more}名`:""}</div>`:"")}
+    ${unres>0?`<div style="margin-top:4px">⚠ 名前から本人を確認できない人: ${unres}名（名簿の名前と社員の名前が合わない、または同じ名前の人が2人います。本部タスクのチェックを手で確認してください）</div>`:""}
     <div style="margin-top:6px">${link}</div>
   </div>`;
 }
