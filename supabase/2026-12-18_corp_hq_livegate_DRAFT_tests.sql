@@ -137,9 +137,12 @@ do $g$ begin
   if (select count(*) from public.stores) <> 16 then raise exception '戻しの結果が違います: 店舗マスタの行数が16に戻っていません'; end if;
 end $g$;
 
-do $t$ declare v_s text; v_res text;
+do $t$ declare v_s text; v_res text; v_master uuid;
 begin
   select v into v_s from _st where k = 'res';
+  select id into v_master from users where is_active and is_master order by id limit 1;
+  perform set_config('request.jwt.claim.sub', v_master::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_master::text, 'role', 'authenticated')::text, true);
   v_res := 'R1=' || case when (select count(*)::text from stores) = (select v from _st where k = 'tot')
         and (select count(*)::text from chat_rooms) = (select v from _st where k = 'chat')
         and (select count(*)::text from store_corporation_periods) = (select v from _st where k = 'per')
