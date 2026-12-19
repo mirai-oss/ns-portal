@@ -8,6 +8,12 @@
 
 ---
 
+## 2026-12-19 使われなくなった Lark の鍵 2 件を削除（社長指示）
+- 削除: ①GitHub Actions の `LARK_WEBHOOK_URL`（ns-portal・週次バックアップの失敗通知を Slack に替えたため参照なし。main 内の参照 0 を確認）②DB `app_secrets` の `lark_webhook_url__disabled_20261111`（11/11 に名前を変えて止めてあったもの。読む処理なし）。値は誰も見ていない。元に戻すには Lark で Webhook を作り直す。
+- 残し: `lark_webhook`・`chatwork_token`・`cockpit_lark_webhook`・Edge Function の `CHATWORK_API_TOKEN`（古い DB 関数が読む可能性があり、先に Lark／Chatwork の管理画面で Webhook 削除・トークン再発行をしてから整理する）。
+- 確認済み: 週次バックアップの Slack 通知用 `NOTIFY_SLACK_SECRET` は 12/19 に社長が登録。精算シートの Lark・ChatWork 3 項目も社長が空にした（報告）。
+
+
 ## 2026-12-19 Lark・Chatwork の通知を止めた（社長指示「Slack に移して Lark と Chatwork は止めて」）
 - 調べた結果: 11/11 の棚卸し（`docs/棚卸し_Lark_Chatwork通知の解除計画_2026-11-11.md`）のあと、Lark 直送はほぼ停止済みだった。経理照合・所属同期・コックピットは `larkPost` がすでに Slack に送る形（11/11〜）。Lark に残っていたのは「週次バックアップ失敗」だけ。Chatwork は 11/16 を最後に実送信なし（12/3 に個人ルーム宛の経費承認が 403 で失敗 1 件）。
 - 実施: ①DB: `hq_notify_channels` の Chatwork 3 件を無効化・`hq_user_chatwork` の個人ルーム 2 件を空に（個人ルームが無いと各 DB 関数は Chatwork 行を作らない作り。戻すときは控えから room_id を戻す／控えは作業用フォルダ・リポジトリ外）。②`weekly-drive-backup.yml`: 失敗通知を Lark → Slack（#本部-開発システム・notify-slack）へ。Slack に届かないときは手順自体を失敗にする。③Mac mini: `NOTIFY_LARK_MODE=off`（Slack が失敗したときの Lark 予備を止める。.env は控えを取ってから変更）。
