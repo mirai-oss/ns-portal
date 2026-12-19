@@ -8,6 +8,12 @@
 
 ---
 
+## 2026-12-19 Lark・Chatwork の残りの鍵を DB から削除（社長が相手側で無効化したあと）
+- 社長が Chatwork の API トークンを再発行し、Lark の通知ボットを削除（報告）。そのあと DB `app_secrets` の `lark_webhook`・`chatwork_token`・`cockpit_lark_webhook`・`cockpit_lark_keyword` の 4 行を削除（値は誰も見ていない・すでに無効）。
+- 事前確認: これらを読む DB 関数（notify_lark_url・notify_route_send ほか）は、鍵が無いときは lark_log に「未設定」と記録して何もせず戻る作り（本番スナップショットのコードで確認）。削除後 1 時間の Slack 通知は 2 件とも sent。
+- 残し: Edge Function の秘密 `CHATWORK_API_TOKEN`（Chatwork 側で無効化済みの値・Supabase の Secrets 画面から消せる）。これで Lark・Chatwork の通知停止は完了。
+
+
 ## 2026-12-19 使われなくなった Lark の鍵 2 件を削除（社長指示）
 - 削除: ①GitHub Actions の `LARK_WEBHOOK_URL`（ns-portal・週次バックアップの失敗通知を Slack に替えたため参照なし。main 内の参照 0 を確認）②DB `app_secrets` の `lark_webhook_url__disabled_20261111`（11/11 に名前を変えて止めてあったもの。読む処理なし）。値は誰も見ていない。元に戻すには Lark で Webhook を作り直す。
 - 残し: `lark_webhook`・`chatwork_token`・`cockpit_lark_webhook`・Edge Function の `CHATWORK_API_TOKEN`（古い DB 関数が読む可能性があり、先に Lark／Chatwork の管理画面で Webhook 削除・トークン再発行をしてから整理する）。
