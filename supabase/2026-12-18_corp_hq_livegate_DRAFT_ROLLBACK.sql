@@ -14,7 +14,6 @@ begin
   if v_bad <> '' then raise exception '新しい本社の店に記録が付いているので削除しません（店は残し、非稼働のままにしてください）: %', v_bad; end if;
 end $g$;
 delete from public.chat_rooms where type = 'store' and store_id in (select id from public.stores where name = 'LiveGate 本社' and location_type = 'hq' and not is_active);
-delete from public.store_corporation_periods where store_id in (select id from public.stores where name = 'LiveGate 本社' and location_type = 'hq' and not is_active);
 delete from public.stores where name = 'LiveGate 本社' and location_type = 'hq' and not is_active;
 do $g$ begin
   if (select count(*) from public.stores) <> 16 then raise exception '戻しの結果が違います: 店舗マスタの行数が16に戻っていません'; end if;

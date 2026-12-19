@@ -50,10 +50,7 @@ end $g$;
 update public.stores set corporation_id = (select id from public.corporations where name = 'トーホー')
  where id = '7750652c-6766-4246-9855-a20fe97c0c37' and name = '本部' and location_type = 'hq' and corporation_id is null;
 
--- 法人の期間（2000-01-01 から現在まで）
-insert into public.store_corporation_periods (store_id, corporation_id, valid_from, valid_to, note)
-select s.id, s.corporation_id, date '2000-01-01', null, '本部をトーホー本社として使う（2026-12-18・社長決定）'
-  from public.stores s where s.id = '7750652c-6766-4246-9855-a20fe97c0c37';
+-- 法人の期間の行は足さない（期間の行が無い店は「今の所属」を全期間のものとして扱う決まり。いま本部に期間の行は無い。期間の行は削除が禁止されていて戻せなくなるため）
 
 -- 入れたあとの確認（ずれていたら全部取り消して止める）
 do $g$
@@ -61,7 +58,7 @@ begin
   if not exists (select 1 from public.stores s join public.corporations c on c.id = s.corporation_id
                   where s.id = '7750652c-6766-4246-9855-a20fe97c0c37' and c.name = 'トーホー' and s.name = '本部' and s.location_type = 'hq' and not s.is_active) then
     raise exception '結果が違います: 本部の形が想定と違います'; end if;
-  if (select count(*) from public.store_corporation_periods where store_id = '7750652c-6766-4246-9855-a20fe97c0c37') <> 1 then raise exception '結果が違います: 法人の期間が1つになっていません'; end if;
+  if exists (select 1 from public.store_corporation_periods where store_id = '7750652c-6766-4246-9855-a20fe97c0c37') then raise exception '結果が違います: 本部に法人の期間の行ができています'; end if;
   if (select count(*) from public.stores where is_active) <> 14 then raise exception '結果が違います: 営業中の店の数が変わっています'; end if;
 end $g$;
 
@@ -74,10 +71,10 @@ begin
   perform set_config('request.jwt.claim.sub', v_master::text, true);
   perform set_config('request.jwt.claims', json_build_object('sub', v_master::text, 'role', 'authenticated')::text, true);
   select v into v_real from _st where k = 'real_name';
-  -- S2 本部: 法人がトーホーになり、名前・表示名・dash_store_name(空)・店番号・スマレジ店番号・MF部門・種別・営業中・並び順・精算の旗は変わらない。法人の期間は1行
+  -- S2 本部: 法人がトーホーになり、名前・表示名・dash_store_name(空)・店番号・スマレジ店番号・MF部門・種別・営業中・並び順・精算の旗は変わらない。法人の期間の行は足さない（0行のまま）
   v_res := v_res || 'S2=' || case when (select count(*) from stores s join corporations c on c.id = s.corporation_id where s.id = '7750652c-6766-4246-9855-a20fe97c0c37' and c.name = 'トーホー') = 1
         and (select md5(row(name, display_name, dash_store_name, store_no, smaregi_store_id, mf_department_name, location_type, is_active, sort_order, seisan_target, seisan_pl_categories_target)::text) from stores where id = '7750652c-6766-4246-9855-a20fe97c0c37') = (select v from _st where k = 'honbu_row')
-        and (select count(*) from store_corporation_periods where store_id = '7750652c-6766-4246-9855-a20fe97c0c37') = 1 then 'OK' else 'NG' end || ' ';
+        and (select count(*) from store_corporation_periods where store_id = '7750652c-6766-4246-9855-a20fe97c0c37') = 0 then 'OK' else 'NG' end || ' ';
   -- S3 営業中の店の一覧は、変更の前後で同じ（日報・本部タスク・精算・売上の店一覧に出ない）
   v_res := v_res || 'S3=' || case when (select string_agg(id::text, ',' order by id) from stores where is_active) = (select v from _st where k = 'act_ids') then 'OK' else 'NG' end || ' ';
   -- S4 評価しきい値の「未設定」の一覧は、変更の前後で同じ（注意パネル）
@@ -115,14 +112,10 @@ end $t$;
 do $g$ begin
   if not exists (select 1 from public.stores s join public.corporations c on c.id = s.corporation_id where s.id = '7750652c-6766-4246-9855-a20fe97c0c37' and c.name = 'トーホー') then
     raise exception '戻す対象が見つかりません（本部にトーホーが付いていません。すでに戻っている可能性）'; end if;
-  if (select count(*) from public.store_corporation_periods where store_id = '7750652c-6766-4246-9855-a20fe97c0c37') <> 1 then
-    raise exception '戻せません: 本部の法人の期間が1つではありません（手で付けた期間がないか確認してください）'; end if;
 end $g$;
-delete from public.store_corporation_periods where store_id = '7750652c-6766-4246-9855-a20fe97c0c37' and note = '本部をトーホー本社として使う（2026-12-18・社長決定）';
 update public.stores set corporation_id = null where id = '7750652c-6766-4246-9855-a20fe97c0c37' and name = '本部' and location_type = 'hq';
 do $g$ begin
   if exists (select 1 from public.stores where id = '7750652c-6766-4246-9855-a20fe97c0c37' and corporation_id is not null) then raise exception '戻しの結果が違います: 本部の法人が空に戻っていません'; end if;
-  if exists (select 1 from public.store_corporation_periods where store_id = '7750652c-6766-4246-9855-a20fe97c0c37') then raise exception '戻しの結果が違います: 本部の法人の期間が残っています'; end if;
 end $g$;
 
 do $t$ declare v_s text; v_res text;

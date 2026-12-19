@@ -21,10 +21,7 @@ end $g$;
 insert into public.stores (name, display_name, dash_store_name, location_type, is_active, corporation_id, sort_order, store_no, seisan_target, seisan_pl_categories_target, lark_enabled)
 select 'LiveGate 本社', 'LiveGate 本社', 'LiveGate 本社', 'hq', false, c.id, 17, '103', false, false, false from public.corporations c where c.name = 'LiveGate';
 
--- 法人の期間（N-Style 本社と同じ形: 2000-01-01 から現在まで）
-insert into public.store_corporation_periods (store_id, corporation_id, valid_from, valid_to, note)
-select s.id, s.corporation_id, date '2000-01-01', null, '本社の店を法人ごとに追加（2026-12-18・N-Style 本社と同じ形）'
-  from public.stores s where s.name = 'LiveGate 本社';
+-- 法人の期間の行は足さない（期間の行が1つも無い店は「今の所属」を全期間のものとして扱う決まり＝本部と同じ。期間の行は削除が禁止されていて戻せなくなるため）
 
 -- 入れたあとの確認（ずれていたら全部取り消して止める）。チャットの部屋は店を足すときの仕組み(trg_new_store)が自動で1つ作る
 do $g$
@@ -37,8 +34,6 @@ begin
   if v_n <> 1 then raise exception '結果が違います: 新しい本社の店の形が想定と違います（%）', v_n; end if;
   select count(*) into v_n from public.chat_rooms r join public.stores s on s.id = r.store_id where s.name = 'LiveGate 本社';
   if v_n <> 1 then raise exception '結果が違います: チャットの部屋が1つになっていません（%）', v_n; end if;
-  select count(*) into v_n from public.store_corporation_periods p join public.stores s on s.id = p.store_id where s.name = 'LiveGate 本社';
-  if v_n <> 1 then raise exception '結果が違います: 法人の期間が1つになっていません（%）', v_n; end if;
   if (select count(*) from public.stores where is_active) <> 14 then raise exception '結果が違います: 営業中の店の数が変わっています'; end if;
 end $g$;
 
