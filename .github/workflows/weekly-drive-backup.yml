@@ -68,12 +68,15 @@ jobs:
           set -o pipefail
           node .github/scripts/backup-drive.js | tee backup.log
 
-      - name: 失敗時にLark通知
+      # 2026-12-19（社長指示）: 失敗通知を Lark から Slack（#本部-開発システム）へ移した。Slack に届かないときは、この手順自体を失敗にして気づけるようにする。
+      - name: 失敗時にSlack通知
         if: failure()
         env:
-          LARK_WEBHOOK_URL: ${{ secrets.LARK_WEBHOOK_URL }}
+          NOTIFY_SLACK_SECRET: ${{ secrets.NOTIFY_SLACK_SECRET }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          if [ -z "$LARK_WEBHOOK_URL" ]; then echo "LARK_WEBHOOK_URL未設定のため通知スキップ"; exit 0; fi
-          SUMMARY=$(tail -c 1500 backup.log 2>/dev/null | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>console.log(JSON.stringify(d)))")
-          curl -s -X POST "$LARK_WEBHOOK_URL" -H "Content-Type: application/json" \
-            -d "{\"msg_type\":\"text\",\"content\":{\"text\":\"❌ [週次Driveバックアップ] 失敗しました\\n${SUMMARY}\"}}" || true
+          if [ -z "$NOTIFY_SLACK_SECRET" ]; then echo "::error::NOTIFY_SLACK_SECRET 未設定のため Slack へ送信できません"; exit 1; fi
+          BODY=$(node -e "const fs=require('fs');let t='';try{t=fs.readFileSync('backup.log','utf8').slice(-1200)}catch(e){}console.log(JSON.stringify({action:'send',channel_key:'hq.dev_system',source:'ns-portal',event:'weekly_drive_backup_failed',text:'❌ [週次Driveバックアップ] 失敗しました\\n'+t+'\\n'+process.env.RUN_URL}))")
+          CODE=$(curl -s -o /tmp/slack.out -w "%{http_code}" -X POST "https://uuvsxzhpxtghojoubjcc.supabase.co/functions/v1/notify-slack" -H "Content-Type: application/json" -H "x-notify-secret: $NOTIFY_SLACK_SECRET" -d "$BODY")
+          echo "notify-slack HTTP $CODE"
+          if [ "$CODE" != "200" ]; then echo "::error::Slack 送信に失敗しました（HTTP $CODE）"; exit 1; fi

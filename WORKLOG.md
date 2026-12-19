@@ -8,6 +8,13 @@
 
 ---
 
+## 2026-12-19 Lark・Chatwork の通知を止めた（社長指示「Slack に移して Lark と Chatwork は止めて」）
+- 調べた結果: 11/11 の棚卸し（`docs/棚卸し_Lark_Chatwork通知の解除計画_2026-11-11.md`）のあと、Lark 直送はほぼ停止済みだった。経理照合・所属同期・コックピットは `larkPost` がすでに Slack に送る形（11/11〜）。Lark に残っていたのは「週次バックアップ失敗」だけ。Chatwork は 11/16 を最後に実送信なし（12/3 に個人ルーム宛の経費承認が 403 で失敗 1 件）。
+- 実施: ①DB: `hq_notify_channels` の Chatwork 3 件を無効化・`hq_user_chatwork` の個人ルーム 2 件を空に（個人ルームが無いと各 DB 関数は Chatwork 行を作らない作り。戻すときは控えから room_id を戻す／控えは作業用フォルダ・リポジトリ外）。②`weekly-drive-backup.yml`: 失敗通知を Lark → Slack（#本部-開発システム・notify-slack）へ。Slack に届かないときは手順自体を失敗にする。③Mac mini: `NOTIFY_LARK_MODE=off`（Slack が失敗したときの Lark 予備を止める。.env は控えを取ってから変更）。
+- ⚠️ 未了（社長の操作が要る）: ①ns-portal の Actions に `NOTIFY_SLACK_SECRET` を登録（デスクトップの .command を社長が実行。service_role 鍵は notify-slack に通らないため合言葉方式）。登録までの間に週次バックアップが失敗すると、Slack には出ない（GitHub 上は赤になる）。②精算ダッシュボード（GAS）の設定シート「設定_外部連携」の Lark 完了報告 Webhook・ChatWork の 2 項目を空に（社長が画面で）。
+- 残し: `lark_webhook`・`chatwork_token`・`lark_webhook_url__disabled_20261111` の秘密の値はそのまま（失効は全部の確認が済んでから）。tori-dashboard の LarkBot（GAS・Lark からの再実行入力）は通知ではないので触っていない。
+
+
 ## 2026-12-19 役員日報（チーム長の日報）が Slack で途中で切れていた件を修正（社長依頼）
 - 原因: 日報画面（nippo の `reportToText`）が、日報の各項目を400字で「…」に切って本文を作っていた。Slack 側（`exec-report-notify`・notify-slack）は全文を出せる作りで、Slack に届いた時点ですでに切れていた（台帳の送信内容で確認。12/18 の坂本・佐藤・鍋倉の3通とも、日報コメントが「…」で終わっていた）。
 - 修正: nippo `1756711`（`index.html`・項目ごとの上限を400字→3000字）。Slack は1ブロック2800字で最大12ブロック（約3.3万字）まで出せるので、3000字なら足りる。試験: 2500字が全文入る・3500字は3000字で切れる（関数の単体確認）。Edge Function・SQL の変更は無し。
