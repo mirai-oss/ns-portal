@@ -959,6 +959,33 @@ function plfeeSeisanRoute(store,invoiceCorpId,ym){
   }
   return "normal";
 }
+// 2026-12-19（案）: 「部門名→店」を決める共通の関数（PL反映の5か所すべてから呼ぶ）。結果={store, reason}。
+//   部門が「本部」「…本社」のときは、名前の部分一致をせず: ①請求書の店が決まっていて、その店のMF部門名が同じ部門ならその店（セントラルキッチン等）
+//   ②請求書の法人の本社の店（種別hq・法人一致・ちょうど1つ）③どちらも決まらなければ「決まらない」（推測しない）。
+//   それ以外の部門名は、MF部門名の一致が2店以上なら「決まらない」。一致が1店ならその店、無ければ今までどおり店名の一致→部分一致。
+function PLFEE_DEPT_OPTS_(){ const c=(typeof PLFEE_STATE!=="undefined"&&PLFEE_STATE.ctx)||{}; return {corporationId:c.corporationId||null,invoiceStoreId:c.storeId||null}; }
+const PLFEE_HQ_DEPT_RE_=/^(本部|.*本社)$/;
+function plfeeResolveStoreByDept_(stores,name,opts){
+  opts=opts||{};
+  if(!name||!stores) return {store:null,reason:"部門名がありません"};
+  const nrm=s=>String(s||"").normalize("NFKC").replace(/\s+/g,"");
+  const dn=nrm(name);
+  if(PLFEE_HQ_DEPT_RE_.test(dn)){
+    const own=opts.invoiceStoreId?stores.find(x=>x.id===opts.invoiceStoreId&&x.mf_department_name&&nrm(x.mf_department_name)===dn):null;
+    if(own) return {store:own,reason:""};
+    const hqs=stores.filter(x=>x.location_type==="hq"&&opts.corporationId&&x.corporation_id===opts.corporationId);
+    if(hqs.length===1) return {store:hqs[0],reason:""};
+    return {store:null,reason:`部門「${name}」の店が決まりません（${opts.corporationId?"この法人の本社の店が"+(hqs.length?"複数あります":"まだありません"):"請求書の法人が決まっていません"}）。店を選んでください`};
+  }
+  // それ以外の部門名は今までと同じ決め方（店名の一致→名前の部分一致）。ただし、部分一致で2店以上に当たるときは最初の1件を取らず「決まらない」にする
+  const exact=stores.filter(x=>nrm(x.name)===dn);
+  if(exact.length===1) return {store:exact[0],reason:""};
+  if(exact.length>1) return {store:null,reason:`部門「${name}」に当たる店が${exact.length}つあり決められません。店を選んでください`};
+  const part=stores.filter(x=>dn.includes(nrm(x.name))||nrm(x.name).includes(dn));
+  if(part.length===1) return {store:part[0],reason:""};
+  if(part.length>1) return {store:null,reason:`部門「${name}」の名前に当たる店が${part.length}つあり決められません。店を選んでください`};
+  return {store:null,reason:""};
+}
 function plfeeFindStoreByName(stores,name){
   if(!name||!stores) return null;
   const norm=s=>String(s||"").replace(/\s+/g,"");
@@ -2422,7 +2449,7 @@ async function plfeeLoadJournalGroups(){
   const already=new Set((PLFEE_STATE.reflections||[]).filter(x=>x.reflection_route!=="seisan").map(x=>(x.account_name||"")+"\x01"+(x.sub_account_name||"")));
   const taxRateOfBranch=(b)=>{ const n=String((b&&b.tax_name)||""); return /8\s*%/.test(n)?"8%":(/非課税|対象外|不課税/.test(n)?"非課税":"10%"); };
   const seisanDone=(d,rate)=>{
-    const store=plfeeFindStoreByName(PLFEE_STATE.stores,d.department_name);
+    const store=plfeeResolveStoreByDept_(PLFEE_STATE.stores,d.department_name,PLFEE_DEPT_OPTS_()).store;
     return !!store&&(PLFEE_STATE.reflections||[]).some(x=>x.reflection_route==="seisan"&&x.account_name===d.account_name&&(x.sub_account_name||"")===(d.sub_account_name||"")
       &&(x.tax_rate||"10%")===rate&&((x.allocations||[])[0]||{}).store_id===store.id);
   };
@@ -2433,7 +2460,7 @@ async function plfeeLoadJournalGroups(){
   const invoiceCorpId=PLFEE_STATE.ctx.corporationId;
   const isSeisanBranch=(d)=>{
     if(!d.department_name) return false;
-    const store=plfeeFindStoreByName(PLFEE_STATE.stores,d.department_name);
+    const store=plfeeResolveStoreByDept_(PLFEE_STATE.stores,d.department_name,PLFEE_DEPT_OPTS_()).store;
     return !!(store&&plfeeSeisanRoute(store,invoiceCorpId)==="seisan");
   };
   const map=new Map();
@@ -2470,7 +2497,7 @@ async function plfeeRecruitSplitRows(withDept){
       const st=PLFEE_STATE.stores.find(x=>x.id===l.resolved_store_id); if(!st||!(Number(l.amount)>0)) return null;
       rows.push({store_id:st.id,store_name:st.name,amount:Math.round(Number(l.amount))});
     }
-    const inJournal=new Set((withDept||[]).map(d=>{ const st=plfeeFindStoreByName(PLFEE_STATE.stores,d.department_name); return st?st.id:""; }));
+    const inJournal=new Set((withDept||[]).map(d=>{ const st=plfeeResolveStoreByDept_(PLFEE_STATE.stores,d.department_name,PLFEE_DEPT_OPTS_()).store; return st?st.id:""; }));
     if(inJournal.size&&(inJournal.size!==rows.length||rows.some(r=>!inJournal.has(r.store_id)))) return null;
     return {rows,total:rows.reduce((t,r)=>t+r.amount,0)};
   }catch(e){ return null; }
@@ -2480,6 +2507,7 @@ async function plfeeComputeAllocation(group){
   PLFEE_STATE.total=total;
   const withDept=group.branches.filter(d=>d.department_name);
   PLFEE_STATE.seisanRows=[]; // 業務委託精算書へ登録する店舗（このgroupを選び直すたびに作り直す）
+  PLFEE_STATE.deptNotice=""; // 前の科目の「店が決まらない」注意書きを残さない
   // 2026-11-28 担当D: 求人広告の請求書（内訳シートで店舗に分けたもの）は、明細の税抜額をPLの店舗割りの初期値にする（仕訳の金額は税込のため）
   const split=await plfeeRecruitSplitRows(withDept);
   if(split){ PLFEE_STATE.total=split.total; PLFEE_STATE.rows=split.rows; PLFEE_STATE.source="recruit_split"; return; }
@@ -2492,9 +2520,11 @@ async function plfeeComputeAllocation(group){
     // plfeeSeisanRoute()で請求書の対象法人から自動判定する（トーホー自身が支払う請求書なら
     // "direct"＝rows、N-Styleが立替払いする請求書なら"seisan"＝seisanRows）
     const invoiceCorpId=PLFEE_STATE.ctx.corporationId;
-    const rows=[]; const seisanRows=[];
+    const rows=[]; const seisanRows=[]; const deptNotes=[]; let unresolvedAmt=0;
     for(const d of withDept){
-      const store=plfeeFindStoreByName(PLFEE_STATE.stores,d.department_name);
+      const rsv=plfeeResolveStoreByDept_(PLFEE_STATE.stores,d.department_name,PLFEE_DEPT_OPTS_());
+      const store=rsv.store;
+      if(!store&&rsv.reason){ deptNotes.push(rsv.reason); if(Number(d.value)>0) unresolvedAmt+=Math.round(Number(d.value)); }
       if(!store||!(Number(d.value)>0)) continue;
       if(plfeeSeisanRoute(store,invoiceCorpId)==="seisan"){
         // 同じ店舗・同じ税率の行は合算、税率が違えば別の行のまま（精算書に8%と10%の両方を入れるため）
@@ -2505,7 +2535,9 @@ async function plfeeComputeAllocation(group){
       }
       rows.push({store_id:store.id,store_name:store.name,amount:Math.round(Number(d.value))});
     }
-    PLFEE_STATE.seisanRows=seisanRows;
+    PLFEE_STATE.seisanRows=seisanRows; PLFEE_STATE.deptNotice=[...new Set(deptNotes)].join(" ／ ");
+    // 店が決まらない行（「本部」「…本社」で法人の本社の店が決まらない等）が1つでもあれば、前月の店の割合には進まず、その分は店が空欄の行（金額入り）にして、人が店を選ぶまで反映できないようにする
+    if(unresolvedAmt>0){ rows.push({store_id:"",store_name:"",amount:unresolvedAmt}); PLFEE_STATE.rows=rows; PLFEE_STATE.source="mf_department"; return; }
     if(rows.length){ PLFEE_STATE.rows=rows; PLFEE_STATE.source="mf_department"; return; }
     if(seisanRows.length){ PLFEE_STATE.rows=[]; PLFEE_STATE.source="all_seisan"; return; } // 全て精算対象店舗だった
   }
@@ -2534,6 +2566,7 @@ async function plfeeComputeAllocation(group){
 async function plfeeSelectGroup(idx,manual){
   PLFEE_STATE.selectedGroupIdx=idx; PLFEE_STATE.manualGroup=!!manual; PLFEE_STATE.rows=null;
   if(manual){
+    PLFEE_STATE.deptNotice="";
     PLFEE_STATE.currentAccount=""; PLFEE_STATE.currentSubAccount="";
     PLFEE_STATE.total=Number(PLFEE_STATE.ctx.fallbackAmount)||0;
     PLFEE_STATE.rows=[{store_id:"",store_name:"",amount:PLFEE_STATE.total}];
@@ -2546,12 +2579,12 @@ async function plfeeSelectGroup(idx,manual){
   plfeeRenderPanel();
 }
 function plfeeSourceLabel(){
-  return {
+  return ({
     recruit_split:"📊 求人広告の内訳シートの店舗割り（税抜）から割り振りました。",
     mf_department:"📊 今回登録した仕訳の部門（店舗）別金額から自動で割り振りました。",
     prev_month_ratio:"📊 店舗別の内訳が仕訳に無かったため、前月の同科目の店舗比率から按分しています。",
     manual:"📊 参考にできる情報が無かったため、店舗を選んで金額を入力してください。",
-  }[PLFEE_STATE.source]||"";
+  }[PLFEE_STATE.source]||"")+(PLFEE_STATE.deptNotice?" ⚠️ "+PLFEE_STATE.deptNotice:"");
 }
 // 2026-09-06新設：ユーザー要望「PL・業務委託精算書へ反映する月が合っているか、最終確認の
 // ところで強調して出してほしい（会計で入れる月を間違えることがよくある）」に対応。
@@ -2872,7 +2905,7 @@ function plfeeManualAccountHtml(){
 // 下書きの明細が消えている承認済み請求書でも使える（元の明細はMFの仕訳にだけ残っているため）。PL・広告費には触らない
 async function plfeeBuildSeisanLines_(invoiceId){
   await ensureCorpStoreCache();
-  const ir=await authed(`/rest/v1/invoices?id=eq.${invoiceId}&select=id,vendor_id,vendor_name,target_year_month,checks,mf_journal_id,mf_tenant_id,corporation_id`);
+  const ir=await authed(`/rest/v1/invoices?id=eq.${invoiceId}&select=id,vendor_id,vendor_name,target_year_month,checks,mf_journal_id,mf_tenant_id,corporation_id,store_id`);
   const inv=ir.ok&&Array.isArray(ir.body)&&ir.body[0]; if(!inv||!inv.mf_journal_id) return {error:"MFに登録済みの仕訳が見つかりません"};
   const gj=await mfCall("get_journal",{journal_id:inv.mf_journal_id,tenant_id:inv.mf_tenant_id||"default"});
   if(!gj.ok) return {error:"MF仕訳の取得に失敗: "+((gj.body&&gj.body.error)||"")};
@@ -2893,10 +2926,17 @@ async function plfeeBuildSeisanLines_(invoiceId){
     if(plIsSeisanExcluded_(d.account_name)) continue;
     // 店舗マスタの「MFの部門名」(mf_department_name) を最優先、次に店名との照合（順番・区切り違いも吸収）、最後に従来の部分一致
     const dn=String(d.department_name||"").normalize("NFKC").trim();
-    const st=stores.find(x=>x.mf_department_name&&String(x.mf_department_name).normalize("NFKC").trim()===dn)
-      ||stores.find(x=>nz2(x.name)===nz2(d.department_name))
-      ||stores.find(x=>x.mf_department_name&&nz2(x.mf_department_name)===nz2(d.department_name))
-      ||plfeeFindStoreByName(stores,d.department_name);
+    // 部門が「本部」「…本社」のときだけ新しい決め方（宛名の法人の本社の店）。ほかは今までの照合のまま
+    let st=null;
+    if(PLFEE_HQ_DEPT_RE_.test(dn.replace(/\s+/g,""))){
+      const rs=plfeeResolveStoreByDept_(stores,d.department_name,{corporationId:inv.corporation_id||null,invoiceStoreId:inv.store_id||null});
+      st=rs.store; if(!st){ unmatched.push(`${n}行目 ${d.account_name}（${rs.reason}）`); continue; }
+    } else {
+      st=stores.find(x=>x.mf_department_name&&String(x.mf_department_name).normalize("NFKC").trim()===dn)
+        ||stores.find(x=>nz2(x.name)===nz2(d.department_name))
+        ||stores.find(x=>x.mf_department_name&&nz2(x.mf_department_name)===nz2(d.department_name))
+        ||plfeeFindStoreByName(stores,d.department_name);
+    }
     if(!st){ unmatched.push(`${n}行目 ${d.account_name}（部門: ${d.department_name||"なし"}）`); continue; }
     const m=String(d.tax_name||"").match(/(\d+)\s*%/);
     const rate=m?Number(m[1]):0; const val=Math.round(Number(d.value));
@@ -3136,6 +3176,8 @@ async function plfeeConfirm(){
   const accountName=(PLFEE_STATE.currentAccount||"").trim();
   const subAccountName=(PLFEE_STATE.currentSubAccount||"").trim();
   if(!accountName){ msg.textContent="勘定科目を入力してください"; return; }
+  // 2026-12-19: 金額が1円以上で店が空欄の行が1つでもあれば止める（空欄の行を外して反映すると、その分の金額が抜けるため）。金額0の空行は今までどおり無視
+  if(PLFEE_STATE.rows.some(r=>!r.store_id&&Number(r.amount)>=1)){ msg.textContent="店舗が選ばれていない行があります。店舗を選んでください"; return; }
   const rows=PLFEE_STATE.rows.filter(r=>r.store_id&&Number(r.amount)>0);
   if(!rows.length){ msg.textContent="店舗と金額を入力してください"; return; }
   const total=rows.reduce((s,r)=>s+Number(r.amount),0);
@@ -6278,7 +6320,7 @@ async function ensureCorpStoreCache(){
   if(CORP_STORE_CACHE) return CORP_STORE_CACHE;
   const [corpRes,storeRes,relRes]=await Promise.all([
     authed("/rest/v1/corporations?select=id,name,corp_code&order=name"),
-    authed("/rest/v1/stores?select=id,name,corporation_id,mf_department_name,seisan_target,seisan_pl_categories_target,seisan_store_name&order=name"),
+    authed("/rest/v1/stores?select=id,name,corporation_id,location_type,mf_department_name,seisan_target,seisan_pl_categories_target,seisan_store_name&order=name"),
     authed("/rest/v1/store_operation_relations?select=store_id,operator_entity_type,operator_entity_id,effective_from,effective_to"),   // 運営会社の期間履歴（黒霧屋 新横浜の運営変更の経路判定用）
   ]);
   CORP_STORE_CACHE={
@@ -8120,7 +8162,7 @@ function wireDetailActions(u){
   if(!isSales&&invoice&&invoice.mf_journal_id){
     plfeeInit({
       boxId:"plfeebox", invoiceId:invoice.id, journalId:invoice.mf_journal_id, tenantId:invoice.mf_tenant_id||"default",
-      fallbackAmount:Number(invoice.amount)||0, corporationId:invoice.corporation_id||null,
+      fallbackAmount:Number(invoice.amount)||0, corporationId:invoice.corporation_id||null, storeId:invoice.store_id||null,
       onDone:()=>reloadDetail(),
     });
   }
