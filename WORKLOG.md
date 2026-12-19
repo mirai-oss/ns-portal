@@ -8,6 +8,11 @@
 
 ---
 
+## 2026-12-19 Edge Function の秘密 CHATWORK_API_TOKEN を社長が削除（報告）→ Lark・Chatwork の停止が全部完了
+- Supabase の Edge Functions › Secrets 画面から社長が削除（私は画面を見ていないため、削除の実物は未確認・社長の報告）。値は Chatwork 側で再発行により無効化済みだった。
+- これで Lark・Chatwork の通知の送り先・鍵は、コード・DB・GitHub・Supabase のどこにも残っていない（精算シートの 3 項目も社長が空にした）。
+
+
 ## 2026-12-19 Lark・Chatwork の残りの鍵を DB から削除（社長が相手側で無効化したあと）
 - 社長が Chatwork の API トークンを再発行し、Lark の通知ボットを削除（報告）。そのあと DB `app_secrets` の `lark_webhook`・`chatwork_token`・`cockpit_lark_webhook`・`cockpit_lark_keyword` の 4 行を削除（値は誰も見ていない・すでに無効）。
 - 事前確認: これらを読む DB 関数（notify_lark_url・notify_route_send ほか）は、鍵が無いときは lark_log に「未設定」と記録して何もせず戻る作り（本番スナップショットのコードで確認）。削除後 1 時間の Slack 通知は 2 件とも sent。
