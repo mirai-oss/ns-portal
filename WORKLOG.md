@@ -8,6 +8,12 @@
 
 ---
 
+## 2026-12-20 担当D: Uber Eats の売上を Supabase 直接で集計する形に（SQL・Edge Function 追加／本番適用は承認待ち）
+- 社長指示「スプレッドシートを使わない」。ロケットナウは BigQuery→GAS(スプレッドシート付き)→keiei-kd-refresh だが、Uber Eats は GAS を通さず、ns-daily-import が `delivery_orders` へ直接保存し、keiei-kd-refresh(op=delivery_daily) がそこから日別集計して `kd_delivery_daily`（channel='Uber Eats'）へ足す。
+- 追加: `supabase/2026-12-20_delivery_orders.sql`（新規表のみ・RLS有効で方針なし＝service_roleだけ）／`keiei-kd-refresh/index.ts` の `refreshDeliveryDaily` に Uber Eats 集計を追加（既存のロケットナウの処理は変更なし）。
+- 型チェック: 既存の 4 件のエラー以外は増えていない。
+- 未適用: SQL の本番実行と Edge Function のデプロイは社長の承認後。tori-dashboard の GAS a7ph の貼り替えは Uber Eats には不要になった（app.js v344 は表示側の対応として有効）。
+
 ## 2026-12-19 司令塔: 請求書の画面 v5 を公開（部門が「本部」「本社」のとき、宛名の会社の本社へ）
 - 社長OK（司令塔の画面）「公開する」。invoices.html のみ（b53b013・差分の指紋 df89070c5c60b2e4・当てたあと d423680595ad8e3e）。Pages は built・公開中のファイルの指紋も一致（18:53）。
 - 変わること: 部門が「本部」「…本社」の行は、請求書の会社の本社の店（種別 hq・ちょうど1つ）へ。決まらないときは店を空欄にして理由を出し、前月の割合での按分には進まない。金額のある空欄の行が残っていると反映できない。ふつうの店の行は今までどおり。すでに入っている数字は変えていない。

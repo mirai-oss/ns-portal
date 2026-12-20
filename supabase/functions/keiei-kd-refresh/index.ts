@@ -1904,7 +1904,7 @@ async function refreshAdMonthlyFromSheet(sb: any) {
 }
 
 // ============== op=delivery_daily: kd_delivery_daily（明細分析の「デリバリー」区分・2026-10-06） ==============
-// 元データ: GAS bqGetDelivery（stg_delivery_order=ロケットナウ等の店舗×日の件数・純売上。login経由）。
+// 元データ: GAS bqGetDelivery（stg_delivery_order=ロケットナウ等の店舗×日の件数・純売上。login経由）＋ Supabase delivery_orders（Uber Eats・2026-12-20〜）。
 // 商品は文字列(items_text)のためランキング/ABCの対象外。months窓内だけ洗い替え（既定3か月。バックフィルは months:40 等）。
 async function sweepWindow(sb: any, table: string, dateCol: string, runId: string, from: string, to: string, newCount: number) {
   const win = (q: any) => q.gte(dateCol, from).lte(dateCol, to).or(`sync_run_id.is.null,sync_run_id.neq.${runId}`);
@@ -1937,6 +1937,21 @@ async function refreshDeliveryDaily(sb: any, body: any) {
       const key = `${hit.store_id}|${date}|${channel}`;
       const b = byKey.get(key) ?? { store_id: hit.store_id, biz_date: date, channel, orders: 0, net_sales: 0 };
       b.orders += num(row[3]); b.net_sales += num(row[5]);
+      byKey.set(key, b);
+      if (date < minDate) minDate = date; if (date > maxDate) maxDate = date;
+    }
+    // 2026-12-20: Uber Eats はスプレッドシート付きGASを通さず、Supabase の delivery_orders（ns-daily-import が直接入れる）から日別に集計して足す。
+    //   窓（months）の下限より前の日付は GAS 側と同じく対象外にして、洗い替えの窓が不用意に広がらないようにする。
+    const cutoff = new Date(); cutoff.setMonth(cutoff.getMonth() - months); const cutoffStr = cutoff.toISOString().slice(0, 10);
+    const ueRows = await fetchAll((f, t) => sb.from("delivery_orders").select("store_id,txn_date,sales,order_no,txn_type").eq("channel", "ubereats").gte("txn_date", cutoffStr).order("txn_date").order("order_no").range(f, t));
+    const ueOrders = new Map<string, Set<string>>();
+    for (const r of ueRows as any[]) {
+      const date = String(r.txn_date).slice(0, 10);
+      const key = `${r.store_id}|${date}|Uber Eats`;
+      const b = byKey.get(key) ?? { store_id: r.store_id, biz_date: date, channel: "Uber Eats", orders: 0, net_sales: 0 };
+      b.net_sales += num(r.sales);
+      // 件数は売上の注文だけ（払い戻し行は件数に数えない）
+      if (r.txn_type === "PAY") { const set = ueOrders.get(key) ?? new Set<string>(); set.add(String(r.order_no)); ueOrders.set(key, set); b.orders = set.size; }
       byKey.set(key, b);
       if (date < minDate) minDate = date; if (date > maxDate) maxDate = date;
     }
