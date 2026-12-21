@@ -8,6 +8,11 @@
 
 ---
 
+## 2026-12-21 司令塔: 社長OK（司令塔の画面）で3件を公開・1件は試験で止めた
+- 経営D 版345（tori-dashboard 8111485・12/20 10:16 公開・app.js f6ec5ea6898e15ab・index.html 6296b6501de4b13c・Pages built）: PLの店のプルダウンで本社を会社ごとに選べる（表示名は display_name・本部→トーホー 本社）。最初の案は版344だったが、別のPCの Uber Eats の直し（ae71cbf）が同じ番号で先に入ったため、その上に重ねて版345にし、もう一度社長OKをもらった。戻し方: ae71cbf を公開し直す。
+- 給与の画面（ns-portal b31b9cd・12/21 9:50 公開・invoices.html 16b11b11b82987d7・Pages built）: 給与明細PDFの一覧を、1人ずつの問い合わせから関数 payroll_pdf_names の1回へ（担当D）。見られない人は「確認できません」。登録・証憑の添付は今までどおりその場で取り直す。戻し方: b31b9cd と 5fb5dd2 を revert。
+- CKの家賃をPLへ入れる文（担当A）: 社長OKのうえで試験を流したところ「ほかの行が動いた」で止まった。何も入っていない。原因は試験の数え方（出どころの印が空の行2件を、あとの数えだけが落とす）。担当Aが直したあと、もう一度社長に聞く。LiveGate の役員報酬の文も同じ直しを入れる。
+
 ## 2026-12-20 担当D: Uber Eats の売上を Supabase 直接で集計する形に（SQL・Edge Function 追加／本番適用は承認待ち）
 - 社長指示「スプレッドシートを使わない」。ロケットナウは BigQuery→GAS(スプレッドシート付き)→keiei-kd-refresh だが、Uber Eats は GAS を通さず、ns-daily-import が `delivery_orders` へ直接保存し、keiei-kd-refresh(op=delivery_daily) がそこから日別集計して `kd_delivery_daily`（channel='Uber Eats'）へ足す。
 - 追加: `supabase/2026-12-20_delivery_orders.sql`（新規表のみ・RLS有効で方針なし＝service_roleだけ）／`keiei-kd-refresh/index.ts` の `refreshDeliveryDaily` に Uber Eats 集計を追加（既存のロケットナウの処理は変更なし）。
