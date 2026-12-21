@@ -8,6 +8,14 @@
 
 ---
 
+## 2026-12-21 精算書の「漏れの見張り」を本番へ（設計役・社長OK）＋業務委託の店の仕訳の型を1行追加
+- DB関数2本（読み取り専用・service_role だけ）: `settle_missing_invoices(date)`＝精算書に入るはずなのに入っていない請求書／`settle_issued_without_invoice(text)`＝発行したのに請求書の行が無い店×月。試験→本番の順で適用、権限（anon・authenticated・PUBLIC なし）を確認。12/18の下書き `settle_unreflected_invoices` は使わず、これに置きかえ。
+- Edge Function `settle-pl-check` を入れ替え（版6・`--no-verify-jwt`）。漏れの見張りを検算より先に動かす。片方が失敗してももう片方は動く。知らせ方: 新しく見つかった1件ごとに1回／毎月15日以降は「前の月・発行前の店」だけ毎朝。金額は出さない。検算で見る月は直近6か月（呼び出し上限80回を超えないため）。
+- 確認: dry（Slackに送らない）で HTTP 200・漏れ1件と請求書の行なし1件を検出。窓口の呼び出し制限で当月の3回が失敗（36回中・当月分は検算の対象外）。
+- 戻し方: `drop function public.settle_missing_invoices(date); drop function public.settle_issued_without_invoice(text);` ＋ c9cc10d の settle-pl-check を再配置。
+- 仕訳の型 `seisan_statement_rules` に、型が無かった業務委託の1店を追加（5→6行）。次の発行から請求書の行が自動でできる。型が無いと黙って飛ばされていたのが原因。11月分の後追いは別の1問。
+- 残り: 発行ボタンを押したときに漏れがあれば聞く（別の1問・clasp push が要る）／店の追加手順に「型の登録」を入れる。
+
 ## 2026-12-21 日報カードの「Uber Eats が未連携」の注意を削除（本番適用・社長承認）
 - `supabase/2026-12-21_delivery_channel_linked_ubereats.sql`（戻し方はファイル内）。`delivery_channel_linked` に ubereats を追加。適用後、本店・はなれ・芝の `unlinked_note` が空になることを確認。権限は変更なし。
 
