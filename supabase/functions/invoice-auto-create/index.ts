@@ -160,9 +160,9 @@ async function processUploadedInvoice(db: any, invoiceId: string, secret: string
     if (v || invoiceNumber) {
       const vids = v ? await sameNameVendorIds(db, v.id) : [];
       let q = db.from("invoices").select("id").neq("invoice_status", "cancelled").neq("id", invoiceId);
-      if (invoiceNumber && v) { q = q.in("vendor_id", vids).eq("invoice_number", invoiceNumber); if (amount != null) q = q.eq("amount", amount); }   // 同じ請求番号でも金額が違えば別の請求書（毎月同じ番号の取引先）
-      else if (invoiceNumber && amount != null) q = q.eq("invoice_number", invoiceNumber).eq("amount", amount);
-      else if (v && dueDate && amount != null) q = q.in("vendor_id", vids).eq("due_date", dueDate).eq("amount", amount);
+      if (invoiceNumber && v) { q = q.in("vendor_id", vids).eq("invoice_number", invoiceNumber); if (amount != null) q = q.or(`amount.eq.${amount},and(amount.is.null,paid_amount.eq.${amount})`); }   // 同じ請求番号でも金額が違えば別の請求書（毎月同じ番号の取引先）
+      else if (invoiceNumber && amount != null) q = q.eq("invoice_number", invoiceNumber).or(`amount.eq.${amount},and(amount.is.null,paid_amount.eq.${amount})`);
+      else if (v && dueDate && amount != null) q = q.in("vendor_id", vids).eq("due_date", dueDate).or(`amount.eq.${amount},and(amount.is.null,paid_amount.eq.${amount})`);
       else q = q.eq("id", "00000000-0000-0000-0000-000000000000");
       const { data: d1 } = await q.limit(1); dupId = d1?.[0]?.id ?? null;
       // 番号が合わなくても見逃さない（届く順番で抜けないように）: 相手の番号が空・読み間違いなら、取引先×支払期限×金額が同じものを二重の疑いにする
@@ -291,9 +291,9 @@ async function processEmail(db: any, emailId: string, secret: string, opts: { dr
     if (v || invoiceNumber) {
       const vids = v ? await sameNameVendorIds(db, v.id) : [];
       let q = db.from("invoices").select("id, intake_source").neq("invoice_status", "cancelled");
-      if (invoiceNumber && v) { q = q.in("vendor_id", vids).eq("invoice_number", invoiceNumber); if (amount != null) q = q.eq("amount", amount); }   // 同じ請求番号でも金額が違えば別の請求書（毎月同じ番号の取引先）
-      else if (invoiceNumber && amount != null) q = q.eq("invoice_number", invoiceNumber).eq("amount", amount);   // 取引先が未確定でも、同じ請求番号・同じ金額なら重複
-      else if (v && dueDate && amount != null) q = q.in("vendor_id", vids).eq("due_date", dueDate).eq("amount", amount);
+      if (invoiceNumber && v) { q = q.in("vendor_id", vids).eq("invoice_number", invoiceNumber); if (amount != null) q = q.or(`amount.eq.${amount},and(amount.is.null,paid_amount.eq.${amount})`); }   // 同じ請求番号でも金額が違えば別の請求書（毎月同じ番号の取引先）
+      else if (invoiceNumber && amount != null) q = q.eq("invoice_number", invoiceNumber).or(`amount.eq.${amount},and(amount.is.null,paid_amount.eq.${amount})`);   // 取引先が未確定でも、同じ請求番号・同じ金額なら重複
+      else if (v && dueDate && amount != null) q = q.in("vendor_id", vids).eq("due_date", dueDate).or(`amount.eq.${amount},and(amount.is.null,paid_amount.eq.${amount})`);
       else q = q.eq("id", "00000000-0000-0000-0000-000000000000");
       const { data: dupInv } = await q.limit(1);
       if (dupInv?.length) {

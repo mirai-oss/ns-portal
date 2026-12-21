@@ -9,6 +9,7 @@
 // 人のロック: auto_mode='manual'（人が手動に切り替えた）の請求書、または approved 以降の段階には自動で書かない。
 // 例外タスク: automation_rule_settings.invoice_exception_tasks が ON のときだけ、止まった理由を hq_create_exception_task（べき等）で発行／解消で自動完了。
 // 認証: 共有シークレットまたはユーザーJWT（invoice_can_access）。入力: { secret?, invoice_id }
+import { effAmount, sameMonthAmountDup, type DupRow } from "../_shared/invoice-dup.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { operatorCorpMap, operatorCorpSets } from "../_shared/store-operator.ts";
 
@@ -151,12 +152,15 @@ Deno.serve(async (req: Request) => {
     const { data: allV } = await db.from("vendors").select("id, name");
     const meV = (allV ?? []).find((v: any) => v.id === inv.vendor_id);
     const vids = meV ? (allV ?? []).filter((v: any) => normC(v.name) === normC(meV.name)).map((v: any) => v.id) : [inv.vendor_id];
-    const { data: others } = await db.from("invoices").select("id, invoice_number, amount, due_date, target_year_month, created_at, invoice_status, intake_source")
+    const { data: others } = await db.from("invoices").select("id, invoice_number, amount, paid_amount, jt:journal_draft->totals->>invoice_total, payment_status, mf_journal_number, due_date, target_year_month, created_at, invoice_status, intake_source")
       .in("vendor_id", vids).neq("id", inv.id).neq("invoice_status", "cancelled");
+    // 自分の側も同じ見方（金額→支払額→仕訳下書きの合計）で比べるための行
+    const invRow: DupRow = { id: inv.id, invoice_number: inv.invoice_number, amount: inv.amount, paid_amount: inv.paid_amount, jt: (inv.journal_draft as any)?.totals?.invoice_total ?? null, due_date: inv.due_date, target_year_month: inv.target_year_month, invoice_status: inv.invoice_status, payment_status: inv.payment_status, mf_journal_number: inv.mf_journal_number };
     for (const o of others ?? []) {
       // 2026-11-09: 毎月同じ「請求番号」（実は顧客番号）を書く取引先がある。番号が同じでも、金額が両方分かっていて違えば別の請求書（金額が不明なら従来どおり番号だけで判定）
-      if (inv.invoice_number && o.invoice_number && o.invoice_number === inv.invoice_number && (inv.amount == null || o.amount == null || Number(o.amount) === Number(inv.amount))) { dupNg = true; dupNotes.push(`同じ請求番号の請求書があります（${o.id}）`); }
-      else if (inv.amount != null && o.amount != null && Number(o.amount) === Number(inv.amount) && o.due_date && inv.due_date && o.due_date === inv.due_date) { dupNg = true; dupNotes.push(`同じ金額・期限の請求書があります（${o.id}）`); }
+      if (inv.invoice_number && o.invoice_number && o.invoice_number === inv.invoice_number && (effAmount(inv) === null || effAmount(o) === null || effAmount(o) === effAmount(inv))) { dupNg = true; dupNotes.push(`同じ請求番号の請求書があります（${o.id}）`); }
+      else if (effAmount(inv) !== null && effAmount(o) !== null && effAmount(o) === effAmount(inv) && o.due_date && inv.due_date && o.due_date === inv.due_date) { dupNg = true; dupNotes.push(`同じ金額・期限の請求書があります（${o.id}）`); }
+      else { const r2 = sameMonthAmountDup(invRow, o as DupRow); if (r2) { if (r2 === "ng") dupNg = true; dupNotes.push(`同じ取引先・同じ対象月・同じ金額の請求書があります${r2 === "ng" ? "（支払済み／MF登録済み）" : ""}（${o.id}）`); } }
     }
     // 定期取引先（行ルールあり）は月1枚が既定。同じ対象年月に先に作られた請求書があれば2枚目
     const { count: ruleCount } = await db.from("vendor_line_rules").select("id", { count: "exact", head: true }).eq("vendor_id", inv.vendor_id).eq("is_active", true);

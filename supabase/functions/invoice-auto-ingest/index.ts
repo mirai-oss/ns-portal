@@ -106,7 +106,7 @@ Deno.serve(async (req: Request) => {
     const { data: d1 } = await q.limit(1);
     if (d1?.length) return json({ success: true, duplicate: true, reason: "同じ取引先・同じ請求番号の請求書が既にあります", invoice_id: d1[0].id });
     if (vids.length) {
-      const { data: d2 } = await db.from("invoices").select("id").in("vendor_id", vids).neq("invoice_status", "cancelled").eq("target_year_month", `${ym}-01`).eq("amount", sumGross).limit(1);
+      const { data: d2 } = await db.from("invoices").select("id").in("vendor_id", vids).neq("invoice_status", "cancelled").eq("target_year_month", `${ym}-01`).or(`amount.eq.${sumGross},and(amount.is.null,paid_amount.eq.${sumGross})`).limit(1);
       if (d2?.length) return json({ success: true, duplicate: true, reason: "同じ取引先・同じ対象月・同じ金額の請求書が既にあります", invoice_id: d2[0].id });
     }
   }
