@@ -43,7 +43,7 @@ function classify(d: any): Out {
     return { status: "needs_review", label: "確認が必要です", reasons: ["人が止めた設定があります（自動では変えません）"], rule_id: d?.rule_id };
   if (res === "skipped_direct_store") return { status: "not_needed", label: "直営なので、精算書の設定は不要です" };
   if (res === "no_store_or_no_settle_store")
-    return { status: "waiting", label: "精算の条件の登録（担当C）を待っています。登録されたあと、もう一度「精算書の設定を用意する」を押してください" };
+    return { status: "waiting", label: "精算の条件が、まだ登録されていません。登録が終わると、ここから用意できます" };
   return { status: "error", label: FAIL };
 }
 

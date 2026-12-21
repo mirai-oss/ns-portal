@@ -187,7 +187,7 @@ async function srLoad(storeId){
   let st; try{ st=await rpc("smv2_settle_rule_state",{p_store:storeId}); }catch(e){ box.innerHTML=`<div class="note">精算書の設定の状態を読めませんでした（${esc(e.message)}）</div>`; return; }
   if(st.kind==="A"||st.form==="A"){ box.innerHTML=""; return; }
   let h="";
-  if(!st.has_settle) h=`<b>精算書の設定</b><div class="note">⏳ 精算の条件の登録（担当C）を待っています。登録されると、ここから用意できます。</div>`;
+  if(!st.has_settle) h=`<b>精算書の設定</b><div class="note">⏳ 精算の条件が、まだ登録されていません。登録が終わると、ここから用意できます。</div>`;
   else if(st.rule_active) h=`<b>精算書の設定</b><div class="note">✅ 用意できています</div>`;
   else if(st.rule_id&&st.rule_auto_pending){
     const und=(st.undecided||[]).map(x=>`<li>${esc(x)}</li>`).join("");
@@ -197,7 +197,7 @@ async function srLoad(storeId){
       ${st.kind==="C"?`<div class="toolbar"><input id="srsub-${storeId}" list="srcand-${storeId}" placeholder="未払金の補助科目（MFの科目名）" maxlength="60" style="min-width:260px"><datalist id="srcand-${storeId}">${cand}</datalist>
         <button class="btn sm" data-act="srConfirm" data-s="${storeId}">補助科目を入れて有効にする</button></div>
         <div class="note">${esc(SR_NOTE)}${(st.candidates||[]).length?"候補は同じ委託先の既存の設定にある値です（自動では選びません）。":""}</div>`
-        :`<div class="note">グループ会社への委託は、担当Cが決めます（自動では有効にしません）。</div>`}
+        :`<div class="note">グループ会社への委託は、経理とシステム担当で決めます（自動では有効にしません）。</div>`}
       ${st.terms_check&&st.terms_check!=="ok"?`<div class="note">${esc(st.terms_check)}</div>`:""}`;
   } else if(st.rule_id) h=`<b>精算書の設定</b><div class="note">人が作った設定があります（自動では変えません）。</div>`;
   else h=`<b>精算書の設定</b><div class="note">まだ用意していません。</div><div class="right" style="justify-content:flex-start"><button class="btn sm" data-act="srEnsure" data-s="${storeId}">精算書の設定を用意する</button></div>`;
