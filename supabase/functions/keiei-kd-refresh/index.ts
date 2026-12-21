@@ -1904,7 +1904,7 @@ async function refreshAdMonthlyFromSheet(sb: any) {
 }
 
 // ============== op=delivery_daily: kd_delivery_daily（明細分析の「デリバリー」区分・2026-10-06） ==============
-// 元データ: GAS bqGetDelivery（stg_delivery_order=ロケットナウ等の店舗×日の件数・純売上。login経由）＋ Supabase delivery_orders（Uber Eats・2026-12-20〜）。
+// 元データ: Supabase delivery_orders（ロケットナウ・Uber Eats。2026-12-21〜。以前は GAS bqGetDelivery→BigQuery stg_delivery_order）。
 // 商品は文字列(items_text)のためランキング/ABCの対象外。months窓内だけ洗い替え（既定3か月。バックフィルは months:40 等）。
 async function sweepWindow(sb: any, table: string, dateCol: string, runId: string, from: string, to: string, newCount: number) {
   const win = (q: any) => q.gte(dateCol, from).lte(dateCol, to).or(`sync_run_id.is.null,sync_run_id.neq.${runId}`);
@@ -1920,39 +1920,18 @@ async function refreshDeliveryDaily(sb: any, body: any) {
   const months = Math.max(1, Math.min(60, Number(body.months) || 3));
   const runId = await startRun(sb, "kd_delivery_daily");
   try {
-    const maps = await loadStoreMaps(sb);
-    const res = await dashAuthed(sb, "bqGetDelivery", { months });
-    if (!res.ok) throw new Error("bqGetDelivery取得に失敗: " + (res.error ?? ""));
-    const rows: any[][] = res.sheets?.delivery ?? [];
-    const unmatched = new Set<string>();
+    // 2026-12-21: 元データは Supabase の delivery_orders（ns-daily-import が直接保存。ロケットナウ・Uber Eats とも）。
+    //   スプレッドシート付きGAS・BigQuery は通さない。集計は SQL 関数 delivery_daily_agg（月次確定がある店舗×月は日次速報を使わない規則つき）。
+    const cutoff = new Date(Date.now() + 9 * 3600 * 1000); cutoff.setUTCMonth(cutoff.getUTCMonth() - months); const cutoffStr = cutoff.toISOString().slice(0, 10);
+    const { data, error: aggErr } = await sb.rpc("delivery_daily_agg", { p_from: cutoffStr });
+    if (aggErr) throw new Error("delivery_daily_agg失敗: " + aggErr.message);
+    const CH_NAME: Record<string, string> = { rocketnow: "ロケットナウ", ubereats: "Uber Eats" };
     const byKey = new Map<string, { store_id: string; biz_date: string; channel: string; orders: number; net_sales: number }>();
     let minDate = "9999-12-31", maxDate = "0000-01-01";
-    for (let r = 1; r < rows.length; r++) {
-      const row = rows[r];
-      const hit = lookupStore(maps, String(row[0] ?? "").trim());
-      const date = toDateStr(row[1]);
-      if (!date) continue;
-      if (!hit) { unmatched.add(String(row[0] ?? "")); continue; }
-      const channel = String(row[2] ?? "").trim() || "デリバリー";
-      const key = `${hit.store_id}|${date}|${channel}`;
-      const b = byKey.get(key) ?? { store_id: hit.store_id, biz_date: date, channel, orders: 0, net_sales: 0 };
-      b.orders += num(row[3]); b.net_sales += num(row[5]);
-      byKey.set(key, b);
-      if (date < minDate) minDate = date; if (date > maxDate) maxDate = date;
-    }
-    // 2026-12-20: Uber Eats はスプレッドシート付きGASを通さず、Supabase の delivery_orders（ns-daily-import が直接入れる）から日別に集計して足す。
-    //   窓（months）の下限より前の日付は GAS 側と同じく対象外にして、洗い替えの窓が不用意に広がらないようにする。
-    const cutoff = new Date(); cutoff.setMonth(cutoff.getMonth() - months); const cutoffStr = cutoff.toISOString().slice(0, 10);
-    const ueRows = await fetchAll((f, t) => sb.from("delivery_orders").select("store_id,txn_date,sales,order_no,txn_type").eq("channel", "ubereats").gte("txn_date", cutoffStr).order("txn_date").order("order_no").range(f, t));
-    const ueOrders = new Map<string, Set<string>>();
-    for (const r of ueRows as any[]) {
-      const date = String(r.txn_date).slice(0, 10);
-      const key = `${r.store_id}|${date}|Uber Eats`;
-      const b = byKey.get(key) ?? { store_id: r.store_id, biz_date: date, channel: "Uber Eats", orders: 0, net_sales: 0 };
-      b.net_sales += num(r.sales);
-      // 件数は売上の注文だけ（払い戻し行は件数に数えない）
-      if (r.txn_type === "PAY") { const set = ueOrders.get(key) ?? new Set<string>(); set.add(String(r.order_no)); ueOrders.set(key, set); b.orders = set.size; }
-      byKey.set(key, b);
+    for (const r of (data ?? []) as any[]) {
+      const date = String(r.biz_date).slice(0, 10);
+      const channel = CH_NAME[String(r.channel ?? "")] ?? (String(r.channel ?? "").trim() || "デリバリー");
+      byKey.set(`${r.store_id}|${date}|${channel}`, { store_id: r.store_id, biz_date: date, channel, orders: Number(r.orders) || 0, net_sales: Number(r.net_sales) || 0 });
       if (date < minDate) minDate = date; if (date > maxDate) maxDate = date;
     }
     const upserts = [...byKey.values()].map((b) => ({ ...b, computed_at: new Date().toISOString(), sync_run_id: runId }));
@@ -1960,14 +1939,11 @@ async function refreshDeliveryDaily(sb: any, body: any) {
       const { error } = await sb.from("kd_delivery_daily").upsert(upserts.slice(i, i + 500), { onConflict: "store_id,biz_date,channel" });
       if (error) throw new Error("upsert失敗: " + error.message);
     }
-    // 窓の下限は months 前の月初に丸めず、実際に返ってきた最小日付から（GAS側のcutoffは日付単位）
+    // 窓の下限は months 前の月初に丸めず、実際に返ってきた最小日付から
     const sweep = upserts.length ? await sweepWindow(sb, "kd_delivery_daily", "biz_date", runId, minDate, maxDate, upserts.length) : { deleted: 0 };
-    for (const nm of unmatched) {
-      try { await sb.rpc("kd_report_unresolved_name", { p_source_table: "kd_delivery_daily", p_kind: "store", p_raw_name: nm }); } catch (_) { /* noop */ }
-    }
-    const note = [unmatched.size ? `店舗名未対応: ${[...unmatched].join("、")}` : "", sweep.deleted ? `窓内の古い行${sweep.deleted}件を洗い替え削除` : "", (sweep as any).skipped ? `洗い替え見送り: ${(sweep as any).skipped}` : ""].filter(Boolean).join(" / ");
+    const note = [sweep.deleted ? `窓内の古い行${sweep.deleted}件を洗い替え削除` : "", (sweep as any).skipped ? `洗い替え見送り: ${(sweep as any).skipped}` : ""].filter(Boolean).join(" / ");
     await finishRun(sb, runId, true, upserts.length, note || undefined);
-    return { ok: true, job: "delivery_daily", rows: upserts.length, range: [minDate, maxDate], unmatched: [...unmatched], swept: sweep, sync_run_id: runId };
+    return { ok: true, job: "delivery_daily", rows: upserts.length, range: [minDate, maxDate], swept: sweep, sync_run_id: runId };
   } catch (e) {
     await finishRun(sb, runId, false, 0, String(e), "kd_delivery_daily");
     return { ok: false, error: String(e) };

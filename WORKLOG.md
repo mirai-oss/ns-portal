@@ -22,6 +22,10 @@
 - 経営D 版345（tori-dashboard 8111485・12/20 10:16 公開・app.js f6ec5ea6898e15ab・index.html 6296b6501de4b13c・Pages built）: PLの店のプルダウンで本社を会社ごとに選べる（表示名は display_name・本部→トーホー 本社）。最初の案は版344だったが、別のPCの Uber Eats の直し（ae71cbf）が同じ番号で先に入ったため、その上に重ねて版345にし、もう一度社長OKをもらった。戻し方: ae71cbf を公開し直す。
 - 給与の画面（ns-portal b31b9cd・12/21 9:50 公開・invoices.html 16b11b11b82987d7・Pages built）: 給与明細PDFの一覧を、1人ずつの問い合わせから関数 payroll_pdf_names の1回へ（担当D）。見られない人は「確認できません」。登録・証憑の添付は今までどおりその場で取り直す。戻し方: b31b9cd と 5fb5dd2 を revert。
 - CKの家賃をPLへ入れる文（担当A）: 社長OKのうえで試験を流したところ「ほかの行が動いた」で止まった。何も入っていない。原因は試験の数え方（出どころの印が空の行2件を、あとの数えだけが落とす）。担当Aが直したあと、もう一度社長に聞く。LiveGate の役員報酬の文も同じ直しを入れる。
+## 2026-12-21 担当D: Uber Eats を本番反映・ロケットナウも Supabase 直接に（スプレッドシート付きGAS・BigQuery を通さない）
+- Uber Eats: `delivery_orders` 表を本番に作成（社長承認済み）・keiei-kd-refresh をデプロイ・過去分 2026-10-03〜12-18 の 226 件を投入（月合計は Uber の月次精算書と一致）。
+- ロケットナウ（社長指示「同じ形に」）: SQL `supabase/2026-12-21_delivery_orders_v2_rocketnow.sql`（列追加・重複キーを BigQuery の MERGE と同じ4列に・`delivery_orders_upsert`・ビュー `delivery_orders_v`＝月次確定がある店舗×月は日次速報を使わない規則・`delivery_daily_agg`）。keiei-kd-refresh の `refreshDeliveryDaily` は GAS をやめて `delivery_daily_agg` を使う。経営API（keiei-api-dashboard-summary）に kind=`delivery_orders`（デリバリー分析タブ用の注文明細）を追加。tori-dashboard は app.js v346・delivery-analysis.js v6 で GAS の `bqGetDelivery`／`bqGetDeliveryOrders` 呼びをやめた。
+- 順序（本番反映は社長承認後）: SQL 適用 → ロケットナウの過去分を Supabase へ取り込み → 日別集計が今の kd_delivery_daily と一致するか照合 → keiei-kd-refresh と経営APIをデプロイ → tori-dashboard を公開。型チェックは既存エラー以外増えていない。
 
 ## 2026-12-20 担当D: Uber Eats の売上を Supabase 直接で集計する形に（SQL・Edge Function 追加／本番適用は承認待ち）
 - 社長指示「スプレッドシートを使わない」。ロケットナウは BigQuery→GAS(スプレッドシート付き)→keiei-kd-refresh だが、Uber Eats は GAS を通さず、ns-daily-import が `delivery_orders` へ直接保存し、keiei-kd-refresh(op=delivery_daily) がそこから日別集計して `kd_delivery_daily`（channel='Uber Eats'）へ足す。

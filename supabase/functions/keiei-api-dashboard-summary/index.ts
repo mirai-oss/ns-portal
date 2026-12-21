@@ -95,6 +95,8 @@ const KINDS: Record<string, { table: string; columns: string; periodCol: string;
   target_daily: { table: "dash_sales_target_daily", columns: TARGET_DAILY_COLUMNS, periodCol: "biz_date", periodKind: "day" },
   // 2026-10-06 行ミラー（担当A依頼: 媒体別売上・広告管理・PLをGASなしで）
   delivery_daily: { table: "kd_delivery_daily", columns: "id,store_id,biz_date,channel,orders,net_sales", periodCol: "biz_date", periodKind: "day", tie: "id" },   // デリバリー(ロケットナウ等)の日次。PL売上高の内訳(補助科目)用（2026-10-13）
+  // 2026-12-21: デリバリー分析タブ用の注文明細（時刻・注文内容つき）。ビュー delivery_orders_v＝月次確定がある店舗×月は日次速報を使わない規則つき（GAS bqGetDeliveryOrders の置き換え）
+  delivery_orders: { table: "delivery_orders_v", columns: "id,store_id,biz_date,txn_at,txn_type,order_no,items_text,sales,channel", periodCol: "biz_date", periodKind: "day", tie: "id" },
   media_daily: { table: "kd_media_daily", columns: MEDIA_DAILY_COLUMNS, periodCol: "biz_date", periodKind: "day", tie: "id" },
   pl_entries: { table: "kd_pl_entries", columns: PL_ENTRIES_COLUMNS, periodCol: "year_month", periodKind: "ym", tie: "id", commonVisible: true },
   spot: { table: "kd_spot_entries", columns: SPOT_COLUMNS, periodCol: "work_date", periodKind: "day", tie: "id" },
