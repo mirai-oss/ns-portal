@@ -8,6 +8,9 @@
 
 ---
 
+## 2026-12-21 日報カードの「Uber Eats が未連携」の注意を削除（本番適用・社長承認）
+- `supabase/2026-12-21_delivery_channel_linked_ubereats.sql`（戻し方はファイル内）。`delivery_channel_linked` に ubereats を追加。適用後、本店・はなれ・芝の `unlinked_note` が空になることを確認。権限は変更なし。
+
 ## 2026-12-21 経営ダッシュボードの「暫定（Uber Eats未連携）」を削除（社長指示・公開済み）
 - tori-dashboard `app.js` v347: 未連携デリバリーの判定から ubereats を外した。日報カード側（`delivery_channel_linked`）は別途。
 - 現状 Uber Eats の取込があるのは本店のみ（接続している Uber Eats のアカウントで売上があるのが本店だけ）。
