@@ -163,6 +163,47 @@ const line1=s=>String(s??"").replace(/[\r\n`]+/g," ").trim().slice(0,120);
 const slackEsc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 const last4=s=>{const d=String(s??"").replace(/\D/g,""); return d?d.slice(-4):""};
 
+
+/* ---------- 精算書の設定（業務委託の店だけ・2026-12-21 下書き） ----------
+   登録のあと、サーバー（store-add-settle-rule）が seisan_rule_ensure を 1 回呼んで、精算書の「仕訳の型」を用意する。
+   失敗しても店の登録は成功のまま。補助科目は自動では選ばず、本部・マスターがここで入れる。 */
+const SR_NOTE="未払金の補助科目は、MFの科目名のとおりに入れてください。分からないときは経理担当に聞いてください。";
+async function srEnsure(storeId){
+  try{
+    const r=await authed("/functions/v1/store-add-settle-rule",{method:"POST",body:JSON.stringify({store_id:storeId})});
+    if(r.body&&r.body.status) return r.body;
+  }catch(e){}
+  return {ok:false,status:"error",label:"精算書の設定だけできませんでした（店の登録は成功しています）"};
+}
+function srText(r){
+  if(r.status==="ready") return "✅ 精算書の設定を用意しました";
+  if(r.status==="needs_review") return "⚠ 精算書の設定に確認が必要です"+((r.reasons||[]).length?"："+r.reasons.map(line1).join(" ／ "):"");
+  if(r.status==="waiting") return "⏳ "+r.label;
+  if(r.status==="not_needed") return "精算書の設定は不要です（直営）";
+  return "⚠ "+(r.label||"精算書の設定だけできませんでした");
+}
+async function srLoad(storeId){
+  const box=$("sr-"+storeId); if(!box) return;
+  let st; try{ st=await rpc("smv2_settle_rule_state",{p_store:storeId}); }catch(e){ box.innerHTML=`<div class="note">精算書の設定の状態を読めませんでした（${esc(e.message)}）</div>`; return; }
+  if(st.kind==="A"||st.form==="A"){ box.innerHTML=""; return; }
+  let h="";
+  if(!st.has_settle) h=`<b>精算書の設定</b><div class="note">⏳ 精算の条件の登録（担当C）を待っています。登録されると、ここから用意できます。</div>`;
+  else if(st.rule_active) h=`<b>精算書の設定</b><div class="note">✅ 用意できています</div>`;
+  else if(st.rule_id&&st.rule_auto_pending){
+    const und=(st.undecided||[]).map(x=>`<li>${esc(x)}</li>`).join("");
+    const cand=(st.candidates||[]).map(x=>`<option value="${esc(x)}">`).join("");
+    h=`<b>精算書の設定</b><div class="msg-err" style="margin:6px 0">⚠ 確認が必要です${st.task_open?"（本部タスクを出しています）":""}</div>
+      <ul style="margin:4px 0 8px 18px">${und}</ul>
+      ${st.kind==="C"?`<div class="toolbar"><input id="srsub-${storeId}" list="srcand-${storeId}" placeholder="未払金の補助科目（MFの科目名）" maxlength="60" style="min-width:260px"><datalist id="srcand-${storeId}">${cand}</datalist>
+        <button class="btn sm" data-act="srConfirm" data-s="${storeId}">補助科目を入れて有効にする</button></div>
+        <div class="note">${esc(SR_NOTE)}${(st.candidates||[]).length?"候補は同じ委託先の既存の設定にある値です（自動では選びません）。":""}</div>`
+        :`<div class="note">グループ会社への委託は、担当Cが決めます（自動では有効にしません）。</div>`}
+      ${st.terms_check&&st.terms_check!=="ok"?`<div class="note">${esc(st.terms_check)}</div>`:""}`;
+  } else if(st.rule_id) h=`<b>精算書の設定</b><div class="note">人が作った設定があります（自動では変えません）。</div>`;
+  else h=`<b>精算書の設定</b><div class="note">まだ用意していません。</div><div class="right" style="justify-content:flex-start"><button class="btn sm" data-act="srEnsure" data-s="${storeId}">精算書の設定を用意する</button></div>`;
+  box.innerHTML=h+`<div id="srmsg-${storeId}"></div>`;
+}
+
 /* ---------- ファイル ---------- */
 const safeExt=n=>{const m=String(n||"").toLowerCase().match(/\.([a-z0-9]{1,5})$/); return m?"."+m[1]:""};
 async function storageUpload(bucket,path,file){
@@ -369,8 +410,10 @@ async function doRegister(){
   for(const [k,f] of files){ say(KIND_LABEL[k]+"を保存しています…"); try{ await attachFile(id,r.info_corporation_id,k,f); }catch(e){ problems.push(KIND_LABEL[k]+": "+e.message); } }
   say("Slackに送っています…");
   try{ await sendAll(await rpc("smv2_req_get",{p_id:id}),false); }catch(e){ problems.push(e.message); }
+  say("精算書の設定を用意しています…");
+  const sr=await srEnsure(r.store_id);   // 失敗しても店の登録は成功のまま。結果だけ短く出す（直営は何も出さない）
   fill(null); $("confirm").innerHTML="";
-  S.msg=`「${r.name}」を店舗番号 ${r.store_no} で登録しました（営業前）。`;
+  S.msg=`「${r.name}」を店舗番号 ${r.store_no} で登録しました（営業前）。`+(sr.status==="not_needed"?"":" "+srText(sr));
   S.err=problems.length?"次は完了していません。下の店舗の「入力内容・添付・指示書」からやり直せます。／ "+problems.join("／ "):null;
   S.detail[r.store_id]=problems.length>0;
   await showTab("prog",true);
@@ -402,6 +445,7 @@ function storeCard(st){
   return `<div class="card"><div class="head"><h2>${esc(st.name)}</h2><span class="pill off">${FORM_LABEL[st.form]||""}</span><span class="pill ${st.is_active?"ok":"warn"}">${st.is_active?"営業中":"営業前"}</span>${rest.length?"":'<span class="pill ok">登録完了</span>'}</div>
     <div class="big">${done} / ${total} <small>${rest.length?"完了まで残り "+rest.length+" 件":"すべて済みました"}</small></div><div class="bar"><i style="width:${total?Math.floor(done*100/total):0}%"></i></div>
     ${stageHtml(st.steps)}
+    ${st.form!=="A"?`<div class="dyn" id="sr-${st.store_id}"></div>`:""}
     ${canOpen?`<div class="right" style="justify-content:flex-start"><button class="btn" data-act="open" data-s="${st.store_id}">営業開始${flags?"（営業中にして精算の設定をオン）":""}</button></div>`:""}
     ${rest.length?`<div class="grp">残っていること（だれの番か）</div><div>${Object.entries(who).map(([k,v])=>`<span class="chip" style="padding-right:10px">${esc(k)} <b>${v}件</b></span>`).join("")}</div><div class="scroll"><table>${stepRows(st,rest)}</table></div>`:""}
     <details><summary>すべての手順を見る</summary>${STAGE.map((n,i)=>{const g=st.steps.filter(x=>x.stage===i+1); return g.length?`<div class="grp">${i+1} ${n}</div><div class="scroll"><table>${stepRows(st,g)}</table></div>`:""}).join("")}</details>
@@ -446,6 +490,7 @@ async function showTab(tab,reload){
     if(reload){ try{ await loadProgress(); }catch(e){ S.err=e.message; } }
     $("prog").innerHTML=progHtml();
     if(S.P) for(const st of S.P.stores) if(S.detail[st.store_id]) await renderDetail(st.store_id);
+    if(S.P) for(const st of S.P.stores) if(st.form!=="A") srLoad(st.store_id);   // 待たずに、店ごとに順に埋める
   }
   window.scrollTo(0,0);
 }
@@ -463,6 +508,10 @@ async function act(b){
   if(a==="openDraft"){ const r=await rpc("smv2_req_get",{p_id:b.dataset.id}); S.draftId=r.id; fill(r.payload); return showTab("form"); }
   if(a==="delDraft"){ if(!confirm("この下書きを削除しますか？")) return; await rpc("smv2_req_cancel",{p_id:b.dataset.id}); if(S.draftId===b.dataset.id) S.draftId=null; return showTab("prog",true); }
   if(!st&&["check","open","progressSlack","detail","addFile","extract","saveProp","resend","copyPart"].includes(a)) return;
+  if(a==="srEnsure"){ const r=await srEnsure(s); const m=$("srmsg-"+s); if(m) m.innerHTML=`<div class="${r.status==="ready"?"msg-ok":"msg-err"}">${esc(srText(r))}</div>`; await srLoad(s); return; }
+  if(a==="srConfirm"){ const v=($("srsub-"+s)||{}).value||""; const r=await rpc("smv2_settle_rule_confirm",{p_store:s,p_payable_sub:v});
+    await srLoad(s); const m=$("srmsg-"+s); const ok=r&&(r.result==="activated"||r.result==="exists_active"||(r.result==="created"&&r.active));
+    if(m) m.innerHTML=ok?`<div class="msg-ok">✅ 補助科目を入れて、有効にしました</div>`:`<div class="msg-err">まだ有効にできません：${esc((r&&r.undecided||[]).map(line1).join(" ／ ")||"")}</div>`; return; }
   if(a==="check"){
     await rpc("smv2_req_check",{p_store_id:s,p_key:b.dataset.k,p_done:b.dataset.v==="1"}); await loadProgress();
     const now=S.P.stores.find(x=>x.store_id===s); S.msg=null; S.err=null;
