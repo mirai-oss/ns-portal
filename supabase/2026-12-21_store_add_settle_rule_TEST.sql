@@ -157,7 +157,8 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', adm, 'role', 'authenticated')::text, true);
   set local role authenticated;
   st := public.smv2_settle_rule_state(sA);
-  if st->>'result' is distinct from 'skipped_direct_store' then raise exception 'd NG: 状態 %', st; end if;
+  -- 状態は seisan_rule_preview の答えをそのまま返す（直営は result=ok・kind=A・型なし）。skipped_direct_store を返すのは ensure（confirm の側）だけ
+  if st->>'kind' is distinct from 'A' or st->>'rule_id' is not null or (st->>'rule_active')::boolean then raise exception 'd NG: 状態 %', st; end if;
   r := public.smv2_settle_rule_confirm(sA, 'ZZ補助');
   reset role;
   if r->>'result' is distinct from 'skipped_direct_store' then raise exception 'd NG: confirm %', r; end if;
