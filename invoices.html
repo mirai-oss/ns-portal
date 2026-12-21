@@ -954,8 +954,13 @@ function plfeeSeisanRoute(store,invoiceCorpId,ym){
     if(!invoiceCorpId) return "seisan";
     if(invoiceCorpId===plfeeOperatorCorpAt_(store,ym)) return "direct";
     // 2026-12-10: 運営会社が変わる店舗は、運営法人のどれかが払う請求書ならグループ内の支払いなので直接反映（精算書には入れない）
-    const ops=new Set(((CORP_STORE_CACHE&&CORP_STORE_CACHE.relations)||[]).filter(x=>x.store_id===store.id&&x.operator_entity_type==="corporation").map(x=>x.operator_entity_id));
-    return (ops.size>=2&&ops.has(invoiceCorpId))?"direct":"seisan";
+    const rels=((CORP_STORE_CACHE&&CORP_STORE_CACHE.relations)||[]).filter(x=>x.store_id===store.id&&x.operator_entity_type==="corporation");
+    const ops=new Set(rels.map(x=>x.operator_entity_id));
+    // 2026-12-21（案）: 対象月の月初より前に運営が終わった旧運営法人（例: 黒霧屋 新横浜の 2026-11 以降のトーホー）が払う請求書は、グループ内の直接払いにせず精算書へ（サーバー側 activeOperatorSet と同じ）
+    const m=String(ym||(typeof PLFEE_STATE!=="undefined"&&PLFEE_STATE&&PLFEE_STATE.yearMonth)||"").slice(0,7);
+    const mStart0=m?`${m}-01`:new Date(Date.now()+9*3600e3).toISOString().slice(0,10);   // ym が無ければ今日（サーバー側 activeOperatorSet と同じ）
+    const stillOp=rels.some(x=>x.operator_entity_id===invoiceCorpId&&(!x.effective_to||x.effective_to>=mStart0));
+    return (ops.size>=2&&ops.has(invoiceCorpId)&&stillOp)?"direct":"seisan";
   }
   return "normal";
 }
@@ -7426,8 +7431,8 @@ function renderMailDetail(u){
                 // 請求書の対象法人（invoice.corporation_id）から自動的にPL直接反映／業務委託精算書登録の
                 // どちらか片方に決まる（plfeeSeisanRoute()で判定）。案内文もそれに合わせて分ける
                 const corpId=invoice&&invoice.corporation_id;
-                const seisanRoute=seisanStores.filter(s=>plfeeSeisanRoute(s,corpId)==="seisan");
-                const directRoute=seisanStores.filter(s=>plfeeSeisanRoute(s,corpId)==="direct");
+                const seisanRoute=seisanStores.filter(s=>plfeeSeisanRoute(s,corpId,invoice&&invoice.target_year_month)==="seisan");
+                const directRoute=seisanStores.filter(s=>plfeeSeisanRoute(s,corpId,invoice&&invoice.target_year_month)==="direct");
                 if(!seisanRoute.length&&!directRoute.length) return "";
                 return `<div class="task-link-box" style="margin-top:0;margin-bottom:12px">
                   ${seisanRoute.length?`<small>🧮 業務委託精算対象店舗：${seisanRoute.map(s=>esc(s.name)).join("・")}</small>

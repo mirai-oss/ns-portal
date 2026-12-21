@@ -251,7 +251,7 @@ Deno.serve(async (req: Request) => {
   if (sids.length) {
     const { data: ss } = await db.from("stores").select("id, name, corporation_id, seisan_target, seisan_pl_categories_target").in("id", sids);
     const opMap = await operatorCorpMap(db, sids, inv.target_year_month);   // 運営会社が時期で変わる店舗（黒霧屋 新横浜）は、その月の運営会社で判定
-    const opSets = await operatorCorpSets(db, sids);
+    const opSets = await operatorCorpSets(db, sids, inv.target_year_month);
     for (const s of ss ?? []) {
       let route = "pl";
       if (s.seisan_target) route = "seisan";

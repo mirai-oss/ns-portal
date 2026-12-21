@@ -28,6 +28,7 @@
 - DBの仕組み `trg_invoice_paid_fill_amount` を追加（試験5種 全部OK→適用）。支払済みにした時に金額が空なら、支払額→無ければ仕訳の合計を入れる。`trg_invoice_paid_diff`（差の理由の確認）のあとに動くので、理由の確認は弱まらない。過去の行は変えていない。戻し方: `drop trigger trg_invoice_paid_fill_amount on public.invoices; drop function public.invoice_paid_fill_amount();`
 - 学び: 下書きは共有フォルダーの作業ファイルではなく、必ず `git show origin/main:…` の版を土台にする（古い版から作ると、最近の直しが消える）。
 - 店の登録から仕訳の型を自動で作るDB関数4本を本番へ（社長OK・試験 T1〜T12 全部OK→適用・設計役）: `seisan_rule_preview(店ID)`＝読み取り、`seisan_rule_ensure(店ID, 書くか, 補助科目)`＝型が無ければ1行足す（何回呼んでも同じ）、見方をそろえる `seisan_norm`／`seisan_norm_company`。service_role だけ。有効になるのは、運営者が委託先・補助科目を人が渡した・支払先が1つに決まる・店名がほかの型と重ならない、がそろったときだけ。それ以外は「要確認」（無効の行）。まだどの画面からも呼んでいない。戻し方: `drop function public.seisan_rule_ensure(uuid,boolean,text); drop function public.seisan_rule_preview(uuid); drop function public.seisan_norm_company(text); drop function public.seisan_norm(text);`
+- 運営会社が変わった店の反映先の直し（社長OK・試験34件・設計役）: 12/10の「運営法人のどれかが払うならPL直接」が広すぎ、運営が終わった会社あての請求書まで精算書に入れられなくなっていた。対象月の月初より前に運営が全部終わっている会社は外す（これから運営する会社は残す）。`_shared/store-operator.ts`・`pl-fee-reflect`・`invoice-check`・`invoices.html`（plfeeSeisanRoute）の4か所を同じ決まりに。戻し方: f06e2dc の版に戻す（関数2本は再配置）。
 - 残り: 店舗追加フォームから上の関数を呼ぶ（担当F・画面の案から）。
 
 ## 2026-12-21 日報カードの「Uber Eats が未連携」の注意を削除（本番適用・社長承認）

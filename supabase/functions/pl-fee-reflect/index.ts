@@ -409,7 +409,7 @@ Deno.serve(async (req: Request) => {
           .select("id, name, corporation_id, seisan_target, seisan_pl_categories_target").in("id", storeIds);
         if (seisanErr) return json({ error: "店舗の確認に失敗しました: " + seisanErr.message }, 500);
         const opMap = await operatorCorpMap(svc(), storeIds, body?.year_month);   // 運営会社が時期で変わる店舗（黒霧屋 新横浜）は、その月の運営会社で判定
-        const opSets = await operatorCorpSets(svc(), storeIds);
+        const opSets = await operatorCorpSets(svc(), storeIds, body?.year_month);
         const blockedStores = (candStores ?? []).filter((s: any) => plSeisanRoute({ ...s, corporation_id: opMap.get(s.id) ?? s.corporation_id }, inv.corporation_id, opSets.get(s.id)) === "seisan");
         if (blockedStores.length) {
           const names = blockedStores.map((s: any) => s.name).join("・");
@@ -526,7 +526,7 @@ Deno.serve(async (req: Request) => {
         .select("id, name, corporation_id, seisan_target, seisan_pl_categories_target, seisan_store_name").in("id", storeIds);
       if (storeErr) return json({ error: "店舗の確認に失敗しました: " + storeErr.message }, 500);
       const opMap2 = await operatorCorpMap(svc(), storeIds, yearMonth);   // 運営会社が時期で変わる店舗（黒霧屋 新横浜）は、その月の運営会社で判定
-      const opSets2 = await operatorCorpSets(svc(), storeIds);
+      const opSets2 = await operatorCorpSets(svc(), storeIds, yearMonth);
       const storeMap = new Map((storeRows ?? []).map((s: any) => [s.id, { ...s, corporation_id: opMap2.get(s.id) ?? s.corporation_id }]));
       for (const a of allocations) {
         const s = storeMap.get(a.store_id);
