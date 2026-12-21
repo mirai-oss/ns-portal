@@ -27,7 +27,8 @@
 - 重複の判定の直しを本番へ（社長OK・設計役）: invoice-check（版33）・invoice-auto-create（版22）・invoice-auto-ingest（版14）と共通部品 `_shared/invoice-dup.ts`。相手の金額が空なら支払額（検算では仕訳の下書きの合計も）で比べる。検算に「同じ取引先・同じ対象月・同じ金額」を追加（請求番号か期限が両方あって違えば別物／相手が支払済み・会計登録済みなら止める・それ以外は知らせるだけ）。戻し方: 43b1f64 の3本を再配置。
 - DBの仕組み `trg_invoice_paid_fill_amount` を追加（試験5種 全部OK→適用）。支払済みにした時に金額が空なら、支払額→無ければ仕訳の合計を入れる。`trg_invoice_paid_diff`（差の理由の確認）のあとに動くので、理由の確認は弱まらない。過去の行は変えていない。戻し方: `drop trigger trg_invoice_paid_fill_amount on public.invoices; drop function public.invoice_paid_fill_amount();`
 - 学び: 下書きは共有フォルダーの作業ファイルではなく、必ず `git show origin/main:…` の版を土台にする（古い版から作ると、最近の直しが消える）。
-- 残り: 店の追加手順に「型の登録」を入れる（自動で作る関数を準備中）。
+- 店の登録から仕訳の型を自動で作るDB関数4本を本番へ（社長OK・試験 T1〜T12 全部OK→適用・設計役）: `seisan_rule_preview(店ID)`＝読み取り、`seisan_rule_ensure(店ID, 書くか, 補助科目)`＝型が無ければ1行足す（何回呼んでも同じ）、見方をそろえる `seisan_norm`／`seisan_norm_company`。service_role だけ。有効になるのは、運営者が委託先・補助科目を人が渡した・支払先が1つに決まる・店名がほかの型と重ならない、がそろったときだけ。それ以外は「要確認」（無効の行）。まだどの画面からも呼んでいない。戻し方: `drop function public.seisan_rule_ensure(uuid,boolean,text); drop function public.seisan_rule_preview(uuid); drop function public.seisan_norm_company(text); drop function public.seisan_norm(text);`
+- 残り: 店舗追加フォームから上の関数を呼ぶ（担当F・画面の案から）。
 
 ## 2026-12-21 日報カードの「Uber Eats が未連携」の注意を削除（本番適用・社長承認）
 - `supabase/2026-12-21_delivery_channel_linked_ubereats.sql`（戻し方はファイル内）。`delivery_channel_linked` に ubereats を追加。適用後、本店・はなれ・芝の `unlinked_note` が空になることを確認。権限は変更なし。
