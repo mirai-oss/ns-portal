@@ -134,6 +134,8 @@ Deno.serve(async (req: Request) => {
   const pickRule = (l: any) => {
     const text = `${l.description ?? ""} ${l.item ?? ""}`;
     const specific = rules.filter((r: any) => r.line_pattern !== "*" && text.includes(r.line_pattern));
+    // 2026-12-21: 2つ以上の個別ルールが当たるときは、いちばん長い文字のルールを勝たせる（同じ長さなら先のもの）。順番が決まっていなかったため
+    specific.sort((x: any, y: any) => String(y.line_pattern).length - String(x.line_pattern).length);
     return specific[0] ?? rules.find((r: any) => r.line_pattern === "*") ?? null;
   };
 

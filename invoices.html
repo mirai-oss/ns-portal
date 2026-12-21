@@ -1496,13 +1496,17 @@ async function apvRun0_(inv,d,lines,o){
       const first=own[0]||lines[0]; const same=own.every(l=>l.account===first.account&&l.sub===first.sub);
       const vname=(inv.vendor&&inv.vendor.name)||inv.vendor_name||"";
       if(same&&inv.vendor_id){
-        const fields={account_name:first.account,sub_account_mode:first.sub?(nz(first.sub)===nz(vname)?"vendor":"fixed"):"none",sub_account_name:first.sub&&nz(first.sub)!==nz(vname)?first.sub:null,vendor_id:inv.vendor_id};
+        const buildFields=(acc,sub)=>{
+        const fields={account_name:acc,sub_account_mode:sub?(nz(sub)===nz(vname)?"vendor":"fixed"):"none",sub_account_name:sub&&nz(sub)!==nz(vname)?sub:null,vendor_id:inv.vendor_id};
         if(d.credit&&d.credit.account){ // 貸方（未払金／買掛金など）もルールに含める（次回の自動仕分けで貸方が決まるように）
           const cs=d.credit.sub_account||""; const cv=nz(cs)&&nz(vname)&&nz(cs)===nz(vname);   // 2026-12-10: 取引先の正式名称と完全に同じときだけ「取引先名」。MFで登録した補助科目名（例「野村不動産」）は、そのまま固定で覚える
           fields.credit_account=d.credit.account; fields.credit_sub_mode=cs?(cv?"vendor":"fixed"):"none"; fields.credit_sub_name=cs&&!cv?cs:null;
         }
-        const rr=await authed("/rest/v1/rpc/save_vendor_line_rule",{method:"POST",body:JSON.stringify({p_vendor_key:vname,p_tenant_id:d.tenant_id,p_line_pattern:"*",p_fields:fields,p_source:"approved"})});
-        results.push(rr.ok?(edited?"②修正した内容を新しい版のルールとして保存しました":"②この内容を、この取引先の行ルールとして保存しました（次回から自動で作られます）"):"②ルールの保存に失敗しました（登録は完了しています）");
+        return fields; };
+        if(d.status==="proposed"){   // 初回（行ルールがまだ無い取引先）だけ、そのまま「全行」の既定として保存する
+          const rr=await authed("/rest/v1/rpc/save_vendor_line_rule",{method:"POST",body:JSON.stringify({p_vendor_key:vname,p_tenant_id:d.tenant_id,p_line_pattern:"*",p_fields:buildFields(first.account,first.sub),p_source:"approved"})});
+          results.push(rr.ok?(edited?"②修正した内容を新しい版のルールとして保存しました":"②この内容を、この取引先の行ルールとして保存しました（次回から自動で作られます）"):"②ルールの保存に失敗しました（登録は完了しています）");
+        } else results.push(await vlrSaveChangedLines_(inv,d,lines,vname,d.tenant_id,buildFields));   // 2026-12-21: すでに決まりがある取引先は、直した行の文字だけの決まりにする
       } else results.push("②行ごとに内容が違うため、ルールの更新は行っていません");
     }
     // 2026-10-19: 支払方法が設定済みの取引先は、MF登録と同時に自動で振込待ちへ（「振込一覧へ追加」の手作業をなくす）
@@ -2355,6 +2359,7 @@ async function invdraftInit(invoiceId){
     const vendorKey=(vendor&&vendor.name)||inv.vendor_name; 
     const fields={account_name:account,sub_account_mode:subMode,sub_account_name:subMode==="fixed"?sub:null,tax_mode:"by_line",expected_tax_rates:rates,
       credit_account:creditAcc,credit_sub_mode:(INVD_CAND&&INVD_CAND.credit_sub&&INVD_CAND.credit_sub!==vendorKey)?"fixed":"vendor",credit_sub_name:(INVD_CAND&&INVD_CAND.credit_sub&&INVD_CAND.credit_sub!==vendorKey)?INVD_CAND.credit_sub:null,dept_mode:$("invd-dept").value,vendor_id:inv.vendor_id};
+    { const g=await vlrStarGuard_(vendorKey,tenantId,account,subMode==="fixed"?sub:""); if(!g.go){ msg.textContent=g.msg; return; } }   // 2026-12-21: 今ある「全部の行」の決まりと科目が変わるときは、変える前に確かめる
     const rr=await authed("/rest/v1/rpc/save_vendor_line_rule",{method:"POST",body:JSON.stringify({p_vendor_key:vendorKey,p_tenant_id:tenantId,p_line_pattern:"*",p_fields:fields,p_source:"approved"})});
     if(!rr.ok){ msg.textContent="ルールの保存に失敗しました: "+((rr.body&&(rr.body.message||rr.body.error))||""); return; }
     // 取引先の別名（請求書上の名前が取引先マスタの名前と違うとき）と、既定の法人（未設定のとき）も一緒に覚える
@@ -3264,6 +3269,87 @@ function ivRenderOcrExtras(extras,emailId){
   });
 }
 // 2026-09-04: 旧mfuLabelOf（アップロード請求書タブの仕訳ビルダー・削除済み）を直接インライン化
+// ===== 2026-12-21 再発防止: 1行の直しは「その行の文字だけの決まり」として保存する（全行を変えるのは専用ボタンだけ）=====
+// 経緯: プレコフーズのゴキブリ駆除の請求書1行を直したら、取引先の「全部の行」の決まり(*)が衛生管理費に置き換わり、食材の請求書まで衛生管理費になった。
+// ・行の文字（pickRule は `説明 品目` に含まれる文字で当てる）から、毎月変わる部分（月・回数・番号・数量）を除いた、いちばん長い言葉を決まりの文字にする
+// ・保存の前に「どの行に当たる決まりか」を画面に出して確かめる。全行(*)を変えるときは、今の決まりと変えたあとを出す
+const VLR_STOP_=new Set(["料金","手数料","請求","ご請求","御請求","合計","小計","消費税","利用","明細","金額","代金","課税仕入","非課税","軽減","対象","仕入","商品","一式"]);   // どの行にも付く一般的すぎる言葉は、決まりの文字にしない
+function vlrKeyOf_(text){
+  const raw=String(text||"");
+  // 月（例: 2026年11月分・12月・11月度）を先に取り除く（区切りに置き換える）
+  const noMonth=raw.replace(/([0-9０-９]{1,4}\s*年)?\s*[0-9０-９]{1,2}\s*月\s*(分|度)?/g,"\u0001");
+  const segs=noMonth.split(/[\u0001\u3000\s0-9０-９#＃№\/／・,，.．:：;；\-－―~〜()（）\[\]【】「」『』<>＜＞%％¥￥@＠*＊×…]+/);
+  let best="";
+  for(const s of segs){
+    if(s.length<2||VLR_STOP_.has(s)||/^[年月日分回目件個本枚台名人]+$/.test(s)) continue;
+    if(s.length>best.length) best=s;
+  }
+  return best.slice(0,20);
+}
+// 取引先の今の「全行(*)」の決まり。{ok:true,rule:決まり|null}＝読めた（null は本当に無い）／{ok:false}＝読めなかった（通信の失敗など）。読めなかったときは保存しない
+async function vlrCurrentStar_(vendorKey,tenantId){
+  try{
+    const r=await authed(`/rest/v1/vendor_line_rules?vendor_key=eq.${encodeURIComponent(vendorKey)}&tenant_id=eq.${encodeURIComponent(tenantId)}&line_pattern=eq.*&is_active=eq.true&select=account_name,sub_account_name&limit=1`);
+    if(!r.ok||!Array.isArray(r.body)) return {ok:false};
+    return {ok:true,rule:r.body[0]||null};
+  }catch(_){ return {ok:false}; }
+}
+// その取引先の過去の請求書（MF登録済みの直近30通）で、その文字を含み、科目が違う行の件数と例。{ok:false}＝読めなかった
+async function vlrPastConflicts_(inv,key,label){
+  try{
+    const ir=await authed(`/rest/v1/invoices?vendor_id=eq.${inv.vendor_id}&id=neq.${inv.id}&mf_journal_id=not.is.null&select=id,mf_debit_accounts&order=created_at.desc&limit=30`);
+    if(!ir.ok||!Array.isArray(ir.body)) return {ok:false};
+    const accs=new Map(ir.body.map(x=>[x.id,Array.isArray(x.mf_debit_accounts)?x.mf_debit_accounts:[]]));
+    if(!accs.size) return {ok:true,n:0,ex:[]};
+    const lr=await authed(`/rest/v1/invoice_lines?invoice_id=in.(${[...accs.keys()].join(",")})&select=invoice_id,description,item&limit=1000`);
+    if(!lr.ok||!Array.isArray(lr.body)) return {ok:false};
+    const hit=lr.body.filter(r=>`${r.description||""} ${r.item||""}`.includes(key)&&!(accs.get(r.invoice_id)||[]).includes(label));
+    return {ok:true,n:hit.length,ex:hit.slice(0,2).map(r=>String(r.description||r.item||"").slice(0,24))};
+  }catch(_){ return {ok:false}; }
+}
+const vlrLab_=(a,s)=>a+(s?"/"+s:"");
+// 「今後この内容で処理する」（全部の行を決める専用ボタン）の保存の前の確認。今の決まりを読めなかったときは止める。{go:true}|{go:false,msg}
+async function vlrStarGuard_(vendorKey,tenantId,account,sub){
+  const c=await vlrCurrentStar_(vendorKey,tenantId);
+  if(!c.ok) return {go:false,msg:"今の決まりを読めませんでした。通信を確かめて、もう一度押してください（何も保存していません）"};
+  const cur=c.rule;
+  if(cur&&(cur.account_name!==account||(cur.sub_account_name||"")!==sub)&&!confirm(`⚠️「${vendorKey}」の「全部の行」の決まりを変えます。\n\n今の決まり: ${vlrLab_(cur.account_name,cur.sub_account_name)}\n変えたあと: ${vlrLab_(account,sub)}\n\n当たる行: この取引先の全部の行（行の文字は関係なし）。\n特定の行だけを変えたいときは、ここではなく承認画面で、その行の科目を直してください。\n\n[OK] 全部の行を変える／[キャンセル] やめる`)) return {go:false,msg:"やめました（決まりは変わっていません）"};
+  return {go:true};
+}
+// 保存の前の確認: 「どの行に当たる決まりか」を出す。items=[{key,label}]
+function vlrConfirm_(vname,items){
+  return confirm(`「${vname}」の次回からの決まりとして保存します。\n\n`+items.map(x=>`・行の文字に「${x.key}」を含むとき → ${x.label}`+(x.n?`\n　　過去の請求書に、同じ文字を含み科目が違う行が${x.n}件あります（例: ${x.ex.join("／")}）`:"")).join("\n")
+    +`\n\nそれ以外の行の決まり（この取引先の全部の行の決まり）は変わりません。\n\n[OK] この決まりを保存する／[キャンセル] この請求書だけの修正にする（決まりは保存しない）`);
+}
+// 承認画面で直した行を、その行の文字だけの決まりとして保存する。返り値は画面に出す文
+async function vlrSaveChangedLines_(inv,d,lines,vname,tenantId,buildFields){
+  const changed=lines.filter(l=>l.account!==l.orig.account||l.sub!==l.orig.sub);
+  if(!changed.length) return "②科目・補助科目は変えていないため、行ルールの更新は行っていません";
+  const lr=await authed(`/rest/v1/invoice_lines?invoice_id=eq.${inv.id}&select=id,description,item`);
+  const rows=(lr.ok&&Array.isArray(lr.body))?lr.body:[];
+  const byKey=new Map();
+  for(const l of changed){
+    const dl=(d.debit_lines||[]).find(x=>x.line_no===l.line_no); const row=rows.find(r=>dl&&r.id===dl.source_line_id);
+    const key=row?(vlrKeyOf_(row.description)||vlrKeyOf_(row.item)):"";
+    if(!key) return "②直した行の文字から決まりを作れませんでした（この請求書だけの修正です。取引先全体の決まりを変えるときは「今後この内容で処理する」から）";
+    // 同じ請求書の中で、直していない行にも同じ文字が入っているときは、その行にも当たってしまうので保存しない
+    const others=rows.filter(r=>!changed.some(c=>{ const x=(d.debit_lines||[]).find(y=>y.line_no===c.line_no); return x&&x.source_line_id===r.id; }));
+    if(others.some(r=>`${r.description||""} ${r.item||""}`.includes(key))) return `②直していない行にも同じ文字（「${key}」）が入っているため、決まりは保存していません（この請求書だけの修正です）`;
+    const prev=byKey.get(key); if(prev&&vlrLab_(prev.l.account,prev.l.sub)!==vlrLab_(l.account,l.sub)) return "②同じ言葉の行で科目が食い違うため、行ルールの更新は行っていません";
+    byKey.set(key,{l});
+  }
+  const items=[];
+  for(const [key,v] of byKey){
+    const label=vlrLab_(v.l.account,v.l.sub);
+    const pc=await vlrPastConflicts_(inv,key,label);
+    if(!pc.ok) return "②過去の請求書を読めなかったため、決まりは保存していません（この請求書だけの修正です。もう一度試してください）";
+    if(pc.n>=3) return `②過去の請求書に、「${key}」を含み科目が違う行が${pc.n}件あるため、決まりは保存していません（言葉が広すぎます。この請求書だけの修正です）`;
+    items.push({key,label,n:pc.n,ex:pc.ex});
+  }
+  if(!vlrConfirm_(vname,items)) return "②この請求書だけの修正です（決まりは保存していません）";
+  let ok=0; for(const [key,v] of byKey){ const rr=await authed("/rest/v1/rpc/save_vendor_line_rule",{method:"POST",body:JSON.stringify({p_vendor_key:vname,p_tenant_id:tenantId,p_line_pattern:key,p_fields:buildFields(v.l.account,v.l.sub),p_source:"approved"})}); if(rr.ok) ok++; }
+  return ok===byKey.size?`②直した行の文字だけの決まりとして保存しました（${items.map(x=>"「"+x.key+"」→"+x.label).join("、")}）`:"②ルールの保存に失敗しました（登録は完了しています）";
+}
 // ===== 詳細画面・手入力で登録した仕訳を「次回から自動」の行ルールとして覚える（2026-12-10・共通）=====
 // ・補助科目は、取引先の正式名称と完全に同じときだけ「取引先名」。違えば、MFで登録した補助科目名をそのまま固定で覚える（正式名称には戻さない）
 // ・補助科目に金額が入る名前（例「新）野村不動産@867,768」）は毎月変わるので覚えない（補助なし）
@@ -3285,7 +3371,21 @@ async function learnVendorLineRules_(o){
     const mk=d=>{ const ds=subOf(d); return {vendor_id:o.vendorId,account_name:d.account_name,sub_account_mode:ds.mode,sub_account_name:ds.name,tax_mode:"by_line",credit_account:c.account_name,credit_sub_mode:cs.mode,credit_sub_name:cs.name,dept_mode:"line_store"}; };
     const save=(pat,f)=>authed("/rest/v1/rpc/save_vendor_line_rule",{method:"POST",body:JSON.stringify({p_vendor_key:vname,p_tenant_id:o.tenantId,p_line_pattern:pat,p_fields:f,p_source:"approved"})});
     const keys=new Set(debs.map(b=>lab(b.debit)));
-    if(keys.size===1){ const r=await save("*",mk(debs[0].debit)); return r.ok?"。この内容を、この取引先の次回からの自動仕分け（行ルール）として保存しました":""; }
+    if(keys.size===1){
+      const mine=mk(debs[0].debit);
+      const cs0=await vlrCurrentStar_(vname,o.tenantId);
+      if(!cs0.ok) return "。今の決まりを読めなかったため、この1回は決まりに保存していません（もう一度登録するときに覚えます）";
+      const cur=cs0.rule;   // 2026-12-21: すでに「全部の行」の決まりがあり、科目が違うときは、行の文字だけの決まりにする
+      if(cur&&(cur.account_name!==mine.account_name||(cur.sub_account_name||"")!==(mine.sub_account_name||""))){
+        const ks=new Map();
+        for(const b of debs){ const parts=String(b.remark||"").split(/[\u3000]+/).map(x=>x.trim()).filter(Boolean); const item=parts.length>=3?parts[/月分$/.test(parts[0])?2:1]:""; const k=(item&&nz(item)!==nz(vname))?vlrKeyOf_(item):""; if(!k) return "。この取引先にはすでに全部の行の決まりがあり、行の文字から決まりを作れなかったため、この1回は決まりに保存していません"; ks.set(k,b); }
+        const items=[...ks].map(([key,b])=>({key,label:vlrLab_(b.debit.account_name,b.debit.sub_account_name)}));
+        if(!vlrConfirm_(vname,items)) return "。この請求書だけの内容です（決まりは保存していません）";
+        let n=0; for(const [k,b] of ks){ const r=await save(k,mk(b.debit)); if(r.ok) n++; }
+        return n?`。行の文字だけの決まりを${n}件保存しました（${items.map(x=>"「"+x.key+"」→"+x.label).join("、")}）`:"";
+      }
+      const r=await save("*",mine); return r.ok?"。この内容を、この取引先の次回からの自動仕分け（行ルール）として保存しました":"";
+    }
     // 複数種類: 摘要の「品目」で見分ける
     const pats=new Map();
     for(const b of debs){ const parts=String(b.remark||"").split(/[\u3000]+/).map(x=>x.trim()).filter(Boolean); if(parts.length<3) return ""; const pat=parts[1]; const prev=pats.get(pat); if(prev&&lab(prev.debit)!==lab(b.debit)) return ""; pats.set(pat,b); }
@@ -17170,7 +17270,7 @@ async function renderSettingsRelearn(){
   };
   document.querySelectorAll("[data-relearn-apply]").forEach(el=>el.onclick=async()=>{
     const p=(T.res.proposals||[])[Number(el.dataset.relearnApply)]; if(!p) return;
-    if(!confirm(`「${p.vendor_key}」の行ルールを更新します。\n\n${p.current.account}${p.current.sub?"/"+p.current.sub:""}\n　→ ${p.recommend.account}${p.recommend.sub_account_name?"/"+p.recommend.sub_account_name:""}\n\n（MFの実績に合わせた新しい版として保存します。次回の自動仕訳から使われます）`)) return;
+    if(!confirm(`「${p.vendor_key}」の行ルールを更新します。\n\n${p.current.account}${p.current.sub?"/"+p.current.sub:""}\n　→ ${p.recommend.account}${p.recommend.sub_account_name?"/"+p.recommend.sub_account_name:""}\n\n当たる行: この取引先の全部の行（行の文字は関係なし）\n（MFの実績に合わせた新しい版として保存します。次回の自動仕訳から使われます）`)) return;
     el.disabled=true;
     const fields={account_name:p.recommend.account,sub_account_mode:p.recommend.sub_account_mode,sub_account_name:p.recommend.sub_account_name,vendor_id:p.vendor_id};
     const rr=await authed("/rest/v1/rpc/save_vendor_line_rule",{method:"POST",body:JSON.stringify({p_vendor_key:p.vendor_key,p_tenant_id:T.tenant,p_line_pattern:"*",p_fields:fields,p_source:"ledger"})});
