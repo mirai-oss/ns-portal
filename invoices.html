@@ -2485,7 +2485,7 @@ async function plfeeLoadJournalGroups(){
     // 精算書へ登録済みの行（同じ店舗・科目・税率）は候補から外す（税率違いの未登録分は残す）
     if(isSeisanBranch(d)&&seisanDone(d,rate)) continue;
     if(!map.has(key)) map.set(key,{accountName:d.account_name, subAccountName:d.sub_account_name||"", branches:[]});
-    map.get(key).branches.push(Object.assign({},d,{_taxRate:rate}));
+    map.get(key).branches.push(Object.assign({},d,{_taxRate:rate,_remark:String(b.remark||"")}));   // 2026-12-21: 仕訳の摘要も持たせる（精算書の備考に使う）
   }
   PLFEE_STATE.groups=Array.from(map.values());
 }
@@ -2535,7 +2535,9 @@ async function plfeeComputeAllocation(group){
         // 同じ店舗・同じ税率の行は合算、税率が違えば別の行のまま（精算書に8%と10%の両方を入れるため）
         const rate=d._taxRate||"10%";
         const ex=seisanRows.find(x=>x.store_id===store.id&&x.tax_rate===rate);
-        if(ex) ex.amount+=Math.round(Number(d.value)); else seisanRows.push({store_id:store.id,store_name:store.name,amount:Math.round(Number(d.value)),tax_rate:rate});
+        // 2026-12-21: 仕訳の行の摘要を備考（note）として精算書へ送る（手動登録で備考が空になっていた）。合算した行どうしで摘要が違うときは空にして、サーバーが「{月}月分　取引先　補助科目　店名」を入れる
+        const rem=String(d._remark||"").slice(0,80)||undefined;
+        if(ex){ ex.amount+=Math.round(Number(d.value)); if(ex.note!==rem) ex.note=undefined; } else seisanRows.push({store_id:store.id,store_name:store.name,amount:Math.round(Number(d.value)),tax_rate:rate,note:rem});
         continue;
       }
       rows.push({store_id:store.id,store_name:store.name,amount:Math.round(Number(d.value))});
@@ -2670,7 +2672,7 @@ function plfeeWireSeisanSection(){
   if($("plfee-seisan-ym")) $("plfee-seisan-ym").onchange=()=>{ PLFEE_STATE.yearMonth=$("plfee-seisan-ym").value+"-01"; };
   document.querySelectorAll(".plfee-seisan-store").forEach(el=>el.onchange=()=>{
     const idx=+el.dataset.idx, s=PLFEE_STATE.stores.find(x=>x.id===el.value);
-    PLFEE_STATE.seisanRows[idx].store_id=el.value; PLFEE_STATE.seisanRows[idx].store_name=s?s.name:"";
+    PLFEE_STATE.seisanRows[idx].store_id=el.value; PLFEE_STATE.seisanRows[idx].store_name=s?s.name:""; PLFEE_STATE.seisanRows[idx].note=undefined;   // 店舗を選び直したら、前の店の摘要は送らない（サーバーが新しい店名で入れる）
   });
   // 2026-09-06修正：ユーザー報告「金額を入れたのに合計額が0円のまま」に対応。
   // 従来はstateの値を更新するだけで、画面上の「登録する合計」表示を更新していなかった
@@ -2704,7 +2706,7 @@ async function plfeeSeisanConfirm(){
   const r=await plFeeCall("seisan_confirm",{
     invoice_id:ctx.invoiceId, account_name:accountName, sub_account_name:subAccountName||undefined,
     item_name:itemName, tax_rate:taxRate, year_month:PLFEE_STATE.yearMonth,
-    allocations:rows.map(r=>({store_id:r.store_id,store_name:r.store_name,amount:Number(r.amount),tax_rate:r.tax_rate||taxRate})),
+    allocations:rows.map(r=>({store_id:r.store_id,store_name:r.store_name,amount:Number(r.amount),tax_rate:r.tax_rate||taxRate,...(r.note?{note:r.note}:{})})),
   });
   if(!r.ok){ msg.textContent=r.body.error||"登録に失敗しました"; $("plfee-seisan-confirm").disabled=false; return; }
   const results=Array.isArray(r.body.results)?r.body.results:[];
@@ -2714,8 +2716,19 @@ async function plfeeSeisanConfirm(){
     ?`一部の店舗で失敗しました：${failed.map(f=>`${f.store}（${f.error}）`).join("、")}。成功した店舗は登録済みです。`
     :"業務委託精算書へ登録しました。";
   setTimeout(async()=>{
-    await plfeeInit(ctx);
-    if(!(PLFEE_STATE.groups||[]).length && !(PLFEE_STATE.seisanRows||[]).length && ctx.onDone) ctx.onDone();
+    // 2026-12-21（案）: 登録はサーバー側で済んでいる。そのあとの描き直し（plfeeInit→plfeeRenderPanel）で例外が出ても、
+    // 画面全体の「予期しないエラー」にしない。plfeeInit は最初に枠を「読み込み中…」に置き換えるので、メッセージ欄はもう無い→枠そのものに書く。
+    try{
+      await plfeeInit(ctx);
+      if(!(PLFEE_STATE.groups||[]).length && !(PLFEE_STATE.seisanRows||[]).length && ctx.onDone) ctx.onDone();
+    }catch(e){
+      console.error("plfeeSeisanConfirm: 登録後の描き直しで例外",e);
+      const bx=$(ctx.boxId);
+      if(bx){
+        const head=failed.length?`一部の店舗で失敗しました：${failed.map(f=>`${f.store}（${f.error}）`).join("、")}。成功した店舗は登録済みです。`:"業務委託精算書へ登録しました。";
+        bx.innerHTML=`<div class="adcost-box"><div class="err msg-ok">${esc(head)}画面の表示を更新できなかったので、ページを再読み込み（⌘R）してください。</div></div>`;
+      }
+    }
   },1200);
 }
 // 2026-09-05更新：精算書側の状態（振込確定待ち→PL反映済み等の6状態）を取得し直す。
@@ -9893,7 +9906,7 @@ function corpReviewParts_(r){   // 番号の読み間違いの疑い／会社の
 function corpReviewReason_(r){
   const p=corpReviewParts_(r); const out=[];
   if(p.num) out.push("請求書番号を確認（振込先の番号を読み間違えた疑い）");
-  if(p.corp||!p.num){ const s={addressee:"宛名で決定",vendor_default:"取引先の標準を仮置き",none:"決められず",manual:"人が入力した会社",login:"ログインした会社"}[r&&r.corp_source]||"不明"; out.push("会社: 決めた根拠は"+s+(r&&r.addressee_company?"／宛名: "+r.addressee_company:"／宛名なし")); }
+  if(p.corp||!p.num){ const s={addressee:"宛名で決定",vendor_default:"取引先の標準を仮置き",none:"決められず",manual:"人が入力した会社",login:"ログインした会社",mail_address:"届いたアドレスの会社"}[r&&r.corp_source]||"不明"; out.push("会社: 決めた根拠は"+s+(r&&r.addressee_company?"／宛名: "+r.addressee_company:"／宛名なし")); }
   return out.join("／");
 }
 function corpReviewBadge_(r){

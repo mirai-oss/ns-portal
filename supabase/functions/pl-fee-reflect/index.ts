@@ -488,6 +488,10 @@ Deno.serve(async (req: Request) => {
     // 既存なら再利用）を使い"invoice:<invoice_id>:<この行のid>"とすることで、同じ
     // 請求書×科目×店舗の組み合わせを編集し直しても同じsourceKeyで冪等に上書きされるようにする。
     // ============================================================
+    // 2026-12-21: 手動の「業務委託精算書へ登録」は摘要を送らず、精算書の備考が空になっていた（税理士の指摘・黒霧屋 新横浜 2026-11のリクエ）。
+    // 自動の反映（MFの仕訳の摘要）と同じ書式「{月}月分　{取引先}　{補助科目}　{店舗}」で、note が無いときだけ自動で入れる（80字まで）。
+    const defaultSeisanNote = (ym: string, vendor: string | null, sub: string, store: string): string =>
+      [`${Number(String(ym).slice(5, 7))}月分`, String(vendor ?? "").trim(), String(sub ?? "").trim(), String(store ?? "").trim()].filter(Boolean).join("　").slice(0, 80);
     if (action === "seisan_confirm") {
       const invoiceId = body?.invoice_id;
       const accountName: string = (body?.account_name ?? "").trim();
@@ -650,7 +654,7 @@ Deno.serve(async (req: Request) => {
         try {
           const gasRes = await seisanCall("sd_apiAddExternalLine", [tk, s.seisan_store_name, monthKey, {
             sourceKey, item: itemName, amount: Number(a.amount), tax: lineTax,
-            account: accountName, subAccount: subName || undefined, note: a.note || body?.note || undefined,
+            account: accountName, subAccount: subName || undefined, note: a.note || body?.note || defaultSeisanNote(yearMonth, inv.vendor_name, subName, a.store_name),
           }]);
           if (!gasRes.ok) {
             throw new Error(gasRes.error || (gasRes.locked ? "この月は振込済みのため精算書への登録・更新はできません" : "精算書側で失敗しました"));
