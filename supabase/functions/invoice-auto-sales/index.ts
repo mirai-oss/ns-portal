@@ -373,6 +373,22 @@ function buildSalesIssueDraft(rule: any, ym: string, total: number, payDue: stri
   };
 }
 const payDueOf = (date: string): string => { const t = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10); if (date >= t) return date; const [yy, mm] = t.split("-").map(Number); return new Date(Date.UTC(yy, mm, 0)).toISOString().slice(0, 10); };
+// 精算書PDFを請求書に添付する（invoice-files に保存→invoice_attachments に記録）。失敗しても請求書の作成は止めない（null を返す）
+async function attachPdfToInvoice(db: any, b: any, invoiceId: string): Promise<string | null> {
+  try {
+    const pdf = b.pdf; if (!pdf?.base64) return null;
+    const bytes = Uint8Array.from(atob(String(pdf.base64)), (c) => c.charCodeAt(0));
+    const hashBuf = await crypto.subtle.digest("SHA-256", bytes);
+    const fileHash = Array.from(new Uint8Array(hashBuf)).map((x) => x.toString(16).padStart(2, "0")).join("");
+    const path = `standalone/${invoiceId}/${crypto.randomUUID()}.pdf`;
+    const { error: upErr } = await db.storage.from("invoice-files").upload(path, bytes, { contentType: "application/pdf" });
+    if (upErr) return null;
+    const { data: a } = await db.from("invoice_attachments").insert({ invoice_id: invoiceId, file_name: String(pdf.file_name ?? "精算書.pdf").slice(0, 200), mime_type: "application/pdf", storage_path: path, file_hash: fileHash, size_bytes: bytes.length }).select("id").maybeSingle();
+    if (!a?.id) return null;
+    await db.from("invoices").update({ attachment_id: a.id, source_attachment_id: a.id }).eq("id", invoiceId);   // 登録の画面は、この印が無いと「PDFが添付されていない」と止める
+    return a.id as string;
+  } catch (_e) { return null; }
+}
 async function seisanIssuedSales(db: any, b: any, res: any) {
   const ym = /^\d{4}-\d{2}$/.test(String(b.month ?? "")) ? String(b.month) : null; const total = toInt(b.transfer);
   if (!ym || total == null || total <= 0 || res?.status === "skipped" || res?.status === "error") return { status: "off" };
@@ -392,9 +408,13 @@ async function seisanIssuedSales(db: any, b: any, res: any) {
   const v = await resolveVendor(db, rule.sales_customer_vendor);
   if (!v) { const reason = `要確認: 売上側の取引先「${rule.sales_customer_vendor}」が取引先マスタにないため、売上の下書きは作りませんでした`; if (res?.invoice_id) await audit(res.invoice_id, reason); return { status: "needs_review", reason }; }
   const bizKey = salesBizKeyOf(v.id, rule, ym);
-  const { data: ex } = await db.from("invoices").select("id, amount, mf_journal_id").eq("biz_key", bizKey).neq("invoice_status", "cancelled").limit(1);
+  const { data: ex } = await db.from("invoices").select("id, amount, mf_journal_id, source_attachment_id").eq("biz_key", bizKey).neq("invoice_status", "cancelled").limit(1);
   const existing = ex?.[0] ?? null;
-  if (existing && Number(existing.amount) === total) return { status: "duplicate", invoice_id: existing.id, reason: "同額の売上の下書きが既にあります" };
+  if (existing && Number(existing.amount) === total) {
+    // 同額（再送・backfill）: 添付がまだ無く、今回PDFがあるときだけ付ける（二重に付けない）
+    if (!existing.source_attachment_id && b.pdf?.base64 && !b.dry) await attachPdfToInvoice(db, b, existing.id);
+    return { status: "duplicate", invoice_id: existing.id, reason: "同額の売上の下書きが既にあります" };
+  }
   // dry=true（11月のbackfillの事前確認）: 何も作らず、作るもの・金額・鍵だけ返す
   if (b.dry) return { status: "dry", would: existing ? (existing.mf_journal_id ? "create_review_draft" : "update") : "create", amount: total, biz_key: bizKey, tenant_id: rule.sales_tenant, corporation_id: rule.sales_corporation_id, department: rule.sales_department };
   const problems: string[] = [];
@@ -413,10 +433,12 @@ async function seisanIssuedSales(db: any, b: any, res: any) {
   if (existing && !existing.mf_journal_id) {   // 金額が変わった再発行: 未登録の下書きを新しい内容に更新
     await db.from("invoices").update(fields).eq("id", existing.id);
     await audit(existing.id, `精算書の再発行に合わせて、売上の下書きを更新（${existing.amount}円→${total}円）`);
+    await attachPdfToInvoice(db, b, existing.id);
     return { status: "updated", invoice_id: existing.id };
   }
   const { data: ins, error } = await db.from("invoices").insert({ ...fields, email_id: null, invoice_status: "draft", intake_source: "api", biz_key: existing ? null : bizKey }).select("id").maybeSingle();
   if (error) return { status: "error", reason: String(error.message ?? "").slice(0, 150) };
+  await attachPdfToInvoice(db, b, ins!.id as string);   // 精算書のPDFを証憑として付ける（無いと登録の画面が止まる）
   await audit(ins!.id as string, `精算書の発行（${b.store}・${ym}）から、売上の下書きを自動で作成（運営会社の切り替え）→ ${stage === "ready_for_approval" ? "承認待ち" : "要確認: " + problems.join("／")}`, { invoice_id: ins!.id, stage });
   return { status: "created", invoice_id: ins!.id, stage };
 }
