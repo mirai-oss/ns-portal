@@ -638,7 +638,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-22-v237";
+const BUILD_TAG="2026-12-22-v238";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -12727,7 +12727,10 @@ function payrollGuessEmployeeByFilename(filename){
 // 暫定登録は行わない（登録ボタン・設定タブの別名追加を止める）。新RPCの完成後、この旗をtrueにして登録処理を
 // register_store_mapping の呼び出しへ差し替える（Phase3）
 const STORE_MAPPING_REGISTER_READY=true; // 2026-10-07 担当Fの店舗正本Phase1（store_external_mappings＋register_store_mapping）が本番適用済みのため接続
-function payrollManualAssignmentFor(userId){ return PAYROLL_STATE.assignments.find(a=>a.user_id===userId); }
+// 2026-12-22 担当D: 割り当て・下書きは会社（事業者）ごとに持つ（兼務の人は会社ごとに別の行）。今開いている会社の行だけを使う。
+//  事業者の列が無い古い行・旧DBは、今までどおり（どの会社でも同じ人の行を使う）
+function payrollSameTenant_(row){ return !row||!row.tenant_id||row.tenant_id===payrollTenantId(); }
+function payrollManualAssignmentFor(userId){ return PAYROLL_STATE.assignments.find(a=>a.user_id===userId&&payrollSameTenant_(a)); }
 // 2026-10-06（設計書_給与仕訳の全自動化 §4）：テンプレート（仕訳辞書）を人ごとに手で割り当てる運用から、
 // 「法人×区分（社員/アルバイト）」での自動割当へ。区分は users.role（AL=アルバイト・それ以外=社員）、
 // 法人は所属店舗（その月の按分で金額が最大の店舗）の法人。人ごとの手動割当（payroll_journal_assignments）は
@@ -12827,7 +12830,7 @@ function payrollRegistrantLabel(rec){
   return [nm?`登録者: ${nm}`:"",t?`登録: ${t}`:""].filter(Boolean).join(" ");
 }
 function payrollRecordFor(userId){ const t=payrollTenantId(); return PAYROLL_STATE.records.find(r=>r.user_id===userId&&(r.tenant_id||"default")===t); }   // 兼務の人はMF事業者ごとに1件ずつ
-function payrollDraftFor(userId){ return (PAYROLL_STATE.drafts||[]).find(d=>d.user_id===userId); }
+function payrollDraftFor(userId){ return (PAYROLL_STATE.drafts||[]).find(d=>d.user_id===userId&&payrollSameTenant_(d)); }
 function payrollFindDeptForUser(userId){
   const alloc=(PAYROLL_STATE.allocations||[]).find(a=>a.user_id===userId&&a.store_id);
   if(!alloc) return null;
@@ -15995,7 +15998,7 @@ async function payrollAutoPrepareAll(onProgress){
   const date=payrollLastDayOfMonth(ym);
   for(const r of payrollBulkAutoOk()){
     const payloadBranches=r.branches.map(({debit,credit,...rest})=>({...rest,_bulk:true}));
-    const draftPayload={user_id:r.userId,year_month:ym,template_id:r.templateId,branches:payloadBranches,transaction_date:date,updated_by:ME.id,updated_at:new Date().toISOString()};
+    const draftPayload={user_id:r.userId,year_month:ym,tenant_id:payrollTenantId(),template_id:r.templateId,branches:payloadBranches,transaction_date:date,updated_by:ME.id,updated_at:new Date().toISOString()};
     const dr=await authed("/rest/v1/payroll_journal_drafts",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(draftPayload)});
     if(dr.ok){
       const ex=payrollDraftFor(r.userId);
@@ -16277,7 +16280,7 @@ async function payrollRegisterCore({userId,name,templateId,branches,date,pdfFile
   if(!recR.ok) recR=await authed(`/rest/v1/payroll_journal_records?id=eq.${recId}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify(done)}); // 1回だけ再試行
   const loc=PAYROLL_STATE.records.find(x=>x.id===recId); if(loc) Object.assign(loc,done);
   // 2026-09-02: 実際に登録できたら一時保存の下書きは不要になるため削除する
-  await authed(`/rest/v1/payroll_journal_drafts?user_id=eq.${userId}&year_month=eq.${PAYROLL_STATE.yearMonth}`,{method:"DELETE"});
+  await authed(`/rest/v1/payroll_journal_drafts?user_id=eq.${userId}&year_month=eq.${PAYROLL_STATE.yearMonth}&tenant_id=eq.${payrollTenantId()}`,{method:"DELETE"});
   return {ok:true,j,recOk:recR.ok};
 }
 async function payrollOpenPreview(userId){
@@ -16708,7 +16711,7 @@ async function payrollOpenPreview(userId){
     $("payrollPreviewSaveDraft").disabled=true;
     pmsg.className="err"; pmsg.textContent="一時保存中…";
     const draftPayload={
-      user_id:userId, year_month:PAYROLL_STATE.yearMonth, template_id:template.id,
+      user_id:userId, year_month:PAYROLL_STATE.yearMonth, tenant_id:payrollTenantId(), template_id:template.id,
       branches: branches.map(({debit,credit,...rest})=>rest), // 解決済みaccountオブジェクトは保存せず、ラベル等の入力値だけ保存（次回開いたときに再解決する）
       transaction_date: $("payroll-date").value||null,
       updated_by:ME.id, updated_at:new Date().toISOString(),
@@ -16717,7 +16720,7 @@ async function payrollOpenPreview(userId){
     $("payrollPreviewSaveDraft").disabled=false;
     if(!r.ok){ pmsg.textContent="一時保存に失敗しました"; return; }
     pmsg.className="err msg-ok"; pmsg.textContent="一時保存しました。閉じても内容は残ります（次にこの従業員のプレビューを開くと続きから編集できます）";
-    const existing=PAYROLL_STATE.drafts.find(d=>d.user_id===userId);
+    const existing=PAYROLL_STATE.drafts.find(d=>d.user_id===userId&&payrollSameTenant_(d));
     if(existing) Object.assign(existing,draftPayload); else PAYROLL_STATE.drafts.push(draftPayload);
     payrollRender(); // 一覧の状態表示（下書き保存中）を更新
   };
