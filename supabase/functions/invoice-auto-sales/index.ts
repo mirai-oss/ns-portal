@@ -117,16 +117,30 @@ const monthEnd = (ym: string) => { const [y, m] = ym.split("-").map(Number); ret
 
 
 // 運営会社の切り替え（例: 黒霧屋 新横浜 2026-11〜 トーホー→LiveGate）。型（seisan_statement_rules）の period_overrides = [{from:"YYYY-MM", exp_payee_vendor?, exp_payable_sub?, sales_enabled?:false}]。
+// 売上側の上書き（sales_tenant・sales_corporation_id・sales_department・sales_receivable_account/sub・sales_revenue_account/sub・sales_customer_vendor・sales_remark_tpl）も同じ形で重ねる。
 // 対象月以前で一番新しい1件を重ねる。発行の入口（seisanIssued）とメールの入口（buildSeisan）の両方で必ずこの関数を通す（同じ取引先＝同じ重複の鍵になり、二重に作られない）。
+const SALES_OV_KEYS = ["sales_tenant", "sales_corporation_id", "sales_department", "sales_receivable_sub", "sales_revenue_account", "sales_revenue_sub", "sales_customer_vendor", "sales_receivable_account", "sales_remark_tpl", "sales_store_id"];
+const SALES_OV_REQUIRED = SALES_OV_KEYS.filter((k) => k !== "sales_remark_tpl" && k !== "sales_store_id");
 const hasPeriodOverrides = (rule: any) => Array.isArray(rule?.period_overrides) && rule.period_overrides.length > 0;
 function applyRulePeriod(rule0: any, ym: string | null): any {
   if (!rule0 || !ym || !hasPeriodOverrides(rule0)) return rule0;
   const ov = rule0.period_overrides.filter((o: any) => /^\d{4}-\d{2}$/.test(String(o?.from ?? "")) && String(o.from) <= ym).sort((a: any, b: any) => String(b.from).localeCompare(String(a.from)))[0];
   if (!ov) return rule0;
-  return { ...rule0,
+  const out: any = { ...rule0,
     ...(ov.exp_payee_vendor ? { exp_payee_vendor: ov.exp_payee_vendor } : {}),
     ...(ov.exp_payable_sub != null ? { exp_payable_sub: ov.exp_payable_sub } : {}),
     ...(ov.sales_enabled === false ? { sales_enabled: false, _sales_off_by_period: true } : {}) };
+  // 2026-12-21: 売上側（会社・tenant・部門・科目・取引先）の上書きは、period_overrides の中の入れ子 "sales_override":{…} に置く。
+  // sales_enabled:false は残したままにする（前の版のコードは sales_enabled だけを見るので、型だけ先に入っても・コードだけ戻しても、何も作らない＝トーホーにも作られない）。
+  // 新しいコードは、sales_override があり必須8項目がそろうときだけ売上を作る。足りなければ作らず要確認（トーホーの値を黙って使わない）。
+  const so = ov.sales_override;
+  if (so && typeof so === "object") {
+    const missing = SALES_OV_REQUIRED.filter((k) => so[k] == null || String(so[k]).trim() === "");
+    if (missing.length) return { ...out, sales_enabled: false, _sales_override_incomplete: missing };
+    for (const k of SALES_OV_KEYS) if (so[k] != null && String(so[k]) !== "") out[k] = so[k];
+    out.sales_enabled = true; out._sales_overridden = true; out._sales_off_by_period = false;
+  }
+  return out;
 }
 
 // ---- 業務委託精算書（N-Style→トーホー）: 1通から2つの仕訳の下書き（トーホー=売上／N-Style=支払）を作る（2026-10-15）----
@@ -159,7 +173,11 @@ async function buildSeisan(db: any, email: any, att: any, ex: any, firstEmailRow
   ] : [{ side: "sales", tenant: "default", corp: null, vendor: "株式会社N-Style" }, { side: "expense", tenant: "nstyle", corp: null, vendor: "有限会社トーホーエージェンシー" }];
   const notes: string[] = [];
   let emailRowUsed = !firstEmailRow;
-  if (rule?._sales_off_by_period) notes.push("トーホー売上は作らない（この月から運営会社が変わったため。新しい運営会社側の売上は、経理の答えが出るまで作らない）");
+  const corpNameOf = async (id: any): Promise<string> => { if (!id) return ""; const { data: c } = await db.from("corporations").select("name").eq("id", id).maybeSingle(); return String(c?.name ?? ""); };
+  const salesCorpName = await corpNameOf(rule?.sales_corporation_id);
+  const salesLabelOf = (_corp: any) => `${salesCorpName || "売上側"}売上`;   // メモの「トーホー売上」を会社名で出す（トーホーのときは従来どおり「トーホー売上」）
+  if (rule?._sales_override_incomplete) notes.push(`要確認: この月の売上側の上書きに必須の項目が足りないため、売上の下書きは作りませんでした（不足: ${rule._sales_override_incomplete.join("・")}）`);
+  else if (rule?._sales_off_by_period) notes.push("トーホー売上は作らない（この月から運営会社が変わったため。新しい運営会社側の売上は、経理の答えが出るまで作らない）");
   // 売上側（トーホー）の型が未確認の店舗は、売上の下書きを作らない（sales_enabled=false）
   for (const sp of specs.filter((x) => !(rule && rule.sales_enabled === false && x.side === "sales"))) {
     const problems: string[] = []; const checks: any[] = []; const warnings: string[] = [];
@@ -170,10 +188,7 @@ async function buildSeisan(db: any, email: any, att: any, ex: any, firstEmailRow
     const debitLines: any[] = []; const creditLines: any[] = []; let credit: any = null;
     if (rule && total != null) {
       if (sp.side === "sales") {
-        debitLines.push({ line_no: 1, store_id: null, store_name: null, remark: fillTpl(rule.sales_remark_tpl, "{mo}分", { mo }),
-          debit: { account: rule.sales_receivable_account, sub_account: rule.sales_receivable_sub, department: null, tax: { kind: "purchase", rate: 0 }, amount: total, net_amount: total }, rule: { source: "ledger", version: 1 } });
-        creditLines.push({ line_no: 1, account: rule.sales_revenue_account, sub_account: rule.sales_revenue_sub, department: rule.sales_department,
-          tax: { kind: "sales", rate: 10, name: "課税売上 10%" }, amount: total, remark: fillTpl(rule.sales_remark_tpl, "{mo}分", { mo }) });
+        { const sl = salesJournalLines(rule, mo, total); debitLines.push(...sl.debitLines); creditLines.push(...sl.creditLines); }   // 発行の経路（seisanIssuedSales）と同じ関数で組み立てる（中身は2026-12-22以前と同じ）
       } else {
         debitLines.push({ line_no: 1, store_id: null, store_name: null, remark: fillTpl(rule.exp_remark_tpl, "{mo}", { mo }),
           debit: { account: rule.exp_account, sub_account: rule.exp_sub, department: rule.exp_department, tax: { kind: "purchase", rate: 10 }, amount: total, net_amount: feeNet ?? total }, rule: { source: "ledger", version: 1 } });
@@ -194,7 +209,7 @@ async function buildSeisan(db: any, email: any, att: any, ex: any, firstEmailRow
       // 精算書の発行時に作った下書き（PDFなし）があれば、このメールのPDFを付ける
       if (sp.side === "expense" && bizKey) { const { data: ex2 } = await db.from("invoices").select("id, source_attachment_id").eq("biz_key", bizKey).neq("invoice_status", "cancelled").limit(1);
         if (ex2?.[0] && !ex2[0].source_attachment_id) await db.from("invoices").update({ attachment_id: att.id, source_attachment_id: att.id }).eq("id", ex2[0].id); }
-      notes.push(`${sp.side === "sales" ? "トーホー売上" : "N-Style支払"}: 同額の精算書が既にあるため作成せず（発行時または再送信）`); continue; }
+      notes.push(`${sp.side === "sales" ? salesLabelOf(sp.corp) : "N-Style支払"}: 同額の精算書が既にあるため作成せず（発行時または再送信）`); continue; }
 
     const debitTotal = debitLines.reduce((t, d) => t + d.debit.amount, 0), creditTotal = creditLines.reduce((t, c) => t + c.amount, 0) + (credit?.amount ?? 0);
     ck("balance", "仕訳の借方＝貸方", debitLines.length && debitTotal === creditTotal ? "ok" : "ng", debitLines.length ? (debitTotal === creditTotal ? undefined : `借方${debitTotal}／貸方${creditTotal}`) : "仕訳を作れませんでした");
@@ -214,8 +229,8 @@ async function buildSeisan(db: any, email: any, att: any, ex: any, firstEmailRow
     const { data: ins, error } = await db.from("invoices").insert(row).select("id").maybeSingle();
     if (error) { notes.push(`${sp.side}: 作成に失敗（${error.message.slice(0, 80)}）`); continue; }
     emailRowUsed = true; ids.push(ins!.id as string);
-    await logAudit(db, email.id, "auto_invoice_created", `業務委託精算書を自動で下書き作成（${sp.side === "sales" ? "トーホー=売上" : "N-Style=支払"}／店舗=${ex.store_name ?? "不明"}／対象月=${ym ?? "不明"}／${total ?? "不明"}円）→ ${stage === "ready_for_approval" ? "承認待ち" : "要確認: " + problems.join("／")}`, { invoice_id: ins!.id, stage });
-    notes.push(`${sp.side === "sales" ? "トーホー売上" : "N-Style支払"}: ${stage === "ready_for_approval" ? "承認待ち" : "要確認で止めた"}`);
+    await logAudit(db, email.id, "auto_invoice_created", `業務委託精算書を自動で下書き作成（${sp.side === "sales" ? salesLabelOf(sp.corp) : "N-Style=支払"}／店舗=${ex.store_name ?? "不明"}／対象月=${ym ?? "不明"}／${total ?? "不明"}円）→ ${stage === "ready_for_approval" ? "承認待ち" : "要確認: " + problems.join("／")}`, { invoice_id: ins!.id, stage });
+    notes.push(`${sp.side === "sales" ? salesLabelOf(sp.corp) : "N-Style支払"}: ${stage === "ready_for_approval" ? "承認待ち" : "要確認で止めた"}`);
   }
   return { ids, note: notes.join("／") || "作成なし" };
 }
@@ -227,7 +242,7 @@ async function buildSeisan(db: any, email: any, att: any, ex: any, firstEmailRow
 // 同じ店舗×対象月の下書きが既にあれば: 同額→作らない（PDFが無ければ付ける）／金額違い＆未登録→その下書きを新しい内容に更新（再発行）／金額違い＆MF登録済み→要確認として新しい下書き
 // 2026-11-26: 精算ダッシュボードを Supabase へ移行（関数名と戻り値は同じ）
 const SEISAN_API_URL = "https://uuvsxzhpxtghojoubjcc.supabase.co/functions/v1/seisan-api";
-async function seisanIssued(db: any, b: any) {
+async function seisanIssuedExpense(db: any, b: any) {
   const store = String(b.store ?? ""); const ym = /^\d{4}-\d{2}$/.test(String(b.month ?? "")) ? String(b.month) : null;
   const total = toInt(b.transfer), feeNet = toInt(b.transfer_ex), tax = toInt(b.tax);
   if (!store || !ym || total == null || total <= 0) return { status: "skipped", reason: "店舗・対象月・金額が不正です" };
@@ -325,6 +340,94 @@ async function seisanIssued(db: any, b: any) {
   await audit(ins!.id as string, `精算書の発行（${store}・${ym}）から、N-Style側の仕訳（運営委託費／未払金）を自動で下書き作成 → ${stage === "ready_for_approval" ? "承認待ち" : "要確認: " + problems.join("／")}`, { invoice_id: ins!.id, stage });
   return { status: "created", invoice_id: ins!.id, stage };
 }
+
+// ==SALES-ISSUE-BEGIN==
+// ---- 2026-12-22: 発行の知らせ（seisan_issued）で、運営会社が切り替わった店の「売上側の下書き」も作る（案ア）----
+// 作るのは、型の period_overrides に sales_override があり、必須8項目がそろう店・月だけ（トーホーの店は今までどおりメール経路のみ＝ここでは何も作らない）。
+// 金額は発行の知らせの振込額（transfer）だけを使う。鍵はメール経路と同じ「取引先|seisan:店|月|sales」なので、同じ店×月は1件のまま。
+// N-Style側の経費の下書き（seisanIssuedExpense）は変更しない。売上側が失敗しても経費側の結果は変わらない。
+const salesBizKeyOf = (vendorId: string, rule: any, ym: string) => `${vendorId}|seisan:${norm(rule.store_label)}|${ym}|sales`;
+function salesOnIssueDecision(rule: any): "off" | "incomplete" | "create" {
+  if (rule?._sales_override_incomplete) return "incomplete";
+  if (rule?._sales_overridden && rule.sales_enabled === true) return "create";
+  return "off";
+}
+// 売上の仕訳の行（借方=売掛金・貸方=売上）。メール経路（buildSeisan）と発行の経路（seisanIssuedSales）の両方がこの関数で組み立てる
+function salesJournalLines(rule: any, mo: string, total: number) {
+  const remark = fillTpl(rule.sales_remark_tpl, "{mo}分", { mo });
+  const debitLines = [{ line_no: 1, store_id: null, store_name: null, remark,
+    debit: { account: rule.sales_receivable_account, sub_account: rule.sales_receivable_sub, department: null, tax: { kind: "purchase", rate: 0 }, amount: total, net_amount: total }, rule: { source: "ledger", version: 1 } }];
+  const creditLines = [{ line_no: 1, account: rule.sales_revenue_account, sub_account: rule.sales_revenue_sub, department: rule.sales_department,
+    tax: { kind: "sales", rate: 10, name: "課税売上 10%" }, amount: total, remark }];
+  return { debitLines, creditLines, remark };
+}
+function buildSalesIssueDraft(rule: any, ym: string, total: number, payDue: string, nowIso: string, problems: string[]) {
+  const mo = `${Number(ym.slice(5, 7))}月`; const date = monthEnd(ym); const { debitLines, creditLines, remark } = salesJournalLines(rule, mo, total);
+  const debitTotal = total, creditTotal = total;
+  return {
+    version: 1, kind: "sales_deposit", status: problems.length ? "needs_review" : "ok", tenant_id: rule.sales_tenant, corporation_id: rule.sales_corporation_id,
+    transaction_date: date, remark, debit_lines: debitLines, credit: null, credit_lines: creditLines,
+    totals: { debit: debitTotal, credit: creditTotal, invoice_total: total }, adjustments: [], problems, warnings: [], created_at: nowIso,
+    // MFに登録されたとき、入金予定表（ar_receivables）に1行つくるための情報（DBのトリガーが使う。金額は請求書の amount を使う）
+    ar_plan: { source_name: rule.sales_customer_vendor, source_table: "seisan_sales_issue", year_month: ym, corporation_id: rule.sales_corporation_id, store_id: rule.sales_store_id ?? null, expected_date: payDue },
+  };
+}
+const payDueOf = (date: string): string => { const t = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10); if (date >= t) return date; const [yy, mm] = t.split("-").map(Number); return new Date(Date.UTC(yy, mm, 0)).toISOString().slice(0, 10); };
+async function seisanIssuedSales(db: any, b: any, res: any) {
+  const ym = /^\d{4}-\d{2}$/.test(String(b.month ?? "")) ? String(b.month) : null; const total = toInt(b.transfer);
+  if (!ym || total == null || total <= 0 || res?.status === "skipped" || res?.status === "error") return { status: "off" };
+  const { data: rules } = await db.from("seisan_statement_rules").select("*").eq("is_active", true);
+  const rule0 = (rules ?? []).find((r: any) => (r.store_patterns ?? []).some((p: string) => norm(String(b.store ?? "")).includes(norm(p))));
+  if (!rule0) return { status: "off" };
+  const rule = applyRulePeriod(rule0, ym);
+  const dec = salesOnIssueDecision(rule);
+  if (dec === "off") return { status: "off" };
+  const audit = (id: string, note: string, nv?: unknown) => db.from("invoice_audit_logs").insert({ entity_type: "invoice", entity_id: id, action: "auto_invoice_created", actor_type: "ai", note, new_value: nv ?? null });
+  if (dec === "incomplete") {
+    const reason = `要確認: この月の売上側の上書きに必須の項目が足りないため、売上の下書きは作りませんでした（不足: ${rule._sales_override_incomplete.join("・")}）`;
+    if (res?.invoice_id) await audit(res.invoice_id, reason);
+    return { status: "needs_review", reason };
+  }
+  const nowIso = new Date().toISOString(); const date = monthEnd(ym);
+  const v = await resolveVendor(db, rule.sales_customer_vendor);
+  if (!v) { const reason = `要確認: 売上側の取引先「${rule.sales_customer_vendor}」が取引先マスタにないため、売上の下書きは作りませんでした`; if (res?.invoice_id) await audit(res.invoice_id, reason); return { status: "needs_review", reason }; }
+  const bizKey = salesBizKeyOf(v.id, rule, ym);
+  const { data: ex } = await db.from("invoices").select("id, amount, mf_journal_id").eq("biz_key", bizKey).neq("invoice_status", "cancelled").limit(1);
+  const existing = ex?.[0] ?? null;
+  if (existing && Number(existing.amount) === total) return { status: "duplicate", invoice_id: existing.id, reason: "同額の売上の下書きが既にあります" };
+  // dry=true（11月のbackfillの事前確認）: 何も作らず、作るもの・金額・鍵だけ返す
+  if (b.dry) return { status: "dry", would: existing ? (existing.mf_journal_id ? "create_review_draft" : "update") : "create", amount: total, biz_key: bizKey, tenant_id: rule.sales_tenant, corporation_id: rule.sales_corporation_id, department: rule.sales_department };
+  const problems: string[] = [];
+  if (existing?.mf_journal_id) problems.push(`重複なし（同じ対象月の売上が既にMF登録済み・${existing.amount}円で、金額が違います。再発行の可能性）`);
+  // checks は経費側の発行の経路（seisanIssuedExpense）と同じ並び・同じ言葉（メール経路の checks のうち、メール固有の read・pdf だけが無い）
+  const feeNet = toInt(b.transfer_ex), tax = toInt(b.tax);
+  const checks: any[] = [{ key: "source", label: "精算書の発行（確定）から作成", status: "ok" }];
+  if (feeNet != null && tax != null) checks.push({ key: "sum", label: "業務委託費（税抜）＋消費税＝振込金額", status: feeNet + tax === total ? "ok" : "ng", ...(feeNet + tax === total ? {} : { detail: `${feeNet}+${tax}≠${total}` }) });
+  checks.push({ key: "rule", label: "店舗の仕訳の型がある", status: "ok", detail: String(rule.store_label ?? "") }, { key: "vendor", label: "取引先が確定", status: "ok" }, { key: "corporation", label: "法人が確定", status: rule.sales_corporation_id ? "ok" : "ng" }, { key: "balance", label: "仕訳の借方＝貸方", status: "ok" });
+  const sumNg = checks.find((c) => c.key === "sum" && c.status === "ng"); if (sumNg) problems.push(`業務委託費（税抜）＋消費税＝振込金額（${sumNg.detail}）`);
+  const draft = buildSalesIssueDraft(rule, ym, total, payDueOf(date), nowIso, problems);
+  const stage = problems.length ? "journal_draft" : "ready_for_approval";
+  const fields: Record<string, unknown> = { vendor_name: v.name, vendor_id: v.id, corporation_id: rule.sales_corporation_id, amount: total, due_date: date, target_year_month: `${ym}-01`,
+    journal_draft: draft, journal_draft_at: nowIso, current_stage: stage, blocked_reason: problems.length ? problems.join("／") : null, stage_updated_at: nowIso,
+    checks: { checks, routes: [], checked_at: nowIso }, auto_ocr: { source: "seisan_issued", side: "sales", store: b.store, month: ym, transfer: total, transfer_ex: toInt(b.transfer_ex), tax: toInt(b.tax) }, auto_mode: "auto", updated_at: nowIso };
+  if (existing && !existing.mf_journal_id) {   // 金額が変わった再発行: 未登録の下書きを新しい内容に更新
+    await db.from("invoices").update(fields).eq("id", existing.id);
+    await audit(existing.id, `精算書の再発行に合わせて、売上の下書きを更新（${existing.amount}円→${total}円）`);
+    return { status: "updated", invoice_id: existing.id };
+  }
+  const { data: ins, error } = await db.from("invoices").insert({ ...fields, email_id: null, invoice_status: "draft", intake_source: "api", biz_key: existing ? null : bizKey }).select("id").maybeSingle();
+  if (error) return { status: "error", reason: String(error.message ?? "").slice(0, 150) };
+  await audit(ins!.id as string, `精算書の発行（${b.store}・${ym}）から、売上の下書きを自動で作成（運営会社の切り替え）→ ${stage === "ready_for_approval" ? "承認待ち" : "要確認: " + problems.join("／")}`, { invoice_id: ins!.id, stage });
+  return { status: "created", invoice_id: ins!.id, stage };
+}
+// 発行の知らせの入口。N-Style側の経費は今までどおり（seisanIssuedExpense）。そのあと、売上側（運営会社が切り替わった店だけ）を作る。
+async function seisanIssued(db: any, b: any) {
+  const res: any = await seisanIssuedExpense(db, b);
+  let sales: any = { status: "off" };
+  try { sales = await seisanIssuedSales(db, b, res); } catch (e) { sales = { status: "error", reason: String((e as Error)?.message ?? e).slice(0, 150) }; }
+  return { ...res, sales };
+}
+// ==SALES-ISSUE-END==
 
 async function processEmail(db: any, emailId: string, secret: string) {
   const { data: email } = await db.from("invoice_emails").select("id, gmail_message_id, subject, received_at, mail_kind, auto_category, from_address").eq("id", emailId).maybeSingle();
@@ -556,7 +659,7 @@ Deno.serve(async (req: Request) => {
           const outer: any = JSON.parse(await gr.text()); const t = outer?.result ?? outer;
           if (!t?.found || !t?.hasSales) { out.push({ store, month, status: "skipped", reason: t?.reason ?? outer?.error ?? "金額を取得できません" }); continue; }
           const info = { store, month, paid: !!t.paid, transfer: t.transfer, transfer_ex: t.transferEx, tax: Number(t.transfer) - Number(t.transferEx) };
-          if (body.dry) { out.push({ ...info, status: "dry" }); continue; }
+          if (body.dry) { let sales_plan: any = null; try { sales_plan = await seisanIssuedSales(db, { store, month, transfer: t.transfer, transfer_ex: t.transferEx, tax: info.tax, dry: true }, { status: "dry" }); } catch (e) { sales_plan = { status: "error", reason: String((e as Error)?.message ?? e).slice(0, 120) }; } out.push({ ...info, status: "dry", sales_plan }); continue; }
           let pdf: any = undefined;   // with_pdf=true: 精算ダッシュボードから精算書PDFを作り直して受け取り、請求書に添付する
           if (body.with_pdf) {
             const pr = await fetch(SEISAN_API_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ fn: "sd_apiGetSettlementPdf", args: [tk, store, month] }) });
