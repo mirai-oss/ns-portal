@@ -638,7 +638,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-22-v236";
+const BUILD_TAG="2026-12-22-v237";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -13553,6 +13553,8 @@ function payrollDropUntouchedZeroRows(branches){
 // あとで登録口座が変わっても、確定済みの振込データは自動では変わらない（変えるのは本部の個別の確認・承認があったときだけ＝控えが差し替わる）。
 // 控えに無い人（出力後に口座を登録した人・除外が解けた人）と、まだ出力していない月は、登録口座をそのまま使う。
 function payrollBankMaster(userId){ return (PAYROLL_STATE.bankAccounts||[]).find(b=>b.user_id===userId); }
+// 2026-12-22 担当D: 今開いている会社で効いている支払方法（その会社の月の行・会社別の初期値）。無ければ人ごとの初期値。兼務の人は、会社ごとに違うことがある
+function payrollEffectiveMethod_(userId){ const mm=PAYROLL_STATE.monthMethods&&PAYROLL_STATE.monthMethods[userId]; const b=payrollBankMaster(userId); return mm||(b&&b.payment_method)||null; }
 // 2026-11-23: 支払方法は「その月の記録」（payroll_month_payments）があればそれを使う（現在値を変えても、確定した月の振込／現金の区分が変わらないように）。記録が無い人・関数が無い環境は今までどおり
 function payrollBankFor(userId){ const s=PAYROLL_STATE.transferSnapshot; const b=(s&&s[userId])||payrollBankMaster(userId); const mm=PAYROLL_STATE.monthMethods&&PAYROLL_STATE.monthMethods[userId]; return (b&&mm&&b.payment_method!==mm)?{...b,payment_method:mm}:b; }
 async function payrollTransferPrepare(ym){
@@ -15425,7 +15427,7 @@ function payrollOpenBankModal(userId){
   const bank=payrollBankMaster(userId)||{}; // 編集するのは登録口座（出力済みの月の控えではない）
   if((PAYROLL_STATE.transferHold||[]).some(x=>x.user_id===userId)||PAYROLL_STATE.transferPaused){ alert(PAYROLL_STATE.transferPaused?"切り替え作業中のため、いまは支払方法を表示・変更できません（登録が消えたわけではありません）。":"この人は口座変更の申請が承認待ちです。申請が承認・却下されるまで、ここでは登録口座を表示・変更できません。\n従業員ページの「賃金・口座の変更申請（承認）」で、申請を承認（支給回を選ぶ）または却下してください。"); return; }
   const name=(row&&row.user&&row.user.name)||"—";
-  const method=bank.payment_method||"bank_transfer";
+  const method=payrollEffectiveMethod_(userId)||bank.payment_method||"bank_transfer";
   const modal=document.createElement("div");
   modal.className="modal-bg mail-shell"; modal.id="payrollBankModal";
   modal.innerHTML=`<div class="modal" style="max-width:480px">
@@ -15508,7 +15510,9 @@ function payrollOpenBankModal(userId){
     };
     // 2026-11-23: 支払方法そのものを変えるときは「◯月分から」をはっきりさせ、月ごとの記録に書く（それより前の月は変わらない・口座は消えない）。関数が無い環境は今までどおり
     const curBank=payrollBankMaster(userId), newMethod=isCash?"cash":"bank_transfer";
-    const methodChanged=!!curBank&&(curBank.payment_method||"bank_transfer")!==newMethod;
+    const methodChanged=!!curBank&&(payrollEffectiveMethod_(userId)||curBank.payment_method||"bank_transfer")!==newMethod;
+    // 支払方法を変えないときは、人ごとの初期値（ほかの会社にも効く）を書き換えない（口座の欄だけ保存する）
+    if(!methodChanged&&curBank&&curBank.payment_method) payload.payment_method=curBank.payment_method;
     if(methodChanged){
       const ymNow=PAYROLL_STATE.yearMonth;
       if(!confirm(`${name}さんの支払方法を、${ymNow}分の給与から「${isCash?"現金手渡し":"銀行振込"}」に変えます。\n\n・${ymNow}分より前の月は変わりません。\n・登録済みの口座の情報は消えません。${isCash?"":"\n・口座が、いまも正しいかを確かめましたか？"}\n\nよろしいですか？`)) return;

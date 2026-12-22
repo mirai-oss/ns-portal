@@ -112,3 +112,26 @@ test("画面: 振込データの出力と給料確定が、止めの印で押せ
   assert.ok(html.includes('fin.disabled=!!PAYROLL_STATE.monthMethodsStopped'), "未確定のとき、確定ボタンを有効にしない");
   assert.ok(/if\(PAYROLL_STATE\.monthMethodsStopped\)\{ const be=\$\("payroll-csv-export"\);[^]*?be\.disabled=true;[^]*?\[data-payroll-finalize\][^]*?el\.disabled=true;/.test(html), "出力ボタンと確定ボタンを押せなくする");
 });
+
+// ---- v237: 口座の画面は、今の会社で効いている支払方法で表示・「変わったか」を判定する ----
+function makeEff(state) {
+  const src = html.slice(html.indexOf("function payrollBankMaster("), html.indexOf("\n// 2026-11-23: 支払方法は「その月の記録」"));
+  return new Function("PAYROLL_STATE", src + "\n; return { eff: payrollEffectiveMethod_ };")(state).eff;
+}
+test("口座の画面: 会社別の初期値（一覧の行）があればそれ、無ければ人ごとの初期値", () => {
+  const st = { bankAccounts: [{ user_id: "u1", payment_method: "bank_transfer" }, { user_id: "u2", payment_method: "cash" }], monthMethods: { u1: "cash" } };
+  const eff = makeEff(st);
+  assert.equal(eff("u1"), "cash");        // 会社で現金 → 人ごとは振込でも、この会社は現金
+  assert.equal(eff("u2"), "cash");        // 一覧に無い → 人ごと
+  assert.equal(eff("u3"), null);
+  st.monthMethods = null; assert.equal(eff("u1"), "bank_transfer");   // 一覧なし（旧DB）→ 人ごと
+});
+test("口座の画面: 保存の前に「変わったか」を、会社で効いている方法で判定し、変えないときは人ごとの初期値を書き換えない", () => {
+  const i = html.indexOf("const methodChanged=");
+  const seg = html.slice(i, i + 700);
+  assert.ok(/payrollEffectiveMethod_\(userId\)\|\|curBank\.payment_method/.test(seg), "変わったかの判定が会社の方法を見ていない");
+  assert.ok(/if\(!methodChanged&&curBank&&curBank\.payment_method\) payload\.payment_method=curBank\.payment_method/.test(seg), "変えないときに人ごとの初期値を書き換えてしまう");
+  const o = html.indexOf("function payrollOpenBankModal(");
+  assert.ok(/const method=payrollEffectiveMethod_\(userId\)\|\|bank\.payment_method/.test(html.slice(o, o + 1500)), "開いたときの表示が会社の方法でない");
+});
+test("版: v237", () => { assert.ok(html.includes('BUILD_TAG="2026-12-22-v237"')); });
