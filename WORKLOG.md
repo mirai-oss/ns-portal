@@ -20,6 +20,9 @@
 - セントラルキッチン側の Uber 店舗の取りこぼしを修正（店舗対応1件・10月の注文・売上入金1行を追加。取込コードは ns-daily-import）。仕訳登録と MF照合は画面で実施済み。
 - 売上入金の Uber の全行に、Uber の月次明細PDFと社内作成の一覧を添付（`ar_receivable_attachments`／Storage `invoice-files/receivables/`）。登録済みの MF 仕訳には自動では付かない（手作業）。
 
+## 2026-12-22 登録表（tenant_scope_registry）担当D持ち分93表の仕分け（担当D・設計役が適用・社長OK）
+- corp 87・global 5・対象外 1・未決 0。一覧の印だけで、データ・見え方は変えない。試験 T1〜T6 OK → 適用。退避 tenant_scope_registry_bak_20261222（権限なし・RLS）。
+
 ## 2026-12-22 給与の一括登録の記録に会社を残す（担当D・設計役が適用/公開・社長OK）
 - DB: payroll_bulk_runs に corporation_id（corporations 参照）を追加し、今の6件に契約の会社を入れた（試験 T1〜T3 OK → 適用。退避 payroll_bulk_runs_bak_20261222・権限なし・RLS）。
 - 画面 v234: 一括登録のとき今開いている会社を記録に残す（列が無い旧DBでも会社なしで保存し直す作り）。試験 test/payroll-bulk-run-corp-ui.test.mjs 4件OK。金額・MFは触らない。
