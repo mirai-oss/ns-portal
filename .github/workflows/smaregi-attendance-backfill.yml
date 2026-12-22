@@ -85,6 +85,13 @@ jobs:
         env:
           SR_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
-          RES=$(curl -s -X POST "https://uuvsxzhpxtghojoubjcc.supabase.co/functions/v1/smaregi-attendance-backfill-check" \
+          RES=$(curl -s -w "\n%{http_code}" -X POST "https://uuvsxzhpxtghojoubjcc.supabase.co/functions/v1/smaregi-attendance-backfill-check" \
             -H "Authorization: Bearer $SR_KEY" -H "Content-Type: application/json" -d '{"mark":true}')
-          echo "$RES"
+          HTTP_CODE=$(echo "$RES" | tail -1)
+          BODY_TEXT=$(echo "$RES" | sed '$d')
+          echo "$BODY_TEXT"
+          # 2026-12-22 担当D: 印の書き込みに失敗したら、ワークフローも失敗で止める（失敗を見ずに終わると、毎朝「印なし」のまま全員分を取り込み直してしまう）
+          if [ "$HTTP_CODE" != "200" ] || ! echo "$BODY_TEXT" | grep -q '"ok":true'; then
+            echo "::error::取り込み済みの印の書き込みに失敗しました（HTTP $HTTP_CODE）"
+            exit 1
+          fi
