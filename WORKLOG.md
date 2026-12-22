@@ -8,6 +8,13 @@
 
 ---
 
+## 2026-12-22 仕訳登録済みの売上入金の添付を MF へ送る関数 mf-voucher-sync（社長承認・未デプロイ）
+
+- 画面の仕訳登録は登録時点の添付しか MF に送らないため、後から付く Uber Eats の明細PDF用に新しい Edge Function を追加（`mf-journal` は変更なし）。
+- service_role のキーで呼ぶ専用（ns-daily-import の `ubereats-attach`）。対象は Uber Eats の仕訳登録済みの行の PDF だけ。
+  送ったファイルは `mf_sync_logs`（action=receivable_voucher_attach）に記録して二度送らない。仕訳・金額は変えない。
+- デプロイ: `npx supabase functions deploy mf-voucher-sync --project-ref uuvsxzhpxtghojoubjcc`（SQL の変更なし）。
+
 ## 2026-12-22 Uber Eats の売掛金の差の修正と、証憑の添付（本番データ・社長承認）
 - セントラルキッチン側の Uber 店舗の取りこぼしを修正（店舗対応1件・10月の注文・売上入金1行を追加。取込コードは ns-daily-import）。仕訳登録と MF照合は画面で実施済み。
 - 売上入金の Uber の全行に、Uber の月次明細PDFと社内作成の一覧を添付（`ar_receivable_attachments`／Storage `invoice-files/receivables/`）。登録済みの MF 仕訳には自動では付かない（手作業）。
