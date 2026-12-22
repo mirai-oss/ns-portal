@@ -638,7 +638,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-22-v234";
+const BUILD_TAG="2026-12-22-v235";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -12296,6 +12296,22 @@ async function payrollSaveBulkRun_(runBody){
   if(corpId){ const r=await post({...runBody,corporation_id:corpId}); if(r.ok) return r; }
   return post(runBody);
 }
+// 2026-12-22 担当D: 兼務の人の支払方法を会社別に持つ（payroll_month_payments に会社の列）。DBが新旧どちらでも動くようにしてある。
+//  一覧: 会社の列が付いた行が来たら、今開いている会社の行だけを使う（付いていない旧DBは今までどおり人ごと）
+function payrollMonthMethodsMap_(rows,corpId){
+  const aware=rows.some(x=>x&&x.corporation_id); const m={};
+  // 会社の列があるのに、今開いている会社の番号が取れないときは、兼務の人の2行のどちらかを不定に使ってしまうので、一覧を作らず止める（呼び出し側は一覧なし＝人ごとの初期値の表示に戻る）
+  if(aware&&!corpId){ const e=new Error("支払方法の一覧: 会社の番号が取れないため作れません"); e.methodsStopped=true; throw e; }
+  rows.forEach(x=>{ if(!x||!x.user_id) return; if(aware&&x.corporation_id&&x.corporation_id!==corpId) return; m[x.user_id]=x.method; });
+  return m;
+}
+//  変更: 今開いている会社を渡す。旧DB（会社を受け取れない関数）は404で返るので、会社なしでもう一度呼ぶ（その404が続けば、呼び出し元の従来の逃げ道へ）
+async function payrollPaymentChangeCall_(userId,ym,method,setDefault){
+  const body={p_user:userId,p_year_month:ym,p_method:method,p_set_default:!!setDefault,p_reason:null};
+  const corpId=payrollCorpId();
+  if(corpId){ const r=await authed("/rest/v1/rpc/payroll_payment_change",{method:"POST",body:JSON.stringify({...body,p_corp_id:corpId})}); if(r.ok||r.status!==404) return r; }
+  return authed("/rest/v1/rpc/payroll_payment_change",{method:"POST",body:JSON.stringify(body)});
+}
 // 行（sf_payroll_sync）がどの法人の給与か: 契約→法人。契約が不明な行はトーホー扱い（従来どおり）
 function payrollRowCorpId_(row){
   const c=(PAYROLL_STATE.contracts||[]).find(x=>x.contract_id===row.contract_id);
@@ -12402,7 +12418,8 @@ async function payrollLoad(){
   PAYROLL_STATE.allocations=(allocR.ok&&Array.isArray(allocR.body))?allocR.body:[];
   PAYROLL_STATE.bankAccounts=(bankR.ok&&Array.isArray(bankR.body))?bankR.body:[];
   // 2026-11-23: この月の支払方法（月ごとの記録がある人だけ）。関数が無い・読めないときは null＝今までどおり現在値で判定
-  try{ const mmR=await authed("/rest/v1/rpc/payroll_month_methods",{method:"POST",body:JSON.stringify({p_year_month:ym})}); PAYROLL_STATE.monthMethods=(mmR.ok&&Array.isArray(mmR.body))?Object.fromEntries(mmR.body.map(x=>[x.user_id,x.method])):null; }catch(e){ PAYROLL_STATE.monthMethods=null; }
+  PAYROLL_STATE.monthMethodsStopped=null;   // 2026-12-22: 支払方法の一覧を作れなかったときの「止め」の印（下で付く）
+  try{ const mmR=await authed("/rest/v1/rpc/payroll_month_methods",{method:"POST",body:JSON.stringify({p_year_month:ym})}); PAYROLL_STATE.monthMethods=(mmR.ok&&Array.isArray(mmR.body))?payrollMonthMethodsMap_(mmR.body,payrollCorpId()):null; }catch(e){ console.warn("[payroll] "+(e&&e.message||e)); PAYROLL_STATE.monthMethods=null; if(e&&e.methodsStopped) PAYROLL_STATE.monthMethodsStopped=String(e.message||"支払方法の一覧を作れません"); }
   PAYROLL_STATE.hiddenUserIds=new Set((hiddenR.ok&&Array.isArray(hiddenR.body))?hiddenR.body.map(h=>h.user_id):[]);
   PAYROLL_STATE.drafts=(draftR.ok&&Array.isArray(draftR.body))?draftR.body:[];
   PAYROLL_STATE.transferScheduledDate=(scheduleR.ok&&Array.isArray(scheduleR.body)&&scheduleR.body[0])?scheduleR.body[0].scheduled_date:null;
@@ -13548,7 +13565,12 @@ async function payrollTransferPrepare(ym){
 }
 // 対応が必要なもの（振込データからの除外／口座・賃金の変更申請の承認漏れ／同期エラー／出力済みデータとの競合）があるときだけ出す注意。
 // 申請の無い人の振込は止めない。除外中の人がいるときは赤で強く出す（振込漏れ防止）
+function payrollMethodsStoppedHtml_(){
+  return `<div id="payroll-methods-stopped" style="margin:0 0 10px;padding:8px 10px;border:2px solid var(--bad,#dc2626);border-radius:8px;font-size:12px"><b style="color:var(--bad,#dc2626)">🚨 支払方法の一覧を作れませんでした（会社の番号が取れません）。振込データの出力と給料確定は止めています。</b><div style="margin-top:4px">画面を再読み込みしてください。直らないときは、担当に連絡してください（人ごとの初期値のまま振り込むのを防ぐための停止です）。</div></div>`;
+}
+const PAYROLL_METHODS_STOPPED_MSG="支払方法の一覧を作れなかったため、振込データの出力と給料確定は止めています。画面を再読み込みしてください。";
 function payrollAttentionHtml(){
+  if(PAYROLL_STATE.monthMethodsStopped) return payrollMethodsStoppedHtml_();
   if(PAYROLL_STATE.transferPaused) return `<div id="payroll-pay-attn" style="margin:0 0 10px;padding:8px 10px;border:2px solid var(--bad,#dc2626);border-radius:8px;font-size:12px"><b style="color:var(--bad,#dc2626)">⏸ 切り替え作業中のため、振込 CSV の出力は一時停止しています。</b><br>再開の連絡があるまで、出力しないでください（振込口座もこの間は表示されません。登録が消えたわけではありません）。</div>`;
   const a=PAYROLL_STATE.payAttention||[], hold=PAYROLL_STATE.transferHold||[], ready=PAYROLL_STATE.transferReady||[];
   if(!a.length&&!hold.length&&!ready.length&&!(PAYROLL_STATE.transferHoldRecords||[]).some(x=>x.status!=="done")) return "";
@@ -15034,6 +15056,7 @@ function payrollRender(){
   // 自動で正しい法人名を渡すように修正（payrollDetermineTargetCorp）。将来、対象者が複数法人に
   // またがるようになった場合は、その場でどちらの法人名を使うか確認する
   document.querySelectorAll("[data-payroll-finalize]").forEach(el=>el.onclick=async()=>{
+    if(PAYROLL_STATE.monthMethodsStopped){ alert(PAYROLL_METHODS_STOPPED_MSG); return; }   // 2026-12-22
     el.disabled=true;
     // 2026-10-23: 兼務の人の給与は支払法人（契約の法人）ごとに分ける方針（ユーザー確定）。担当Bの hq_create_payroll_tasks が「渡された法人の契約の行だけ」を対象にするため、
     // 給与仕訳で選んでいる法人（契約の法人）をそのまま渡す。従来の「対象者の所属店舗の法人」で決める方法だと、黒霧屋（店舗の法人=トーホー・運営=LiveGate）の給与が
@@ -15078,7 +15101,7 @@ function payrollRender(){
         if(PAYROLL_CANCEL_READY) btn.style.display="";   // 取消RPC（担当B）の本番適用後にtrueにする
       }else{
         if(st){ st.style.background="#eee"; st.style.color="#555"; const lc=f.body.last_cancelled_at?new Date(f.body.last_cancelled_at):null; st.innerHTML=`この月・法人は <b>未確定</b>（${esc(corpRow.name)} ${esc(ym)}分）${lc&&!isNaN(lc)?`　<small>※${lc.getMonth()+1}/${lc.getDate()}に確定を取り消し済み</small>`:""}`; }
-        if(fin){ fin.disabled=false; fin.textContent="✅ 給料確定する（本部タスクを自動発行）"; }
+        if(fin){ fin.disabled=!!PAYROLL_STATE.monthMethodsStopped; fin.textContent="✅ 給料確定する（本部タスクを自動発行）"; }
       }
     }catch(e){
       const st=document.querySelector("[data-payroll-status]");
@@ -15178,6 +15201,7 @@ function payrollRender(){
     payrollEditRefresh();
   }
   $("payroll-csv-export").onclick=payrollExportCsv;
+  if(PAYROLL_STATE.monthMethodsStopped){ const be=$("payroll-csv-export"); if(be){ be.disabled=true; be.title=PAYROLL_METHODS_STOPPED_MSG; } document.querySelectorAll("[data-payroll-finalize]").forEach(el=>{ el.disabled=true; el.title=PAYROLL_METHODS_STOPPED_MSG; }); }   // 2026-12-22
   $("payroll-pdf-match").onclick=()=>{
     const files=Array.from($("payroll-pdf-files").files||[]);
     if(!files.length){ alert("PDFファイルを選択してください"); return; }
@@ -15484,7 +15508,7 @@ function payrollOpenBankModal(userId){
     let r={ok:true,body:null};
     if(!(methodChanged&&isCash)) r=await authed("/rest/v1/payroll_bank_accounts",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(payload)});
     if(r.ok&&methodChanged){
-      const ch=await authed("/rest/v1/rpc/payroll_payment_change",{method:"POST",body:JSON.stringify({p_user:userId,p_year_month:PAYROLL_STATE.yearMonth,p_method:newMethod,p_set_default:true,p_reason:null})});
+      const ch=await payrollPaymentChangeCall_(userId,PAYROLL_STATE.yearMonth,newMethod,true);
       if(!ch.ok&&ch.status===404){   // 関数がまだ無い: 今までどおり現在値を書き換える（口座の列は送らない）
         r=await authed("/rest/v1/payroll_bank_accounts",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify({user_id:userId,payment_method:newMethod,updated_by:ME.id,updated_at:new Date().toISOString()})});
       }else if(!ch.ok){
@@ -15677,6 +15701,7 @@ function buildPaypayCsv(rows,remitterName){
 // 振込の実行はしない＝生成したCSVをダウンロードするだけ（人が確認してPayPay銀行の画面で実行する）
 async function payrollExportCsv(){
   const msg=$("payroll-csv-msg"); msg.className="err"; msg.textContent="";
+  if(PAYROLL_STATE.monthMethodsStopped){ msg.textContent=PAYROLL_METHODS_STOPPED_MSG; return; }   // 2026-12-22: 支払方法の一覧が無いまま振込データを作らない
   // 2026-11-10: 出力の直前に、時期が来た口座変更の反映と口座の読み直しをする（人の承認は挟まない）。読み直しに失敗したら、画面を開いた時点の口座のまま出さずに止める
   await payrollTransferPrepare(PAYROLL_STATE.yearMonth);
   const bankFresh=await authed(`/rest/v1/payroll_bank_accounts?select=*`);
