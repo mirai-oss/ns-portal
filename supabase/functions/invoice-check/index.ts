@@ -73,7 +73,8 @@ Deno.serve(async (req: Request) => {
   // 2026-10-19: 店舗マスタに店舗を持たない法人（SKの不動産など）は、仕訳案の借方にMFの部門が手で入っている行を「確定」とみなす（店舗マスタは触らない）
   let deptOkLineIds = new Set<string>();
   if (inv.corporation_id && (lines ?? []).some((l: any) => !l.resolved_store_id)) {
-    const { count: corpStores } = await db.from("stores").select("id", { count: "exact", head: true }).eq("corporation_id", inv.corporation_id);
+    // 2026-12-22: 「店」だけを数える（location_type='store'）。本社(hq)や不動産などの行を足しても、店を持たない法人（SK）の扱いが変わらないように
+    const { count: corpStores } = await db.from("stores").select("id", { count: "exact", head: true }).eq("corporation_id", inv.corporation_id).eq("location_type", "store");
     if (!corpStores) deptOkLineIds = new Set<string>(((draft?.debit_lines ?? []) as any[]).filter((d) => d?.source_line_id && d?.debit?.department).map((d) => String(d.source_line_id)));
   }
   const unresolvedLines = (lines ?? []).filter((l: any) => !l.resolved_store_id && !deptOkLineIds.has(String(l.id)) && !l.resolve_info?.no_store_needed).length;   // 人が「店舗は不要」とした行は確定扱い
