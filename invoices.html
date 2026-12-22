@@ -638,7 +638,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-22-v233";
+const BUILD_TAG="2026-12-22-v234";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -12289,6 +12289,13 @@ function payrollCorpIdOf_(code){ const c=(PAYROLL_STATE.corporations||[]).find(x
 function payrollCorpId(){ return payrollCorpIdOf_(payrollCorpDef_().code); }
 //  給与の請求書（登録で自動作成される invoices）に入れる会社: 給与画面の会社の番号。無ければ会社の名前（トーホー／LiveGate）で引く
 function payrollInvoiceCorpId_(){ const id=payrollCorpId(); if(id) return id; const lab=payrollCorpDef_().label; const c=(CORP_STORE_CACHE&&CORP_STORE_CACHE.corporations||[]).find(x=>x.name===lab); return c?c.id:null; }
+//  2026-12-22 担当D: 一括登録の記録に、今開いている会社を残す（社長決定）。DBに会社の列がまだ無い（旧DB）と登録の記録が弾かれるので、その場合は会社なしでもう一度保存する
+async function payrollSaveBulkRun_(runBody){
+  const corpId=payrollCorpId();
+  const post=b=>authed("/rest/v1/payroll_bulk_runs",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify(b)});
+  if(corpId){ const r=await post({...runBody,corporation_id:corpId}); if(r.ok) return r; }
+  return post(runBody);
+}
 // 行（sf_payroll_sync）がどの法人の給与か: 契約→法人。契約が不明な行はトーホー扱い（従来どおり）
 function payrollRowCorpId_(row){
   const c=(PAYROLL_STATE.contracts||[]).find(x=>x.contract_id===row.contract_id);
@@ -16069,10 +16076,11 @@ async function payrollBulkRegister(){
     await new Promise(res=>setTimeout(res,800)); // MF側のレート制限を避けるため間隔を空ける
   }
   if(c2.ok){
-    await authed("/rest/v1/payroll_bulk_runs",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({
+    const runBody={
       ...(batch.id?{id:batch.id}:{}),year_month:PAYROLL_STATE.yearMonth,executed_by:ME.id,total_count:targets.length,success_count:ok.length,
       failed,user_ids:targets.map(t=>t.userId),
-    })});
+    };
+    await payrollSaveBulkRun_(runBody);
   }
   if(ok.length){ try{ localStorage.setItem(FIRST_KEY,"1"); }catch(e){} }
   const recWarn=ok.filter(o=>!o.recOk).map(o=>o.name);

@@ -20,6 +20,10 @@
 - セントラルキッチン側の Uber 店舗の取りこぼしを修正（店舗対応1件・10月の注文・売上入金1行を追加。取込コードは ns-daily-import）。仕訳登録と MF照合は画面で実施済み。
 - 売上入金の Uber の全行に、Uber の月次明細PDFと社内作成の一覧を添付（`ar_receivable_attachments`／Storage `invoice-files/receivables/`）。登録済みの MF 仕訳には自動では付かない（手作業）。
 
+## 2026-12-22 給与の一括登録の記録に会社を残す（担当D・設計役が適用/公開・社長OK）
+- DB: payroll_bulk_runs に corporation_id（corporations 参照）を追加し、今の6件に契約の会社を入れた（試験 T1〜T3 OK → 適用。退避 payroll_bulk_runs_bak_20261222・権限なし・RLS）。
+- 画面 v234: 一括登録のとき今開いている会社を記録に残す（列が無い旧DBでも会社なしで保存し直す作り）。試験 test/payroll-bulk-run-corp-ui.test.mjs 4件OK。金額・MFは触らない。
+
 ## 2026-12-22 法人が空の請求書の残り3件・invoice-check の店数の数え方（担当C・設計役が適用/配置・社長OK）
 - 手登録3件: MFの事業者と同じ取引先のほかの請求書の法人を根拠に法人を入れた（試験 ALL_OK → 適用）。法人が空の請求書（取消・売上入金以外）は0件に。売上入金の取り残し1件は社長の決めで空のまま。
 - invoice-check 版36（jwt=false のまま）: 法人の店の数を location_type='store' だけで数える（SK本社を足しても「店を持たない法人」の扱いが変わらないように）。今の結果は変わらない。型の確かめ誤り0・配置の中身一致。
