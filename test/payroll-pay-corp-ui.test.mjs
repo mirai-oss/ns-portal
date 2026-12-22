@@ -30,9 +30,9 @@ test("一覧: 会社の列が無い旧DBは、会社の番号が取れなくて�
   const t = make(null, null);
   assert.deepEqual(t.map([{ user_id: "u1", method: "cash" }], null), { u1: "cash" });
 });
-test("画面の呼び出し側: 一覧が作れないときは一覧なしにして画面を続ける", () => {
-  const i = html.indexOf("payrollMonthMethodsMap_(mmR.body,payrollCorpId())");
-  assert.ok(i > 0 && /catch\(e\)\{[^}]*PAYROLL_STATE\.monthMethods=null/.test(html.slice(i, i + 400)));
+test("画面の呼び出し側: 一覧が作れないときは一覧なしにして画面を続ける（組み立ての関数で）", () => {
+  const f = html.indexOf("function payrollBuildMonthMethods_(){");
+  assert.ok(f > 0 && /catch\(e\)\{[^}]*PAYROLL_STATE\.monthMethods=null/.test(html.slice(f, f + 600)));
 });
 test("変更: 新DB → 会社つきで1回だけ呼ぶ", async () => {
   const calls = [];
@@ -70,11 +70,31 @@ test("一覧が作れないときの止め: 印の付いた例外になる（呼
   try { t.map([{ user_id: "u1", method: "cash", corporation_id: "A" }], null); assert.fail("止まるはず"); }
   catch (e) { assert.equal(e.methodsStopped, true); }
 });
-test("一覧の取得: 止めの印を覚える・次の読み込みで一度消す・ほかの失敗（通信など）では止めない", () => {
-  const i = html.indexOf('PAYROLL_STATE.monthMethodsStopped=null;');
-  assert.ok(i > 0, "読み込みの前に印を消している");
-  const seg = html.slice(i, i + 900);
-  assert.ok(/if\(e&&e\.methodsStopped\) PAYROLL_STATE\.monthMethodsStopped=/.test(seg), "印の付いた例外のときだけ止める");
+test("一覧の組み立て: 止めの印は、会社の番号が取れない件でだけ付く・次の組み立てで一度消える", () => {
+  const f = html.indexOf("function payrollBuildMonthMethods_(){");
+  const g = html.indexOf("\nasync function payrollPaymentChangeCall_(", f);
+  const mk = (state, corpId) => new Function("PAYROLL_STATE", "payrollCorpId", "payrollMonthMethodsMap_",
+    html.slice(html.indexOf("function payrollMonthMethodsMap_("), html.indexOf("\n}\n", html.indexOf("function payrollMonthMethodsMap_(")) + 3) + "\n" + html.slice(f, g) + "\n; return payrollBuildMonthMethods_;")(state, () => corpId);
+  // 会社の列あり＋会社の番号なし → 止める
+  let st = { monthMethodsRaw: [{ user_id: "u1", method: "cash", corporation_id: "A" }, { user_id: "u1", method: "bank_transfer", corporation_id: "B" }], monthMethodsStopped: "古い" };
+  mk(st, null)(); assert.ok(st.monthMethodsStopped && st.monthMethods === null);
+  // 会社の番号あり → 作れる・止めの印は消える
+  mk(st, "B")(); assert.equal(st.monthMethodsStopped, null); assert.deepEqual(st.monthMethods, { u1: "bank_transfer" });
+  // 取得に失敗（raw が null）→ 一覧なし・止めない（今までどおり）
+  st = { monthMethodsRaw: null }; mk(st, null)(); assert.equal(st.monthMethods, null); assert.equal(st.monthMethodsStopped, null);
+  // 旧DB（会社の列なし）で会社の番号なし → 止めない
+  st = { monthMethodsRaw: [{ user_id: "u1", method: "cash" }] }; mk(st, null)(); assert.deepEqual(st.monthMethods, { u1: "cash" }); assert.equal(st.monthMethodsStopped, null);
+});
+test("読み込みの順番（v235の不具合の再発防止）: 一覧の組み立ては、法人の一覧を読んだあと・契約の行の絞り込みの前", () => {
+  const load = html.indexOf("async function payrollLoad(){");
+  const fetchI = html.indexOf('"/rest/v1/rpc/payroll_month_methods"', load);
+  const corpsI = html.indexOf("PAYROLL_STATE.corporations=(b.ok", load);
+  const buildI = html.indexOf("payrollBuildMonthMethods_();", load);
+  assert.ok(load > 0 && fetchI > 0 && corpsI > 0 && buildI > 0);
+  assert.ok(fetchI < corpsI, "取得は法人の一覧より前でよい（取得だけ）");
+  assert.ok(buildI > corpsI, "組み立ては法人の一覧を読んだあと");
+  const seg = html.slice(fetchI - 200, fetchI + 500);
+  assert.ok(!/payrollMonthMethodsMap_\(/.test(seg), "取得の場所で組み立てない");
 });
 test("画面: 赤い表示が出る（注意の欄の先頭）", () => {
   const f = html.indexOf("function payrollMethodsStoppedHtml_(");

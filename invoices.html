@@ -638,7 +638,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-22-v235";
+const BUILD_TAG="2026-12-22-v236";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -12306,6 +12306,13 @@ function payrollMonthMethodsMap_(rows,corpId){
   return m;
 }
 //  変更: 今開いている会社を渡す。旧DB（会社を受け取れない関数）は404で返るので、会社なしでもう一度呼ぶ（その404が続けば、呼び出し元の従来の逃げ道へ）
+function payrollBuildMonthMethods_(){
+  PAYROLL_STATE.monthMethodsStopped=null;
+  const raw=PAYROLL_STATE.monthMethodsRaw;
+  if(!raw){ PAYROLL_STATE.monthMethods=null; return; }
+  try{ PAYROLL_STATE.monthMethods=payrollMonthMethodsMap_(raw,payrollCorpId()); }
+  catch(e){ console.warn("[payroll] "+(e&&e.message||e)); PAYROLL_STATE.monthMethods=null; if(e&&e.methodsStopped) PAYROLL_STATE.monthMethodsStopped=String(e.message||"支払方法の一覧を作れません"); }
+}
 async function payrollPaymentChangeCall_(userId,ym,method,setDefault){
   const body={p_user:userId,p_year_month:ym,p_method:method,p_set_default:!!setDefault,p_reason:null};
   const corpId=payrollCorpId();
@@ -12418,8 +12425,10 @@ async function payrollLoad(){
   PAYROLL_STATE.allocations=(allocR.ok&&Array.isArray(allocR.body))?allocR.body:[];
   PAYROLL_STATE.bankAccounts=(bankR.ok&&Array.isArray(bankR.body))?bankR.body:[];
   // 2026-11-23: この月の支払方法（月ごとの記録がある人だけ）。関数が無い・読めないときは null＝今までどおり現在値で判定
-  PAYROLL_STATE.monthMethodsStopped=null;   // 2026-12-22: 支払方法の一覧を作れなかったときの「止め」の印（下で付く）
-  try{ const mmR=await authed("/rest/v1/rpc/payroll_month_methods",{method:"POST",body:JSON.stringify({p_year_month:ym})}); PAYROLL_STATE.monthMethods=(mmR.ok&&Array.isArray(mmR.body))?payrollMonthMethodsMap_(mmR.body,payrollCorpId()):null; }catch(e){ console.warn("[payroll] "+(e&&e.message||e)); PAYROLL_STATE.monthMethods=null; if(e&&e.methodsStopped) PAYROLL_STATE.monthMethodsStopped=String(e.message||"支払方法の一覧を作れません"); }
+  // 2026-12-22: 一覧の「取得」だけここでして、人ごとの対応表の組み立て（今開いている会社で絞る）は、法人の一覧を読んだあと（payrollBuildMonthMethods_）に回す。
+  //   最初の読み込みでは法人の一覧がまだ無く、会社の番号が取れないため、ここで組み立てると新DBで「止め」が誤って出てしまう（v235 の不具合）
+  { let raw=null; try{ const mmR=await authed("/rest/v1/rpc/payroll_month_methods",{method:"POST",body:JSON.stringify({p_year_month:ym})}); raw=(mmR.ok&&Array.isArray(mmR.body))?mmR.body:null; }catch(e){ raw=null; }
+    PAYROLL_STATE.monthMethodsRaw=raw; PAYROLL_STATE.monthMethods=null; PAYROLL_STATE.monthMethodsStopped=null; }
   PAYROLL_STATE.hiddenUserIds=new Set((hiddenR.ok&&Array.isArray(hiddenR.body))?hiddenR.body.map(h=>h.user_id):[]);
   PAYROLL_STATE.drafts=(draftR.ok&&Array.isArray(draftR.body))?draftR.body:[];
   PAYROLL_STATE.transferScheduledDate=(scheduleR.ok&&Array.isArray(scheduleR.body)&&scheduleR.body[0])?scheduleR.body[0].scheduled_date:null;
@@ -12507,6 +12516,7 @@ async function payrollLoad(){
       if(dp) PAYROLL_STATE.deptSubByDeptId.set(dp.id,t.payroll_sub_name);
     }
   }
+  payrollBuildMonthMethods_();   // 法人の一覧を読んだあとで、支払方法の対応表を組み立てる（2026-12-22）
   if(syncOk){   // 選んだ法人の契約の行だけにする（契約が不明な行はトーホー）。契約の表が読めないときは、トーホー以外の法人は空にして、他法人の行を出さない
     if((PAYROLL_STATE.contracts||[]).length){ const want=payrollCorpId(); PAYROLL_STATE.rows=(PAYROLL_STATE.rowsAll||[]).filter(r=>payrollRowCorpId_(r)===want); }
     else if(payrollCorpDef_().key!=="toho") PAYROLL_STATE.rows=[];
