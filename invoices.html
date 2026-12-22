@@ -638,7 +638,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-16-v231";
+const BUILD_TAG="2026-12-22-v232";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -5781,7 +5781,7 @@ async function arjBulkRegister(u,items){
         ARJ_STATE={row:r};
         const voucherFiles=await arjFetchVoucherFiles();
         const {ok,body:j}=await mfCall("create_standalone",{
-          is_receivable_related:true, vendor_name:r.source_name||"売上入金", tenant_id:x.tid,
+          is_receivable_related:true, receivable_id:r.id, vendor_name:r.source_name||"売上入金", tenant_id:x.tid,
           branches:branches.map(b=>({
             debit:b.debit?{account_id:b.debit.account_id,sub_account_id:b.debit.sub_account_id||undefined,value:b.debitAmount}:undefined,
             credit:b.credit?{account_id:b.credit.account_id,sub_account_id:b.credit.sub_account_id||undefined,value:b.creditAmount}:undefined,
@@ -6358,7 +6358,7 @@ async function arjSubmitJournal(){
   $("arj-register").disabled=true; msg.textContent="登録中…";
   const voucherFiles=await arjFetchVoucherFiles();
   const {ok,body:j}=await mfCall("create_standalone",{
-    is_receivable_related:true,
+    is_receivable_related:true, receivable_id:ARJ_STATE.row.id,
     vendor_name:ARJ_STATE.row.source_name||"売上入金", tenant_id:ARJ_STATE.tenantId,
     branches:branchesPayload.map(b=>({
       debit:b.debit?{account_id:b.debit.account_id,sub_account_id:b.debit.sub_account_id||undefined,value:b.debitAmount}:undefined,

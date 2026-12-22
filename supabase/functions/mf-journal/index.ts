@@ -927,12 +927,28 @@ Deno.serve(async (req: Request) => {
       // is_receivable_relatedは既存のis_payroll_relatedと同じ「🧾請求書一覧から除外する」フラグ。
       // bodyに無ければ従来どおりfalse（既存の呼び出し元＝アップロード請求書・給与仕訳には影響なし）
       const isReceivableRelated = body?.is_receivable_related === true;
+      // 2026-12-22追加: 売上入金の仕訳は法人が空のまま作られていた（約200件）。入金予定表の行（receivable_id）の法人、
+      // 無ければ店舗の取引月末時点の法人を請求書に入れる。分からなければ従来どおり空（失敗にはしない）。
+      let recvCorpId: string | null = null;
+      if (isReceivableRelated && typeof body?.receivable_id === "string" && /^[0-9a-f-]{36}$/i.test(body.receivable_id)) {
+        try {
+          const { data: ar } = await db.from("ar_receivables").select("corporation_id, store_id, year_month").eq("id", body.receivable_id).maybeSingle();
+          recvCorpId = ar?.corporation_id ?? null;
+          if (!recvCorpId && ar?.store_id && /^\d{4}-\d{2}$/.test(String(ar.year_month ?? ""))) {
+            const [yy, mm] = String(ar.year_month).split("-").map(Number);
+            const lastDay = new Date(Date.UTC(yy, mm, 0)).toISOString().slice(0, 10);
+            const { data: c } = await db.rpc("store_corporation_on", { p_store: ar.store_id, p_date: lastDay });
+            recvCorpId = (typeof c === "string" && c) ? c : null;
+          }
+        } catch (_e) { recvCorpId = null; }
+      }
       const { data: newInv, error: insErr } = await db.from("invoices").insert({
         email_id: linkedEmailId, linked_hq_step_id: linkedHqStepId, vendor_name: vendorName,
         amount: totalAmount, invoice_status: "paid",
         mf_journal_id: journalId, mf_journal_number: journalNumber, mf_journal_created_at: new Date().toISOString(), mf_tenant_id: tenantId,
         ...(debitAccountNames.length ? { mf_debit_accounts: debitAccountNames } : {}),
         ...(isReceivableRelated ? { is_receivable_related: true } : {}),
+        ...(recvCorpId ? { corporation_id: recvCorpId } : {}),
       }).select("id").single();
       if (insErr) return json({ error: "マネーフォワードへの登録はできましたが記録の保存に失敗しました: " + insErr.message, journal_id: journalId, journal_number: journalNumber }, 500);
       await db.from("mf_sync_logs").insert({ action: "journal_create", actor_type: "human", detail: { invoice_id: newInv.id, journal_id: journalId, standalone: true } });
