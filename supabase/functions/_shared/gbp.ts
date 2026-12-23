@@ -15,24 +15,54 @@ export class GbpError extends Error {
 }
 
 // ---- だれが・どのお店を ----
-// 社長・本部・マスター = 全店と設定 ／ 店長 = 自分の所属店だけ ／ それ以外 = 使えない
-export type Caller = { id: string; admin: boolean; storeIds: string[] };
+// マスター = 全法人 ／ 社長・本部 = 自分が所属する法人（今日有効）の店と設定 ／ 店長 = 自分の所属店だけ ／ それ以外 = 使えない
+// マスター以外は、法人（corpIds）が空なら何も見えない。
+export type Caller = { id: string; admin: boolean; master: boolean; storeIds: string[]; corpIds: string[] };
 export async function gbpCaller(req: Request, sb: Sb): Promise<Caller> {
   const uid = await verifiedUid(req, sb);
   if (!uid) throw new GbpError(401, "ログインが必要です");
   return await callerOf(sb, uid);
 }
+// deno-lint-ignore no-explicit-any
+function rows(r: { data: any; error: { code?: string } | null }): any[] {
+  if (r.error) { console.error("gbp scope", r.error.code); throw new GbpError(500, "権限を確認できませんでした。少し待ってやり直してください"); }
+  return r.data ?? [];
+}
+// 「今日」は DB の current_date と同じ（UTC）
+const today = () => new Date().toISOString().slice(0, 10);
+export type StoreCorp = { id: string; name: string; corporationId: string | null; active: boolean; sortOrder: number };
+// 全店と、今日の法人（DB の store_corp_today と同じ決め方: 今日を含む期間のうち開始が新しいもの → 無ければ stores.corporation_id）
+export async function storesWithCorp(sb: Sb): Promise<StoreCorp[]> {
+  const d = today();
+  const [st, pr] = await Promise.all([
+    sb.from("stores").select("id,name,is_active,sort_order,corporation_id").order("sort_order"),
+    sb.from("store_corporation_periods").select("store_id,corporation_id,valid_from,valid_to").lte("valid_from", d).or(`valid_to.is.null,valid_to.gte.${d}`).order("valid_from", { ascending: false }),
+  ]);
+  const now = new Map<string, string>();
+  for (const p of rows(pr)) if (!now.has(p.store_id)) now.set(p.store_id, p.corporation_id);
+  return rows(st).map((s) => ({ id: s.id, name: s.name, corporationId: now.get(s.id) ?? s.corporation_id ?? null, active: s.is_active, sortOrder: s.sort_order }));
+}
 export async function callerOf(sb: Sb, uid: string): Promise<Caller> {
   const { data: u } = await sb.from("users").select("id,role,is_active,is_master").eq("id", uid).maybeSingle();
   if (!u || !u.is_active) throw new GbpError(403, "この機能は使えません");
-  const admin = !!u.is_master || u.role === "CEO" || u.role === "HQ";
+  const master = !!u.is_master;
+  const admin = master || u.role === "CEO" || u.role === "HQ";
   if (!admin && u.role !== "TENCHO") throw new GbpError(403, "この機能は、社長・本部・店長だけが使えます");
-  let storeIds: string[] = [];
-  if (!admin) {
-    const { data } = await sb.from("user_stores").select("store_id").eq("user_id", uid);
-    storeIds = (data ?? []).map((x: { store_id: string }) => x.store_id);
+  const stores = await storesWithCorp(sb);
+  let storeIds: string[], corpIds: string[];
+  if (master) {
+    storeIds = stores.map((s) => s.id);
+    corpIds = rows(await sb.from("corporations").select("id")).map((c) => c.id);
+  } else if (admin) {
+    const d = today();
+    const uc = rows(await sb.from("user_corporations").select("corporation_id").eq("user_id", uid).lte("valid_from", d).or(`valid_to.is.null,valid_to.gte.${d}`));
+    corpIds = [...new Set(uc.map((x) => x.corporation_id as string))];
+    storeIds = stores.filter((s) => s.corporationId && corpIds.includes(s.corporationId)).map((s) => s.id);
+  } else {
+    storeIds = rows(await sb.from("user_stores").select("store_id").eq("user_id", uid)).map((x) => x.store_id);
+    corpIds = [...new Set(stores.filter((s) => storeIds.includes(s.id) && s.corporationId).map((s) => s.corporationId!))];
   }
-  return { id: u.id, admin, storeIds };
+  return { id: u.id, admin, master, storeIds, corpIds };
 }
 
 // ---- トークンの暗号化（AES-256-GCM。鍵は GBP_TOKEN_KEY）----

@@ -17,7 +17,9 @@ Deno.serve(async (req: Request) => {
     .eq("state_hash", await sha256Hex(state)).is("used_at", null).gt("expires_at", now)
     .select("user_id,code_verifier,corporation_id").maybeSingle();
   if (!st) return back("state");
-  try { if (!(await callerOf(sb, st.user_id)).admin) return back("forbidden"); } catch (_) { return back("forbidden"); }
+  let who: Awaited<ReturnType<typeof callerOf>>;
+  try { who = await callerOf(sb, st.user_id); } catch (_) { return back("forbidden"); }
+  if (!who.admin || !st.corporation_id || !who.corpIds.includes(st.corporation_id)) return back("forbidden");
 
   const tr = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -36,9 +38,12 @@ Deno.serve(async (req: Request) => {
   if (!String(tok.scope ?? "").split(" ").includes(GBP_SCOPE)) return await drop("scope");
   if (!tok.refresh_token) return back("no_refresh");
 
-  const { data: prev } = await sb.from("gbp_connections").select("corporation_id").eq("provider", "google").eq("account_sub", sub).maybeSingle();
+  const { data: prev, error: prevErr } = await sb.from("gbp_connections").select("corporation_id").eq("provider", "google").eq("account_sub", sub).maybeSingle();
+  if (prevErr) return back("save");
+  // ほかの法人がつないでいるアカウントは、つなぎ直しで持ち主を変えさせない（失効もさせない＝相手の接続が切れるため）
+  if (prev && !who.master && !(prev.corporation_id && who.corpIds.includes(prev.corporation_id))) return back("other_corp");
   const { data: row, error } = await sb.from("gbp_connections").upsert({
-    provider: "google", account_email: email, account_sub: sub, corporation_id: st.corporation_id ?? prev?.corporation_id ?? null,
+    provider: "google", account_email: email, account_sub: sub, corporation_id: st.corporation_id,
     token_cipher: await encryptGbp(tok.refresh_token), scopes: String(tok.scope), status: "active", connected_by: st.user_id, connected_at: now, last_error: null,
   }, { onConflict: "provider,account_sub" }).select("id").single();
   if (error) return await drop("save");

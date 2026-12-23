@@ -1,11 +1,13 @@
 // 集客（Googleビジネスプロフィール連携）の操作（2026-12-23）
-// POST { action, ... }。権限: 社長・本部・マスター=全店と設定／店長=自分の所属店だけ（_shared/gbp.ts の gbpCaller と、下の locationsOf・needLoc で判定）。
+// POST { action, ... }。権限: マスター=全法人／社長・本部=自分が所属する法人の店と設定／店長=自分の所属店だけ
+//   （_shared/gbp.ts の gbpCaller と、下の locationsOf・needLoc・needConn・needStore・brandsOf で判定）。
 // 口コミへの返信は、AIは下書きまで。送るのは、画面で人が確認して押したときだけ（tick は返信を送らない）。
 // action=tick は cron 専用（x-notify-secret）。
 // デプロイ: npx supabase functions deploy gbp-api --no-verify-jwt --project-ref uuvsxzhpxtghojoubjcc --yes
 // deno-lint-ignore-file no-explicit-any
-import { corsHeaders, decryptGbp, type Caller, GbpError, gbpCaller, Google, jsonRes, oauthReady, revokeToken, type Sb, startOauth, svc } from "../_shared/gbp.ts";
+import { corsHeaders, decryptGbp, type Caller, GbpError, gbpCaller, Google, jsonRes, oauthReady, revokeToken, type Sb, sha256Hex, startOauth, storesWithCorp, svc } from "../_shared/gbp.ts";
 import { safeEqual } from "../_shared/auth-verify.ts";
+import { assignCredits, WINDOW_MS } from "./credit.ts";
 
 const ACC = "https://mybusinessaccountmanagement.googleapis.com/v1";
 const INFO = "https://mybusinessbusinessinformation.googleapis.com/v1";
@@ -13,7 +15,7 @@ const V4 = "https://mybusiness.googleapis.com/v4";
 const PERF = "https://businessprofileperformance.googleapis.com/v1";
 const AI_MODEL = "claude-haiku-5-5";
 const STARS: Record<string, number> = { ONE: 1, TWO: 2, THREE: 3, FOUR: 4, FIVE: 5 };
-const LOC_COLS = "id,connection_id,account_name,location_name,title,address,place_id,maps_uri,review_uri,can_food_menu,can_post,store_id,enabled,reply_note,reviews_synced_at,reviews_full_at,rating,review_total,stores(name,sort_order)";
+const LOC_COLS = "id,connection_id,account_name,location_name,title,address,place_id,maps_uri,review_uri,can_food_menu,can_post,store_id,brand_id,enabled,reply_note,reviews_synced_at,reviews_full_at,rating,review_total,stores(name,sort_order)";
 const nowIso = () => new Date().toISOString();
 const str = (v: unknown, n: number) => String(v ?? "").trim().slice(0, n);
 const isUuid = (v: unknown) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v ?? ""));
@@ -26,9 +28,8 @@ const v4path = (l: any) => `${V4}/${l.account_name}/${l.location_name}`;
 
 // 使ってよいお店（つないだお店だけ。店長は自分の所属店だけ）
 async function locationsOf(sb: Sb, c: Caller): Promise<any[]> {
-  if (!c.admin && !c.storeIds.length) return [];
-  let q = sb.from("gbp_locations").select(LOC_COLS).eq("enabled", true);
-  if (!c.admin) q = q.in("store_id", c.storeIds);
+  if (!c.storeIds.length) return [];
+  const q = sb.from("gbp_locations").select(LOC_COLS).eq("enabled", true).in("store_id", c.storeIds);
   return (ck(await q) as any[]).sort((a, b) => (a.stores?.sort_order ?? 999) - (b.stores?.sort_order ?? 999) || a.title.localeCompare(b.title));
 }
 async function needLoc(sb: Sb, c: Caller, id: unknown): Promise<any> {
@@ -42,6 +43,76 @@ async function needReview(sb: Sb, c: Caller, id: unknown): Promise<{ r: any; l: 
   if (!r) throw new GbpError(404, "口コミが見つかりません");
   return { r, l: await needLoc(sb, c, r.location_id) };
 }
+// ---- 法人・店の範囲 ----
+const canCorp = (c: Caller, corp: string | null) => c.master || (!!corp && c.corpIds.includes(corp));
+function needStore(c: Caller, id: unknown): string {
+  if (!isUuid(id) || !c.storeIds.includes(String(id))) throw new GbpError(403, "このお店は操作できません");
+  return String(id);
+}
+// Googleの接続は、自分の法人のものだけ（法人が決まっていない接続はマスターだけ）
+async function needConn(sb: Sb, c: Caller, id: unknown): Promise<any> {
+  if (!isUuid(id)) bad("見つかりません");
+  const x: any = ck(await sb.from("gbp_connections").select("id,corporation_id,token_cipher").eq("id", id as string).maybeSingle());
+  if (!x || !canCorp(c, x.corporation_id)) throw new GbpError(403, "この接続は操作できません");
+  return x;
+}
+// 1000件を超えても取りこぼさない
+async function all(q: (from: number, to: number) => PromiseLike<{ data: any; error: any }>): Promise<any[]> {
+  const out: any[] = [];
+  for (let i = 0; ; i += 1000) {
+    const page = ck(await q(i, i + 999)) as any[]; out.push(...page);
+    if (page.length < 1000) return out;
+  }
+}
+const chunks = <T>(xs: T[], n = 100): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
+const BRAND_COLS = "id,store_id,name,place_id,sort_order,is_active";
+async function brandsOf(sb: Sb, storeIds: string[]): Promise<any[]> {
+  if (!storeIds.length) return [];
+  return ck(await sb.from("shukyaku_brands").select(BRAND_COLS).in("store_id", storeIds).order("sort_order").order("name")) as any[];
+}
+async function needBrand(sb: Sb, c: Caller, id: unknown): Promise<any> {
+  const x: any = isUuid(id) ? ck(await sb.from("shukyaku_brands").select(BRAND_COLS).eq("id", id as string).maybeSingle()) : null;
+  if (!x || !c.storeIds.includes(x.store_id)) throw new GbpError(403, "この看板は操作できません");
+  return x;
+}
+
+// ---- 口コミURL ----
+const LINK_BASE = "https://uuvsxzhpxtghojoubjcc.supabase.co/functions/v1/review-go?c=";
+const CODE_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+function newCode(): string {
+  let s = "";
+  while (s.length < 10) for (const b of crypto.getRandomValues(new Uint8Array(16))) if (b < 248 && s.length < 10) s += CODE_CHARS[b % 62];
+  return s;
+}
+const jstDay = (iso: string) => new Date(Date.parse(iso) + 9 * 3600e3).toISOString().slice(0, 10);
+
+// 口コミの取得の後に、どのURLからかを推定して残す（何度実行しても同じ結果。失敗しても取得は止めない）
+async function creditReviews(sb: Sb, locs: any[]): Promise<void> {
+  for (const brandId of new Set(locs.map((l) => l.brand_id).filter(Boolean))) {
+    try {
+      const first: any = ck(await sb.from("review_links").select("created_at").eq("brand_id", brandId).order("created_at").limit(1).maybeSingle());
+      if (!first) continue;
+      const locIds = locs.filter((l) => l.brand_id === brandId).map((l) => l.id);
+      const revs = await all((a, z) => sb.from("gbp_reviews").select("review_name,reviewed_at").in("location_id", locIds).gt("reviewed_at", first.created_at).order("reviewed_at").order("review_name").range(a, z));
+      const keyed = await Promise.all(revs.map(async (r) => ({ key: await sha256Hex(r.review_name), reviewedAt: r.reviewed_at as string })));
+      const done = new Set<string>();
+      for (const part of chunks(keyed)) for (const x of ck(await sb.from("review_credits").select("review_key").in("review_key", part.map((r) => r.key))) as any[]) done.add(x.review_key);
+      const fresh = keyed.filter((r) => !done.has(r.key));
+      if (!fresh.length) continue;
+      const since = new Date(Math.min(...fresh.map((r) => Date.parse(r.reviewedAt))) - WINDOW_MS).toISOString();
+      const clicks = await all((a, z) => sb.from("review_link_clicks").select("id,link_id,clicked_at,used_review_key,counted,review_links!inner(brand_id)")
+        .eq("review_links.brand_id", brandId).eq("counted", true).gte("clicked_at", since).order("id").range(a, z));
+      for (const x of assignCredits(fresh, clicks.map((k) => ({ id: k.id, linkId: k.link_id, clickedAt: k.clicked_at, usedKey: k.used_review_key, counted: k.counted })), first.created_at)) {
+        if (x.clickId !== null) { // 先にクリックを確保する（同時に動いても二重に使わない）
+          const got = ck(await sb.from("review_link_clicks").update({ used_review_key: x.key }).eq("id", x.clickId).or(`used_review_key.is.null,used_review_key.eq.${x.key}`).select("id")) as any[];
+          if (!got.length) continue;
+        }
+        ck(await sb.from("review_credits").upsert({ review_key: x.key, brand_id: brandId, link_id: x.linkId, status: x.status, reason: x.reason, reviewed_at: x.reviewedAt }, { onConflict: "review_key", ignoreDuplicates: true }));
+      }
+    } catch (e) { console.error("gbp credit", (e as Error)?.name, String((e as Error)?.message ?? "").slice(0, 100)); }
+  }
+}
+
 async function mapLimit<T, R>(xs: T[], n: number, f: (x: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(xs.length); let i = 0;
   await Promise.all(Array.from({ length: Math.min(n, xs.length) }, async () => { while (i < xs.length) { const k = i++; out[k] = await f(xs[k]); } }));
@@ -49,7 +120,7 @@ async function mapLimit<T, R>(xs: T[], n: number, f: (x: T) => Promise<R>): Prom
 }
 
 // ---- お店の一覧を取り直す（新しく見つかったお店は「つながない」で入る）----
-async function refreshLocations(sb: Sb, g: Google, connectionId: string): Promise<number> {
+async function refreshLocations(sb: Sb, g: Google, c: Caller, connectionId: string): Promise<number> {
   const accounts: any[] = [];
   let pt = "";
   do {
@@ -67,8 +138,10 @@ async function refreshLocations(sb: Sb, g: Google, connectionId: string): Promis
     } while (pt);
   }
   const { data: listings } = await sb.from("google_place_listings").select("place_id,store_id");
-  const storeByPlace = new Map((listings ?? []).map((x: any) => [x.place_id, x.store_id]));
-  const cur = ck(await sb.from("gbp_locations").select("location_name,store_id").eq("connection_id", connectionId)) as any[];
+  // 自動で結び付けるのは、操作した人が扱えるお店だけ（ほかの法人の看板に、場所IDで取り込まれないように）
+  const storeByPlace = new Map((listings ?? []).filter((x: any) => c.storeIds.includes(x.store_id)).map((x: any) => [x.place_id, x.store_id]));
+  const brands = (await brandsOf(sb, c.storeIds)).filter((x) => x.is_active && x.place_id);
+  const cur = ck(await sb.from("gbp_locations").select("location_name,store_id,brand_id").eq("connection_id", connectionId)) as any[];
   const curBy = new Map(cur.map((x) => [x.location_name, x]));
   for (const { a, l } of found.values()) {
     const m = l.metadata ?? {}, ad = l.storefrontAddress ?? {};
@@ -79,7 +152,10 @@ async function refreshLocations(sb: Sb, g: Google, connectionId: string): Promis
       can_food_menu: !!m.canHaveFoodMenus, can_post: m.canOperateLocalPost !== false, seen_at: nowIso(),
     };
     // 管理システムのお店との対応は、場所IDが一致すれば自動で入れる。人が選んだものは変えない
-    row.store_id = curBy.get(l.name)?.store_id ?? storeByPlace.get(m.placeId) ?? null;
+    const old = curBy.get(l.name);
+    const brand = brands.find((x) => x.place_id === m.placeId && (!old?.store_id || x.store_id === old.store_id));
+    row.store_id = old?.store_id ?? brand?.store_id ?? storeByPlace.get(m.placeId) ?? null;
+    row.brand_id = old?.brand_id ?? (brand && brand.store_id === row.store_id ? brand.id : null);
     ck(await sb.from("gbp_locations").upsert(row, { onConflict: "connection_id,location_name" }));
   }
   return found.size;
@@ -274,6 +350,9 @@ async function tick(sb: Sb): Promise<any> {
     if (l.reviews_synced_at && Date.now() - Date.parse(l.reviews_synced_at) < 55 * 60e3) continue;
     try { await syncReviews(sb, g, l); res.synced++; } catch (_) { res.errors++; }
   }
+  await creditReviews(sb, locs);
+  // 二度押しの判定に使った値は、30日で消す
+  await sb.from("review_link_clicks").update({ visitor_hash: null }).not("visitor_hash", "is", null).lt("clicked_at", new Date(Date.now() - 30 * 864e5).toISOString());
   // 下書きは、直近30日の未返信だけ（昔の口コミに一度に作って費用が膨らまないように）
   if (locs.length) {
     const todo = ck(await sb.from("gbp_reviews").select("*").in("location_id", locs.map((l) => l.id)).is("reply_comment", null).is("draft_reply", null).eq("no_reply_needed", false)
@@ -295,47 +374,193 @@ async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
     case "status": {
       const locs = await locationsOf(sb, c);
       const { count: todo } = locs.length ? await sb.from("gbp_reviews").select("id", { count: "exact", head: true }).in("location_id", locs.map((l) => l.id)).is("reply_comment", null).eq("no_reply_needed", false) : { count: 0 };
-      return { admin: c.admin, ready: oauthReady(), todo: todo ?? 0, locations: locs.map((l) => ({ id: l.id, title: l.title, store: l.stores?.name ?? "", rating: l.rating, reviewTotal: l.review_total, syncedAt: l.reviews_synced_at, mapsUri: l.maps_uri, reviewUri: l.review_uri, canFoodMenu: l.can_food_menu, canPost: l.can_post })) };
+      const stores = (await storesWithCorp(sb)).filter((s) => s.active && c.storeIds.includes(s.id));
+      const brands = await brandsOf(sb, stores.map((s) => s.id));
+      const corporations = c.corpIds.length ? ck(await sb.from("corporations").select("id,name").in("id", c.corpIds).eq("is_active", true).order("sort_order")) : [];
+      const brandName = new Map(brands.map((x) => [x.id, x.name]));
+      const brandRow = (x: any) => ({ id: x.id, name: x.name, placeId: x.place_id, sortOrder: x.sort_order, isActive: x.is_active, locationId: locs.find((l) => l.brand_id === x.id)?.id ?? null });
+      return {
+        admin: c.admin, master: c.master, ready: oauthReady(), todo: todo ?? 0, corporations,
+        stores: stores.map((s) => ({
+          id: s.id, name: s.name, corporationId: s.corporationId,
+          brands: brands.filter((x) => x.store_id === s.id && x.is_active).map(brandRow),
+          ...(c.admin ? { inactiveBrands: brands.filter((x) => x.store_id === s.id && !x.is_active).map(brandRow) } : {}),
+        })),
+        locations: locs.map((l) => ({ id: l.id, title: l.title, store: l.stores?.name ?? "", storeId: l.store_id, brandId: l.brand_id, brandName: brandName.get(l.brand_id) ?? null, rating: l.rating, reviewTotal: l.review_total, syncedAt: l.reviews_synced_at, mapsUri: l.maps_uri, reviewUri: l.review_uri, canFoodMenu: l.can_food_menu, canPost: l.can_post })),
+      };
     }
 
-    // ---- サービス連携（社長・本部だけ）----
+    // ---- サービス連携（社長・本部だけ。自分の法人の接続・お店だけ）----
     case "connections": {
       adminOnly(c);
+      const mine = (col: string, q: any) => c.master ? q : q.in(col, c.corpIds);
       const [cs, ls, ss, co] = await Promise.all([
-        sb.from("gbp_connections").select("id,provider,account_email,corporation_id,status,connected_at,last_used_at").neq("status", "disconnected").order("connected_at"),
-        sb.from("gbp_locations").select("id,connection_id,title,address,store_id,enabled,reply_note,maps_uri,gbp_connections!inner(status)").neq("gbp_connections.status", "disconnected").order("title"),
-        sb.from("stores").select("id,name").eq("is_active", true).order("sort_order"),
-        sb.from("corporations").select("id,name").eq("is_active", true),
+        mine("corporation_id", sb.from("gbp_connections").select("id,provider,account_email,corporation_id,status,connected_at,last_used_at").neq("status", "disconnected").order("connected_at")),
+        mine("gbp_connections.corporation_id", sb.from("gbp_locations").select("id,connection_id,title,address,store_id,brand_id,enabled,reply_note,maps_uri,gbp_connections!inner(status,corporation_id)").neq("gbp_connections.status", "disconnected").order("title")),
+        sb.from("stores").select("id,name").eq("is_active", true).in("id", c.storeIds).order("sort_order"),
+        sb.from("corporations").select("id,name").eq("is_active", true).in("id", c.corpIds),
       ]);
-      return { ready: oauthReady(), connections: ck(cs), locations: ck(ls), stores: ck(ss), corporations: ck(co) };
+      const locations = (ck(ls) as any[]).filter((l) => c.master || !l.store_id || c.storeIds.includes(l.store_id));
+      return { ready: oauthReady(), connections: ck(cs), locations, stores: ck(ss), corporations: ck(co) };
     }
-    case "connect_start": adminOnly(c); return { url: await startOauth(sb, c.id, isUuid(b.corporationId) ? b.corporationId : null) };
+    case "connect_start": {
+      adminOnly(c);
+      if (!isUuid(b.corporationId)) bad("どの法人のアカウントかを選んでください");
+      if (!c.corpIds.includes(b.corporationId)) throw new GbpError(403, "この法人は操作できません");
+      return { url: await startOauth(sb, c.id, b.corporationId) };
+    }
     case "connection_set": {
-      adminOnly(c); if (!isUuid(b.id)) bad("見つかりません");
-      ck(await sb.from("gbp_connections").update({ corporation_id: isUuid(b.corporationId) ? b.corporationId : null }).eq("id", b.id));
-      await audit(sb, c.id, "connection_set", null, { connection_id: b.id }); return { ok: true };
+      adminOnly(c); const x = await needConn(sb, c, b.id);
+      const corp = isUuid(b.corporationId) ? String(b.corporationId) : null;
+      if (!canCorp(c, corp)) throw new GbpError(403, "この法人は選べません");
+      ck(await sb.from("gbp_connections").update({ corporation_id: corp }).eq("id", x.id));
+      await audit(sb, c.id, "connection_set", null, { connection_id: x.id, corporation_id: corp }); return { ok: true };
     }
     case "disconnect": {
-      adminOnly(c); if (!isUuid(b.id)) bad("見つかりません");
-      const x: any = ck(await sb.from("gbp_connections").select("id,token_cipher").eq("id", b.id).maybeSingle());
-      if (!x) bad("見つかりません");
+      adminOnly(c); const x = await needConn(sb, c, b.id);
       if (x.token_cipher) try { await revokeToken(await decryptGbp(x.token_cipher)); } catch (_) { /* 失効に失敗しても、こちらの情報は消す */ }
       ck(await sb.from("gbp_locations").update({ enabled: false }).eq("connection_id", x.id));
       ck(await sb.from("gbp_connections").update({ status: "disconnected", token_cipher: null }).eq("id", x.id));
       await audit(sb, c.id, "disconnect", null, { connection_id: x.id }); return { ok: true };
     }
-    case "locations_refresh": adminOnly(c); if (!isUuid(b.id)) bad("見つかりません"); return { found: await refreshLocations(sb, g, b.id) };
+    case "locations_refresh": { adminOnly(c); const x = await needConn(sb, c, b.id); return { found: await refreshLocations(sb, g, c, x.id) }; }
     case "location_set": {
       adminOnly(c); if (!isUuid(b.id)) bad("見つかりません");
+      const cur: any = ck(await sb.from("gbp_locations").select("id,connection_id,store_id,brand_id,place_id").eq("id", b.id).maybeSingle());
+      if (!cur) throw new GbpError(403, "このお店は操作できません");
+      await needConn(sb, c, cur.connection_id);
+      if (cur.store_id && !c.master) needStore(c, cur.store_id); // ほかの法人のお店に結び付いた掲載は動かせない
       const up: any = {};
-      if (b.storeId !== undefined) up.store_id = isUuid(b.storeId) ? b.storeId : null;
+      if (b.storeId !== undefined) up.store_id = isUuid(b.storeId) ? needStore(c, b.storeId) : null;
       if (b.enabled !== undefined) up.enabled = b.enabled === true;
       if (b.replyNote !== undefined) up.reply_note = str(b.replyNote, 1000);
       if (up.store_id === null) up.enabled = false;
+      const storeId = up.store_id !== undefined ? up.store_id : cur.store_id;
+      if (b.brandId !== undefined) {
+        if (isUuid(b.brandId)) { const br = await needBrand(sb, c, b.brandId); if (br.store_id !== storeId) bad("そのお店の看板を選んでください"); up.brand_id = br.id; }
+        else up.brand_id = null;
+      } else if (up.store_id !== undefined && up.store_id !== cur.store_id) {
+        up.brand_id = storeId ? (await brandsOf(sb, [storeId])).find((x) => x.is_active && x.place_id === cur.place_id)?.id ?? null : null;
+      }
       const r = await sb.from("gbp_locations").update(up).eq("id", b.id).select("id");
       if (r.error?.code === "23514") bad("先に、管理システムのお店を選んでください");
       if (r.error?.code === "23505") bad("このお店は、別のGoogleアカウントからすでにつながっています");
-      ck(r); await audit(sb, c.id, "location_set", b.id, { store_id: up.store_id, enabled: up.enabled }); return { ok: true };
+      ck(r); await audit(sb, c.id, "location_set", b.id, { store_id: up.store_id, brand_id: up.brand_id, enabled: up.enabled }); return { ok: true };
+    }
+
+    // ---- 看板 ----
+    case "brand_save": {
+      adminOnly(c);
+      const storeId = needStore(c, b.storeId), name = str(b.name, 40);
+      if (!name) bad("看板の名前を入れてください");
+      const old = b.id ? await needBrand(sb, c, b.id) : null;
+      if (old && old.store_id !== storeId) bad("看板は、ほかのお店に移せません");
+      const row: any = { store_id: storeId, name, updated_at: nowIso() };
+      if (b.sortOrder !== undefined) row.sort_order = Math.max(0, Math.min(999, Math.trunc(Number(b.sortOrder)) || 0));
+      if (b.isActive !== undefined) row.is_active = b.isActive === true;
+      if (b.placeId !== undefined) {
+        const p = str(b.placeId, 300) || null;
+        if (p && !/^[A-Za-z0-9_-]{10,300}$/.test(p)) bad("Googleのお店のID（場所ID）の形が正しくありません");
+        if (p && p !== old?.place_id) {
+          const used = ck(await sb.from("shukyaku_brands").select("id").eq("place_id", p)) as any[];
+          const listed = ck(await sb.from("google_place_listings").select("store_id").eq("place_id", p)) as any[];
+          if (used.some((x) => x.id !== old?.id) || listed.some((x) => x.store_id !== storeId)) bad("このGoogleのお店のIDは、ほかの看板で使われています");
+        }
+        row.place_id = p;
+        if (p !== old?.place_id) row.listing_id = null;
+      }
+      // 2つめ以降の看板は、広告費の表の屋号（ad_costs.brand_name）を看板名にする。1つめは主看板（空）
+      if (!old && (await brandsOf(sb, [storeId])).length) row.ad_brand_name = name;
+      const r = old ? await sb.from("shukyaku_brands").update(row).eq("id", old.id).select("id").single() : await sb.from("shukyaku_brands").insert(row).select("id").single();
+      if (r.error?.code === "23505") bad("このお店には、同じ名前の看板があります");
+      const saved: any = ck(r);
+      await audit(sb, c.id, "brand_save", null, { brand_id: saved.id, store_id: storeId, name, place_id: row.place_id, is_active: row.is_active });
+      return { ok: true, id: saved.id };
+    }
+
+    // ---- 口コミURL（開いた回数は実数・投稿数は推定。目標やごほうびの機能は作らない）----
+    case "links": {
+      const okD = (v: unknown) => /^\d{4}-\d{2}-\d{2}$/.test(String(v ?? "")) && !Number.isNaN(Date.parse(String(v)));
+      if (!okD(b.from) || !okD(b.to) || b.from > b.to) bad("期間を選んでください");
+      const n = Math.round((Date.parse(b.to) - Date.parse(b.from)) / 864e5) + 1; if (n > 400) bad("期間は400日までです");
+      let storeIds = c.storeIds;
+      if (b.storeId) storeIds = [needStore(c, b.storeId)];
+      let brands: any[];
+      if (b.brandId) {
+        const br = await needBrand(sb, c, b.brandId);
+        if (b.storeId && br.store_id !== b.storeId) bad("そのお店の看板を選んでください");
+        brands = [br]; storeIds = [br.store_id];
+      } else brands = await brandsOf(sb, storeIds);
+      const stores = await storesWithCorp(sb), storeBy = new Map(stores.map((s) => [s.id, s]));
+      const brandIds = brands.map((x) => x.id), brandBy = new Map(brands.map((x) => [x.id, x]));
+      const from = new Date(b.from + "T00:00:00+09:00").toISOString(), to = new Date(Date.parse(b.to + "T00:00:00+09:00") + 864e5).toISOString();
+      const [links, clicks, credits] = brandIds.length ? await Promise.all([
+        all((a, z) => sb.from("review_links").select("id,code,brand_id,user_id,label,is_active").in("brand_id", brandIds).order("created_at").order("id").range(a, z)),
+        all((a, z) => sb.from("review_link_clicks").select("id,link_id,clicked_at,review_links!inner(brand_id)").in("review_links.brand_id", brandIds).eq("counted", true).gte("clicked_at", from).lt("clicked_at", to).order("id").range(a, z)),
+        all((a, z) => sb.from("review_credits").select("review_key,brand_id,link_id,status,reviewed_at").in("brand_id", brandIds).gte("reviewed_at", from).lt("reviewed_at", to).order("review_key").range(a, z)),
+      ]) : [[], [], []];
+      // 在籍者（範囲のお店だけ）
+      const us = storeIds.length ? await all((a, z) => sb.from("user_stores").select("user_id,store_id").in("store_id", storeIds).order("user_id").order("store_id").range(a, z)) : [];
+      const userIds = [...new Set([...us.map((x) => x.user_id), ...links.map((x) => x.user_id).filter(Boolean)])];
+      const users = new Map<string, any>();
+      for (const part of chunks(userIds)) for (const u of ck(await sb.from("users").select("id,name,is_active").in("id", part)) as any[]) users.set(u.id, u);
+      const days = new Map<string, { date: string; opens: number; estimated: number }>();
+      for (let i = 0; i < n; i++) { const d = ymdAdd(b.from, i); days.set(d, { date: d, opens: 0, estimated: 0 }); }
+      const opens = new Map<string, number>(), est = new Map<string, number>(), unknown = new Map<string, number>();
+      const inc = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
+      for (const k of clicks) { inc(opens, k.link_id); const d = days.get(jstDay(k.clicked_at)); if (d) d.opens++; }
+      for (const x of credits) {
+        if (x.status !== "estimated") { inc(unknown, x.brand_id); continue; }
+        if (x.link_id) inc(est, x.link_id);
+        const d = days.get(jstDay(x.reviewed_at)); if (d) d.estimated++;
+      }
+      const locIds = (await locationsOf(sb, c)).filter((l) => brandBy.has(l.brand_id)).map((l) => l.id);
+      const got = locIds.length ? (await sb.from("gbp_reviews").select("id", { count: "exact", head: true }).in("location_id", locIds)).count ?? 0 : 0;
+      const rows = links.map((l) => {
+        const br = brandBy.get(l.brand_id), s = storeBy.get(br.store_id);
+        return { id: l.id, url: LINK_BASE + l.code, brandId: br.id, brandName: br.name, storeId: br.store_id, storeName: s?.name ?? "", userId: l.user_id, staffName: l.user_id ? users.get(l.user_id)?.name ?? "" : "", label: l.label, active: l.is_active, opens: opens.get(l.id) ?? 0, estimated: est.get(l.id) ?? 0, _s: s?.sortOrder ?? 999, _b: br.sort_order };
+      }).sort((x, y) => x._s - y._s || x._b - y._b || (x.staffName || x.label).localeCompare(y.staffName || y.label, "ja")).map(({ _s, _b, ...x }) => x);
+      const staff = [...new Set(us.map((x) => x.user_id))].map((id) => users.get(id)).filter((u) => u?.is_active)
+        .map((u) => ({ id: u.id, name: u.name, storeIds: us.filter((x) => x.user_id === u.id).map((x) => x.store_id) }))
+        .sort((x, y) => x.name.localeCompare(y.name, "ja"));
+      return { rows, unknown: [...unknown].map(([brandId, count]) => ({ brandId, count })), daily: [...days.values()], creditReady: got > 0 || credits.length > 0, staff };
+    }
+    case "links_create": { // 店長も、自分の店の分は作れる
+      const br = await needBrand(sb, c, b.brandId);
+      if (!br.is_active) bad("この看板は停止中です");
+      const userIds = [...new Set((Array.isArray(b.userIds) ? b.userIds : []).map(String))] as string[], label = str(b.label, 40);
+      if (userIds.length > 100) bad("一度に作れるのは100人までです");
+      if (!userIds.length && !label) bad("スタッフを選ぶか、置き場所の名前を入れてください");
+      if (userIds.length) {
+        if (!userIds.every(isUuid)) bad("選べないスタッフが含まれています");
+        const [mem, act] = await Promise.all([
+          sb.from("user_stores").select("user_id").eq("store_id", br.store_id).in("user_id", userIds),
+          sb.from("users").select("id").eq("is_active", true).in("id", userIds),
+        ]);
+        const inStore = new Set((ck(mem) as any[]).map((x) => x.user_id)), active = new Set((ck(act) as any[]).map((x) => x.id));
+        if (!userIds.every((id) => inStore.has(id) && active.has(id))) throw new GbpError(403, "このお店に在籍していない人が含まれています");
+      }
+      const have = userIds.length ? new Set((ck(await sb.from("review_links").select("user_id").eq("brand_id", br.id).in("user_id", userIds)) as any[]).map((x) => x.user_id)) : new Set();
+      const targets = userIds.length ? userIds.filter((id) => !have.has(id)).map((id) => ({ user_id: id as string | null, label: "" })) : [{ user_id: null, label }];
+      let created = 0;
+      for (const t of targets) {
+        const r = await sb.from("review_links").insert({ ...t, code: newCode(), brand_id: br.id, created_by: c.id });
+        if (r.error?.code === "23505") continue; // 同時に作られた
+        ck(r); created++;
+      }
+      await audit(sb, c.id, "links_create", null, { brand_id: br.id, created, user_ids: userIds, label });
+      return { ok: true, created, skipped: (userIds.length || 1) - created };
+    }
+    case "link_set": {
+      const x: any = isUuid(b.id) ? ck(await sb.from("review_links").select("id,brand_id,user_id").eq("id", b.id).maybeSingle()) : null;
+      if (!x) throw new GbpError(403, "このURLは操作できません");
+      await needBrand(sb, c, x.brand_id);
+      const up: any = {};
+      if (b.active !== undefined) up.is_active = b.active === true;
+      if (b.label !== undefined) { up.label = str(b.label, 40); if (!up.label && !x.user_id) bad("置き場所の名前を入れてください"); }
+      if (!Object.keys(up).length) bad("変える項目がありません");
+      ck(await sb.from("review_links").update(up).eq("id", x.id));
+      await audit(sb, c.id, "link_set", null, { link_id: x.id, ...up }); return { ok: true };
     }
 
     // ---- 口コミ ----
@@ -356,7 +581,8 @@ async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
     }
     case "reviews_sync": {
       const locs = (await locationsOf(sb, c)).filter((l) => !b.locationId || l.id === b.locationId); let n = 0;
-      await mapLimit(locs, 3, async (l) => { n += await syncReviews(sb, g, l); }); return { count: n };
+      await mapLimit(locs, 3, async (l) => { n += await syncReviews(sb, g, l); });
+      await creditReviews(sb, locs); return { count: n };
     }
     case "reply_draft": { const { r, l } = await needReview(sb, c, b.id); const x = await draftReply(sb, l, r, String(b.tone ?? "polite")); return { row: Object.fromEntries(REVIEW_COLS.split(",").map((k) => [k, x[k]])) }; }
     case "reply_save": {
@@ -383,12 +609,32 @@ async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       ck(await sb.from("gbp_reviews").update({ reply_comment: null, reply_at: null, ai_used: false }).eq("id", r.id)); await audit(sb, c.id, "reply_delete", l.id, { review_id: r.id }); return { ok: true };
     }
     case "review_skip": { const { r, l } = await needReview(sb, c, b.id); ck(await sb.from("gbp_reviews").update({ no_reply_needed: b.skip === true }).eq("id", r.id)); await audit(sb, c.id, "review_skip", l.id, { review_id: r.id, skip: b.skip === true }); return { ok: true }; }
-    case "templates": return { rows: ck(await sb.from("gbp_templates").select("id,name,body").order("name")) };
+    case "templates": { // 自分の法人のひな形だけ（法人なしはマスターだけ）
+      let q = sb.from("gbp_templates").select("id,name,body,corporation_id").order("name");
+      if (!c.master) q = q.in("corporation_id", c.corpIds);
+      return { rows: (ck(await q) as any[]).map((t) => ({ id: t.id, name: t.name, body: t.body, corporationId: t.corporation_id })) };
+    }
     case "template_save": {
       adminOnly(c); const row: any = { name: str(b.name, 60), body: str(b.body, 1300), updated_at: nowIso(), created_by: c.id }; if (!row.name || !row.body) bad("名前と文章を入れてください");
-      if (isUuid(b.id)) row.id = b.id; ck(await sb.from("gbp_templates").upsert(row)); return { ok: true };
+      if (!isUuid(b.corporationId)) bad("どの法人のひな形かを選んでください");
+      if (!c.corpIds.includes(b.corporationId)) throw new GbpError(403, "この法人は操作できません");
+      row.corporation_id = b.corporationId;
+      if (b.id) {
+        const old: any = isUuid(b.id) ? ck(await sb.from("gbp_templates").select("corporation_id").eq("id", b.id).maybeSingle()) : null;
+        if (!old || !canCorp(c, old.corporation_id)) throw new GbpError(403, "このひな形は変えられません");
+        ck(await sb.from("gbp_templates").update(row).eq("id", b.id));
+      } else ck(await sb.from("gbp_templates").insert(row));
+      return { ok: true };
     }
-    case "template_delete": adminOnly(c); if (isUuid(b.id)) ck(await sb.from("gbp_templates").delete().eq("id", b.id)); return { ok: true };
+    case "template_delete": {
+      adminOnly(c);
+      if (isUuid(b.id)) {
+        const old: any = ck(await sb.from("gbp_templates").select("corporation_id").eq("id", b.id).maybeSingle());
+        if (old && !canCorp(c, old.corporation_id)) throw new GbpError(403, "このひな形は消せません");
+        ck(await sb.from("gbp_templates").delete().eq("id", b.id));
+      }
+      return { ok: true };
+    }
 
     // ---- 投稿 ----
     case "posts": {
@@ -429,7 +675,7 @@ async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       return { ideas: (o.ideas ?? []).slice(0, 3).map((x: unknown) => str(x, 1500)) };
     }
     case "photo_upload": { // 画面で縮小・JPEGにした写真を受け取り、Googleが取りに来られる場所へ置く
-      if (!c.admin && !c.storeIds.length) throw new GbpError(403, "この機能は使えません");
+      if (!c.master && !c.storeIds.length) throw new GbpError(403, "この機能は使えません");
       const m = String(b.data ?? "").match(/^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/); if (!m || m[2].length > 6_900_000) bad("写真は5MBまでのJPEG・PNGを選んでください");
       const path = `${new Date().toISOString().slice(0, 7)}/${crypto.randomUUID()}.${m![1] === "png" ? "png" : "jpg"}`;
       const { error } = await sb.storage.from("gbp-media").upload(path, Uint8Array.from(atob(m![2]), (x) => x.charCodeAt(0)), { contentType: "image/" + m![1] });
