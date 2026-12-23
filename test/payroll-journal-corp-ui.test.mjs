@@ -31,4 +31,4 @@ test("下書きの保存・削除に事業者がつく", () => {
   assert.ok(/payroll_journal_drafts\?user_id=eq\.\$\{userId\}&year_month=eq\.\$\{PAYROLL_STATE\.yearMonth\}&tenant_id=eq\.\$\{payrollTenantId\(\)\}`,\{method:"DELETE"\}/.test(html), "削除は事業者で絞る");
   assert.ok(/const existing=PAYROLL_STATE\.drafts\.find\(d=>d\.user_id===userId&&payrollSameTenant_\(d\)\)/.test(html));
 });
-test("版: v238", () => { assert.ok(html.includes('BUILD_TAG="2026-12-22-v238"')); });
+test("版: v238以降", () => { const m=html.match(/BUILD_TAG="[0-9-]+-v(\d+)"/); assert.ok(m && Number(m[1])>=238); });

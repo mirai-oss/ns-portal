@@ -134,4 +134,4 @@ test("口座の画面: 保存の前に「変わったか」を、会社で効い
   const o = html.indexOf("function payrollOpenBankModal(");
   assert.ok(/const method=payrollEffectiveMethod_\(userId\)\|\|bank\.payment_method/.test(html.slice(o, o + 1500)), "開いたときの表示が会社の方法でない");
 });
-test("版: v237以降", () => { assert.ok(/BUILD_TAG="2026-12-22-v23[7-9]"/.test(html)); });
+test("版: v237以降", () => { const m=html.match(/BUILD_TAG="[0-9-]+-v(\d+)"/); assert.ok(m && Number(m[1])>=237); });
