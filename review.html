@@ -50,7 +50,7 @@ const show=two=>{$("s1").hidden=two;$("s2").hidden=!two;len();save();scrollTo(0,
 async function make(btn,e){
   err("e1");err("e2");const a=$("ate").value.trim(),g=$("good").value.trim(),b=$("bad2").value.trim();
   if((a+g+b).length<2){err(e,"ひとことだけでも入れてください。");return;}
-  const t=btn.textContent;btn.disabled=true;btn.textContent="整えています…";
+  const t=btn.textContent;btn.disabled=true;btn.textContent="整えています…（5秒ほど）";
   const r=await post({action:"polish",ate:a,good:g,bad:b,seed:seed++});
   btn.disabled=false;btn.textContent=t;
   if(r.ok){$("out").value=r.body.text;show(true);return;}
