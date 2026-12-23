@@ -1324,6 +1324,9 @@ const SYS_ITEMS=[
   {key:"export", ico:"📤", label:"データ出力", url:"export.html?embed=1", roles:["TENCHO","TEAM","HQ","CEO"], section:"keiei"},
   // 2026-12-14 Googleカレンダー連携（担当F・段階1）: 最初の対象は社長・本部・チーム長（マスター含む）。判定は画面だけでなくEF側（サーバー）でも行う
   {key:"calendar", ico:"📅", label:"カレンダー", url:"calendar.html?embed=1", roles:["TEAM","HQ","CEO"], section:"keiei"},
+  // 2026-12-23 集客（Googleビジネスプロフィール連携）: Googleの許可が出て、つなぎ終わるまでは社長だけに見せる。
+  // 公開するときは roles を ["TENCHO","HQ","CEO"] にする（店長が自分の店だけになる判定は、EF gbp-api 側にある）
+  {key:"shukyaku", ico:"📣", label:"集客", url:"shukyaku.html?embed=1", roles:["CEO"], section:"keiei"},
   // A-6「予約管理」（実装指示書_ラウンド4_2026-08-27.md §2.6）。参照デザイン
   // docs/mockups/NStyle_統合ポータル_予約管理_UI_v3_日別タイムライン対応.htmlでは
   // 経営管理グループのサブ項目ではなく独立したトップ項目として置かれているため、
