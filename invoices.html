@@ -638,7 +638,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-23-v240";
+const BUILD_TAG="2026-12-23-v241";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -1098,6 +1098,22 @@ function apvCollect_(modal,d){
   return {lines,credit,extras,structureChanged};
 }
 // 貸借の表示と、主の貸方の金額の自動調整（借方の合計−追加の貸方）
+// 2026-12-23: 同じ取引先・同じ月に、ほかの請求書（契約が複数ある場合など）があるとき、並べて見せる（重複と別契約を見分けるため。画面だけ・読み取りだけ）
+async function apvSiblings_(modal,inv,d){
+  try{
+    const box=modal.querySelector("#apv-siblings"); if(!box||!inv||!inv.vendor_id||!inv.target_year_month) return;
+    const ym=String(inv.target_year_month).slice(0,10);
+    const r=await authed(`/rest/v1/invoices?vendor_id=eq.${inv.vendor_id}&target_year_month=eq.${ym}&id=neq.${inv.id}&invoice_status=neq.cancelled&select=id,amount,corporation_id,mf_journal_number,payment_status,created_at&order=created_at.asc&limit=10`);
+    const rows=(r.ok&&Array.isArray(r.body))?r.body:[]; if(!rows.length) return;
+    const ids=[inv.id,...rows.map(x=>x.id)];
+    const lr=await authed(`/rest/v1/invoice_lines?invoice_id=in.(${ids.join(",")})&select=invoice_id,line_no,description&order=line_no`);
+    const first=new Map(); ((lr.ok&&Array.isArray(lr.body))?lr.body:[]).forEach(l=>{ if(!first.has(l.invoice_id)) first.set(l.invoice_id,l.description||""); });
+    const pay={not_ready:"未",wait:"待ち",paid:"済"};
+    const tr=(label,x,self)=>`<tr${self?' style="background:#fff7ed"':""}><td>${label}</td><td style="text-align:right">${yen(x.amount)}</td><td>${esc(mfCorpName_(x.corporation_id)||"")}</td><td>${esc(first.get(x.id)||"（明細なし）")}</td><td>${x.mf_journal_number?("MF"+esc(x.mf_journal_number)):"未登録"}</td><td>${esc(pay[x.payment_status]||x.payment_status||"")}</td></tr>`;
+    box.innerHTML=`<div style="border:1px solid #f59e0b;background:#fffbeb;border-radius:6px;padding:8px 10px;font-size:12px"><b>同じ取引先・同じ月（${esc(ym.slice(0,7))}）に、ほかに ${rows.length} 件の請求書があります。</b> 契約の種類・使用期間が違えば別の請求です（重複ではありません）。同じなら二重登録に注意してください。
+      <div style="overflow-x:auto"><table class="invoice-table" style="font-size:11px;margin-top:4px"><thead><tr><th></th><th>金額</th><th>法人</th><th>先頭の明細（契約・期間）</th><th>MF</th><th>支払</th></tr></thead><tbody>${tr("この請求書",inv,true)}${rows.map(x=>tr("ほか",x,false)).join("")}</tbody></table></div></div>`;
+  }catch(_){}
+}
 function apvRecalc_(modal){
   { const db=modal.querySelector("#apv-diffbox"); if(db&&modal.dataset.invCheck==="1"){   // 2026-12-23: 請求書の金額と仕訳の借方合計が違うときの赤い警告
       const debit0=[...modal.querySelectorAll(".apv-amt")].reduce((t,x)=>t+(Math.round(Number(x.value)||0)),0); const ia=Number(modal.dataset.invAmt)||0;
@@ -1204,7 +1220,7 @@ async function openApprovalModal(u,invoiceId,opt){
         ${d.credit?`<tr class="apv-cmain" style="background:var(--bg-soft,#f7f7f5)"><td></td><td colspan="4"><b>貸方</b> <input class="apv-cacc" list="apv-acc-dl" value="${esc(d.credit.account||"")}" style="width:110px"> <input class="apv-csub" value="${esc(d.credit.sub_account||"")}" placeholder="補助" style="width:140px"></td><td style="text-align:right">${canEditLines?`<input class="apv-camt" type="number" data-auto="1" value="${Number(d.credit.amount)||0}" style="width:100px;text-align:right;font-weight:700">`:`<b>${d.credit.amount!=null?yen(d.credit.amount):"—"}</b>`}</td><td></td></tr>`:""}
         ${canEditLines?(d.extra_credits||[]).map(apvExtraCreditRowHtml_).join(""):""}
       </tbody></table></div>
-      ${canEditLines?`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px"><button type="button" class="hq-btn" id="apv-add-d">＋ 借方の行を追加</button><button type="button" class="hq-btn" id="apv-add-c">＋ 貸方の行を追加</button><span id="apv-bal" style="font-size:12px"></span></div><div id="apv-diffbox" style="display:none;margin:6px 0;padding:8px 10px;border:2px solid #b91c1c;background:#fef2f2;border-radius:6px;font-size:12px"><b style="color:#b91c1c">⚠️ 請求書の金額と仕訳の合計が違います</b> <span id="apv-difftxt"></span><br>消費税の端数・値引き・別の請求書の混入などが考えられます。金額を直すか、違ってよい理由を書いてください（理由なしでは登録できません）。<br>金額が違う理由：<input id="apv-diffreason" style="width:70%" placeholder="例: 請求書の消費税の端数のため／値引き分を別に処理するため"></div>`:""}
+      ${canEditLines?`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px"><button type="button" class="hq-btn" id="apv-add-d">＋ 借方の行を追加</button><button type="button" class="hq-btn" id="apv-add-c">＋ 貸方の行を追加</button><span id="apv-bal" style="font-size:12px"></span></div><div id="apv-siblings" style="margin:6px 0"></div><div id="apv-diffbox" style="display:none;margin:6px 0;padding:8px 10px;border:2px solid #b91c1c;background:#fef2f2;border-radius:6px;font-size:12px"><b style="color:#b91c1c">⚠️ 請求書の金額と仕訳の合計が違います</b> <span id="apv-difftxt"></span><br>消費税の端数・値引き・別の請求書の混入などが考えられます。金額を直すか、違ってよい理由を書いてください（理由なしでは登録できません）。<br>金額が違う理由：<input id="apv-diffreason" style="width:70%" placeholder="例: 請求書の消費税の端数のため／値引き分を別に処理するため"></div>`:""}
       ${(d.adjustments||[]).length?`<div style="font-size:11px;color:var(--muted)">1円調整: ${d.adjustments.map(a=>`行${a.line_no} ${a.amount>0?"+":""}${a.amount}円`).join("、")}</div>`:""}
       <datalist id="apv-acc-dl"></datalist><datalist id="apv-dept-dl"></datalist><datalist id="apv-sub-dl"></datalist>
     </div>
@@ -1261,6 +1277,7 @@ async function openApprovalModal(u,invoiceId,opt){
         modal.querySelectorAll(".apv-store").forEach(sel=>{ const v=sel.value; sel.innerHTML=scopedStoreOptionsHtml_(apvStoreOpts_,inv.corporation_id,invStoreDate_(inv,d),v,[v],true); sel.value=v; });
         const box=$("apv-othercorp"); if(box) box.innerHTML=otherCorpUnlockHtml_(inv); }; };
     wireOtherCorp_();
+    apvSiblings_(modal,inv,d);
     const markEdited=()=>{ const e=$("apv-edited"); if(e) e.style.display="block"; };
     const fixDelButtons=()=>{ const n=modal.querySelectorAll("tr[data-apv-row]").length; modal.querySelectorAll(".apv-del").forEach(b=>{ b.style.visibility=n>1?"visible":"hidden"; }); };
     $("apv-add-d").onclick=()=>{
