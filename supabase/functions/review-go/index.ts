@@ -3,24 +3,15 @@
 // 転送先は DB の place_id からだけ作る（リクエストから受け取らない）。
 // デプロイ: npx supabase functions deploy review-go --no-verify-jwt --project-ref uuvsxzhpxtghojoubjcc --yes
 import { type Sb, svc } from "../_shared/gbp.ts";
+import { visitorHash } from "../_shared/visitor.ts";
+
+const ASSIST_PAGE = "https://mirai-oss.github.io/ns-portal/review.html"; // 文章サポートの画面（review_assist の看板だけ）
 
 const HEADERS = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
 const text = (msg: string, status: number) => new Response(msg, { status, headers: { ...HEADERS, "Content-Type": "text/plain; charset=utf-8" } });
 const NOT_FOUND = "このURLは使えません。お手数ですが、お店のスタッフにお声がけください。";
 // LINEアプリ内のブラウザ（"Line/…"）は人なので数える。LINEのプレビューは facebookexternalhit / line-poker
 const BOT = /bot|crawl|spider|preview|facebookexternalhit|line-poker|curl|wget|python-requests|headless/i;
-
-async function visitorHash(req: Request, ua: string): Promise<string | null> {
-  const seed = (Deno.env.get("GBP_TOKEN_KEY") || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "").trim();
-  if (!seed) return null;
-  const enc = new TextEncoder();
-  const hmac = async (key: BufferSource, data: string) =>
-    new Uint8Array(await crypto.subtle.sign("HMAC", await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]), enc.encode(data)));
-  const ip = req.headers.get("cf-connecting-ip") ?? (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim();
-  const day = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
-  const sig = await hmac(await hmac(enc.encode(seed), "review-go visitor"), `${day}|${ip}|${ua}`);
-  return [...sig].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
-}
 
 async function record(sb: Sb, req: Request, linkId: string): Promise<void> {
   const ua = req.headers.get("user-agent") ?? "";
@@ -41,7 +32,7 @@ Deno.serve(async (req: Request) => {
   const code = /^([A-Za-z0-9]{10})(?:[?&\/#].*)?$/.exec(new URL(req.url).searchParams.get("c") ?? "")?.[1];
   if (!code) return text(NOT_FOUND, 404);
   const sb = svc();
-  const { data, error } = await sb.from("review_links").select("id,is_active,shukyaku_brands!inner(place_id,is_active)").eq("code", code).maybeSingle();
+  const { data, error } = await sb.from("review_links").select("id,is_active,shukyaku_brands!inner(place_id,is_active,review_assist)").eq("code", code).maybeSingle();
   if (error) { console.error("review-go lookup", error.code); return text("ただいま混み合っています。少し待ってもう一度開いてください。", 503); }
   // deno-lint-ignore no-explicit-any
   const brand = (data as any)?.shukyaku_brands;
@@ -52,5 +43,9 @@ Deno.serve(async (req: Request) => {
       await Promise.race([record(sb, req, data.id), new Promise((ok) => setTimeout(ok, 2000))]);
     } catch (e) { console.error("review-go record", (e as Error)?.name); }
   }
-  return new Response(null, { status: 302, headers: { ...HEADERS, Location: `https://search.google.com/local/writereview?placeid=${encodeURIComponent(brand.place_id)}` } });
+  // place_id も渡すのは、サポート画面のサーバーが止まっても Google へ進めるようにするため（公開されている番号）
+  const to = brand.review_assist
+    ? `${ASSIST_PAGE}?${new URLSearchParams({ c: code, p: brand.place_id })}`
+    : `https://search.google.com/local/writereview?placeid=${encodeURIComponent(brand.place_id)}`;
+  return new Response(null, { status: 302, headers: { ...HEADERS, Location: to } });
 });

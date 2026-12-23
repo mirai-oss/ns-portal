@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>口コミを書く</title>
+<style>
+:root{color-scheme:light;--ink:#1f2328;--sub:#5b636d;--line:#d5d9de;--main:#1f5f99;--bg:#f5f6f7}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 -apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
+main{max-width:520px;margin:0 auto;padding:20px 16px 40px}h1{font-size:20px;margin:0 0 4px;line-height:1.4}p{margin:0 0 12px}.sub{color:var(--sub);font-size:14px}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px;margin:14px 0}
+label{display:block;font-weight:600;font-size:15px;margin:14px 0 4px}label:first-of-type{margin-top:0}
+textarea{width:100%;font:inherit;color:inherit;background:#fff;border:1px solid #9aa2ab;border-radius:8px;padding:10px;resize:vertical}
+button,a.btn{display:block;width:100%;min-height:50px;font:inherit;font-weight:600;border-radius:8px;border:1px solid var(--main);background:var(--main);color:#fff;padding:11px;margin-top:12px;text-align:center;text-decoration:none;cursor:pointer}
+.sec{background:#fff!important;color:var(--main)!important}button:disabled{opacity:.6}
+:focus-visible{outline:3px solid #8db8e0;outline-offset:2px}.err{color:#a4261d;font-size:15px;margin:10px 0 0}ol{padding-left:1.4em;margin:0}[hidden]{display:none!important}
+</style></head><body><main>
+<div id="bad" class="card" hidden><p style="margin:0">このURLは使えません。お手数ですが、お店のスタッフにお声がけください。</p></div>
+<div id="app" hidden>
+<h1 id="t">口コミを書く</h1>
+<p class="sub">ひとことずつ入れると、読みやすい文章に整えます。よかったことも、気になったことも、感じたまま書いてください。</p>
+<section id="s1" class="card">
+<label for="ate">食べたもの・飲んだもの</label><textarea id="ate" rows="2" maxlength="200" placeholder="例：料理の名前、飲み物"></textarea>
+<label for="good">よかったこと</label><textarea id="good" rows="2" maxlength="200" placeholder="例：味、量、席、接客、値段、入りやすさ"></textarea>
+<label for="bad2">気になったこと</label><textarea id="bad2" rows="2" maxlength="200" placeholder="例：味、量、席、接客、値段、待ち時間"></textarea>
+<p class="sub" style="margin:8px 0 0">単語だけでも、全部うめなくても大丈夫です。3つか4つ書くと、ちょうどよい長さになります。</p>
+<p id="e1" class="err" role="alert" hidden></p>
+<button id="go">文章に整える</button>
+<a class="btn sec" data-g>自分で書く（Googleを開く）</a>
+</section>
+<section id="s2" class="card" hidden>
+<label for="out">できた文章</label><p class="sub" style="margin-bottom:6px">ちがうところは、自由に直してください。</p>
+<textarea id="out" rows="8" maxlength="4000"></textarea><p class="sub" id="len" style="margin:4px 0 0"></p>
+<p id="e2" class="err" role="alert" hidden></p>
+<div class="sub" style="margin-top:12px"><b>このあとすること</b><ol><li>下のボタンを押す（文章がコピーされます）</li><li>Googleの画面で、星をえらぶ</li><li>文章の欄を長く押して「ペースト（貼り付け）」</li></ol></div>
+<button id="copy">コピーしてGoogleを開く</button>
+<button id="again" class="sec">もう一度整える</button>
+<button id="back" class="sec">入れ直す</button>
+<a class="btn sec" data-g>自分で書く（Googleを開く）</a>
+</section>
+<p class="sub">入れた言葉は、AI（Anthropic社のClaude）で文章を整えるためだけに送ります。お店は保存しません。お名前や電話番号は書かないでください。</p>
+</div></main>
+<script>
+const $=id=>document.getElementById(id),q=new URLSearchParams(location.search),C=q.get("c")||"",P=q.get("p")||"";
+const API="https://uuvsxzhpxtghojoubjcc.supabase.co/functions/v1/review-assist",KEY="ns-review-"+C;
+let seed=0;
+const G="https://search.google.com/local/writereview?placeid="+encodeURIComponent(P);
+const err=(id,m)=>{$(id).textContent=m||"";$(id).hidden=!m;};
+const post=async b=>{try{const r=await fetch(API,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:C,...b})});return{ok:r.ok,status:r.status,body:await r.json().catch(()=>({}))};}catch(e){return{ok:false,status:0,body:{}};}};
+const save=()=>{try{sessionStorage.setItem(KEY,JSON.stringify({a:$("ate").value,g:$("good").value,b:$("bad2").value,o:$("out").value,s:$("s1").hidden}));}catch(e){}};
+const len=()=>{const n=$("out").value.trim().length;$("len").textContent=n+"文字"+(n<100?"（1段落・100〜200文字くらいが読みやすい長さです。短いままでも投稿できます）":"");};
+const show=two=>{$("s1").hidden=two;$("s2").hidden=!two;len();save();scrollTo(0,0);};
+async function make(btn,e){
+  err("e1");err("e2");const a=$("ate").value.trim(),g=$("good").value.trim(),b=$("bad2").value.trim();
+  if((a+g+b).length<2){err(e,"ひとことだけでも入れてください。");return;}
+  const t=btn.textContent;btn.disabled=true;btn.textContent="整えています…";
+  const r=await post({action:"polish",ate:a,good:g,bad:b,seed:seed++});
+  btn.disabled=false;btn.textContent=t;
+  if(r.ok){$("out").value=r.body.text;show(true);return;}
+  // うまくいかないときは、書いた言葉をそのまま並べて先へ進めるようにする
+  if(e==="e1"){$("out").value=[a,g,b].filter(Boolean).map(x=>x.replace(/[。．.!！]+$/,"")+"。").join("");show(true);}
+  err("e2",(r.body.error||"通信できませんでした")+"。入れた言葉をそのまま使えます。");
+}
+if(!/^[A-Za-z0-9]{10}$/.test(C)||!/^[A-Za-z0-9_-]{10,200}$/.test(P))$("bad").hidden=false;
+else{
+  $("app").hidden=false;document.querySelectorAll("[data-g]").forEach(a=>a.href=G);
+  try{const s=JSON.parse(sessionStorage.getItem(KEY)||"null");if(s){$("ate").value=s.a;$("good").value=s.g;$("bad2").value=s.b;$("out").value=s.o;if(s.s&&s.o)show(true);}}catch(e){}
+  post({action:"info"}).then(r=>{if(r.ok)$("t").textContent=r.body.name+"の口コミを書く";});
+  ["ate","good","bad2"].forEach(i=>$(i).oninput=save);$("out").oninput=()=>{len();save();};
+  $("go").onclick=()=>make($("go"),"e1");$("again").onclick=()=>make($("again"),"e2");$("back").onclick=()=>show(false);
+  $("copy").onclick=async()=>{
+    const v=$("out").value.trim();if(!v){err("e2","文章が空です。");return;}
+    let ok=false;try{await navigator.clipboard.writeText(v);ok=true;}catch(e){$("out").focus();$("out").select();try{ok=document.execCommand("copy");}catch(_){}}
+    if(!ok){err("e2","コピーできませんでした。文章を長く押してコピーしてから「自分で書く」を押してください。");return;}
+    save();location.href=G;
+  };
+}
+</script></body></html>
