@@ -638,7 +638,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-23-v241";
+const BUILD_TAG="2026-12-23-v242";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -1103,8 +1103,9 @@ async function apvSiblings_(modal,inv,d){
   try{
     const box=modal.querySelector("#apv-siblings"); if(!box||!inv||!inv.vendor_id||!inv.target_year_month) return;
     const ym=String(inv.target_year_month).slice(0,10);
-    const r=await authed(`/rest/v1/invoices?vendor_id=eq.${inv.vendor_id}&target_year_month=eq.${ym}&id=neq.${inv.id}&invoice_status=neq.cancelled&select=id,amount,corporation_id,mf_journal_number,payment_status,created_at&order=created_at.asc&limit=10`);
-    const rows=(r.ok&&Array.isArray(r.body))?r.body:[]; if(!rows.length) return;
+    const r=await authed(`/rest/v1/invoices?vendor_id=eq.${inv.vendor_id}&target_year_month=eq.${ym}&id=neq.${inv.id}&invoice_status=neq.cancelled&select=id,amount,corporation_id,mf_journal_number,payment_status,created_at,attachment_id,source_attachment_id&order=created_at.asc&limit=10`);
+    const myAtt=inv.source_attachment_id||inv.attachment_id;
+    const rows=((r.ok&&Array.isArray(r.body))?r.body:[]).filter(x=>!myAtt||(x.source_attachment_id!==myAtt&&x.attachment_id!==myAtt)); if(!rows.length) return; // 同じ添付を共有するものは赤い注意（apvSharedAtt_）に出すので、ここでは除く
     const ids=[inv.id,...rows.map(x=>x.id)];
     const lr=await authed(`/rest/v1/invoice_lines?invoice_id=in.(${ids.join(",")})&select=invoice_id,line_no,description&order=line_no`);
     const first=new Map(); ((lr.ok&&Array.isArray(lr.body))?lr.body:[]).forEach(l=>{ if(!first.has(l.invoice_id)) first.set(l.invoice_id,l.description||""); });
@@ -1112,6 +1113,16 @@ async function apvSiblings_(modal,inv,d){
     const tr=(label,x,self)=>`<tr${self?' style="background:#fff7ed"':""}><td>${label}</td><td style="text-align:right">${yen(x.amount)}</td><td>${esc(mfCorpName_(x.corporation_id)||"")}</td><td>${esc(first.get(x.id)||"（明細なし）")}</td><td>${x.mf_journal_number?("MF"+esc(x.mf_journal_number)):"未登録"}</td><td>${esc(pay[x.payment_status]||x.payment_status||"")}</td></tr>`;
     box.innerHTML=`<div style="border:1px solid #f59e0b;background:#fffbeb;border-radius:6px;padding:8px 10px;font-size:12px"><b>同じ取引先・同じ月（${esc(ym.slice(0,7))}）に、ほかに ${rows.length} 件の請求書があります。</b> 契約の種類・使用期間が違えば別の請求です（重複ではありません）。同じなら二重登録に注意してください。
       <div style="overflow-x:auto"><table class="invoice-table" style="font-size:11px;margin-top:4px"><thead><tr><th></th><th>金額</th><th>法人</th><th>先頭の明細（契約・期間）</th><th>MF</th><th>支払</th></tr></thead><tbody>${tr("この請求書",inv,true)}${rows.map(x=>tr("ほか",x,false)).join("")}</tbody></table></div></div>`;
+  }catch(_){}
+}
+// 2026-12-23: 1枚の添付から複数の請求書が作られているとき、承認画面で注意を出す（1枚の写真に複数の書類が写っていて金額を取り違える事故の予防。画面だけ・読み取りだけ・登録は止めない）
+async function apvSharedAtt_(modal,inv){
+  try{
+    const box=modal.querySelector("#apv-sharedatt"); const att=inv&&(inv.source_attachment_id||inv.attachment_id); if(!box||!att) return;
+    const r=await authed(`/rest/v1/invoices?or=(attachment_id.eq.${att},source_attachment_id.eq.${att})&id=neq.${inv.id}&invoice_status=neq.cancelled&select=id,amount,vendor_name,mf_journal_number&limit=10`);
+    const rows=(r.ok&&Array.isArray(r.body))?r.body:[]; if(!rows.length) return;
+    box.innerHTML=`<div style="border:1px solid #dc2626;background:#fef2f2;border-radius:6px;padding:8px 10px;font-size:12px"><b>この添付（1枚の画像・PDF）から、ほかに ${rows.length} 件の請求書が作られています。</b> 1枚に複数の書類が写っていると、金額を取り違えることがあります。添付を開いて、この請求書の金額（${yen(inv.amount)}）が添付の該当の書類と合っているか見比べてから登録してください。
+      <ul style="margin:4px 0 0 18px;padding:0">${rows.map(x=>`<li>${esc(x.vendor_name||"")}　${yen(x.amount)}　${x.mf_journal_number?("MF"+esc(x.mf_journal_number)):"未登録"}</li>`).join("")}</ul></div>`;
   }catch(_){}
 }
 function apvRecalc_(modal){
@@ -1220,7 +1231,7 @@ async function openApprovalModal(u,invoiceId,opt){
         ${d.credit?`<tr class="apv-cmain" style="background:var(--bg-soft,#f7f7f5)"><td></td><td colspan="4"><b>貸方</b> <input class="apv-cacc" list="apv-acc-dl" value="${esc(d.credit.account||"")}" style="width:110px"> <input class="apv-csub" value="${esc(d.credit.sub_account||"")}" placeholder="補助" style="width:140px"></td><td style="text-align:right">${canEditLines?`<input class="apv-camt" type="number" data-auto="1" value="${Number(d.credit.amount)||0}" style="width:100px;text-align:right;font-weight:700">`:`<b>${d.credit.amount!=null?yen(d.credit.amount):"—"}</b>`}</td><td></td></tr>`:""}
         ${canEditLines?(d.extra_credits||[]).map(apvExtraCreditRowHtml_).join(""):""}
       </tbody></table></div>
-      ${canEditLines?`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px"><button type="button" class="hq-btn" id="apv-add-d">＋ 借方の行を追加</button><button type="button" class="hq-btn" id="apv-add-c">＋ 貸方の行を追加</button><span id="apv-bal" style="font-size:12px"></span></div><div id="apv-siblings" style="margin:6px 0"></div><div id="apv-diffbox" style="display:none;margin:6px 0;padding:8px 10px;border:2px solid #b91c1c;background:#fef2f2;border-radius:6px;font-size:12px"><b style="color:#b91c1c">⚠️ 請求書の金額と仕訳の合計が違います</b> <span id="apv-difftxt"></span><br>消費税の端数・値引き・別の請求書の混入などが考えられます。金額を直すか、違ってよい理由を書いてください（理由なしでは登録できません）。<br>金額が違う理由：<input id="apv-diffreason" style="width:70%" placeholder="例: 請求書の消費税の端数のため／値引き分を別に処理するため"></div>`:""}
+      ${canEditLines?`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px"><button type="button" class="hq-btn" id="apv-add-d">＋ 借方の行を追加</button><button type="button" class="hq-btn" id="apv-add-c">＋ 貸方の行を追加</button><span id="apv-bal" style="font-size:12px"></span></div><div id="apv-sharedatt" style="margin:6px 0"></div><div id="apv-siblings" style="margin:6px 0"></div><div id="apv-diffbox" style="display:none;margin:6px 0;padding:8px 10px;border:2px solid #b91c1c;background:#fef2f2;border-radius:6px;font-size:12px"><b style="color:#b91c1c">⚠️ 請求書の金額と仕訳の合計が違います</b> <span id="apv-difftxt"></span><br>消費税の端数・値引き・別の請求書の混入などが考えられます。金額を直すか、違ってよい理由を書いてください（理由なしでは登録できません）。<br>金額が違う理由：<input id="apv-diffreason" style="width:70%" placeholder="例: 請求書の消費税の端数のため／値引き分を別に処理するため"></div>`:""}
       ${(d.adjustments||[]).length?`<div style="font-size:11px;color:var(--muted)">1円調整: ${d.adjustments.map(a=>`行${a.line_no} ${a.amount>0?"+":""}${a.amount}円`).join("、")}</div>`:""}
       <datalist id="apv-acc-dl"></datalist><datalist id="apv-dept-dl"></datalist><datalist id="apv-sub-dl"></datalist>
     </div>
@@ -1278,6 +1289,7 @@ async function openApprovalModal(u,invoiceId,opt){
         const box=$("apv-othercorp"); if(box) box.innerHTML=otherCorpUnlockHtml_(inv); }; };
     wireOtherCorp_();
     apvSiblings_(modal,inv,d);
+    apvSharedAtt_(modal,inv);
     const markEdited=()=>{ const e=$("apv-edited"); if(e) e.style.display="block"; };
     const fixDelButtons=()=>{ const n=modal.querySelectorAll("tr[data-apv-row]").length; modal.querySelectorAll(".apv-del").forEach(b=>{ b.style.visibility=n>1?"visible":"hidden"; }); };
     $("apv-add-d").onclick=()=>{
