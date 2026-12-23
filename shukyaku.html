@@ -3,54 +3,1384 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>📣 集客 — N-Styleグループ ポータル</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📣</text></svg>">
+<title>集客 — N-Styleグループ ポータル</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231a73e8'/><path d='M8 22V16M16 22V10M24 22V13' stroke='white' stroke-width='3' stroke-linecap='round' fill='none'/></svg>">
 <style>
-:root{--bg:#f4f1eb;--card:#fff;--ink:#231f1a;--muted:#7d756d;--line:#e4ddd4;--accent:#c94728;--accent-soft:#fce9e3;--ok:#2f8f63;--ok-soft:#e7f5ed;--warn:#946008;--warn-soft:#fff3d8;--bad:#c62828;--soft:#f8f5f0;--star:#e39b0b}
-@media(prefers-color-scheme:dark){:root{--bg:#211d18;--card:#2b2620;--ink:#f2ede6;--muted:#b3aa9f;--line:#433c33;--accent:#e2714f;--accent-soft:#4a2c22;--ok:#6cc79a;--ok-soft:#1f3a2c;--warn:#e8c06a;--warn-soft:#3d3018;--bad:#ff8a80;--soft:#332d26;--star:#f2b941}}
+:root{color-scheme:light dark;--bg:#f5f6f8;--card:#fff;--ink:#1f2937;--muted:#6b7280;--line:#e5e7eb;--accent:#1a73e8;--on-accent:#fff;--accent-soft:#e8f0fe;--warn:#b45309;--warn-soft:#fff4e5;--warn-fill:#e8870e;--bad:#c62828;--bad-soft:#fdecec;--soft:#f9fafb;--s1:#1a73e8;--s2:#6ea6f0;--s3:#a9caf6;--s4:#0b478f}
+@media(prefers-color-scheme:dark){:root{--bg:#17181a;--card:#202124;--ink:#e8e9eb;--muted:#9ca3af;--line:#35373b;--accent:#7fb0f8;--on-accent:#0d1117;--accent-soft:#22304a;--warn:#f0b05a;--warn-soft:#382a15;--warn-fill:#c9791a;--bad:#f28b82;--bad-soft:#3d2221;--soft:#26272a;--s1:#7fb0f8;--s2:#4f86d6;--s3:#355a8f;--s4:#c3dafc}}
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.6}
-.wrap{max-width:1180px;margin:0 auto;padding:14px 12px 70px}
-.head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}h1{font-size:19px}h2{font-size:15px;margin-bottom:8px}h3{font-size:14px;margin:14px 0 6px}
-.grow{flex:1 1 auto}.sub{font-size:12.5px;color:var(--muted)}
-.tabs{display:flex;gap:2px;overflow-x:auto;border-bottom:1px solid var(--line);margin-bottom:12px}
-.tabs button{border:0;background:none;color:var(--muted);font:inherit;font-weight:600;padding:9px 13px;white-space:nowrap;cursor:pointer;border-bottom:3px solid transparent}
-.tabs button.on{color:var(--accent);border-color:var(--accent)}
-.badge{display:inline-block;background:var(--accent);color:#fff;border-radius:10px;font-size:11px;padding:0 7px;margin-left:5px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:12px}
-.btn{padding:8px 15px;font:inherit;font-weight:600;color:#fff;background:var(--accent);border:1px solid var(--accent);border-radius:9px;cursor:pointer}
-.btn.sec{background:var(--card);color:var(--ink);border-color:var(--line)}.btn.sm{padding:5px 11px;font-size:12.5px}.btn.bad{background:none;color:var(--bad);border-color:var(--line)}.btn:disabled{opacity:.5;cursor:default}
-input,select,textarea{padding:8px 10px;font:inherit;font-size:15px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);max-width:100%}
-textarea{width:100%;min-height:110px;resize:vertical}.full{width:100%}label.f{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:11px 0 3px}
-.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.chip{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:16px;padding:4px 12px;font:inherit;font-size:13px;cursor:pointer}.chip.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:600}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}.kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}.kpi b{display:block;font-size:23px;line-height:1.3}
-.up{color:var(--ok)}.down{color:var(--bad)}
-.tw{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:8px 9px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th{color:var(--muted);font-weight:600;font-size:12px}th:first-child,td:first-child{text-align:left}
-.star{color:var(--star);letter-spacing:1px}.rv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}@media(max-width:760px){.rv{grid-template-columns:minmax(0,1fr)}}
-.txt{white-space:pre-wrap;overflow-wrap:anywhere}.tr{background:var(--soft);border-radius:8px;padding:8px 10px;margin-top:8px;font-size:13px}
-.msg{border-radius:9px;padding:9px 12px;margin-bottom:10px;font-size:13.5px}.msg.ok{background:var(--ok-soft);color:var(--ok)}.msg.bad{background:var(--accent-soft);color:var(--bad)}.msg.warn{background:var(--warn-soft);color:var(--warn)}
-.tag{display:inline-block;font-size:11.5px;border-radius:6px;padding:1px 8px;background:var(--soft);color:var(--muted)}.tag.ok{background:var(--ok-soft);color:var(--ok)}.tag.warn{background:var(--warn-soft);color:var(--warn)}.tag.bad{background:var(--accent-soft);color:var(--bad)}
-.mbg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow:auto;z-index:9}.modal{background:var(--card);border-radius:14px;padding:18px;max-width:620px;width:100%}
-.photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}.photos figure{border:1px solid var(--line);border-radius:10px;overflow:hidden}.photos img{width:100%;height:120px;object-fit:cover;display:block;background:var(--soft)}.photos figcaption{padding:6px 8px;font-size:12px;display:flex;justify-content:space-between;align-items:center}
-.sw{position:relative;width:44px;height:25px;flex:0 0 auto}.sw input{opacity:0;width:100%;height:100%;position:absolute;z-index:1;cursor:pointer}.sw i{position:absolute;inset:0;background:var(--line);border-radius:14px}.sw i:after{content:"";position:absolute;width:19px;height:19px;left:3px;top:3px;border-radius:50%;background:#fff;transition:left .15s}.sw input:checked+i{background:var(--ok)}.sw input:checked+i:after{left:22px}.sw input:focus-visible+i{outline:2px solid var(--accent)}
-.loc{display:grid;grid-template-columns:44px minmax(0,1.3fr) minmax(0,1fr);gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}@media(max-width:640px){.loc{grid-template-columns:44px minmax(0,1fr)}.loc>:last-child{grid-column:2}}
-.mi{display:grid;grid-template-columns:minmax(0,1.4fr) 100px minmax(0,2fr) auto;gap:6px;margin-bottom:6px}@media(max-width:640px){.mi{grid-template-columns:minmax(0,1fr) 90px}}
-.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px}.checks label{display:flex;gap:7px;align-items:center}
-.demo{background:var(--warn-soft);color:var(--warn);text-align:center;font-weight:600;padding:6px 10px;font-size:13px}
+body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.6;font-variant-numeric:tabular-nums}
 a{color:var(--accent)}
+svg.ic{width:18px;height:18px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.shell{display:flex;min-height:100vh}
+.side{width:200px;flex:0 0 200px;background:var(--card);border-right:1px solid var(--line);position:sticky;top:0;height:100vh;height:100dvh;display:flex;flex-direction:column;overflow-y:auto}
+.side .ttl{padding:14px 16px 10px;font-weight:700;font-size:15px;display:flex;gap:8px;align-items:center}
+.nav{flex:1}
+.nav button,.fold{display:flex;align-items:center;gap:10px;width:100%;min-height:42px;padding:0 16px;border:0;background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer;white-space:nowrap}
+.nav button:hover,.fold:hover{background:var(--soft)}
+.nav button.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.nav .lb{flex:1;overflow:hidden}
+.badge{min-width:20px;padding:0 6px;border-radius:10px;background:var(--warn-fill);color:#fff;font-size:11px;font-weight:700;text-align:center;line-height:18px}
+.fold{border-top:1px solid var(--line);color:var(--muted)}
+.shell.mini .side{width:56px;flex-basis:56px}
+.shell.mini .side .lb,.shell.mini .side .ttl span,.shell.mini .nav .badge{display:none}
+.shell.mini .fold svg{transform:rotate(180deg)}
+.main{flex:1;min-width:0}
+.mbar{display:none}
+.content{max-width:1200px;margin:0 auto;padding:18px 24px 90px}
+.ph{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;min-height:36px}
+h1{font-size:19px}h2{font-size:14.5px;margin-bottom:8px}h3{font-size:13.5px;margin:12px 0 6px}
+.grow{flex:1 1 auto}.sub{font-size:12.5px;color:var(--muted)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.filters{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.filters label{display:flex;gap:6px;align-items:center;font-size:12.5px;color:var(--muted);min-width:0}
+.filters select{min-width:150px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin-bottom:12px;min-width:0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:4px 14px;font:inherit;font-size:13.5px;font-weight:600;color:var(--on-accent);background:var(--accent);border:1px solid var(--accent);border-radius:6px;cursor:pointer;text-decoration:none}
+.btn.sec{background:var(--card);color:var(--ink);border-color:var(--line);font-weight:500}
+.btn.bad{background:var(--card);color:var(--bad);border-color:var(--line);font-weight:500}
+.btn.sm{padding:2px 10px;font-size:12.5px}
+.btn:disabled{opacity:.45;cursor:default}
+.btn svg.ic{width:15px;height:15px}
+input,select,textarea{font:inherit;font-size:14px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);max-width:100%;min-width:0}
+input,select{min-height:36px;padding:4px 10px}
+textarea{width:100%;min-height:100px;padding:8px 10px;resize:vertical}
+input[type=checkbox]{width:18px;height:18px;min-height:0;accent-color:var(--accent)}
+input[type=file]{padding:4px;line-height:26px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.full{width:100%}
+label.f{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:11px 0 3px}
+label.ck{display:flex;gap:8px;align-items:center;min-height:36px;cursor:pointer}
+.tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line);margin-bottom:12px}
+.tabs button{border:0;border-bottom:2px solid transparent;background:none;color:var(--muted);font:inherit;min-height:38px;padding:0 12px;white-space:nowrap;cursor:pointer}
+.tabs button.on{color:var(--accent);border-color:var(--accent);font-weight:600}
+.seg{display:inline-flex;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:2px;gap:2px}
+.seg button{border:0;background:none;color:var(--ink);font:inherit;font-size:13px;min-height:32px;padding:0 12px;border-radius:4px;cursor:pointer}
+.seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:12px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;min-width:0}
+.kpi b{display:block;font-size:22px;line-height:1.35;font-weight:700}
+.kpi .d{font-size:12px;color:var(--muted);min-height:19px}
+.up{color:var(--accent)}.down{color:var(--bad)}
+.spark{display:block;width:100%;height:30px;margin-top:4px}
+.spark polyline{fill:none;stroke:var(--s1);stroke-width:1.5}
+.tw{overflow-x:auto;max-width:100%}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;vertical-align:middle}
+th{color:var(--muted);font-weight:600;font-size:12px;background:var(--soft)}
+th.l,td.l,th:first-child,td:first-child{text-align:left}
+tr:last-child td{border-bottom:0}
+.lnk{border:0;background:none;color:var(--accent);font:inherit;cursor:pointer;min-height:36px;text-align:left;padding:0}
+.tag{display:inline-block;font-size:11.5px;line-height:20px;border-radius:4px;padding:0 7px;border:1px solid var(--line);color:var(--muted);background:var(--soft);white-space:nowrap}
+.tag.on{color:var(--accent);background:var(--accent-soft);border-color:transparent}
+.tag.warn{color:var(--warn);background:var(--warn-soft);border-color:transparent}
+.tag.bad{color:var(--bad);background:var(--bad-soft);border-color:transparent}
+.note{border:1px solid var(--line);border-left:3px solid var(--warn-fill);background:var(--card);border-radius:6px;padding:9px 12px;margin-bottom:12px;font-size:13px}
+.note.bad{border-left-color:var(--bad);color:var(--bad)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:30;width:max-content;max-width:calc(100% - 24px);display:flex;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:6px;padding:6px 8px 6px 14px;box-shadow:0 4px 16px rgba(0,0,0,.14)}
+.toast.bad{border-left-color:var(--bad);color:var(--bad)}
+.toast button{border:0;background:none;color:var(--muted);min-width:36px;min-height:36px;cursor:pointer}
+.stars{color:var(--warn-fill);letter-spacing:1px}
+.rv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+.txt{white-space:pre-wrap;overflow-wrap:anywhere}
+.tr{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-top:8px;font-size:13px}
+.mbg{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:flex-start;justify-content:center;padding:20px 12px;overflow:auto;z-index:20}
+.modal{position:relative;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:18px;max-width:620px;width:100%;min-width:0;box-shadow:0 8px 30px rgba(0,0,0,.18)}
+.modal h2{padding-right:36px}
+.modal .x{position:absolute;top:8px;right:8px;width:36px;height:36px;border:0;background:none;color:var(--muted);cursor:pointer;display:flex;align-items:center;justify-content:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.post{background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.post .ph-img{height:130px;background:var(--soft);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;border-bottom:1px solid var(--line)}
+.post .ph-img img{width:100%;height:100%;object-fit:cover}
+.post .bd{padding:10px 12px;flex:1;display:flex;flex-direction:column;gap:6px}
+.clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere}
+.photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.photos figure{border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.photos img{width:100%;height:110px;object-fit:cover;display:block;background:var(--soft)}
+.photos figcaption{padding:4px 6px 4px 10px;font-size:12px;display:flex;justify-content:space-between;align-items:center;gap:6px}
+.sw{position:relative;width:44px;height:36px;flex:0 0 auto;display:inline-block}
+.sw input{opacity:0;width:100%;height:100%;position:absolute;z-index:1;cursor:pointer;margin:0}
+.sw i{position:absolute;left:0;right:0;top:6px;height:24px;background:var(--line);border-radius:12px}
+.sw i:after{content:"";position:absolute;width:18px;height:18px;left:3px;top:3px;border-radius:50%;background:#fff;transition:left .15s}
+.sw input:checked+i{background:var(--accent)}.sw input:checked+i:after{left:23px}
+.sw input:focus-visible+i{outline:2px solid var(--accent)}
+.loc{display:grid;grid-template-columns:44px minmax(0,1fr) minmax(0,1.3fr);gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.loc select{flex:1 1 130px}
+.mi{display:grid;grid-template-columns:minmax(0,1.4fr) 100px minmax(0,2fr) auto;gap:6px;margin-bottom:6px}
+.dayrow{display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-bottom:1px solid var(--line)}
+.dayrow b{width:22px;padding-top:6px}
+.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:0 10px;max-height:260px;overflow:auto}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+.bars{display:flex;align-items:stretch;gap:2px;height:150px;border-bottom:1px solid var(--line)}
+.bars>div{flex:1 1 0;min-width:0;display:flex;flex-direction:column-reverse}
+.bars>div>i{display:block;width:100%}
+.axis{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:3px}
+.hbar{display:grid;grid-template-columns:150px minmax(0,1fr) 120px;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
+.hbar .nm{overflow-wrap:anywhere;line-height:1.35}
+.hbar .tracks i{display:block;height:8px;border-radius:2px;margin:3px 0;min-width:1px}
+.hbar .v{text-align:right;font-size:12px;color:var(--muted)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:12px}
+.qr{display:block;width:100%;max-width:220px;height:auto;margin:10px auto;background:#fff;border:1px solid var(--line);border-radius:6px}
+.url{font-size:12px;overflow-wrap:anywhere;color:var(--muted)}
+.sheet{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-height:50vh;overflow:auto;background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:10px;margin:10px 0}
+.pc{background:#fff;color:#111;border:1px dashed #999;display:flex;overflow:hidden;line-height:1.45;break-inside:avoid;page-break-inside:avoid}
+.pc svg{background:#fff;flex:0 0 auto;max-width:none;margin:0;border:0;border-radius:0}
+.pc.name{width:91mm;height:55mm;zoom:.82;align-items:center;gap:3mm;padding:3mm}
+.pc.name svg{width:42mm;height:42mm}
+.pc.table{width:97mm;height:138mm;zoom:.6;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:5mm;padding:7mm}
+.pc.table svg{width:70mm;height:70mm}
+.pc b{display:block;font-size:5mm}.pc span{display:block;font-size:3.2mm}.pc small{display:block;font-size:2.8mm;color:#555;margin-top:2mm}
+#print{display:none}
+@page{size:A4;margin:7mm}
+@media print{body{background:#fff}body>*:not(#print){display:none!important}#print{display:block}#print .pg{display:flex;flex-wrap:wrap;align-content:flex-start;gap:0;width:196mm;break-after:page;page-break-after:always}#print .pg:last-child{break-after:auto;page-break-after:auto}#print .pc{zoom:1}}
+@media(max-width:759px){
+.shell{display:block}
+.side,.shell.mini .side{position:fixed;z-index:15;left:0;top:0;width:240px;transform:translateX(-100%);visibility:hidden;transition:transform .15s}
+.shell.open .side{transform:none;visibility:visible;box-shadow:0 0 30px rgba(0,0,0,.2)}
+.shell.mini .side .lb,.shell.mini .side .ttl span,.shell.mini .nav .badge{display:revert}
+.shell.mini .nav .lb{display:block}
+.fold{display:none}
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:14;display:none}
+.shell.open .scrim{display:block}
+.mbar{display:flex;gap:8px;align-items:center;position:sticky;top:0;z-index:10;background:var(--card);border-bottom:1px solid var(--line);padding:4px 8px}
+.mbar button{display:flex;gap:6px;align-items:center;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font:inherit}
+.content{padding:12px 12px 90px}
+.btn,.btn.sm,input,select,.seg button,.tabs button,.nav button,.lnk,label.ck{min-height:44px}
+input[type=checkbox]{width:22px;height:22px;min-height:0}
+label.hit{display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px}
+.sw{height:44px}.sw i{top:10px}
+.modal .x,.toast button{width:44px;height:44px}
+input,select,textarea{font-size:16px}
+.filters{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.filters label{display:grid;grid-template-columns:3em minmax(0,1fr)}
+.rv,.loc{grid-template-columns:minmax(0,1fr)}
+.loc{gap:4px}
+.mi{grid-template-columns:minmax(0,1fr) 90px}
+.hbar{grid-template-columns:90px minmax(0,1fr) 76px}
+.pc.name{zoom:.65}.pc.table{zoom:.5}
+}
+@media(min-width:760px){.scrim{display:none}}
 </style>
 </head>
 <body>
-<div id="demo"></div><div class="wrap" id="app"><p class="sub">読み込み中…</p></div>
+<div id="app"><p class="sub" style="padding:20px">読み込み中…</p></div>
+<div id="toast" aria-live="polite"></div>
+<div id="print"></div>
+<script>
+/* QRCODE-BEGIN
+QRCode for JavaScript — Copyright (c) 2009 Kazuhiko Arase
+URL: http://www.d-project.com/
+出典: npm qrcode-terminal 0.12.0 に同梱の vendor/QRCode（require と module.exports を外して1つにまとめた）
+Licensed under the MIT license: http://www.opensource.org/licenses/mit-license.php
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software,
+and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+The above copyright notice and this permission notice shall be included in all copies or substantial portions
+of the Software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+"QR Code" is a registered trademark of DENSO WAVE INCORPORATED.
+*/
+const [QRCodeLib,QRLevelM]=(()=>{
+var QRMode = {
+    MODE_NUMBER :       1 << 0,
+    MODE_ALPHA_NUM :    1 << 1,
+    MODE_8BIT_BYTE :    1 << 2,
+    MODE_KANJI :        1 << 3
+};
+var QRErrorCorrectLevel = {
+	L : 1,
+	M : 0,
+	Q : 3,
+	H : 2
+};
+var QRMaskPattern = {
+	PATTERN000 : 0,
+	PATTERN001 : 1,
+	PATTERN010 : 2,
+	PATTERN011 : 3,
+	PATTERN100 : 4,
+	PATTERN101 : 5,
+	PATTERN110 : 6,
+	PATTERN111 : 7
+};
+var QRMath = {
+
+	glog : function(n) {
+	
+		if (n < 1) {
+			throw new Error("glog(" + n + ")");
+		}
+		
+		return QRMath.LOG_TABLE[n];
+	},
+	
+	gexp : function(n) {
+	
+		while (n < 0) {
+			n += 255;
+		}
+	
+		while (n >= 256) {
+			n -= 255;
+		}
+	
+		return QRMath.EXP_TABLE[n];
+	},
+	
+	EXP_TABLE : new Array(256),
+	
+	LOG_TABLE : new Array(256)
+
+};
+	
+for (var i = 0; i < 8; i++) {
+	QRMath.EXP_TABLE[i] = 1 << i;
+}
+for (var i = 8; i < 256; i++) {
+	QRMath.EXP_TABLE[i] = QRMath.EXP_TABLE[i - 4]
+		^ QRMath.EXP_TABLE[i - 5]
+		^ QRMath.EXP_TABLE[i - 6]
+		^ QRMath.EXP_TABLE[i - 8];
+}
+for (var i = 0; i < 255; i++) {
+	QRMath.LOG_TABLE[QRMath.EXP_TABLE[i] ] = i;
+};
+function QR8bitByte(data) {
+	this.mode = QRMode.MODE_8BIT_BYTE;
+	this.data = data;
+}
+
+QR8bitByte.prototype = {
+
+	getLength : function() {
+		return this.data.length;
+	},
+	
+	write : function(buffer) {
+		for (var i = 0; i < this.data.length; i++) {
+			// not JIS ...
+			buffer.put(this.data.charCodeAt(i), 8);
+		}
+	}
+};
+function QRBitBuffer() {
+	this.buffer = [];
+	this.length = 0;
+}
+
+QRBitBuffer.prototype = {
+
+	get : function(index) {
+		var bufIndex = Math.floor(index / 8);
+		return ( (this.buffer[bufIndex] >>> (7 - index % 8) ) & 1) == 1;
+	},
+	
+	put : function(num, length) {
+		for (var i = 0; i < length; i++) {
+			this.putBit( ( (num >>> (length - i - 1) ) & 1) == 1);
+		}
+	},
+	
+	getLengthInBits : function() {
+		return this.length;
+	},
+	
+	putBit : function(bit) {
+	
+		var bufIndex = Math.floor(this.length / 8);
+		if (this.buffer.length <= bufIndex) {
+			this.buffer.push(0);
+		}
+	
+		if (bit) {
+			this.buffer[bufIndex] |= (0x80 >>> (this.length % 8) );
+		}
+	
+		this.length++;
+	}
+};
+function QRPolynomial(num, shift) {
+	if (num.length === undefined) {
+		throw new Error(num.length + "/" + shift);
+	}
+
+	var offset = 0;
+
+	while (offset < num.length && num[offset] === 0) {
+		offset++;
+	}
+
+	this.num = new Array(num.length - offset + shift);
+	for (var i = 0; i < num.length - offset; i++) {
+		this.num[i] = num[i + offset];
+	}
+}
+
+QRPolynomial.prototype = {
+
+	get : function(index) {
+		return this.num[index];
+	},
+	
+	getLength : function() {
+		return this.num.length;
+	},
+	
+	multiply : function(e) {
+	
+		var num = new Array(this.getLength() + e.getLength() - 1);
+	
+		for (var i = 0; i < this.getLength(); i++) {
+			for (var j = 0; j < e.getLength(); j++) {
+				num[i + j] ^= QRMath.gexp(QRMath.glog(this.get(i) ) + QRMath.glog(e.get(j) ) );
+			}
+		}
+	
+		return new QRPolynomial(num, 0);
+	},
+	
+	mod : function(e) {
+	
+		if (this.getLength() - e.getLength() < 0) {
+			return this;
+		}
+	
+		var ratio = QRMath.glog(this.get(0) ) - QRMath.glog(e.get(0) );
+	
+		var num = new Array(this.getLength() );
+		
+		for (var i = 0; i < this.getLength(); i++) {
+			num[i] = this.get(i);
+		}
+		
+		for (var x = 0; x < e.getLength(); x++) {
+			num[x] ^= QRMath.gexp(QRMath.glog(e.get(x) ) + ratio);
+		}
+	
+		// recursive call
+		return new QRPolynomial(num, 0).mod(e);
+	}
+};
+function QRRSBlock(totalCount, dataCount) {
+	this.totalCount = totalCount;
+	this.dataCount  = dataCount;
+}
+
+QRRSBlock.RS_BLOCK_TABLE = [
+
+	// L
+	// M
+	// Q
+	// H
+
+	// 1
+	[1, 26, 19],
+	[1, 26, 16],
+	[1, 26, 13],
+	[1, 26, 9],
+	
+	// 2
+	[1, 44, 34],
+	[1, 44, 28],
+	[1, 44, 22],
+	[1, 44, 16],
+
+	// 3
+	[1, 70, 55],
+	[1, 70, 44],
+	[2, 35, 17],
+	[2, 35, 13],
+
+	// 4		
+	[1, 100, 80],
+	[2, 50, 32],
+	[2, 50, 24],
+	[4, 25, 9],
+	
+	// 5
+	[1, 134, 108],
+	[2, 67, 43],
+	[2, 33, 15, 2, 34, 16],
+	[2, 33, 11, 2, 34, 12],
+	
+	// 6
+	[2, 86, 68],
+	[4, 43, 27],
+	[4, 43, 19],
+	[4, 43, 15],
+	
+	// 7		
+	[2, 98, 78],
+	[4, 49, 31],
+	[2, 32, 14, 4, 33, 15],
+	[4, 39, 13, 1, 40, 14],
+	
+	// 8
+	[2, 121, 97],
+	[2, 60, 38, 2, 61, 39],
+	[4, 40, 18, 2, 41, 19],
+	[4, 40, 14, 2, 41, 15],
+	
+	// 9
+	[2, 146, 116],
+	[3, 58, 36, 2, 59, 37],
+	[4, 36, 16, 4, 37, 17],
+	[4, 36, 12, 4, 37, 13],
+	
+	// 10		
+	[2, 86, 68, 2, 87, 69],
+	[4, 69, 43, 1, 70, 44],
+	[6, 43, 19, 2, 44, 20],
+	[6, 43, 15, 2, 44, 16],
+
+	// 11
+	[4, 101, 81],
+	[1, 80, 50, 4, 81, 51],
+	[4, 50, 22, 4, 51, 23],
+	[3, 36, 12, 8, 37, 13],
+
+	// 12
+	[2, 116, 92, 2, 117, 93],
+	[6, 58, 36, 2, 59, 37],
+	[4, 46, 20, 6, 47, 21],
+	[7, 42, 14, 4, 43, 15],
+
+	// 13
+	[4, 133, 107],
+	[8, 59, 37, 1, 60, 38],
+	[8, 44, 20, 4, 45, 21],
+	[12, 33, 11, 4, 34, 12],
+
+	// 14
+	[3, 145, 115, 1, 146, 116],
+	[4, 64, 40, 5, 65, 41],
+	[11, 36, 16, 5, 37, 17],
+	[11, 36, 12, 5, 37, 13],
+
+	// 15
+	[5, 109, 87, 1, 110, 88],
+	[5, 65, 41, 5, 66, 42],
+	[5, 54, 24, 7, 55, 25],
+	[11, 36, 12],
+
+	// 16
+	[5, 122, 98, 1, 123, 99],
+	[7, 73, 45, 3, 74, 46],
+	[15, 43, 19, 2, 44, 20],
+	[3, 45, 15, 13, 46, 16],
+
+	// 17
+	[1, 135, 107, 5, 136, 108],
+	[10, 74, 46, 1, 75, 47],
+	[1, 50, 22, 15, 51, 23],
+	[2, 42, 14, 17, 43, 15],
+
+	// 18
+	[5, 150, 120, 1, 151, 121],
+	[9, 69, 43, 4, 70, 44],
+	[17, 50, 22, 1, 51, 23],
+	[2, 42, 14, 19, 43, 15],
+
+	// 19
+	[3, 141, 113, 4, 142, 114],
+	[3, 70, 44, 11, 71, 45],
+	[17, 47, 21, 4, 48, 22],
+	[9, 39, 13, 16, 40, 14],
+
+	// 20
+	[3, 135, 107, 5, 136, 108],
+	[3, 67, 41, 13, 68, 42],
+	[15, 54, 24, 5, 55, 25],
+	[15, 43, 15, 10, 44, 16],
+
+	// 21
+	[4, 144, 116, 4, 145, 117],
+	[17, 68, 42],
+	[17, 50, 22, 6, 51, 23],
+	[19, 46, 16, 6, 47, 17],
+
+	// 22
+	[2, 139, 111, 7, 140, 112],
+	[17, 74, 46],
+	[7, 54, 24, 16, 55, 25],
+	[34, 37, 13],
+
+	// 23
+	[4, 151, 121, 5, 152, 122],
+	[4, 75, 47, 14, 76, 48],
+	[11, 54, 24, 14, 55, 25],
+	[16, 45, 15, 14, 46, 16],
+
+	// 24
+	[6, 147, 117, 4, 148, 118],
+	[6, 73, 45, 14, 74, 46],
+	[11, 54, 24, 16, 55, 25],
+	[30, 46, 16, 2, 47, 17],
+
+	// 25
+	[8, 132, 106, 4, 133, 107],
+	[8, 75, 47, 13, 76, 48],
+	[7, 54, 24, 22, 55, 25],
+	[22, 45, 15, 13, 46, 16],
+
+	// 26
+	[10, 142, 114, 2, 143, 115],
+	[19, 74, 46, 4, 75, 47],
+	[28, 50, 22, 6, 51, 23],
+	[33, 46, 16, 4, 47, 17],
+
+	// 27
+	[8, 152, 122, 4, 153, 123],
+	[22, 73, 45, 3, 74, 46],
+	[8, 53, 23, 26, 54, 24],
+	[12, 45, 15, 28, 46, 16],
+
+	// 28
+	[3, 147, 117, 10, 148, 118],
+	[3, 73, 45, 23, 74, 46],
+	[4, 54, 24, 31, 55, 25],
+	[11, 45, 15, 31, 46, 16],
+
+	// 29
+	[7, 146, 116, 7, 147, 117],
+	[21, 73, 45, 7, 74, 46],
+	[1, 53, 23, 37, 54, 24],
+	[19, 45, 15, 26, 46, 16],
+
+	// 30
+	[5, 145, 115, 10, 146, 116],
+	[19, 75, 47, 10, 76, 48],
+	[15, 54, 24, 25, 55, 25],
+	[23, 45, 15, 25, 46, 16],
+
+	// 31
+	[13, 145, 115, 3, 146, 116],
+	[2, 74, 46, 29, 75, 47],
+	[42, 54, 24, 1, 55, 25],
+	[23, 45, 15, 28, 46, 16],
+
+	// 32
+	[17, 145, 115],
+	[10, 74, 46, 23, 75, 47],
+	[10, 54, 24, 35, 55, 25],
+	[19, 45, 15, 35, 46, 16],
+
+	// 33
+	[17, 145, 115, 1, 146, 116],
+	[14, 74, 46, 21, 75, 47],
+	[29, 54, 24, 19, 55, 25],
+	[11, 45, 15, 46, 46, 16],
+
+	// 34
+	[13, 145, 115, 6, 146, 116],
+	[14, 74, 46, 23, 75, 47],
+	[44, 54, 24, 7, 55, 25],
+	[59, 46, 16, 1, 47, 17],
+
+	// 35
+	[12, 151, 121, 7, 152, 122],
+	[12, 75, 47, 26, 76, 48],
+	[39, 54, 24, 14, 55, 25],
+	[22, 45, 15, 41, 46, 16],
+
+	// 36
+	[6, 151, 121, 14, 152, 122],
+	[6, 75, 47, 34, 76, 48],
+	[46, 54, 24, 10, 55, 25],
+	[2, 45, 15, 64, 46, 16],
+
+	// 37
+	[17, 152, 122, 4, 153, 123],
+	[29, 74, 46, 14, 75, 47],
+	[49, 54, 24, 10, 55, 25],
+	[24, 45, 15, 46, 46, 16],
+
+	// 38
+	[4, 152, 122, 18, 153, 123],
+	[13, 74, 46, 32, 75, 47],
+	[48, 54, 24, 14, 55, 25],
+	[42, 45, 15, 32, 46, 16],
+
+	// 39
+	[20, 147, 117, 4, 148, 118],
+	[40, 75, 47, 7, 76, 48],
+	[43, 54, 24, 22, 55, 25],
+	[10, 45, 15, 67, 46, 16],
+
+	// 40
+	[19, 148, 118, 6, 149, 119],
+	[18, 75, 47, 31, 76, 48],
+	[34, 54, 24, 34, 55, 25],
+	[20, 45, 15, 61, 46, 16]
+];
+
+QRRSBlock.getRSBlocks = function(typeNumber, errorCorrectLevel) {
+	
+	var rsBlock = QRRSBlock.getRsBlockTable(typeNumber, errorCorrectLevel);
+	
+	if (rsBlock === undefined) {
+		throw new Error("bad rs block @ typeNumber:" + typeNumber + "/errorCorrectLevel:" + errorCorrectLevel);
+	}
+
+	var length = rsBlock.length / 3;
+	
+	var list = [];
+	
+	for (var i = 0; i < length; i++) {
+
+		var count = rsBlock[i * 3 + 0];
+		var totalCount = rsBlock[i * 3 + 1];
+		var dataCount  = rsBlock[i * 3 + 2];
+
+		for (var j = 0; j < count; j++) {
+			list.push(new QRRSBlock(totalCount, dataCount) );	
+		}
+	}
+	
+	return list;
+};
+
+QRRSBlock.getRsBlockTable = function(typeNumber, errorCorrectLevel) {
+
+	switch(errorCorrectLevel) {
+	case QRErrorCorrectLevel.L :
+		return QRRSBlock.RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 0];
+	case QRErrorCorrectLevel.M :
+		return QRRSBlock.RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 1];
+	case QRErrorCorrectLevel.Q :
+		return QRRSBlock.RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 2];
+	case QRErrorCorrectLevel.H :
+		return QRRSBlock.RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 3];
+	default :
+		return undefined;
+	}
+};
+var QRUtil = {
+
+    PATTERN_POSITION_TABLE : [
+        [],
+        [6, 18],
+        [6, 22],
+        [6, 26],
+        [6, 30],
+        [6, 34],
+        [6, 22, 38],
+        [6, 24, 42],
+        [6, 26, 46],
+        [6, 28, 50],
+        [6, 30, 54],        
+        [6, 32, 58],
+        [6, 34, 62],
+        [6, 26, 46, 66],
+        [6, 26, 48, 70],
+        [6, 26, 50, 74],
+        [6, 30, 54, 78],
+        [6, 30, 56, 82],
+        [6, 30, 58, 86],
+        [6, 34, 62, 90],
+        [6, 28, 50, 72, 94],
+        [6, 26, 50, 74, 98],
+        [6, 30, 54, 78, 102],
+        [6, 28, 54, 80, 106],
+        [6, 32, 58, 84, 110],
+        [6, 30, 58, 86, 114],
+        [6, 34, 62, 90, 118],
+        [6, 26, 50, 74, 98, 122],
+        [6, 30, 54, 78, 102, 126],
+        [6, 26, 52, 78, 104, 130],
+        [6, 30, 56, 82, 108, 134],
+        [6, 34, 60, 86, 112, 138],
+        [6, 30, 58, 86, 114, 142],
+        [6, 34, 62, 90, 118, 146],
+        [6, 30, 54, 78, 102, 126, 150],
+        [6, 24, 50, 76, 102, 128, 154],
+        [6, 28, 54, 80, 106, 132, 158],
+        [6, 32, 58, 84, 110, 136, 162],
+        [6, 26, 54, 82, 110, 138, 166],
+        [6, 30, 58, 86, 114, 142, 170]
+    ],
+
+    G15 : (1 << 10) | (1 << 8) | (1 << 5) | (1 << 4) | (1 << 2) | (1 << 1) | (1 << 0),
+    G18 : (1 << 12) | (1 << 11) | (1 << 10) | (1 << 9) | (1 << 8) | (1 << 5) | (1 << 2) | (1 << 0),
+    G15_MASK : (1 << 14) | (1 << 12) | (1 << 10)    | (1 << 4) | (1 << 1),
+
+    getBCHTypeInfo : function(data) {
+        var d = data << 10;
+        while (QRUtil.getBCHDigit(d) - QRUtil.getBCHDigit(QRUtil.G15) >= 0) {
+            d ^= (QRUtil.G15 << (QRUtil.getBCHDigit(d) - QRUtil.getBCHDigit(QRUtil.G15) ) );    
+        }
+        return ( (data << 10) | d) ^ QRUtil.G15_MASK;
+    },
+
+    getBCHTypeNumber : function(data) {
+        var d = data << 12;
+        while (QRUtil.getBCHDigit(d) - QRUtil.getBCHDigit(QRUtil.G18) >= 0) {
+            d ^= (QRUtil.G18 << (QRUtil.getBCHDigit(d) - QRUtil.getBCHDigit(QRUtil.G18) ) );    
+        }
+        return (data << 12) | d;
+    },
+
+    getBCHDigit : function(data) {
+
+        var digit = 0;
+
+        while (data !== 0) {
+            digit++;
+            data >>>= 1;
+        }
+
+        return digit;
+    },
+
+    getPatternPosition : function(typeNumber) {
+        return QRUtil.PATTERN_POSITION_TABLE[typeNumber - 1];
+    },
+
+    getMask : function(maskPattern, i, j) {
+        
+        switch (maskPattern) {
+            
+        case QRMaskPattern.PATTERN000 : return (i + j) % 2 === 0;
+        case QRMaskPattern.PATTERN001 : return i % 2 === 0;
+        case QRMaskPattern.PATTERN010 : return j % 3 === 0;
+        case QRMaskPattern.PATTERN011 : return (i + j) % 3 === 0;
+        case QRMaskPattern.PATTERN100 : return (Math.floor(i / 2) + Math.floor(j / 3) ) % 2 === 0;
+        case QRMaskPattern.PATTERN101 : return (i * j) % 2 + (i * j) % 3 === 0;
+        case QRMaskPattern.PATTERN110 : return ( (i * j) % 2 + (i * j) % 3) % 2 === 0;
+        case QRMaskPattern.PATTERN111 : return ( (i * j) % 3 + (i + j) % 2) % 2 === 0;
+
+        default :
+            throw new Error("bad maskPattern:" + maskPattern);
+        }
+    },
+
+    getErrorCorrectPolynomial : function(errorCorrectLength) {
+
+        var a = new QRPolynomial([1], 0);
+
+        for (var i = 0; i < errorCorrectLength; i++) {
+            a = a.multiply(new QRPolynomial([1, QRMath.gexp(i)], 0) );
+        }
+
+        return a;
+    },
+
+    getLengthInBits : function(mode, type) {
+
+        if (1 <= type && type < 10) {
+
+            // 1 - 9
+
+            switch(mode) {
+            case QRMode.MODE_NUMBER     : return 10;
+            case QRMode.MODE_ALPHA_NUM  : return 9;
+            case QRMode.MODE_8BIT_BYTE  : return 8;
+            case QRMode.MODE_KANJI      : return 8;
+            default :
+                throw new Error("mode:" + mode);
+            }
+
+        } else if (type < 27) {
+
+            // 10 - 26
+
+            switch(mode) {
+            case QRMode.MODE_NUMBER     : return 12;
+            case QRMode.MODE_ALPHA_NUM  : return 11;
+            case QRMode.MODE_8BIT_BYTE  : return 16;
+            case QRMode.MODE_KANJI      : return 10;
+            default :
+                throw new Error("mode:" + mode);
+            }
+
+        } else if (type < 41) {
+
+            // 27 - 40
+
+            switch(mode) {
+            case QRMode.MODE_NUMBER     : return 14;
+            case QRMode.MODE_ALPHA_NUM  : return 13;
+            case QRMode.MODE_8BIT_BYTE  : return 16;
+            case QRMode.MODE_KANJI      : return 12;
+            default :
+                throw new Error("mode:" + mode);
+            }
+
+        } else {
+            throw new Error("type:" + type);
+        }
+    },
+
+    getLostPoint : function(qrCode) {
+        
+        var moduleCount = qrCode.getModuleCount();
+        var lostPoint = 0;
+        var row = 0; 
+        var col = 0;
+
+        
+        // LEVEL1
+        
+        for (row = 0; row < moduleCount; row++) {
+
+            for (col = 0; col < moduleCount; col++) {
+
+                var sameCount = 0;
+                var dark = qrCode.isDark(row, col);
+
+                for (var r = -1; r <= 1; r++) {
+
+                    if (row + r < 0 || moduleCount <= row + r) {
+                        continue;
+                    }
+
+                    for (var c = -1; c <= 1; c++) {
+
+                        if (col + c < 0 || moduleCount <= col + c) {
+                            continue;
+                        }
+
+                        if (r === 0 && c === 0) {
+                            continue;
+                        }
+
+                        if (dark === qrCode.isDark(row + r, col + c) ) {
+                            sameCount++;
+                        }
+                    }
+                }
+
+                if (sameCount > 5) {
+                    lostPoint += (3 + sameCount - 5);
+                }
+            }
+        }
+
+        // LEVEL2
+
+        for (row = 0; row < moduleCount - 1; row++) {
+            for (col = 0; col < moduleCount - 1; col++) {
+                var count = 0;
+                if (qrCode.isDark(row,     col    ) ) count++;
+                if (qrCode.isDark(row + 1, col    ) ) count++;
+                if (qrCode.isDark(row,     col + 1) ) count++;
+                if (qrCode.isDark(row + 1, col + 1) ) count++;
+                if (count === 0 || count === 4) {
+                    lostPoint += 3;
+                }
+            }
+        }
+
+        // LEVEL3
+
+        for (row = 0; row < moduleCount; row++) {
+            for (col = 0; col < moduleCount - 6; col++) {
+                if (qrCode.isDark(row, col) && 
+                        !qrCode.isDark(row, col + 1) && 
+                         qrCode.isDark(row, col + 2) && 
+                         qrCode.isDark(row, col + 3) && 
+                         qrCode.isDark(row, col + 4) && 
+                        !qrCode.isDark(row, col + 5) && 
+                         qrCode.isDark(row, col + 6) ) {
+                    lostPoint += 40;
+                }
+            }
+        }
+
+        for (col = 0; col < moduleCount; col++) {
+            for (row = 0; row < moduleCount - 6; row++) {
+                if (qrCode.isDark(row, col) &&
+                        !qrCode.isDark(row + 1, col) &&
+                         qrCode.isDark(row + 2, col) &&
+                         qrCode.isDark(row + 3, col) &&
+                         qrCode.isDark(row + 4, col) &&
+                        !qrCode.isDark(row + 5, col) &&
+                         qrCode.isDark(row + 6, col) ) {
+                    lostPoint += 40;
+                }
+            }
+        }
+
+        // LEVEL4
+        
+        var darkCount = 0;
+
+        for (col = 0; col < moduleCount; col++) {
+            for (row = 0; row < moduleCount; row++) {
+                if (qrCode.isDark(row, col) ) {
+                    darkCount++;
+                }
+            }
+        }
+        
+        var ratio = Math.abs(100 * darkCount / moduleCount / moduleCount - 50) / 5;
+        lostPoint += ratio * 10;
+
+        return lostPoint;       
+    }
+
+};
+function QRCode(typeNumber, errorCorrectLevel) {
+	this.typeNumber = typeNumber;
+	this.errorCorrectLevel = errorCorrectLevel;
+	this.modules = null;
+	this.moduleCount = 0;
+	this.dataCache = null;
+	this.dataList = [];
+}
+
+QRCode.prototype = {
+	
+	addData : function(data) {
+		var newData = new QR8bitByte(data);
+		this.dataList.push(newData);
+		this.dataCache = null;
+	},
+	
+	isDark : function(row, col) {
+		if (row < 0 || this.moduleCount <= row || col < 0 || this.moduleCount <= col) {
+			throw new Error(row + "," + col);
+		}
+		return this.modules[row][col];
+	},
+
+	getModuleCount : function() {
+		return this.moduleCount;
+	},
+	
+	make : function() {
+		// Calculate automatically typeNumber if provided is < 1
+		if (this.typeNumber < 1 ){
+			var typeNumber = 1;
+			for (typeNumber = 1; typeNumber < 40; typeNumber++) {
+				var rsBlocks = QRRSBlock.getRSBlocks(typeNumber, this.errorCorrectLevel);
+
+				var buffer = new QRBitBuffer();
+				var totalDataCount = 0;
+				for (var i = 0; i < rsBlocks.length; i++) {
+					totalDataCount += rsBlocks[i].dataCount;
+				}
+
+				for (var x = 0; x < this.dataList.length; x++) {
+					var data = this.dataList[x];
+					buffer.put(data.mode, 4);
+					buffer.put(data.getLength(), QRUtil.getLengthInBits(data.mode, typeNumber) );
+					data.write(buffer);
+				}
+				if (buffer.getLengthInBits() <= totalDataCount * 8)
+					break;
+			}
+			this.typeNumber = typeNumber;
+		}
+		this.makeImpl(false, this.getBestMaskPattern() );
+	},
+	
+	makeImpl : function(test, maskPattern) {
+		
+		this.moduleCount = this.typeNumber * 4 + 17;
+		this.modules = new Array(this.moduleCount);
+		
+		for (var row = 0; row < this.moduleCount; row++) {
+			
+			this.modules[row] = new Array(this.moduleCount);
+			
+			for (var col = 0; col < this.moduleCount; col++) {
+				this.modules[row][col] = null;//(col + row) % 3;
+			}
+		}
+	
+		this.setupPositionProbePattern(0, 0);
+		this.setupPositionProbePattern(this.moduleCount - 7, 0);
+		this.setupPositionProbePattern(0, this.moduleCount - 7);
+		this.setupPositionAdjustPattern();
+		this.setupTimingPattern();
+		this.setupTypeInfo(test, maskPattern);
+		
+		if (this.typeNumber >= 7) {
+			this.setupTypeNumber(test);
+		}
+	
+		if (this.dataCache === null) {
+			this.dataCache = QRCode.createData(this.typeNumber, this.errorCorrectLevel, this.dataList);
+		}
+	
+		this.mapData(this.dataCache, maskPattern);
+	},
+
+	setupPositionProbePattern : function(row, col)  {
+		
+		for (var r = -1; r <= 7; r++) {
+			
+			if (row + r <= -1 || this.moduleCount <= row + r) continue;
+			
+			for (var c = -1; c <= 7; c++) {
+				
+				if (col + c <= -1 || this.moduleCount <= col + c) continue;
+				
+				if ( (0 <= r && r <= 6 && (c === 0 || c === 6) ) || 
+                     (0 <= c && c <= 6 && (r === 0 || r === 6) ) || 
+                     (2 <= r && r <= 4 && 2 <= c && c <= 4) ) {
+					this.modules[row + r][col + c] = true;
+				} else {
+					this.modules[row + r][col + c] = false;
+				}
+			}		
+		}		
+	},
+	
+	getBestMaskPattern : function() {
+	
+		var minLostPoint = 0;
+		var pattern = 0;
+	
+		for (var i = 0; i < 8; i++) {
+			
+			this.makeImpl(true, i);
+	
+			var lostPoint = QRUtil.getLostPoint(this);
+	
+			if (i === 0 || minLostPoint >  lostPoint) {
+				minLostPoint = lostPoint;
+				pattern = i;
+			}
+		}
+	
+		return pattern;
+	},
+	
+	createMovieClip : function(target_mc, instance_name, depth) {
+	
+		var qr_mc = target_mc.createEmptyMovieClip(instance_name, depth);
+		var cs = 1;
+	
+		this.make();
+
+		for (var row = 0; row < this.modules.length; row++) {
+			
+			var y = row * cs;
+			
+			for (var col = 0; col < this.modules[row].length; col++) {
+	
+				var x = col * cs;
+				var dark = this.modules[row][col];
+			
+				if (dark) {
+					qr_mc.beginFill(0, 100);
+					qr_mc.moveTo(x, y);
+					qr_mc.lineTo(x + cs, y);
+					qr_mc.lineTo(x + cs, y + cs);
+					qr_mc.lineTo(x, y + cs);
+					qr_mc.endFill();
+				}
+			}
+		}
+		
+		return qr_mc;
+	},
+
+	setupTimingPattern : function() {
+		
+		for (var r = 8; r < this.moduleCount - 8; r++) {
+			if (this.modules[r][6] !== null) {
+				continue;
+			}
+			this.modules[r][6] = (r % 2 === 0);
+		}
+	
+		for (var c = 8; c < this.moduleCount - 8; c++) {
+			if (this.modules[6][c] !== null) {
+				continue;
+			}
+			this.modules[6][c] = (c % 2 === 0);
+		}
+	},
+	
+	setupPositionAdjustPattern : function() {
+	
+		var pos = QRUtil.getPatternPosition(this.typeNumber);
+		
+		for (var i = 0; i < pos.length; i++) {
+		
+			for (var j = 0; j < pos.length; j++) {
+			
+				var row = pos[i];
+				var col = pos[j];
+				
+				if (this.modules[row][col] !== null) {
+					continue;
+				}
+				
+				for (var r = -2; r <= 2; r++) {
+				
+					for (var c = -2; c <= 2; c++) {
+					
+						if (Math.abs(r) === 2 || 
+                            Math.abs(c) === 2 ||
+                            (r === 0 && c === 0) ) {
+							this.modules[row + r][col + c] = true;
+						} else {
+							this.modules[row + r][col + c] = false;
+						}
+					}
+				}
+			}
+		}
+	},
+	
+	setupTypeNumber : function(test) {
+	
+		var bits = QRUtil.getBCHTypeNumber(this.typeNumber);
+        var mod;
+	
+		for (var i = 0; i < 18; i++) {
+			mod = (!test && ( (bits >> i) & 1) === 1);
+			this.modules[Math.floor(i / 3)][i % 3 + this.moduleCount - 8 - 3] = mod;
+		}
+	
+		for (var x = 0; x < 18; x++) {
+			mod = (!test && ( (bits >> x) & 1) === 1);
+			this.modules[x % 3 + this.moduleCount - 8 - 3][Math.floor(x / 3)] = mod;
+		}
+	},
+	
+	setupTypeInfo : function(test, maskPattern) {
+	
+		var data = (this.errorCorrectLevel << 3) | maskPattern;
+		var bits = QRUtil.getBCHTypeInfo(data);
+        var mod;
+	
+		// vertical		
+		for (var v = 0; v < 15; v++) {
+	
+			mod = (!test && ( (bits >> v) & 1) === 1);
+	
+			if (v < 6) {
+				this.modules[v][8] = mod;
+			} else if (v < 8) {
+				this.modules[v + 1][8] = mod;
+			} else {
+				this.modules[this.moduleCount - 15 + v][8] = mod;
+			}
+		}
+	
+		// horizontal
+		for (var h = 0; h < 15; h++) {
+	
+			mod = (!test && ( (bits >> h) & 1) === 1);
+			
+			if (h < 8) {
+				this.modules[8][this.moduleCount - h - 1] = mod;
+			} else if (h < 9) {
+				this.modules[8][15 - h - 1 + 1] = mod;
+			} else {
+				this.modules[8][15 - h - 1] = mod;
+			}
+		}
+	
+		// fixed module
+		this.modules[this.moduleCount - 8][8] = (!test);
+	
+	},
+	
+	mapData : function(data, maskPattern) {
+		
+		var inc = -1;
+		var row = this.moduleCount - 1;
+		var bitIndex = 7;
+		var byteIndex = 0;
+		
+		for (var col = this.moduleCount - 1; col > 0; col -= 2) {
+	
+			if (col === 6) col--;
+	
+			while (true) {
+	
+				for (var c = 0; c < 2; c++) {
+					
+					if (this.modules[row][col - c] === null) {
+						
+						var dark = false;
+	
+						if (byteIndex < data.length) {
+							dark = ( ( (data[byteIndex] >>> bitIndex) & 1) === 1);
+						}
+	
+						var mask = QRUtil.getMask(maskPattern, row, col - c);
+	
+						if (mask) {
+							dark = !dark;
+						}
+						
+						this.modules[row][col - c] = dark;
+						bitIndex--;
+	
+						if (bitIndex === -1) {
+							byteIndex++;
+							bitIndex = 7;
+						}
+					}
+				}
+								
+				row += inc;
+	
+				if (row < 0 || this.moduleCount <= row) {
+					row -= inc;
+					inc = -inc;
+					break;
+				}
+			}
+		}
+		
+	}
+
+};
+
+QRCode.PAD0 = 0xEC;
+QRCode.PAD1 = 0x11;
+
+QRCode.createData = function(typeNumber, errorCorrectLevel, dataList) {
+	
+	var rsBlocks = QRRSBlock.getRSBlocks(typeNumber, errorCorrectLevel);
+	
+	var buffer = new QRBitBuffer();
+	
+	for (var i = 0; i < dataList.length; i++) {
+		var data = dataList[i];
+		buffer.put(data.mode, 4);
+		buffer.put(data.getLength(), QRUtil.getLengthInBits(data.mode, typeNumber) );
+		data.write(buffer);
+	}
+
+	// calc num max data.
+	var totalDataCount = 0;
+	for (var x = 0; x < rsBlocks.length; x++) {
+		totalDataCount += rsBlocks[x].dataCount;
+	}
+
+	if (buffer.getLengthInBits() > totalDataCount * 8) {
+		throw new Error("code length overflow. (" + 
+            buffer.getLengthInBits() + 
+            ">" +  
+            totalDataCount * 8 + 
+            ")");
+	}
+
+	// end code
+	if (buffer.getLengthInBits() + 4 <= totalDataCount * 8) {
+		buffer.put(0, 4);
+	}
+
+	// padding
+	while (buffer.getLengthInBits() % 8 !== 0) {
+		buffer.putBit(false);
+	}
+
+	// padding
+	while (true) {
+		
+		if (buffer.getLengthInBits() >= totalDataCount * 8) {
+			break;
+		}
+		buffer.put(QRCode.PAD0, 8);
+		
+		if (buffer.getLengthInBits() >= totalDataCount * 8) {
+			break;
+		}
+		buffer.put(QRCode.PAD1, 8);
+	}
+
+	return QRCode.createBytes(buffer, rsBlocks);
+};
+
+QRCode.createBytes = function(buffer, rsBlocks) {
+
+	var offset = 0;
+	
+	var maxDcCount = 0;
+	var maxEcCount = 0;
+	
+	var dcdata = new Array(rsBlocks.length);
+	var ecdata = new Array(rsBlocks.length);
+	
+	for (var r = 0; r < rsBlocks.length; r++) {
+
+		var dcCount = rsBlocks[r].dataCount;
+		var ecCount = rsBlocks[r].totalCount - dcCount;
+
+		maxDcCount = Math.max(maxDcCount, dcCount);
+		maxEcCount = Math.max(maxEcCount, ecCount);
+		
+		dcdata[r] = new Array(dcCount);
+		
+		for (var i = 0; i < dcdata[r].length; i++) {
+			dcdata[r][i] = 0xff & buffer.buffer[i + offset];
+		}
+		offset += dcCount;
+		
+		var rsPoly = QRUtil.getErrorCorrectPolynomial(ecCount);
+		var rawPoly = new QRPolynomial(dcdata[r], rsPoly.getLength() - 1);
+
+		var modPoly = rawPoly.mod(rsPoly);
+		ecdata[r] = new Array(rsPoly.getLength() - 1);
+		for (var x = 0; x < ecdata[r].length; x++) {
+            var modIndex = x + modPoly.getLength() - ecdata[r].length;
+			ecdata[r][x] = (modIndex >= 0)? modPoly.get(modIndex) : 0;
+		}
+
+	}
+	
+	var totalCodeCount = 0;
+	for (var y = 0; y < rsBlocks.length; y++) {
+		totalCodeCount += rsBlocks[y].totalCount;
+	}
+
+	var data = new Array(totalCodeCount);
+	var index = 0;
+
+	for (var z = 0; z < maxDcCount; z++) {
+		for (var s = 0; s < rsBlocks.length; s++) {
+			if (z < dcdata[s].length) {
+				data[index++] = dcdata[s][z];
+			}
+		}
+	}
+
+	for (var xx = 0; xx < maxEcCount; xx++) {
+		for (var t = 0; t < rsBlocks.length; t++) {
+			if (xx < ecdata[t].length) {
+				data[index++] = ecdata[t][xx];
+			}
+		}
+	}
+
+	return data;
+
+};
+return [QRCode,QRErrorCorrectLevel.M];
+})();
+/* QRCODE-END */
+</script>
 <script>
 /* 認証・セッションは calendar.html 等と同一実装（nsportal_session_v1 の形式は変更しない） */
 const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
 const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
 const LS_KEY="nsportal_session_v1";
-const Q=new URLSearchParams(location.search),EMBED=Q.get("embed")==="1",DEMO=Q.get("demo")==="1";
+const Q=new URLSearchParams(location.search),EMBED=Q.get("embed")==="1",DEMO=Q.get("demo")==="1"||window.SHUKYAKU_DEMO===true;
+/* まだサーバーが無い機能。本物の画面で出せるようになったら、ここを true にする（見本では常に出る） */
+const LIVE_FEATURES={ads:false,instagram:false,media:false};
+const FEAT=DEMO?{ads:true,instagram:true,media:true}:LIVE_FEATURES;
 const $=id=>document.getElementById(id);
+const all=(sel,root)=>[...(root||document).querySelectorAll(sel)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const safeUrl=u=>/^https:\/\//.test(String(u||""))?esc(u):"#";
+const imgSrc=u=>DEMO&&/^(data:image\/|blob:)/.test(String(u||""))?esc(u):safeUrl(u);
 const sess={get:()=>{try{return JSON.parse(localStorage.getItem(LS_KEY))}catch(e){return null}},set:v=>localStorage.setItem(LS_KEY,JSON.stringify(v)),clear:()=>localStorage.removeItem(LS_KEY)};
 async function api(path,opt={},token){
   let r;try{r=await fetch(SUPA_URL+path,{...opt,headers:{"apikey":SUPA_KEY,"Content-Type":"application/json",...(token?{"Authorization":"Bearer "+token}:{}),...(opt.headers||{})}});}catch(e){return {ok:false,status:0,body:{error:"通信できませんでした。電波を確かめてください"}}}
@@ -59,303 +1389,660 @@ async function api(path,opt={},token){
 }
 async function refresh(){const s=sess.get();if(!s?.rt)return false;const r=await api("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:s.rt})});if(!r.ok){if(r.status)sess.clear();return false}sess.set({at:r.body.access_token,rt:r.body.refresh_token,uid:r.body.user.id});return true;}
 async function authed(path,opt){const s=sess.get();if(!s)return {ok:false,status:401,body:null};let r=await api(path,opt,s.at);if(r.status===401&&await refresh())r=await api(path,opt,sess.get().at);return r;}
-const call=(action,x={})=>DEMO?demoCall(action,x):authed("/functions/v1/gbp-api",{method:"POST",body:JSON.stringify({action,...x})});
+const clean=s=>String(s??"").replace(/AIの下書き/g,"下書き").replace(/AI/g,"下書き機能");
+const call=async(action,x={})=>{const r=DEMO?await demoCall(action,x):await authed("/functions/v1/gbp-api",{method:"POST",body:JSON.stringify({action,...x})});if(!r.ok&&r.body?.error)r.body.error=clean(r.body.error);return r;};
 
-/* ---- 状態 ---- */
-let ST=null,TAB="dash",LOC="",MSG="",ERR="",TPL=[];
-const RF={tab:"todo",stars:[],hasComment:"",days:"",q:"",old:false,page:0};
-let ROWS=[],TOTAL=0,EDIT={},SEL=new Set(),PTAB="published";
-const TABS=[["dash","ダッシュボード"],["reviews","クチコミ返信"],["posts","投稿"],["info","店舗情報"],["report","レポート"],["link","サービス連携"]];
+/* ---- 小さな部品 ---- */
+const P={dash:'<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
+  get:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M20 18v3h-3M14 21v.01"/>',
+  reviews:'<path d="M4 5h16v11H10l-5 4v-4H4z"/>',posts:'<path d="M4 20h4l11-11-4-4L4 16zM13 7l4 4"/>',info:'<path d="M4 10v10h16V10M3 10l2-6h14l2 6zM10 20v-6h4v6"/>',
+  report:'<path d="M4 4v16h16M8 16v-4M12 16V8M16 16v-6"/>',ads:'<path d="M4 10v4h4l9 5V5L8 10zM20 9v6"/>',link:'<path d="M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-5.700-5.600L12 7M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 5.700 5.600L12 17"/>',
+  settings:'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',fold:'<path d="M14 6l-6 6 6 6"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',
+  copy:'<rect x="9" y="9" width="11" height="11" rx="1"/><path d="M5 15V4h11"/>',plus:'<path d="M12 5v14M5 12h14"/>',print:'<path d="M7 9V4h10v5M7 17H4V9h16v8h-3M7 14h10v6H7z"/>',down:'<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>'};
+const ic=k=>`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${P[k]}</svg>`;
 const fmtD=s=>s?new Date(s).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo",year:"numeric",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"}):"";
 const num=n=>n==null?"—":Number(n).toLocaleString("ja-JP");
-const stars=n=>`<span class="star" aria-label="星${n}">${"★".repeat(n)}${"☆".repeat(5-n)}</span>`;
-const locName=id=>ST.locations.find(l=>l.id===id)?.title||"";
-const flash=(ok,m)=>{MSG=ok?m:"";ERR=ok?"":m;note();};
-function note(){const e=$("note");if(e)e.innerHTML=(MSG?`<div class="msg ok" role="status">${esc(MSG)}</div>`:"")+(ERR?`<div class="msg bad" role="alert">${esc(ERR)}</div>`:"");}
+const jst=(n=0)=>new Date(Date.now()+9*36e5+n*864e5).toISOString().slice(0,10);
+const stars=n=>`<span class="stars" aria-label="星${Number(n)}">${"★".repeat(n)}${"☆".repeat(5-n)}</span>`;
+const opts=(xs,v,none)=>(none!=null?`<option value="">${esc(none)}</option>`:"")+xs.map(x=>`<option value="${esc(x.id)}" ${x.id===v?"selected":""}>${esc(x.name)}</option>`).join("");
+const seg=(key,items,v,label)=>`<div class="seg" role="group" aria-label="${esc(label)}">${items.map(([k,n])=>`<button data-${key}="${esc(k)}" class="${String(v)===String(k)?"on":""}" aria-pressed="${String(v)===String(k)}">${esc(n)}</button>`).join("")}</div>`;
+const tabbar=(key,items,v)=>`<div class="tabs" role="tablist">${items.map(([k,n])=>`<button role="tab" data-${key}="${esc(k)}" class="${v===k?"on":""}" aria-selected="${v===k}">${esc(n)}</button>`).join("")}</div>`;
+const each=(key,f,root)=>all(`[data-${key}]`,root).forEach(e=>f(e,e.getAttribute("data-"+key)));
+const empty=(t,s="")=>`<div class="card"><p>${esc(t)}</p>${s?`<p class="sub">${esc(s)}</p>`:""}</div>`;
+let toastTimer;
+function flash(ok,m){const t=$("toast");clearTimeout(toastTimer);if(!m){t.innerHTML="";return;}t.innerHTML=`<div class="toast ${ok?"":"bad"}" role="${ok?"status":"alert"}"><span>${esc(m)}</span><button aria-label="閉じる">${ic("x")}</button></div>`;t.querySelector("button").onclick=()=>flash(true,"");if(ok)toastTimer=setTimeout(()=>flash(true,""),4500);}
 async function busy(btn,f){if(btn)btn.disabled=true;try{return await f()}finally{if(btn&&btn.isConnected)btn.disabled=false}}
 async function act(btn,action,x,okMsg){return busy(btn,async()=>{const r=await call(action,x);if(!r.ok){flash(false,r.body?.error||"うまくいきませんでした");return null}if(okMsg)flash(true,okMsg);return r.body;});}
-const jst=(n=0)=>new Date(Date.now()+9*36e5+n*864e5).toISOString().slice(0,10);
+function modal(html){const m=document.createElement("div");m.className="mbg";m.innerHTML=`<div class="modal" role="dialog" aria-modal="true"><button class="x" data-close aria-label="閉じる">${ic("x")}</button>${html}</div>`;document.body.appendChild(m);const close=()=>{m.remove();removeEventListener("keydown",key);},key=e=>{if(e.key==="Escape"&&m===all(".mbg").pop())close();};addEventListener("keydown",key);m.onclick=e=>{if(e.target===m)close()};all("[data-close]",m).forEach(b=>b.onclick=close);return {m,close};}
+const inErr=(id,t)=>{const e=$(id);if(e)e.innerHTML=t?`<div class="note bad" role="alert" style="margin-top:10px">${esc(t)}</div>`:"";};
+function csv(name,rows){const c=v=>{let s=String(v??"");if(/^[=+\-@\t]/.test(s)&&isNaN(s))s="'"+s;return `"${s.replace(/"/g,'""')}"`;};const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+rows.map(r=>r.map(c).join(",")).join("\r\n")],{type:"text/csv"}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);flash(true,"CSVを保存しました");}
+async function copyText(t){
+  try{await navigator.clipboard.writeText(t);}catch(e){const a=document.createElement("textarea");a.value=t;a.style.cssText="position:fixed;opacity:0";document.body.appendChild(a);a.select();const ok=document.execCommand("copy");a.remove();if(!ok){prompt("コピーできませんでした。下の文字を選んでコピーしてください",t);return;}}
+  flash(true,"コピーしました");
+}
+const spark=v=>{if(v.length<2)return "";const mx=Math.max(...v),mn=Math.min(...v),k=mx-mn||1;return `<svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><polyline vector-effect="non-scaling-stroke" points="${v.map((y,i)=>`${(i/(v.length-1)*100).toFixed(1)},${(28-(y-mn)/k*26).toFixed(1)}`).join(" ")}"/></svg>`;};
+function barChart(data,names){
+  const max=Math.max(1,...data.map(d=>d.vals.reduce((a,b)=>a+b,0)));
+  return `<div class="sub">いちばん多い日: ${num(max)}</div><div class="bars">${data.map(d=>`<div title="${esc(d.label+"　"+names.map((n,i)=>n+" "+num(d.vals[i])).join("／"))}">${d.vals.map((v,i)=>`<i style="height:${(v/max*100).toFixed(2)}%;background:var(--s${i+1})"></i>`).join("")}</div>`).join("")}</div>
+  <div class="axis"><span>${esc(data[0]?.label||"")}</span><span>${esc(data[Math.floor(data.length/2)]?.label||"")}</span><span>${esc(data.at(-1)?.label||"")}</span></div><div class="legend">${names.map((n,i)=>`<span><i style="background:var(--s${i+1})"></i>${esc(n)}</span>`).join("")}</div>`;
+}
+const kpi=(n,v,d="",g="")=>`<div class="kpi"><span class="sub">${esc(n)}</span><b>${v}</b><div class="d">${d}</div>${g}</div>`;
+const diff=(a,b,word="前の期間より",plain=false)=>{if(a==null||!b)return "";const p=Math.round((a-b)/b*100);return `<span class="${plain?"":p>=0?"up":"down"}">${p>=0?"▲":"▼"} ${Math.abs(p)}%</span> ${word}`;};
+
+/* ---- 状態 ---- */
+let ST=null,TAB="dash",SEQ=0,TPL=[];
+const F={corp:"",store:"",brand:""};
+const NAV=[["dash","ダッシュボード"],["get","クチコミ獲得"],["reviews","クチコミ返信"],["posts","投稿"],["info","店舗情報"],["report","レポート"],["ads","広告管理"],["link","サービス連携"],["settings","設定"]];
+const navs=()=>NAV.filter(([k])=>(k!=="ads"||FEAT.ads)&&(!["link","settings"].includes(k)||ST.admin));
+const NEEDS_GOOGLE=["dash","reviews","posts","info","report"];
+/* サーバーの戻りをそろえる（看板の一覧が無い古い戻りでも動くように） */
+function norm(s){
+  s.locations??=[];s.corporations??=[];
+  if(!s.stores){const m=new Map();for(const l of s.locations){const k=l.storeId||l.store||l.title;if(!m.has(k))m.set(k,{id:k,name:l.store||l.title,corporationId:null,brands:[]});m.get(k).brands.push({id:l.brandId||l.id,name:l.brandName||l.title,placeId:null,locationId:l.id});l.storeId=k;l.brandId=l.brandId||l.id;}s.stores=[...m.values()];}
+  for(const l of s.locations){
+    for(const st of s.stores){const b=st.brands.find(b=>b.locationId===l.id||b.id===l.brandId);if(b){l.storeId=l.storeId||st.id;l.brandId=l.brandId||b.id;l.brandName=l.brandName||b.name;}}
+    if(!l.storeId)l.storeId=s.stores.find(st=>st.name===l.store)?.id;
+  }
+  return s;
+}
+const corps=()=>ST.corporations.filter(c=>ST.stores.some(s=>s.corporationId===c.id));
+const visStores=()=>ST.stores.filter(s=>!F.corp||s.corporationId===F.corp);
+const curStore=()=>ST.stores.find(s=>s.id===F.store);
+const brandPairs=()=>visStores().filter(s=>!F.store||s.id===F.store).flatMap(s=>s.brands.filter(b=>!F.brand||b.id===F.brand).map(b=>({s,b})));
+const allBrands=s=>[...s.brands,...(s.inactiveBrands||[])];
+const brandById=id=>{for(const s of ST.stores){const b=allBrands(s).find(b=>b.id===id);if(b)return {s,b};}return null;};
+const locsIn=()=>ST.locations.filter(l=>F.brand?l.brandId===F.brand:F.store?l.storeId===F.store:F.corp?visStores().some(s=>s.id===l.storeId):true);
+const locName=id=>ST.locations.find(l=>l.id===id)?.title||"";
+/* サーバーは「1つのお店」か「全部」で受けるので、その間の絞り込みは1つずつ呼んで合わせる */
+const scope=()=>{const ids=locsIn().map(l=>l.id);return ids.length===ST.locations.length&&ids.length?[undefined]:ids;};
+async function callScope(action,x){
+  const ids=scope(),out=new Array(ids.length);let i=0;
+  await Promise.all(Array.from({length:Math.min(3,ids.length)},async()=>{while(i<ids.length){const k=i++;out[k]=await call(action,{...x,locationId:ids[k]});}}));
+  return {ng:out.find(r=>!r.ok),bodies:out.map(r=>r.body)};
+}
 
 async function boot(){
-  if(DEMO)$("demo").innerHTML=`<div class="demo">見本の画面です（本物の口コミ・数字ではありません。押しても何も送られません）</div>`;
-  if(Q.get("gbp")){const why={denied:"Googleでの許可が取り消されました",state:"手続きの時間が切れました。もう一度やり直してください",forbidden:"この設定は社長・本部だけができます",scope:"「ビジネス情報の管理」の許可にチェックを入れてください",no_refresh:"もう一度つなぎ直してください"};
-    if(Q.get("gbp")==="ok"){MSG="Googleアカウントとつながりました。「Google店舗を再取得」を押して、つなぐお店を選んでください。"}else ERR=why[Q.get("reason")]||"つなげませんでした。もう一度やり直してください";
-    TAB="link";history.replaceState(null,"",location.pathname);}
+  if(Q.get("gbp")){const why={denied:"Googleでの許可が取り消されました",state:"手続きの時間が切れました。もう一度やり直してください",forbidden:"この設定は社長・本部だけができます",scope:"「ビジネス情報の管理」の許可にチェックを入れてください",no_refresh:"もう一度つなぎ直してください",other_corp:"このGoogleアカウントは、別の法人ですでにつながっています。社長（マスター）に相談してください"};
+    TAB="link";if(Q.get("gbp")==="ok")flash(true,"Googleアカウントとつながりました。「Google店舗を再取得」を押して、つなぐお店を選んでください。");else flash(false,why[Q.get("reason")]||"つなげませんでした。もう一度やり直してください");
+    history.replaceState(null,"",location.pathname+(EMBED?"?embed=1":""));}
   const r=await call("status");
-  if(!r.ok){$("app").innerHTML=`<div class="card"><h1>📣 集客</h1><p class="sub" style="margin-top:6px">${esc(r.status===401?"ポータルにログインしてから開いてください。":r.body?.error||"読み込めませんでした")}</p>${EMBED?"":`<p style="margin-top:8px"><a href="portal.html">ポータルへ</a></p>`}</div>`;return;}
-  ST=r.body;if(!ST.locations.length&&ST.admin)TAB="link";
-  render();
+  if(!r.ok){$("app").innerHTML=`<div class="content"><div class="card"><h1>集客</h1><p class="sub">${esc(r.status===401?"ポータルにログインしてから開いてください。":r.body?.error||"読み込めませんでした")}</p>${EMBED?"":`<p><a href="portal.html">ポータルへ</a></p>`}</div></div>`;return;}
+  ST=norm(r.body);if(!ST.locations.length&&ST.admin)TAB="link";
+  shell();render();
 }
-async function reloadStatus(){const r=await call("status");if(r.ok)ST=r.body;}
+async function reloadStatus(){const r=await call("status");if(r.ok){ST=norm(r.body);drawNav();drawFilters();}}
+function shell(){
+  let mini=false;try{mini=localStorage.getItem("shukyaku_menu_mini")==="1"}catch(e){}
+  $("app").innerHTML=`<div class="shell ${mini?"mini":""}" id="shell"><aside class="side"><div class="ttl">${ic("report")}<span>集客</span>${DEMO?`<span class="tag warn">見本</span>`:""}</div><nav class="nav" id="nav" aria-label="メニュー"></nav><button class="fold" id="fold">${ic("fold")}<span class="lb">メニューをたたむ</span></button></aside><div class="scrim" id="scrim"></div>
+  <div class="main"><header class="mbar"><button id="mopen" aria-expanded="false">${ic("menu")}メニュー</button><b id="mtitle" class="grow"></b>${DEMO?`<span class="tag warn">見本</span>`:""}</header>
+  <main class="content"><div class="ph"><h1 id="ptitle"></h1>${DEMO?`<span class="tag warn">見本（どこにも送りません）</span>`:""}<span class="grow"></span><div class="row" id="acts"></div></div><div class="filters" id="filters"></div><div id="body"></div></main></div></div>`;
+  const open=v=>{$("shell").classList.toggle("open",v);$("mopen").setAttribute("aria-expanded",v);};
+  $("mopen").onclick=()=>open(true);$("scrim").onclick=()=>open(false);
+  $("fold").onclick=()=>{const v=$("shell").classList.toggle("mini");$("fold").title=v?"メニューをひらく":"";try{localStorage.setItem("shukyaku_menu_mini",v?"1":"0")}catch(e){}};
+  drawFilters();
+}
+function drawNav(){
+  $("nav").innerHTML=navs().map(([k,n])=>`<button data-go="${k}" class="${k===TAB?"on":""}" ${k===TAB?'aria-current="page"':""} title="${n}">${ic(k)}<span class="lb">${n}</span>${k==="reviews"&&ST.todo?`<span class="badge" aria-label="未返信${ST.todo}件">${Number(ST.todo)}</span>`:""}</button>`).join("");
+  each("go",(b,k)=>b.onclick=()=>{$("shell").classList.remove("open");go(k);});
+}
+function go(k){TAB=k;RF.page=0;SEL.clear();flash(true,"");render();scrollTo(0,0);}
+function drawFilters(){
+  const cs=corps(),st=curStore();
+  $("filters").innerHTML=(cs.length>1?`<label>法人<select id="f-corp">${opts(cs,F.corp,"すべての法人")}</select></label>`:"")+
+    `<label>お店<select id="f-store">${opts(visStores(),F.store,ST.admin?"全店":"担当のお店すべて")}</select></label>`+
+    (st&&st.brands.length>1?`<label>看板<select id="f-brand">${opts(st.brands,F.brand,"看板すべて（合計）")}</select></label>`:"");
+  const set=(k,v)=>{F[k]=v;if(k==="corp")F.store=F.brand="";if(k==="store")F.brand="";RF.page=0;SEL.clear();drawFilters();render();};
+  for(const k of ["corp","store","brand"])if($("f-"+k))$("f-"+k).onchange=e=>set(k,e.target.value);
+}
 function render(){
-  const tabs=TABS.filter(t=>t[0]!=="link"||ST.admin);
-  if((TAB==="info")&&!LOC&&ST.locations[0])LOC=ST.locations[0].id;
-  $("app").innerHTML=`<div class="head"><h1>📣 集客</h1><span class="grow"></span>
-    ${ST.locations.length&&TAB!=="link"?`<select id="loc" aria-label="お店">${TAB==="info"?"":`<option value="">${ST.admin?"全店":"担当のお店すべて"}</option>`}${ST.locations.map(l=>`<option value="${l.id}" ${l.id===LOC?"selected":""}>${esc(l.title)}</option>`).join("")}</select>`:""}</div>
-    <div class="tabs" role="tablist">${tabs.map(([k,n])=>`<button role="tab" aria-selected="${k===TAB}" class="${k===TAB?"on":""}" data-t="${k}">${n}${k==="reviews"&&ST.todo?`<span class="badge">${ST.todo}</span>`:""}</button>`).join("")}</div>
-    <div id="note"></div><div id="body"><p class="sub">読み込み中…</p></div>`;
-  note();
-  document.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{TAB=b.dataset.t;MSG=ERR="";RF.page=0;render();});
-  if($("loc"))$("loc").onchange=e=>{LOC=e.target.value;RF.page=0;SEL.clear();render();};
-  if(TAB!=="link"&&!ST.locations.length){$("body").innerHTML=`<div class="card"><h2>まだお店がつながっていません</h2><p class="sub">${ST.admin?"「サービス連携」で、Googleアカウントとお店をつなぐと使えます。":"本部がお店をつなぐと、ここに口コミや投稿が出ます。"}</p></div>`;return;}
-  ({dash:vDash,reviews:vReviews,posts:vPosts,info:vInfo,report:vReport,link:vLink})[TAB]();
+  if(!navs().some(([k])=>k===TAB))TAB="dash";
+  drawNav();const title=NAV.find(n=>n[0]===TAB)[1];$("ptitle").textContent=title;$("mtitle").textContent=title;$("acts").innerHTML="";
+  const my=++SEQ,b=$("body");b.innerHTML=`<p class="sub">読み込み中…</p>`;
+  if(NEEDS_GOOGLE.includes(TAB)){
+    if(!ST.locations.length){b.innerHTML=empty("まだお店がつながっていません",ST.admin?"「サービス連携」で、Googleアカウントとお店をつなぐと使えます。":"本部がお店をつなぐと、ここに口コミや投稿が出ます。");return;}
+    if(!locsIn().length){b.innerHTML=empty("このお店・看板は、まだGoogleにつながっていません","上の絞り込みを変えるか、「サービス連携」でつないでください。");return;}
+  }
+  ({dash:vDash,get:vGet,reviews:vReviews,posts:vPosts,info:vInfo,report:vReport,ads:vAds,link:vLink,settings:vSettings})[TAB](my);
 }
 
 /* ---- ダッシュボード・レポート ---- */
 const KN={views:"検索・地図での表示",directions:"経路案内",website:"サイトを見た",calls:"電話",bookings:"予約"};
-const acts=o=>o?o.directions+o.website+o.calls+o.bookings:null;
-const diff=(a,b)=>{if(a==null||!b)return "";const p=Math.round((a-b)/b*100);return `<span class="sub ${p>=0?"up":"down"}">${p>=0?"▲":"▼"} ${Math.abs(p)}%（前の期間と比べて）</span>`;};
-function sumRows(rows){const ok=rows.filter(r=>r.now);const s=(k,w)=>ok.reduce((a,r)=>a+(k==="acts"?acts(r[w]):r[w][k]),0);return {ok:ok.length,s,reviews:rows.reduce((a,r)=>a+r.reviews,0),replied:rows.reduce((a,r)=>a+r.replied,0),posts:rows.reduce((a,r)=>a+r.posts,0)};}
-function kpiHtml(rows){const t=sumRows(rows),k=(n,v,d="")=>`<div class="kpi"><span class="sub">${n}</span><b>${v}</b>${d}</div>`;
-  return `<div class="kpis">${t.ok?k("検索・地図での表示",num(t.s("views","now")),diff(t.s("views","now"),t.s("views","prev")))+k("お客さまの行動",num(t.s("acts","now")),diff(t.s("acts","now"),t.s("acts","prev"))):""}${k("新しい口コミ",num(t.reviews))}${k("返信した割合",t.reviews?Math.round(t.replied/t.reviews*100)+"%":"—")}${k("投稿",num(t.posts))}</div>`;}
-const errRows=rows=>rows.some(r=>r.error)?`<div class="msg warn">一部のお店の数字を取れませんでした: ${esc(rows.find(r=>r.error).error)}</div>`:"";
-async function vDash(){
-  const r=await call("report",{from:jst(-32),to:jst(-3),locationId:LOC||undefined});if(TAB!=="dash")return;
-  if(!r.ok){$("body").innerHTML="";flash(false,r.body?.error||"読み込めませんでした");return;}
-  const rows=r.body.rows;
-  $("body").innerHTML=`${ST.todo?`<div class="card row"><div class="grow"><b>返信を待っている口コミが ${ST.todo} 件あります</b><div class="sub">AIの下書きを確認して送れます。</div></div><button class="btn" id="go">返信する</button></div>`:""}
-    ${errRows(rows)}<p class="sub" style="margin-bottom:6px">直近30日（Googleの数字は2〜3日おくれて出ます）</p>${kpiHtml(rows)}
+const ACTS=["directions","website","calls","bookings"];
+const acts=o=>o?ACTS.reduce((a,k)=>a+o[k],0):null;
+function sumRows(rows){const ok=rows.filter(r=>r.now);return {ok:ok.length,s:(k,w)=>ok.reduce((a,r)=>a+(k==="acts"?acts(r[w]):r[w]?.[k]||0),0),reviews:rows.reduce((a,r)=>a+r.reviews,0),replied:rows.reduce((a,r)=>a+r.replied,0),posts:rows.reduce((a,r)=>a+r.posts,0)};}
+function byDate(rows){const m=new Map();for(const r of rows)for(const d of r.days||[]){const t=m.get(d.date)||{date:d.date,views:0,directions:0,website:0,calls:0,bookings:0};for(const k in KN)t[k]+=d[k]||0;m.set(d.date,t);}return [...m.values()].sort((a,b)=>a.date<b.date?-1:1);}
+function kpiHtml(rows){
+  const t=sumRows(rows),d=byDate(rows),rated=rows.filter(r=>r.rating!=null&&r.reviewTotal),n=rated.reduce((a,r)=>a+r.reviewTotal,0),avg=n?(rated.reduce((a,r)=>a+r.rating*r.reviewTotal,0)/n).toFixed(1):"—";
+  return `<div class="kpis">${t.ok?kpi("検索・地図での表示",num(t.s("views","now")),diff(t.s("views","now"),t.s("views","prev")),spark(d.map(x=>x.views)))+kpi("お客さまの行動",num(t.s("acts","now")),diff(t.s("acts","now"),t.s("acts","prev")),spark(d.map(x=>acts(x)))):""}${kpi("新しい口コミ",num(t.reviews),`平均の星 ${avg}`)}${kpi("返信した割合",t.reviews?Math.round(t.replied/t.reviews*100)+"%":"—",`${num(t.replied)} / ${num(t.reviews)}件`)}${kpi("投稿",num(t.posts))}</div>`;
+}
+const errRows=rows=>rows.some(r=>r.error)?`<div class="note">一部のお店の数字を取れませんでした: ${esc(clean(rows.find(r=>r.error).error))}</div>`:"";
+const chartData=(d,keys)=>d.map(x=>({label:x.date.slice(5).replace("-","/"),vals:keys.map(k=>x[k])}));
+async function reportRows(range){
+  const ids=locsIn().map(l=>l.id),r=await call("report",{...range,locationId:ids.length===1?ids[0]:undefined});
+  return r.ok?{ok:true,rows:r.body.rows.filter(x=>ids.includes(x.id))}:r;
+}
+function pickLoc(id){const l=ST.locations.find(l=>l.id===id);if(!l)return;const s=ST.stores.find(s=>s.id===l.storeId);if(!s)return;F.corp="";F.store=s.id;F.brand=s.brands.length>1?l.brandId:"";drawFilters();render();scrollTo(0,0);}
+async function vDash(my){
+  const r=await reportRows({from:jst(-32),to:jst(-3)});if(my!==SEQ)return;
+  if(!r.ok){$("body").innerHTML=empty(r.body?.error||"読み込めませんでした");return;}
+  const rows=r.rows,d=byDate(rows);
+  $("body").innerHTML=`${ST.todo?`<div class="note row"><div class="grow"><b>返信を待っている口コミが、全体で ${Number(ST.todo)} 件あります</b><div class="sub">文章の案は、人が確認してから送ります。</div></div><button class="btn" id="go">返信する</button></div>`:""}
+    ${errRows(rows)}<p class="sub" style="margin-bottom:8px">直近30日（Googleの数字は2〜3日おくれて出ます）</p>${kpiHtml(rows)}
+    ${d.length?`<div class="card"><h2>日ごとのお客さまの行動</h2>${barChart(chartData(d,ACTS),ACTS.map(k=>KN[k]))}</div>`:""}
     <div class="card"><h2>お店ごと</h2><div class="tw"><table><tr><th>お店</th><th>評価</th><th>口コミ（全部）</th><th>新しい口コミ</th><th>返信</th><th>表示</th><th>行動</th><th>投稿</th></tr>
-    ${rows.map(x=>`<tr><td>${esc(x.title)}</td><td>${x.rating!=null?`<span class="star">★</span>${Number(x.rating).toFixed(1)}`:"—"}</td><td>${num(x.reviewTotal)}</td><td>${num(x.reviews)}</td><td>${x.replied}/${x.reviews}</td><td>${num(x.now?.views)}</td><td>${num(acts(x.now))}</td><td>${x.posts||`<span class="tag warn">投稿なし</span>`}</td></tr>`).join("")}</table></div></div>`;
-  if($("go"))$("go").onclick=()=>{TAB="reviews";RF.tab="todo";render();};
+    ${rows.map(x=>`<tr><td><button class="lnk" data-pick="${esc(x.id)}">${esc(x.title)}</button></td><td>${x.rating!=null?`<span class="stars">★</span> ${Number(x.rating).toFixed(1)}`:"—"}</td><td>${num(x.reviewTotal)}</td><td>${num(x.reviews)}</td><td>${num(x.replied)}/${num(x.reviews)}</td><td>${num(x.now?.views)}</td><td>${num(acts(x.now))}</td><td>${x.posts?num(x.posts):`<span class="tag warn">投稿なし</span>`}</td></tr>`).join("")}</table></div></div>`;
+  if($("go"))$("go").onclick=()=>{RF.tab="todo";go("reviews");};
+  each("pick",(b,id)=>b.onclick=()=>pickLoc(id));
 }
 let RP=null;
-async function vReport(){
+async function vReport(my){
   RP??={from:jst(-32),to:jst(-3)};
-  $("body").innerHTML=`<div class="card row"><input type="date" id="r-f" aria-label="はじめ" value="${RP.from}">〜<input type="date" id="r-t" aria-label="おわり" value="${RP.to}"><button class="btn" id="r-go">表示</button><span class="grow"></span><button class="btn sec" id="r-csv" disabled>CSVで保存</button></div><div id="r-b"><p class="sub">読み込み中…</p></div>`;
-  const load=async()=>{RP={from:$("r-f").value,to:$("r-t").value};const r=await call("report",{...RP,locationId:LOC||undefined});if(TAB!=="report"||!$("r-b"))return;if(!r.ok){$("r-b").innerHTML="";flash(false,r.body?.error||"読み込めませんでした");return;}
-    MSG=ERR="";note();const rows=r.body.rows;
-    $("r-b").innerHTML=errRows(rows)+kpiHtml(rows)+`<div class="card"><h2>お店ごと</h2><div class="tw"><table><tr><th>お店</th>${Object.values(KN).map(n=>`<th>${n}</th>`).join("")}<th>口コミ</th><th>返信率</th><th>投稿</th></tr>${rows.map(x=>`<tr><td>${esc(x.title)}</td>${Object.keys(KN).map(k=>`<td>${num(x.now?.[k])}</td>`).join("")}<td>${x.reviews}</td><td>${x.reviews?Math.round(x.replied/x.reviews*100)+"%":"—"}</td><td>${x.posts}</td></tr>`).join("")}</table></div></div><div class="card"><h2>検索されたことば</h2><div id="r-k"><p class="sub">${LOC?"読み込み中…":"右上でお店を1つ選ぶと、どんなことばで検索されたかが出ます。"}</p></div></div>`;
+  $("acts").innerHTML=`<button class="btn sec" id="r-csv" disabled>${ic("down")}CSVで保存</button>`;
+  $("body").innerHTML=`<div class="row" style="margin-bottom:12px"><input type="date" id="r-f" aria-label="はじめの日" value="${esc(RP.from)}">〜<input type="date" id="r-t" aria-label="おわりの日" value="${esc(RP.to)}"><button class="btn" id="r-go">表示</button></div><div id="r-b"><p class="sub">読み込み中…</p></div>`;
+  const load=async()=>{RP={from:$("r-f").value,to:$("r-t").value};const r=await reportRows(RP);if(my!==SEQ)return;if(!r.ok){$("r-b").innerHTML=empty(r.body?.error||"読み込めませんでした");$("r-csv").disabled=true;return;}
+    flash(true,"");const rows=r.rows,d=byDate(rows),ids=locsIn().map(l=>l.id),one=ids.length===1;
+    $("r-b").innerHTML=errRows(rows)+kpiHtml(rows)+(d.length?`<div class="two"><div class="card"><h2>検索・地図での表示（日ごと）</h2>${barChart(chartData(d,["views"]),[KN.views])}</div><div class="card"><h2>お客さまの行動（日ごと）</h2>${barChart(chartData(d,ACTS),ACTS.map(k=>KN[k]))}</div></div>`:"")+
+      `<div class="card"><h2>お店ごと</h2><div class="tw"><table><tr><th>お店</th>${Object.values(KN).map(n=>`<th>${n}</th>`).join("")}<th>口コミ</th><th>返信率</th><th>投稿</th></tr>${rows.map(x=>`<tr><td>${esc(x.title)}</td>${Object.keys(KN).map(k=>`<td>${num(x.now?.[k])}</td>`).join("")}<td>${num(x.reviews)}</td><td>${x.reviews?Math.round(x.replied/x.reviews*100)+"%":"—"}</td><td>${num(x.posts)}</td></tr>`).join("")}</table></div></div><div class="card"><h2>検索されたことば</h2><div id="r-k"><p class="sub">${one?"読み込み中…":"上の絞り込みでお店（看板）を1つにすると、どんなことばで検索されたかが出ます。"}</p></div></div>`;
     $("r-csv").disabled=false;$("r-csv").onclick=()=>csv(`集客レポート_${RP.from}_${RP.to}.csv`,[["お店",...Object.values(KN),"口コミ","返信","投稿"],...rows.map(x=>[x.title,...Object.keys(KN).map(k=>x.now?.[k]??""),x.reviews,x.replied,x.posts])]);
-    if(LOC){const k=await call("keywords",{locationId:LOC,month:RP.to.slice(0,7)});if($("r-k"))$("r-k").innerHTML=k.ok?(k.body.rows.length?`<div class="tw"><table><tr><th>ことば（${RP.to.slice(0,7)}）</th><th>表示された回数</th></tr>${k.body.rows.map(x=>`<tr><td>${esc(x.word)}</td><td>${x.count!=null?num(x.count):`${num(x.under)} 未満`}</td></tr>`).join("")}</table></div>`:`<p class="sub">この月のことばは、まだありません。</p>`):`<p class="sub">${esc(k.body?.error||"読み込めませんでした")}</p>`;}
+    if(one){const k=await call("keywords",{locationId:ids[0],month:RP.to.slice(0,7)});if(my!==SEQ||!$("r-k"))return;$("r-k").innerHTML=k.ok?(k.body.rows.length?`<div class="tw"><table><tr><th>ことば（${esc(RP.to.slice(0,7))}）</th><th>表示された回数</th></tr>${k.body.rows.map(x=>`<tr><td>${esc(x.word)}</td><td>${x.count!=null?num(x.count):`${num(x.under)} 未満`}</td></tr>`).join("")}</table></div>`:`<p class="sub">この月のことばは、まだありません。</p>`):`<p class="sub">${esc(k.body?.error||"読み込めませんでした")}</p>`;}
   };
   $("r-go").onclick=e=>busy(e.target,load);load();
 }
-function csv(name,rows){const c=v=>{let s=String(v??"");if(/^[=+\-@\t]/.test(s)&&isNaN(s))s="'"+s;return `"${s.replace(/"/g,'""')}"`;};const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+rows.map(r=>r.map(c).join(",")).join("\r\n")],{type:"text/csv"}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);}
+
+/* ---- クチコミ獲得（スタッフ別URL・QR・集計） ---- */
+let GT="list",GP=null,LK=null;const PSEL=new Set();
+const linkName=x=>x.staffName||x.label||"（名前なし）";
+function qrMatrix(text){const q=new QRCodeLib(0,QRLevelM);q.addData(text);q.make();const n=q.getModuleCount();return Array.from({length:n},(_,r)=>Array.from({length:n},(_,c)=>q.isDark(r,c)));}
+function qrSvg(text){const m=qrMatrix(text),n=m.length+8;let d="";m.forEach((row,r)=>row.forEach((v,c)=>{if(v)d+=`M${c+4} ${r+4}h1v1h-1z`;}));return `<svg class="qr" viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" role="img" aria-label="QRコード"><rect width="${n}" height="${n}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;}
+function qrPng(text){const m=qrMatrix(text),s=12,c=document.createElement("canvas");c.width=c.height=(m.length+8)*s;const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.fillStyle="#000";m.forEach((row,r)=>row.forEach((v,k)=>{if(v)x.fillRect((k+4)*s,(r+4)*s,s,s);}));return c.toDataURL("image/png");}
+const printCard=(x,size)=>`<div class="pc ${size}">${size==="table"?`<div><b>${esc(x.brandName)}</b><span>ご感想を、Googleのクチコミで<br>お聞かせください</span></div>${qrSvg(x.url)}<div><span>スマホのカメラで読み取れます</span><small>${esc(linkName(x))}</small></div>`:`${qrSvg(x.url)}<div><b>${esc(x.brandName)}</b><span>ご感想を<br>Googleのクチコミで<br>お聞かせください</span><small>${esc(linkName(x))}</small></div>`}</div>`;
+function printModal(list){
+  let size="name";
+  const {m,close}=modal(`<h2>印刷（A4）</h2><p class="sub">${list.length}枚を印刷します。点線で切り取って使います。</p><div class="row">${seg("sz",[["name","名札サイズ（1枚に10個）"],["table","卓上サイズ（1枚に4個）"]],size,"大きさ")}</div><div class="sheet" id="sheet"></div><div class="row"><button class="btn" id="pr-go">${ic("print")}印刷する</button><button class="btn sec" data-close>閉じる</button></div>`);
+  const draw=()=>{$("sheet").innerHTML=list.map(x=>printCard(x,size)).join("");each("sz",(b,k)=>{b.className=k===size?"on":"";b.setAttribute("aria-pressed",k===size);},m);};
+  each("sz",(b,k)=>b.onclick=()=>{size=k;draw();},m);draw();
+  $("pr-go").onclick=()=>{const per=size==="name"?10:4,pages=[];for(let i=0;i<list.length;i+=per)pages.push(`<div class="pg">${list.slice(i,i+per).map(x=>printCard(x,size)).join("")}</div>`);$("print").innerHTML=pages.join("");window.print();};
+}
+function qrModal(x){
+  modal(`<h2>${esc(linkName(x))}（${esc(x.brandName)}）</h2>${x.active?"":`<div class="note">このURLは停止中です。読み取ってもクチコミの画面は開きません。</div>`}${qrSvg(x.url)}<p class="url">${esc(x.url)}</p><div class="row" style="margin-top:10px"><button class="btn" id="q-c">${ic("copy")}URLをコピー</button><button class="btn sec" id="q-d">${ic("down")}画像で保存</button><button class="btn sec" id="q-p">${ic("print")}印刷する</button></div>`);
+  $("q-c").onclick=()=>copyText(x.url);
+  $("q-d").onclick=()=>{const a=document.createElement("a");a.href=qrPng(x.url);a.download=`QR_${x.brandName}_${linkName(x)}.png`.replace(/[\\/:*?"<>|]/g,"_");a.click();flash(true,"画像を保存しました");};
+  $("q-p").onclick=()=>printModal([x]);
+}
+function createModal(done){
+  const stores=visStores().filter(s=>!F.store||s.id===F.store);
+  if(!stores.length){flash(false,"お店がありません");return;}
+  const {m,close}=modal(`<h2>URLを作る</h2><div class="row"><label class="f" style="flex:1 1 180px">お店<select id="c-s" class="full">${opts(stores,F.store||stores[0].id)}</select></label><label class="f" style="flex:1 1 180px">看板<select id="c-b" class="full"></select></label></div>
+    <label class="f">在籍しているスタッフ</label><button class="btn sec sm" id="c-all">すべて選ぶ</button><div class="checks" id="c-st"></div>
+    <label class="f" for="c-l">人ではないURL（任意。例: レジ前、卓上POP）</label><input id="c-l" class="full" maxlength="40">
+    <div id="c-er"></div><div class="row" style="margin-top:12px"><button class="btn" id="c-go">作る</button><button class="btn sec" data-close>やめる</button></div>`);
+  const have=()=>new Set(LK.rows.filter(r=>r.brandId===$("c-b").value&&r.userId).map(r=>r.userId));
+  const staff=()=>{const h=have(),sid=$("c-s").value,xs=LK.staff.filter(u=>u.storeIds.includes(sid));$("c-st").innerHTML=xs.map(u=>`<label class="ck"><input type="checkbox" value="${esc(u.id)}" ${h.has(u.id)?"checked disabled":""}>${esc(u.name)}${h.has(u.id)?` <span class="sub">作成済み</span>`:""}</label>`).join("")||`<p class="sub">在籍しているスタッフがいません。</p>`;};
+  const brands=()=>{const s=ST.stores.find(s=>s.id===$("c-s").value);$("c-b").innerHTML=opts(s.brands,F.brand||s.brands[0]?.id);staff();};
+  $("c-s").onchange=brands;$("c-b").onchange=staff;brands();
+  $("c-all").onclick=()=>all("#c-st input:not(:disabled)").forEach(x=>x.checked=true);
+  $("c-go").onclick=e=>busy(e.target,async()=>{const brandId=$("c-b").value,userIds=all("#c-st input:checked:not(:disabled)").map(x=>x.value),label=$("c-l").value.trim();
+    if(!brandId)return inErr("c-er","このお店には看板がありません。「設定」で足してください。");
+    if(!userIds.length&&!label)return inErr("c-er","スタッフを選ぶか、人ではないURLの名前を入れてください。");
+    if(userIds.length>100)return inErr("c-er","一度に作れるのは100人までです。");
+    let made=0,skipped=0;for(const x of [userIds.length?{brandId,userIds}:null,label?{brandId,label}:null].filter(Boolean)){const r=await call("links_create",x);if(!r.ok)return inErr("c-er",r.body?.error||"作れませんでした");made+=r.body.created||0;skipped+=r.body.skipped||0;}
+    close();flash(true,`URLを${made}件作りました${skipped?`（すでにある ${skipped}件は飛ばしました）`:""}`);done();});
+}
+async function vGet(my){
+  GP??={from:jst(-29),to:jst()};
+  const r=await call("links",{storeId:F.store||undefined,brandId:F.brand||undefined,...GP});if(my!==SEQ)return;
+  if(!r.ok){$("body").innerHTML=empty(r.body?.error||"読み込めませんでした");return;}
+  const sids=new Set(visStores().map(s=>s.id)),d=r.body;
+  LK={rows:d.rows.filter(x=>sids.has(x.storeId)),unknown:(d.unknown||[]).filter(u=>brandPairs().some(p=>p.b.id===u.brandId)),daily:d.daily||[],staff:d.staff||[],ready:d.creditReady!==false};
+  for(const id of [...PSEL])if(!LK.rows.some(x=>x.id===id))PSEL.delete(id);
+  $("acts").innerHTML=`<button class="btn sec" id="g-pr">${ic("print")}印刷</button><button class="btn sec" id="g-csv">${ic("down")}CSVで保存</button><button class="btn" id="g-new">${ic("plus")}URLを作る</button>`;
+  const NR="Googleにつなぐと出ます",est=x=>LK.ready?num(x):`<span class="sub">${NR}</span>`,unk=LK.unknown.reduce((a,u)=>a+u.count,0),opens=LK.rows.reduce((a,x)=>a+x.opens,0),posts=LK.rows.reduce((a,x)=>a+x.estimated,0);
+  const list=()=>!LK.rows.length?empty("URLはまだありません","「URLを作る」から、在籍しているスタッフを選んでまとめて作れます。"):`<div class="card"><div class="tw"><table><tr><th class="l"><label class="ck hit"><input type="checkbox" id="g-all" aria-label="すべて選ぶ"></label></th><th class="l">名前</th><th class="l">看板</th><th>開かれた回数</th><th>投稿（推定）</th><th class="l">操作</th></tr>
+    ${LK.rows.map(x=>`<tr><td class="l"><label class="hit ck"><input type="checkbox" data-sel="${esc(x.id)}" aria-label="${esc(linkName(x))}を印刷に選ぶ" ${PSEL.has(x.id)?"checked":""}></label></td><td class="l">${esc(linkName(x))} ${x.active?"":`<span class="tag bad">停止中</span>`}</td><td class="l">${esc(x.brandName)}<div class="sub">${esc(x.storeName)}</div></td><td>${num(x.opens)}</td><td>${est(x.estimated)}</td><td class="l"><div class="row" style="flex-wrap:nowrap"><button class="btn sec sm" data-cp="${esc(x.id)}">コピー</button><button class="btn sec sm" data-qr="${esc(x.id)}">QRを表示</button>${x.userId?"":`<button class="btn sec sm" data-rn="${esc(x.id)}">名前を変える</button>`}<button class="btn ${x.active?"bad":"sec"} sm" data-sw="${esc(x.id)}">${x.active?"停止":"再開"}</button></div></td></tr>`).join("")}</table></div></div>`;
+  const stats=()=>{const max=Math.max(1,...LK.rows.map(x=>Math.max(x.opens,x.estimated)));return `<div class="kpis">${kpi("URLが開かれた回数",num(opens))}${kpi("投稿（推定）",est(posts))}${kpi("どのURLか分からない口コミ",est(unk))}</div>
+    <div class="card"><h2>スタッフ・URLごと</h2>${LK.rows.map(x=>`<div class="hbar"><div class="nm">${esc(linkName(x))}<div class="sub">${esc(x.brandName)}</div></div><div class="tracks"><i style="width:${x.opens/max*100}%;background:var(--s3)"></i><i style="width:${LK.ready?x.estimated/max*100:0}%;background:var(--s1)"></i></div><div class="v">開いた ${num(x.opens)}<br>投稿（推定） ${est(x.estimated)}</div></div>`).join("")||`<p class="sub">URLはまだありません。</p>`}<div class="legend"><span><i style="background:var(--s3)"></i>開かれた回数</span><span><i style="background:var(--s1)"></i>投稿（推定）</span></div></div>
+    <div class="two"><div class="card"><h2>開かれた回数（日ごと）</h2>${LK.daily.length?barChart(LK.daily.map(x=>({label:x.date.slice(5).replace("-","/"),vals:[x.opens]})),["開かれた回数"]):`<p class="sub">まだありません。</p>`}</div><div class="card"><h2>投稿（推定・日ごと）</h2>${LK.ready&&LK.daily.length?barChart(LK.daily.map(x=>({label:x.date.slice(5).replace("-","/"),vals:[x.estimated]})),["投稿（推定）"]):`<p class="sub">${LK.ready?"まだありません。":NR}</p>`}</div></div>`;};
+  $("body").innerHTML=`${tabbar("gt",[["list","URL一覧"],["stats","集計"]],GT)}<div class="row" style="margin-bottom:10px"><input type="date" id="g-f" aria-label="はじめの日" value="${esc(GP.from)}">〜<input type="date" id="g-t" aria-label="おわりの日" value="${esc(GP.to)}"></div>
+    ${LK.ready?"":`<div class="note">口コミがまだ取れていないため、投稿（推定）はまだ出ません。開かれた回数は数えています。</div>`}${GT==="list"?list():stats()}
+    <p class="sub">投稿数は推定です。件数の目標やごほうびには使わないでください（Googleの決まり）。</p>`;
+  const again=()=>{if(my===SEQ)render();},row=id=>LK.rows.find(x=>x.id===id);
+  each("gt",(b,k)=>b.onclick=()=>{GT=k;render();});
+  $("g-f").onchange=$("g-t").onchange=()=>{const from=$("g-f").value,to=$("g-t").value;if(!from||!to||from>to){flash(false,"期間を正しく選んでください");return;}GP={from,to};render();};
+  $("g-new").onclick=()=>createModal(()=>{if(TAB==="get")render();});
+  $("g-pr").onclick=()=>{const xs=LK.rows.filter(x=>x.active&&(!PSEL.size||PSEL.has(x.id)));xs.length?printModal(xs):flash(false,"印刷できる（停止していない）URLがありません");};
+  $("g-csv").onclick=()=>csv(`クチコミURL_${GP.from}_${GP.to}.csv`,[["お店","看板","名前","URL","開かれた回数","投稿（推定）","状態"],...LK.rows.map(x=>[x.storeName,x.brandName,linkName(x),x.url,x.opens,LK.ready?x.estimated:"Googleにつなぐと出ます",x.active?"使用中":"停止中"])]);
+  if($("g-all"))$("g-all").onchange=e=>{each("sel",(c,id)=>{c.checked=e.target.checked;e.target.checked?PSEL.add(id):PSEL.delete(id);});};
+  each("sel",(c,id)=>c.onchange=()=>c.checked?PSEL.add(id):PSEL.delete(id));
+  each("cp",(b,id)=>b.onclick=()=>copyText(row(id).url));
+  each("qr",(b,id)=>b.onclick=()=>qrModal(row(id)));
+  each("sw",(b,id)=>b.onclick=async()=>{const x=row(id);if(x.active&&!confirm(`${linkName(x)} のURLを停止します。読み取っても開かなくなります。よろしいですか？`))return;if(await act(b,"link_set",{id,active:!x.active},x.active?"停止しました":"再開しました"))again();});
+  each("rn",(b,id)=>b.onclick=()=>{const x=row(id),{close}=modal(`<h2>URLの名前を変える</h2><input id="rn-v" class="full" maxlength="40" aria-label="名前" value="${esc(x.label)}"><div class="row" style="margin-top:12px"><button class="btn" id="rn-s">保存</button><button class="btn sec" data-close>やめる</button></div>`);$("rn-s").onclick=async e=>{const label=$("rn-v").value.trim();if(!label){flash(false,"名前を入れてください");return;}if(await act(e.target,"link_set",{id,label},"名前を変えました")){close();again();}};});
+}
 
 /* ---- クチコミ返信 ---- */
-async function vReviews(){
-  $("body").innerHTML=`<div class="card"><div class="row">${[["todo","未返信"],["done","返信済み"],["skip","返信しない"],["","すべて"]].map(([k,n])=>`<button class="chip ${RF.tab===k?"on":""}" data-rt="${k}">${n}</button>`).join("")}<span class="grow"></span><button class="btn sec sm" id="rv-sync">最新にする</button><button class="btn sec sm" id="rv-tpl">ひな形</button><button class="btn sec sm" id="rv-csv">CSVで保存</button></div>
-    <div class="row" style="margin-top:10px">${[5,4,3,2,1].map(n=>`<button class="chip ${RF.stars.includes(n)?"on":""}" data-st="${n}" aria-pressed="${RF.stars.includes(n)}">★${n}</button>`).join("")}
-    <select id="f-c" aria-label="コメント"><option value="">コメント: すべて</option><option value="yes">コメントあり</option><option value="no">星だけ</option></select>
+const RF={tab:"todo",stars:[],hasComment:"",days:"",q:"",old:false,page:0};
+let ROWS=[],TOTAL=0,EDIT={};const SEL=new Set();
+async function loadReviews(){
+  const ids=scope();
+  if(ids.length===1)return call("reviews",{...RF,locationId:ids[0]});
+  const rows=[];let total=0;
+  for(let p=0;p<Math.ceil((RF.page+1)*30/1000);p++){const r=await callScope("reviews",{...RF,all:true,page:p});if(r.ng)return r.ng;r.bodies.forEach(b=>{rows.push(...b.rows);if(!p)total+=b.total;});}
+  rows.sort((a,b)=>(RF.old?1:-1)*(Date.parse(a.reviewed_at)-Date.parse(b.reviewed_at)));
+  return {ok:true,body:{rows:rows.slice(RF.page*30,RF.page*30+30),total}};
+}
+async function reviewsCsv(){
+  const out=[];
+  for(const id of scope()){const got=[];for(let p=0;p<20;p++){const r=await call("reviews",{...RF,locationId:id,all:true,page:p});if(!r.ok){flash(false,r.body?.error||"保存できませんでした");return;}got.push(...r.body.rows);if(got.length>=r.body.total||!r.body.rows.length)break;}out.push(...got);}
+  csv(`口コミ_${jst()}.csv`,[["お店","日時","名前","星","口コミ","返信","返信日時"],...out.map(x=>[locName(x.location_id),fmtD(x.reviewed_at),x.reviewer_name,x.star,x.comment,x.reply_comment,fmtD(x.reply_at)])]);
+}
+async function vReviews(my){
+  my=my??++SEQ;
+  $("acts").innerHTML=`<button class="btn sec" id="rv-sync">最新にする</button><button class="btn sec" id="rv-tpl">返信のひな形</button><button class="btn sec" id="rv-csv">${ic("down")}CSVで保存</button>`;
+  $("body").innerHTML=`<div class="card"><div class="row">${seg("rt",[["todo","未返信"],["done","返信済み"],["skip","返信しない"],["","すべて"]],RF.tab,"返信の状態")}${seg("st",[5,4,3,2,1].map(n=>[n,"★"+n]),"","星の数")}</div>
+    <div class="row" style="margin-top:10px"><select id="f-c" aria-label="コメント"><option value="">コメント: すべて</option><option value="yes">コメントあり</option><option value="no">星だけ</option></select>
     <select id="f-d" aria-label="期間"><option value="">期間: すべて</option><option value="7">7日以内</option><option value="30">30日以内</option><option value="90">90日以内</option></select>
     <select id="f-o" aria-label="ならび順"><option value="">新しい順</option><option value="1">古い順</option></select>
-    <input id="f-q" type="search" placeholder="口コミの中を検索" value="${esc(RF.q)}"></div></div><div id="bulk"></div><div id="list"><p class="sub">読み込み中…</p></div>`;
+    <input id="f-q" type="search" aria-label="口コミの中を検索" placeholder="口コミの中を検索" value="${esc(RF.q)}"></div></div><div id="bulk"></div><div id="list"><p class="sub">読み込み中…</p></div>`;
+  each("st",(b,k)=>{const on=RF.stars.includes(+k);b.className=on?"on":"";b.setAttribute("aria-pressed",on);b.onclick=()=>{const n=+k;RF.stars=on?RF.stars.filter(x=>x!==n):[...RF.stars,n];re();};});
   $("f-c").value=RF.hasComment;$("f-d").value=RF.days;$("f-o").value=RF.old?"1":"";
   const re=()=>{RF.page=0;SEL.clear();vReviews();};
-  document.querySelectorAll("[data-rt]").forEach(b=>b.onclick=()=>{RF.tab=b.dataset.rt;re();});
-  document.querySelectorAll("[data-st]").forEach(b=>b.onclick=()=>{const n=+b.dataset.st;RF.stars=RF.stars.includes(n)?RF.stars.filter(x=>x!==n):[...RF.stars,n];re();});
+  each("rt",(b,k)=>b.onclick=()=>{RF.tab=k;re();});
   $("f-c").onchange=e=>{RF.hasComment=e.target.value;re();};$("f-d").onchange=e=>{RF.days=e.target.value;re();};$("f-o").onchange=e=>{RF.old=!!e.target.value;re();};$("f-q").onchange=e=>{RF.q=e.target.value;re();};
-  $("rv-sync").onclick=async e=>{const r=await act(e.target,"reviews_sync",{locationId:LOC||undefined},"Googleから取り直しました");if(r){await reloadStatus();render();}};
+  $("rv-sync").onclick=e=>busy(e.target,async()=>{const r=await callScope("reviews_sync",{});if(r.ng){flash(false,r.ng.body?.error||"取り直せませんでした");return;}flash(true,"Googleから取り直しました");await reloadStatus();render();});
   $("rv-tpl").onclick=tplModal;
-  $("rv-csv").onclick=e=>busy(e.target,async()=>{const all=[];for(let p=0;p<20;p++){const r=await call("reviews",{...RF,locationId:LOC||undefined,all:true,page:p});if(!r.ok){flash(false,r.body?.error||"保存できませんでした");return;}all.push(...r.body.rows);if(all.length>=r.body.total||!r.body.rows.length)break;}csv(`口コミ_${jst()}.csv`,[["お店","日時","名前","星","口コミ","返信","返信日時"],...all.map(x=>[locName(x.location_id),fmtD(x.reviewed_at),x.reviewer_name,x.star,x.comment,x.reply_comment,fmtD(x.reply_at)])]);});
-  const [r,t]=await Promise.all([call("reviews",{...RF,locationId:LOC||undefined}),call("templates")]);
-  if(TAB!=="reviews"||!$("list"))return;if(t.ok)TPL=t.body.rows;
-  if(!r.ok){$("list").innerHTML="";flash(false,r.body?.error||"読み込めませんでした");return;}
+  $("rv-csv").onclick=e=>busy(e.currentTarget,reviewsCsv);
+  const [r,t]=await Promise.all([loadReviews(),call("templates")]);
+  if(my!==SEQ||!$("list"))return;if(t.ok)TPL=t.body.rows;
+  if(!r.ok){$("list").innerHTML=empty(r.body?.error||"読み込めませんでした");return;}
   ROWS=r.body.rows;TOTAL=r.body.total;drawReviews();
 }
 const bulkOk=x=>!x.reply_comment&&x.star>=4&&!x.draft_caution&&!x.no_reply_needed;
 function drawReviews(){
-  if(!ROWS.length){$("list").innerHTML=`<div class="card"><p>${RF.tab==="todo"?"返信を待っている口コミはありません。":"当てはまる口コミはありません。"}</p></div>`;$("bulk").innerHTML="";return;}
-  $("list").innerHTML=`<p class="sub" style="margin-bottom:6px">${num(TOTAL)}件</p>`+ROWS.map(cardHtml).join("")+(TOTAL>30?`<div class="row" style="justify-content:center"><button class="btn sec" id="pg-p" ${RF.page?"":"disabled"}>前へ</button><span>${RF.page+1} / ${Math.ceil(TOTAL/30)}</span><button class="btn sec" id="pg-n" ${(RF.page+1)*30<TOTAL?"":"disabled"}>次へ</button></div>`:"");
+  if(!ROWS.length){$("list").innerHTML=empty(RF.tab==="todo"?"返信を待っている口コミはありません。":"当てはまる口コミはありません。");$("bulk").innerHTML="";return;}
+  $("list").innerHTML=`<p class="sub" style="margin-bottom:6px">${num(TOTAL)}件　文章の案は、内容を確認してから送ってください。</p>`+ROWS.map(cardHtml).join("")+(TOTAL>30?`<div class="row" style="justify-content:center"><button class="btn sec" id="pg-p" ${RF.page?"":"disabled"}>前へ</button><span>${RF.page+1} / ${Math.ceil(TOTAL/30)}</span><button class="btn sec" id="pg-n" ${(RF.page+1)*30<TOTAL?"":"disabled"}>次へ</button></div>`:"");
   if($("pg-p")){$("pg-p").onclick=()=>{RF.page--;SEL.clear();vReviews();scrollTo(0,0);};$("pg-n").onclick=()=>{RF.page++;SEL.clear();vReviews();scrollTo(0,0);};}
-  ROWS.forEach(x=>bindCard(x));drawBulk();
+  ROWS.forEach(bindCard);drawBulk();
 }
 function drawBulk(){const n=SEL.size;$("bulk").innerHTML=n?`<div class="card row"><b class="grow">${n}件を選んでいます</b><button class="btn" id="bk-go">選んだ返信をまとめて送る</button></div>`:"";
   if(n)$("bk-go").onclick=async e=>{const items=[...SEL].map(id=>({id,text:$("t-"+id)?.value||""}));if(items.some(i=>!i.text.trim())){flash(false,"文章が空のものがあります");return;}if(!confirm(`${n}件の返信を、Googleに公開します。\n画面に出ている文章のまま送ります。よろしいですか？`))return;
-    const r=await act(e.target,"reply_send_many",{items});if(!r)return;const ng=r.results.filter(x=>!x.ok);SEL.clear();await reloadStatus();render();flash(!ng.length,ng.length?`${r.results.length-ng.length}件送りました。${ng.length}件は送れませんでした（${ng[0].error}）`:`${r.results.length}件の返信を送りました`);};}
+    const r=await act(e.target,"reply_send_many",{items});if(!r)return;const ng=r.results.filter(x=>!x.ok);SEL.clear();await reloadStatus();render();flash(!ng.length,ng.length?`${r.results.length-ng.length}件送りました。${ng.length}件は送れませんでした（${clean(ng[0].error)}）`:`${r.results.length}件の返信を送りました`);};}
 function cardHtml(x){
-  const editing=!x.reply_comment||EDIT[x.id];const foreign=!!x.comment_ja;
-  return `<div class="card" id="c-${x.id}"><div class="rv"><div>
-    <div class="row">${bulkOk(x)&&x.draft_reply?`<input type="checkbox" id="s-${x.id}" aria-label="まとめて送る" ${SEL.has(x.id)?"checked":""}>`:""}${stars(x.star)}<b>${esc(x.reviewer_name)}</b><span class="sub">${fmtD(x.reviewed_at)}</span></div>
+  const editing=!x.reply_comment||EDIT[x.id];const foreign=!!x.comment_ja,id=esc(x.id);
+  return `<div class="card" id="c-${id}"><div class="rv"><div>
+    <div class="row">${bulkOk(x)&&x.draft_reply?`<label class="ck hit"><input type="checkbox" id="s-${id}" aria-label="まとめて送る" ${SEL.has(x.id)?"checked":""}></label>`:""}${stars(x.star)}<b>${esc(x.reviewer_name)}</b><span class="sub">${fmtD(x.reviewed_at)}</span></div>
     <div class="sub">${esc(locName(x.location_id))}</div><p class="txt" style="margin-top:6px">${x.comment?esc(x.comment):`<span class="sub">（コメントなし・星だけ）</span>`}</p>${foreign?`<div class="tr txt"><b>日本語訳</b>\n${esc(x.comment_ja)}</div>`:""}</div>
-    <div>${x.reply_comment&&!editing?`<div class="row"><span class="tag ok">返信済み</span><span class="sub">${fmtD(x.reply_at)}</span></div><p class="txt" style="margin:6px 0 8px">${esc(x.reply_comment)}</p><div class="row"><button class="btn sec sm" data-a="edit">直す</button><button class="btn bad sm" data-a="del">返信を消す</button></div>`
-    :`${x.draft_caution?`<div class="msg warn">よく確認してください: ${esc(x.draft_caution)}</div>`:""}
-      <div class="row" style="margin-bottom:5px"><b>${x.reply_comment?"返信を直す":"返信"}</b>${x.draft_source==="ai"&&!x.reply_comment?`<span class="tag">AIの下書き</span>`:""}<span class="grow"></span>${TPL.length?`<select data-a="tpl" aria-label="ひな形" style="font-size:13px;padding:4px 6px"><option value="">ひな形を入れる</option>${TPL.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join("")}</select>`:""}</div>
-      <textarea id="t-${x.id}" aria-label="返信の文章" placeholder="返信を書くか、「AIに書いてもらう」を押してください">${esc(x.reply_comment||x.draft_reply||"")}</textarea>
+    <div>${x.reply_comment&&!editing?`<div class="row"><span class="tag on">返信済み</span><span class="sub">${fmtD(x.reply_at)}</span></div><p class="txt" style="margin:6px 0 8px">${esc(x.reply_comment)}</p><div class="row"><button class="btn sec sm" data-a="edit">直す</button><button class="btn bad sm" data-a="del">返信を消す</button></div>`
+    :`${x.draft_caution?`<div class="note">よく確認してください: ${esc(x.draft_caution)}</div>`:""}
+      <div class="row" style="margin-bottom:5px"><b>${x.reply_comment?"返信を直す":"返信"}</b>${x.draft_source==="ai"&&!x.reply_comment?`<span class="tag">文章の案（未確認）</span>`:""}${x.no_reply_needed?`<span class="tag">返信しない</span>`:""}<span class="grow"></span>${TPL.length?`<select data-a="tpl" aria-label="ひな形"><option value="">ひな形を入れる</option>${TPL.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")}</select>`:""}</div>
+      <textarea id="t-${id}" aria-label="返信の文章" placeholder="返信を書くか、「下書きを作る」を押してください">${esc(x.reply_comment||x.draft_reply||"")}</textarea>
       ${x.draft_reply_ja&&!x.reply_comment?`<div class="tr txt" style="margin:0 0 8px"><b>返信の日本語訳</b>\n${esc(x.draft_reply_ja)}</div>`:""}
-      <div class="row"><button class="btn sm" data-a="send">${x.reply_comment?"直して公開":"返信を公開"}</button>${x.reply_comment?`<button class="btn sec sm" data-a="cancel">やめる</button>`:`<select data-a="tone" aria-label="言い方" style="font-size:13px;padding:4px 6px"><option value="polite">ていねい</option><option value="friendly">親しみやすく</option><option value="short">短め</option></select><button class="btn sec sm" data-a="ai">${x.draft_reply?"AIで作り直す":"AIに書いてもらう"}</button><button class="btn sec sm" data-a="save">下書きを保存</button><button class="btn sec sm" data-a="skip">${x.no_reply_needed?"未返信に戻す":"返信しない"}</button>`}</div>`}</div></div></div>`;
+      <div class="row"><button class="btn sm" data-a="send">${x.reply_comment?"直して公開":"返信を公開"}</button>${x.reply_comment?`<button class="btn sec sm" data-a="cancel">やめる</button>`:`<select data-a="tone" aria-label="言い方"><option value="polite">ていねい</option><option value="friendly">親しみやすく</option><option value="short">短め</option></select><button class="btn sec sm" data-a="draft">${x.draft_reply?"下書きを作り直す":"下書きを作る"}</button><button class="btn sec sm" data-a="save">下書きを保存</button><button class="btn sec sm" data-a="skip">${x.no_reply_needed?"未返信に戻す":"返信しない"}</button>`}</div>`}</div></div></div>`;
 }
 function bindCard(x){
   const c=$("c-"+x.id);if(!c)return;const a=k=>c.querySelector(`[data-a="${k}"]`),on=(k,f)=>{const b=a(k);if(b)b.onclick=()=>f(b);};
-  const redraw=()=>{c.outerHTML=cardHtml(x);bindCard(x);},gone=async()=>{ROWS=ROWS.filter(r=>r!==x);TOTAL--;SEL.delete(x.id);await reloadStatus();const y=scrollY;const m=MSG;render();flash(true,m);setTimeout(()=>scrollTo(0,y),50);};
+  const redraw=()=>{c.outerHTML=cardHtml(x);bindCard(x);},gone=async()=>{SEL.delete(x.id);await reloadStatus();const y=scrollY;await vReviews();scrollTo(0,y);};
   const s=$("s-"+x.id);if(s)s.onchange=()=>{s.checked?SEL.add(x.id):SEL.delete(x.id);drawBulk();};
   on("edit",()=>{EDIT[x.id]=1;redraw();});on("cancel",()=>{delete EDIT[x.id];redraw();});
   if(a("tpl"))a("tpl").onchange=e=>{const t=TPL.find(t=>t.id===e.target.value);if(t)$("t-"+x.id).value=t.body;};
-  on("ai",async b=>{const old=b.textContent;b.textContent="書いています…";const r=await act(b,"reply_draft",{id:x.id,tone:a("tone").value});if(r){Object.assign(x,r.row);redraw();}else b.textContent=old;});
-  on("save",async b=>{const text=$("t-"+x.id).value;if(await act(b,"reply_save",{id:x.id,text},"下書きを保存しました")){x.draft_reply=text;}});
+  on("draft",async b=>{const old=b.textContent;b.textContent="作っています…";const r=await act(b,"reply_draft",{id:x.id,tone:a("tone").value});if(r){Object.assign(x,r.row);redraw();}else b.textContent=old;});
+  on("save",async b=>{const text=$("t-"+x.id).value;if(await act(b,"reply_save",{id:x.id,text},"下書きを保存しました"))x.draft_reply=text;});
   on("skip",async b=>{if(await act(b,"review_skip",{id:x.id,skip:!x.no_reply_needed},x.no_reply_needed?"未返信に戻しました":"「返信しない」に移しました"))gone();});
   on("send",async b=>{const text=$("t-"+x.id).value.trim();if(!text){flash(false,"返信の文章を入れてください");return;}if(!confirm(`${locName(x.location_id)} の口コミに、この返信をGoogleで公開します。よろしいですか？\n\n${text}`))return;if(await act(b,"reply_send",{id:x.id,text},"返信を公開しました")){delete EDIT[x.id];gone();}});
   on("del",async b=>{if(!confirm("Googleに出ているこの返信を消します。元に戻せません。よろしいですか？"))return;if(await act(b,"reply_delete",{id:x.id},"返信を消しました"))gone();});
 }
-function modal(html){const m=document.createElement("div");m.className="mbg";m.innerHTML=`<div class="modal" role="dialog" aria-modal="true">${html}</div>`;document.body.appendChild(m);const close=()=>m.remove();m.onclick=e=>{if(e.target===m)close()};m.querySelectorAll("[data-close]").forEach(b=>b.onclick=close);return {m,close};}
+
+/* ---- 返信のひな形（返信の画面の窓と、設定の画面で同じものを使う） ---- */
+const corpName=id=>ST.corporations.find(c=>c.id===id)?.name||"";
+function tplHtml(){
+  const cs=ST.corporations,xs=TPL.filter(t=>!F.corp||!t.corporationId||t.corporationId===F.corp);
+  return `<div style="margin:10px 0">${xs.map(t=>`<div class="card"><div class="row"><b class="grow">${esc(t.name)}</b>${cs.length>1&&t.corporationId?`<span class="tag">${esc(corpName(t.corporationId))}</span>`:""}${ST.admin?`<button class="btn sec sm" data-te="${esc(t.id)}">直す</button><button class="btn bad sm" data-td="${esc(t.id)}">消す</button>`:""}</div><p class="txt sub">${esc(t.body)}</p></div>`).join("")||`<p class="sub">まだありません。</p>`}</div>
+  ${ST.admin?`<input type="hidden" id="tp-id"><h3>足す・直す</h3>${cs.length>1?`<label class="f" for="tp-c">法人</label><select id="tp-c">${opts(cs,F.corp||cs[0].id)}</select>`:""}<label class="f" for="tp-n">名前</label><input class="full" id="tp-n" maxlength="60"><label class="f" for="tp-b">文章</label><textarea id="tp-b" maxlength="1300"></textarea><div id="tp-er"></div><div class="row" style="margin-top:8px"><button class="btn" id="tp-s">保存</button></div>`:""}`;
+}
+function tplBind(again){
+  if($("tp-s"))$("tp-s").onclick=e=>busy(e.target,async()=>{const r=await call("template_save",{id:$("tp-id").value||undefined,name:$("tp-n").value,body:$("tp-b").value,corporationId:$("tp-c")?.value||ST.corporations[0]?.id});if(r.ok){flash(true,"保存しました");again();}else inErr("tp-er",r.body?.error||"保存できませんでした");});
+  each("te",(b,id)=>b.onclick=()=>{const t=TPL.find(t=>t.id===id);$("tp-id").value=t.id;$("tp-n").value=t.name;$("tp-b").value=t.body;if($("tp-c")&&t.corporationId)$("tp-c").value=t.corporationId;$("tp-n").focus();});
+  each("td",(b,id)=>b.onclick=async()=>{if(confirm("このひな形を消しますか？")&&await act(b,"template_delete",{id},"消しました"))again();});
+}
+async function reloadTpl(){const r=await call("templates");if(r.ok)TPL=r.body.rows;}
 function tplModal(){
-  const {close}=modal(`<h2>返信のひな形</h2><p class="sub">例: 「★5 コメントなし用」。口コミの画面で選ぶと、文章がそのまま入ります。</p><div style="margin:10px 0">${TPL.map(t=>`<div class="card"><div class="row"><b class="grow">${esc(t.name)}</b>${ST.admin?`<button class="btn sec sm" data-te="${t.id}">直す</button><button class="btn bad sm" data-td="${t.id}">消す</button>`:""}</div><p class="txt sub">${esc(t.body)}</p></div>`).join("")||`<p class="sub">まだありません。</p>`}</div>
-  ${ST.admin?`<input type="hidden" id="tp-id"><label class="f" for="tp-n">名前</label><input class="full" id="tp-n" maxlength="60"><label class="f" for="tp-b">文章</label><textarea id="tp-b" maxlength="1300"></textarea><div class="row"><button class="btn" id="tp-s">保存</button><button class="btn sec" data-close>閉じる</button></div>`:`<button class="btn sec" data-close>閉じる</button>`}`);
-  const again=async()=>{const r=await call("templates");if(r.ok)TPL=r.body.rows;close();tplModal();if(ROWS.length&&$("list"))drawReviews();};
-  if($("tp-s"))$("tp-s").onclick=async e=>{const r=await call("template_save",{id:$("tp-id").value||undefined,name:$("tp-n").value,body:$("tp-b").value});if(r.ok)again();else alert(r.body?.error||"保存できませんでした");};
-  document.querySelectorAll("[data-te]").forEach(b=>b.onclick=()=>{const t=TPL.find(t=>t.id===b.dataset.te);$("tp-id").value=t.id;$("tp-n").value=t.name;$("tp-b").value=t.body;});
-  document.querySelectorAll("[data-td]").forEach(b=>b.onclick=async()=>{if(confirm("このひな形を消しますか？")){await call("template_delete",{id:b.dataset.td});again();}});
+  const {close}=modal(`<h2>返信のひな形</h2><p class="sub">例: 「★5 コメントなし用」。口コミの画面で選ぶと、文章がそのまま入ります。</p>${tplHtml()}<div class="row" style="margin-top:8px"><button class="btn sec" data-close>閉じる</button></div>`);
+  tplBind(async()=>{await reloadTpl();close();tplModal();if(TAB==="reviews"&&ROWS.length&&$("list"))drawReviews();});
 }
 
 /* ---- 投稿 ---- */
-const PST={draft:["下書き",""],scheduled:["予約中","warn"],sending:["送信中","warn"],published:["公開済み","ok"],failed:["失敗","bad"]};
-async function vPosts(){
-  $("body").innerHTML=`<div class="row" style="margin-bottom:10px">${[["published","公開済み"],["scheduled","予約中"],["draft","下書き"],["failed","失敗"]].map(([k,n])=>`<button class="chip ${PTAB===k?"on":""}" data-pt="${k}">${n}</button>`).join("")}<span class="grow"></span><button class="btn" id="p-new">＋ 新しい投稿</button></div><div id="p-l"><p class="sub">読み込み中…</p></div><div id="p-g"></div>`;
-  document.querySelectorAll("[data-pt]").forEach(b=>b.onclick=()=>{PTAB=b.dataset.pt;vPosts();});$("p-new").onclick=()=>postModal();
-  const r=await call("posts",{tab:PTAB,locationId:LOC||undefined});if(TAB!=="posts"||!$("p-l"))return;
-  if(!r.ok){$("p-l").innerHTML="";flash(false,r.body?.error||"読み込めませんでした");return;}
-  $("p-l").innerHTML=r.body.rows.map(p=>`<div class="card"><div class="row"><span class="tag ${PST[p.status][1]}">${PST[p.status][0]}</span><b>${esc(locName(p.location_id))}</b><span class="sub">${p.status==="scheduled"?fmtD(p.scheduled_at)+" に公開":fmtD(p.published_at||p.created_at)}</span></div>${p.title?`<b>${esc(p.title)}</b> <span class="sub">${p.start_date}〜${p.end_date}</span>`:""}
-    <div class="row" style="align-items:flex-start;margin:6px 0">${p.photo_url?`<img src="${safeUrl(p.photo_url)}" alt="" style="width:110px;height:82px;object-fit:cover;border-radius:8px">`:""}<p class="txt" style="flex:1 1 260px">${esc(p.body)}</p></div>${p.error?`<div class="msg bad">${esc(p.error)}</div>`:""}
-    <div class="row">${["draft","scheduled","failed"].includes(p.status)?`<button class="btn sm" data-pp="${p.id}">今すぐ公開</button>`:""}${p.status==="scheduled"?`<button class="btn sec sm" data-pu="${p.id}">予約をやめる</button>`:""}<button class="btn sec sm" data-pc="${p.id}">これを元に作る</button>${p.status!=="sending"?`<button class="btn bad sm" data-pd="${p.id}">消す</button>`:""}</div></div>`).join("")||`<div class="card"><p>${PTAB==="published"?"この画面から出した投稿は、まだありません。":"ありません。"}</p></div>`;
-  const by=id=>r.body.rows.find(p=>p.id===id),go=async(b,a,id,m)=>{if(await act(b,a,{id},m))vPosts();};
-  document.querySelectorAll("[data-pp]").forEach(b=>b.onclick=()=>{if(confirm("この投稿を、今すぐGoogleに公開します。よろしいですか？"))go(b,"post_publish",b.dataset.pp,"公開しました");});
-  document.querySelectorAll("[data-pu]").forEach(b=>b.onclick=()=>go(b,"post_unschedule",b.dataset.pu,"予約をやめて、下書きに戻しました"));
-  document.querySelectorAll("[data-pd]").forEach(b=>b.onclick=()=>{const p=by(b.dataset.pd);if(confirm(p.status==="published"?"Googleに出ている投稿も消えます。元に戻せません。よろしいですか？":"この投稿を消しますか？"))go(b,"post_delete",p.id,"消しました");});
-  document.querySelectorAll("[data-pc]").forEach(b=>b.onclick=()=>postModal(by(b.dataset.pc)));
-  if(PTAB==="published"&&LOC){const g=await call("posts_google",{locationId:LOC});if($("p-g")&&g.ok)$("p-g").innerHTML=`<div class="card"><h2>Googleに出ている投稿（最近20件）</h2>${g.body.rows.map(p=>`<div style="padding:8px 0;border-bottom:1px solid var(--line)"><span class="tag ${p.state==="REJECTED"?"bad":p.state==="LIVE"?"ok":""}">${({LIVE:"公開中",REJECTED:"Googleが却下",PROCESSING:"確認中"})[p.state]||"—"}</span> <span class="sub">${fmtD(p.createdAt)}</span> ${p.url?`<a href="${safeUrl(p.url)}" target="_blank" rel="noopener">見る</a>`:""}<p class="txt">${esc(p.body)}</p></div>`).join("")||`<p class="sub">ありません。</p>`}</div>`;}
+const PST={draft:["下書き",""],scheduled:["予約中","warn"],sending:["送信中","warn"],published:["公開済み","on"],failed:["失敗","bad"]};
+let PTAB="published",PCH="google";
+const igBrands=()=>brandPairs().filter(p=>p.b.instagram);
+async function vPosts(my){
+  my=my??++SEQ;const ig=FEAT.instagram&&PCH==="instagram";
+  $("acts").innerHTML=`<button class="btn" id="p-new">${ic("plus")}新しい投稿</button>`;
+  $("body").innerHTML=`${FEAT.instagram?`<div style="margin-bottom:10px">${seg("ch",[["google","Googleマップ"],["instagram","Instagram"]],PCH,"投稿先")}</div>`:""}${tabbar("pt",[["published","公開済み"],["scheduled","予約中"],["draft","下書き"],["failed","失敗"]],PTAB)}<div id="p-l"><p class="sub">読み込み中…</p></div><div id="p-g"></div>`;
+  each("ch",(b,k)=>b.onclick=()=>{PCH=k;vPosts();});each("pt",(b,k)=>b.onclick=()=>{PTAB=k;vPosts();});
+  $("p-new").onclick=()=>ig?igModal():postModal();
+  let rows;
+  if(ig){const r=await call("ig_posts",{tab:PTAB});if(my!==SEQ)return;const ids=new Set(igBrands().map(p=>p.b.id));rows=r.ok?r.body.rows.filter(p=>ids.has(p.brand_id)):[];}
+  else{const r=await callScope("posts",{tab:PTAB});if(my!==SEQ||!$("p-l"))return;if(r.ng){$("p-l").innerHTML=empty(r.ng.body?.error||"読み込めませんでした");return;}rows=r.bodies.flatMap(b=>b.rows).sort((a,b)=>Date.parse(b.created_at||b.published_at||0)-Date.parse(a.created_at||a.published_at||0));}
+  const where=p=>ig?brandById(p.brand_id)?.b.name+"（"+brandById(p.brand_id)?.s.name+"）":locName(p.location_id);
+  $("p-l").innerHTML=rows.length?`<div class="grid">${rows.map(p=>`<article class="post"><div class="ph-img">${p.photo_url?`<img src="${imgSrc(p.photo_url)}" alt="">`:"写真なし"}</div><div class="bd"><div class="row"><span class="tag ${PST[p.status][1]}">${PST[p.status][0]}</span><span class="sub">${ig?"Instagram":"Googleマップ"}・${p.status==="scheduled"?fmtD(p.scheduled_at)+" に公開":fmtD(p.published_at||p.created_at)}</span></div>${p.title?`<b>${esc(p.title)}</b><span class="sub">${esc(p.start_date)}〜${esc(p.end_date)}</span>`:""}<p class="clamp">${esc(p.body)}</p><div class="sub grow">${esc(where(p))}</div>${p.error?`<div class="note bad">${esc(clean(p.error))}</div>`:""}
+    <div class="row">${["draft","scheduled","failed"].includes(p.status)?`<button class="btn sm" data-pp="${esc(p.id)}">今すぐ公開</button>`:""}${p.status==="scheduled"?`<button class="btn sec sm" data-pu="${esc(p.id)}">予約をやめる</button>`:""}<button class="btn sec sm" data-pv="${esc(p.id)}">全文</button><button class="btn sec sm" data-pc="${esc(p.id)}">元に作る</button>${p.status!=="sending"?`<button class="btn bad sm" data-pd="${esc(p.id)}">消す</button>`:""}</div></div></article>`).join("")}</div>`:empty(PTAB==="published"?"この画面から出した投稿は、まだありません。":"ありません。");
+  const by=id=>rows.find(p=>p.id===id),pre=ig?"ig":"post",run=async(b,a,id,m)=>{if(await act(b,a,{id},m))vPosts();};
+  each("pp",(b,id)=>b.onclick=()=>{if(confirm(`この投稿を、今すぐ${ig?"Instagram":"Google"}に公開します。よろしいですか？`))run(b,pre+"_publish",id,"公開しました");});
+  each("pu",(b,id)=>b.onclick=()=>run(b,pre+"_unschedule",id,"予約をやめて、下書きに戻しました"));
+  each("pd",(b,id)=>b.onclick=()=>{const p=by(id);if(confirm(p.status==="published"?`${ig?"Instagram":"Google"}に出ている投稿も消えます。元に戻せません。よろしいですか？`:"この投稿を消しますか？"))run(b,pre+"_delete",id,"消しました");});
+  each("pv",(b,id)=>b.onclick=()=>{const p=by(id);modal(`<h2>投稿の全文</h2><p class="sub">${esc(where(p))}</p>${p.photo_url?`<img src="${imgSrc(p.photo_url)}" alt="" style="max-width:100%;border-radius:6px;margin:8px 0">`:""}<p class="txt">${esc(p.body)}</p>`);});
+  each("pc",(b,id)=>b.onclick=()=>ig?igModal(by(id)):postModal(by(id)));
+  const ids=locsIn().map(l=>l.id);
+  if(!ig&&PTAB==="published"&&ids.length===1){const g=await call("posts_google",{locationId:ids[0]});if(my!==SEQ)return;if($("p-g")&&g.ok)$("p-g").innerHTML=`<div class="card" style="margin-top:12px"><h2>Googleに出ている投稿（最近20件）</h2>${g.body.rows.map(p=>`<div style="padding:8px 0;border-bottom:1px solid var(--line)"><span class="tag ${p.state==="REJECTED"?"bad":p.state==="LIVE"?"on":""}">${({LIVE:"公開中",REJECTED:"Googleが却下",PROCESSING:"確認中"})[p.state]||"—"}</span> <span class="sub">${fmtD(p.createdAt)}</span> ${p.url?`<a href="${safeUrl(p.url)}" target="_blank" rel="noopener">見る</a>`:""}<p class="txt">${esc(p.body)}</p></div>`).join("")||`<p class="sub">ありません。</p>`}</div>`;}
 }
 function readPhoto(file){return new Promise((ok,ng)=>{if(!file)return ok(null);const u=URL.createObjectURL(file),i=new Image();i.onload=()=>{URL.revokeObjectURL(u);if(i.width<250||i.height<250)return ng(new Error("写真が小さすぎます（縦横250以上のものを選んでください）"));const k=Math.min(1,2048/Math.max(i.width,i.height)),c=document.createElement("canvas");c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);ok(c.toDataURL("image/jpeg",.9));};i.onerror=()=>ng(new Error("この写真は読めません。JPEGかPNGを選んでください"));i.src=u;});}
 async function uploadPhoto(file){const data=await readPhoto(file);const r=await call("photo_upload",{data});if(!r.ok)throw new Error(r.body?.error||"写真を送れませんでした");return r.body.url;}
+const afterSave=(mode,ng)=>{PTAB=ng?"failed":({now:"published",schedule:"scheduled",draft:"draft"})[mode];return ({now:"公開しました",schedule:"予約しました",draft:"下書きに保存しました"})[mode];};
 function postModal(p={}){
-  const sel=new Set(p.location_id?[p.location_id]:LOC?[LOC]:[]),locs=ST.locations.filter(l=>l.canPost);let photo=p.photo_url||"";
-  const {m,close}=modal(`<h2>新しい投稿</h2><label class="f">お店（いくつでも）</label><div class="checks">${locs.map(l=>`<label><input type="checkbox" class="p-l" value="${l.id}" ${sel.has(l.id)?"checked":""}>${esc(l.title)}</label>`).join("")}</div><button class="btn sec sm" id="p-all" style="margin-top:6px">すべて選ぶ</button>
+  const narrowed=locsIn().length<ST.locations.length,sel=new Set(p.location_id?[p.location_id]:narrowed?locsIn().map(l=>l.id):[]),locs=ST.locations.filter(l=>l.canPost);let photo=p.photo_url||"";
+  const {m,close}=modal(`<h2>新しい投稿（Googleマップ）</h2><label class="f">お店（いくつでも）</label><div class="checks">${locs.map(l=>`<label class="ck"><input type="checkbox" class="p-l" value="${esc(l.id)}" ${sel.has(l.id)?"checked":""}>${esc(l.title)}</label>`).join("")}</div><button class="btn sec sm" id="p-all" style="margin-top:6px">すべて選ぶ</button>
     <label class="f" for="p-k">種類</label><select id="p-k"><option value="STANDARD">最新情報</option><option value="EVENT">イベント</option><option value="OFFER">特典</option></select>
-    <div id="p-ev"><label class="f" for="p-t">タイトル</label><input id="p-t" class="full" maxlength="58" value="${esc(p.title||"")}"><label class="f">期間</label><div class="row"><input type="date" id="p-s" aria-label="開始日" value="${p.start_date||jst()}">〜<input type="date" id="p-e" aria-label="終了日" value="${p.end_date||jst(14)}"></div></div>
-    <label class="f" for="p-th">AIに文章の案を出してもらう</label><div class="row"><input id="p-th" class="grow" placeholder="例: 冬の水炊きコースが始まった"><button class="btn sec" id="p-ai">案を出す</button></div><div id="p-ids"></div>
-    <label class="f" for="p-b">文章（1,500字まで）</label><textarea id="p-b" maxlength="1500" style="min-height:150px">${esc(p.body||"")}</textarea>
-    <label class="f" for="p-f">写真</label><input type="file" id="p-f" accept="image/jpeg,image/png"><div id="p-pv">${photo?`<img src="${safeUrl(photo)}" alt="" style="max-width:180px;border-radius:8px;margin-top:6px">`:""}</div>
+    <div id="p-ev"><label class="f" for="p-t">タイトル</label><input id="p-t" class="full" maxlength="58" value="${esc(p.title||"")}"><label class="f">期間</label><div class="row"><input type="date" id="p-s" aria-label="開始日" value="${esc(p.start_date||jst())}">〜<input type="date" id="p-e" aria-label="終了日" value="${esc(p.end_date||jst(14))}"></div></div>
+    <label class="f" for="p-th">お題から文章の案を作る（案は、人が確認してから出してください）</label><div class="row"><input id="p-th" class="grow" placeholder="例: 冬の水炊きコースが始まった"><button class="btn sec" id="p-idea">下書きを作る</button></div><div id="p-ids"></div>
+    <label class="f" for="p-b">文章（1,500字まで）</label><textarea id="p-b" maxlength="1500" style="min-height:140px">${esc(p.body||"")}</textarea>
+    <label class="f" for="p-f">写真</label><input type="file" id="p-f" class="full" accept="image/jpeg,image/png"><div id="p-pv">${photo?`<img src="${imgSrc(photo)}" alt="" style="max-width:180px;border-radius:6px;margin-top:6px">`:""}</div>
     <div id="p-ct"><label class="f" for="p-c">ボタン</label><div class="row"><select id="p-c"><option value="">なし</option><option value="BOOK">予約</option><option value="ORDER">オンライン注文</option><option value="LEARN_MORE">詳細</option><option value="CALL">今すぐ電話</option></select><input id="p-u" class="grow" type="url" placeholder="https://" aria-label="ボタンのリンク先" value="${esc(p.cta_url||"")}"></div></div>
     <label class="f" for="p-at">予約する日時（予約するときだけ）</label><input type="datetime-local" id="p-at"><div id="p-er"></div>
     <div class="row" style="margin-top:14px"><button class="btn" data-m="now">今すぐ公開</button><button class="btn sec" data-m="schedule">予約する</button><button class="btn sec" data-m="draft">下書き保存</button><span class="grow"></span><button class="btn sec" data-close>やめる</button></div>`);
-  const err=t=>{$("p-er").innerHTML=t?`<div class="msg bad" style="margin-top:10px" role="alert">${esc(t)}</div>`:"";};
+  const err=t=>inErr("p-er",t);
   $("p-k").value=p.topic||"STANDARD";$("p-c").value=p.cta_type||"";
   const sync=()=>{const k=$("p-k").value;$("p-ev").style.display=k==="STANDARD"?"none":"";$("p-ct").style.display=k==="OFFER"?"none":"";$("p-u").style.display=["","CALL"].includes($("p-c").value)?"none":"";};sync();$("p-k").onchange=$("p-c").onchange=sync;
-  const picks=()=>[...m.querySelectorAll(".p-l:checked")].map(x=>x.value);
-  $("p-all").onclick=()=>m.querySelectorAll(".p-l").forEach(x=>x.checked=true);
-  $("p-f").onchange=async e=>{err("");try{photo=e.target.files[0]?await uploadPhoto(e.target.files[0]):"";$("p-pv").innerHTML=photo?`<img src="${DEMO?URL.createObjectURL(e.target.files[0]):safeUrl(photo)}" alt="" style="max-width:180px;border-radius:8px;margin-top:6px">`:"";}catch(x){photo="";e.target.value="";err(x.message);}};
-  $("p-ai").onclick=e=>busy(e.target,async()=>{const l=picks()[0]||locs[0]?.id;const r=await call("post_ai",{locationId:l,theme:$("p-th").value});if(!r.ok)return err(r.body?.error);err("");$("p-ids").innerHTML=r.body.ideas.map((t,i)=>`<div class="tr txt">${esc(t)}<br><button class="btn sec sm" data-i="${i}" style="margin-top:6px">これを使う</button></div>`).join("");m.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{$("p-b").value=r.body.ideas[+b.dataset.i];});});
-  m.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>busy(b,async()=>{const mode=b.dataset.m,ids=picks();if(!ids.length)return err("お店を選んでください");if(mode==="schedule"&&!$("p-at").value)return err("予約する日時を入れてください");
+  const picks=()=>all(".p-l:checked",m).map(x=>x.value);
+  $("p-all").onclick=()=>all(".p-l",m).forEach(x=>x.checked=true);
+  $("p-f").onchange=async e=>{err("");try{photo=e.target.files[0]?await uploadPhoto(e.target.files[0]):"";$("p-pv").innerHTML=photo?`<img src="${imgSrc(photo)}" alt="" style="max-width:180px;border-radius:6px;margin-top:6px">`:"";}catch(x){photo="";e.target.value="";err(x.message);}};
+  $("p-idea").onclick=e=>busy(e.target,async()=>{const l=picks()[0]||locs[0]?.id;const r=await call("post_ai",{locationId:l,theme:$("p-th").value});if(!r.ok)return err(r.body?.error);err("");$("p-ids").innerHTML=r.body.ideas.map((t,i)=>`<div class="tr txt">${esc(t)}<br><button class="btn sec sm" data-i="${i}" style="margin-top:6px">これを使う</button></div>`).join("");each("i",(b,i)=>b.onclick=()=>{$("p-b").value=r.body.ideas[+i];},m);});
+  each("m",(b,mode)=>b.onclick=()=>busy(b,async()=>{const ids=picks();if(!ids.length)return err("お店を選んでください");if(mode==="schedule"&&!$("p-at").value)return err("予約する日時を入れてください");
     if(mode==="now"&&!confirm(`${ids.length}店のGoogleに、今すぐ公開します。よろしいですか？`))return;
     const r=await call("post_save",{mode,locationIds:ids,topic:$("p-k").value,title:$("p-t").value,startDate:$("p-s").value,endDate:$("p-e").value,body:$("p-b").value,ctaType:$("p-c").value,ctaUrl:$("p-u").value,photoUrl:photo,scheduledAt:mode==="schedule"?$("p-at").value+":00+09:00":undefined});
-    if(!r.ok)return err(r.body?.error||"保存できませんでした");const ng=r.body.results.filter(x=>!x.ok);close();PTAB=ng.length?"failed":({now:"published",schedule:"scheduled",draft:"draft"})[mode];await vPosts();flash(!ng.length,ng.length?`${ng.length}店で公開できませんでした。「失敗」を見てください`:({now:"公開しました",schedule:"予約しました",draft:"下書きに保存しました"})[mode]);}));
+    if(!r.ok)return err(r.body?.error||"保存できませんでした");const ng=r.body.results.filter(x=>!x.ok).length;close();PCH="google";const msg=afterSave(mode,ng);if(TAB!=="posts")go("posts");else await vPosts();flash(!ng,ng?`${ng}店で公開できませんでした。「失敗」を見てください`:msg);}),m);
+}
+function igModal(p={}){
+  const xs=igBrands();let photo=p.photo_url||"";
+  if(!xs.length){modal(`<h2>新しい投稿（Instagram）</h2><p>この絞り込みには、Instagramがつながっている看板がありません。「サービス連携」でつないでください。</p>`);return;}
+  const {m,close}=modal(`<h2>新しい投稿（Instagram）</h2><label class="f">アカウント（看板）</label><div class="checks">${xs.map(({s,b})=>`<label class="ck"><input type="checkbox" class="g-b" value="${esc(b.id)}" ${p.brand_id===b.id||xs.length===1?"checked":""}>${esc(b.name)}（${esc(s.name)}）</label>`).join("")}</div>
+    <label class="f" for="g-pf">写真（必ず1枚）</label><input type="file" id="g-pf" class="full" accept="image/jpeg,image/png"><div id="g-pv">${photo?`<img src="${imgSrc(photo)}" alt="" style="max-width:180px;border-radius:6px;margin-top:6px">`:""}</div>
+    <label class="f" for="g-b">文章（2,200字まで）</label><textarea id="g-b" maxlength="2200" style="min-height:130px">${esc(p.body||"")}</textarea>
+    <label class="f" for="g-at">予約する日時（予約するときだけ）</label><input type="datetime-local" id="g-at"><div id="g-er"></div>
+    <div class="row" style="margin-top:14px"><button class="btn" data-m="now">今すぐ公開</button><button class="btn sec" data-m="schedule">予約する</button><button class="btn sec" data-m="draft">下書き保存</button><span class="grow"></span><button class="btn sec" data-close>やめる</button></div>`);
+  $("g-pf").onchange=async e=>{inErr("g-er","");try{photo=e.target.files[0]?await uploadPhoto(e.target.files[0]):"";$("g-pv").innerHTML=photo?`<img src="${imgSrc(photo)}" alt="" style="max-width:180px;border-radius:6px;margin-top:6px">`:"";}catch(x){photo="";e.target.value="";inErr("g-er",x.message);}};
+  each("m",(b,mode)=>b.onclick=()=>busy(b,async()=>{const ids=all(".g-b:checked",m).map(x=>x.value);if(!ids.length)return inErr("g-er","アカウントを選んでください");if(mode==="schedule"&&!$("g-at").value)return inErr("g-er","予約する日時を入れてください");
+    if(mode==="now"&&!confirm(`${ids.length}件のInstagramに、今すぐ公開します。よろしいですか？`))return;
+    const r=await call("ig_save",{mode,brandIds:ids,body:$("g-b").value,photoUrl:photo,scheduledAt:mode==="schedule"?$("g-at").value+":00+09:00":undefined});
+    if(!r.ok)return inErr("g-er",r.body?.error||"保存できませんでした");close();const msg=afterSave(mode,0);await vPosts();flash(true,msg);}),m);
 }
 
 /* ---- 店舗情報 ---- */
 const DAY=[["MONDAY","月"],["TUESDAY","火"],["WEDNESDAY","水"],["THURSDAY","木"],["FRIDAY","金"],["SATURDAY","土"],["SUNDAY","日"]];
 const t2s=t=>`${String((t?.hours||0)%24).padStart(2,"0")}:${String(t?.minutes||0).padStart(2,"0")}`,s2t=s=>{const [h,m]=s.split(":").map(Number);return {hours:h,minutes:m};};
 const close2t=s=>s==="00:00"?{hours:24,minutes:0}:s2t(s);
-let ITAB="basic";
-async function vInfo(){
-  const l=ST.locations.find(x=>x.id===LOC);
-  $("body").innerHTML=`<div class="row" style="margin-bottom:10px">${[["basic","基本情報・営業時間"],["menu","メニュー"],["photo","写真"]].map(([k,n])=>`<button class="chip ${ITAB===k?"on":""}" data-it="${k}">${n}</button>`).join("")}<span class="grow"></span>${l?.mapsUri?`<a href="${safeUrl(l.mapsUri)}" target="_blank" rel="noopener">Googleマップで見る</a>`:""}${l?.reviewUri?`<button class="btn sec sm" id="i-ru">口コミを書くページのリンクをコピー</button>`:""}</div><div id="i-b"><p class="sub">読み込み中…</p></div>`;
-  document.querySelectorAll("[data-it]").forEach(b=>b.onclick=()=>{ITAB=b.dataset.it;MSG=ERR="";note();vInfo();});
-  if($("i-ru"))$("i-ru").onclick=()=>navigator.clipboard.writeText(l.reviewUri).then(()=>flash(true,"コピーしました。QRコードやチラシに使えます"),()=>flash(false,"コピーできませんでした"));
-  ({basic:iBasic,menu:iMenu,photo:iPhoto})[ITAB](LOC);
+let ITAB="basic",ILOC="";
+function vInfo(my){
+  my=my??++SEQ;
+  const locs=locsIn();if(!locs.some(l=>l.id===ILOC))ILOC=locs[0].id;const l=locs.find(x=>x.id===ILOC);
+  $("acts").innerHTML=`${l.mapsUri?`<a class="btn sec" href="${safeUrl(l.mapsUri)}" target="_blank" rel="noopener">Googleマップで見る</a>`:""}${l.reviewUri?`<button class="btn sec" id="i-ru">口コミを書くページのリンクをコピー</button>`:""}`;
+  $("body").innerHTML=`${locs.length>1?`<div class="row" style="margin-bottom:10px"><label class="row sub">編集するお店<select id="i-loc">${opts(locs.map(l=>({id:l.id,name:l.title})),ILOC)}</select></label></div>`:`<p style="margin-bottom:8px"><b>${esc(l.title)}</b></p>`}${tabbar("it",[["basic","基本情報・営業時間"],["menu","メニュー"],["photo","写真"]],ITAB)}<div id="i-b"><p class="sub">読み込み中…</p></div>`;
+  if($("i-loc"))$("i-loc").onchange=e=>{ILOC=e.target.value;vInfo();};
+  each("it",(b,k)=>b.onclick=()=>{ITAB=k;flash(true,"");vInfo();});
+  if($("i-ru"))$("i-ru").onclick=()=>copyText(l.reviewUri);
+  ({basic:iBasic,menu:iMenu,photo:iPhoto})[ITAB](ILOC,my=SEQ);
 }
-const iFail=r=>{if($("i-b"))$("i-b").innerHTML=`<div class="card"><p>${esc(r.body?.error||"読み込めませんでした")}</p></div>`;};
-async function iBasic(id){
-  const r=await call("info",{locationId:id});if(id!==LOC||ITAB!=="basic"||!$("i-b"))return;if(!r.ok)return iFail(r);const i=r.body.info;
+const iFail=r=>{if($("i-b"))$("i-b").innerHTML=empty(r.body?.error||"読み込めませんでした");};
+async function iBasic(id,my){
+  const r=await call("info",{locationId:id});if(my!==SEQ||id!==ILOC||ITAB!=="basic"||!$("i-b"))return;if(!r.ok)return iFail(r);const i=r.body.info;
   const ad=i.storefrontAddress||{},per=(i.regularHours?.periods||[]);
-  const line=(d,p)=>`<div class="row hr" data-d="${d}"><input type="time" aria-label="開店" value="${p?t2s(p.openTime):"17:00"}">〜<input type="time" aria-label="閉店" value="${p?t2s(p.closeTime):"23:00"}"><button class="btn bad sm" data-rm>消す</button></div>`;
-  $("i-b").innerHTML=`<div class="card"><h2>基本情報</h2><label class="f" for="i-t">お店の名前</label><input class="full" id="i-t" value="${esc(i.title)}"><p class="sub">名前を変えると、Googleの確認が入り、しばらく表示が止まることがあります。</p><label class="f" for="i-p">電話番号</label><input id="i-p" type="tel" value="${esc(i.phoneNumbers?.primaryPhone||"")}"><label class="f" for="i-w">ウェブサイト</label><input class="full" id="i-w" type="url" value="${esc(i.websiteUri||"")}"><label class="f" for="i-d">お店の説明（750字まで）</label><textarea id="i-d" maxlength="750" style="min-height:140px">${esc(i.profile?.description||"")}</textarea>
+  const line=(d,p)=>`<div class="row hr" data-d="${d}" style="margin-bottom:4px"><input type="time" aria-label="開店" value="${p?t2s(p.openTime):"17:00"}">〜<input type="time" aria-label="閉店" value="${p?t2s(p.closeTime):"23:00"}"><button class="btn bad sm" data-rm>消す</button></div>`;
+  $("i-b").innerHTML=`<div class="card"><h2>基本情報</h2><label class="f" for="i-t">お店の名前</label><input class="full" id="i-t" value="${esc(i.title)}"><p class="sub">名前を変えると、Googleの確認が入り、しばらく表示が止まることがあります。</p><label class="f" for="i-p">電話番号</label><input id="i-p" type="tel" value="${esc(i.phoneNumbers?.primaryPhone||"")}"><label class="f" for="i-w">ウェブサイト</label><input class="full" id="i-w" type="url" value="${esc(i.websiteUri||"")}"><label class="f" for="i-d">お店の説明（750字まで）</label><textarea id="i-d" maxlength="750" style="min-height:130px">${esc(i.profile?.description||"")}</textarea>
     <label class="f">住所</label><p>${esc([ad.administrativeArea,ad.locality,...(ad.addressLines||[])].filter(Boolean).join(""))} <span class="sub">（住所の変更はGoogleの本人確認がいるため、Googleの画面で行います）</span></p><label class="f">カテゴリ</label><p>${esc([i.categories?.primaryCategory?.displayName,...(i.categories?.additionalCategories||[]).map(c=>c.displayName)].filter(Boolean).join("、")||"—")}</p></div>
-    <div class="card"><h2>営業時間</h2><p class="sub">昼と夜で分かれるときは「時間を足す」。閉店が日をまたぐときは、そのまま翌日の時刻（例 02:00）を入れてください。</p>${DAY.map(([d,n])=>`<div class="row" style="padding:7px 0;border-bottom:1px solid var(--line);align-items:flex-start"><b style="width:26px;padding-top:7px">${n}</b><div class="grow" id="h-${d}">${per.filter(p=>p.openDay===d).map(p=>line(d,p)).join("")}</div><button class="btn sec sm" data-add="${d}">時間を足す</button></div>`).join("")}<p class="sub" style="margin-top:6px">時間が1つもない曜日は「定休日」になります。</p></div>
+    <div class="card"><h2>営業時間</h2><p class="sub">昼と夜で分かれるときは「時間を足す」。閉店が日をまたぐときは、そのまま翌日の時刻（例 02:00）を入れてください。</p>${DAY.map(([d,n])=>`<div class="dayrow"><b>${n}</b><div class="grow" id="h-${d}">${per.filter(p=>p.openDay===d).map(p=>line(d,p)).join("")}</div><button class="btn sec sm" data-add="${d}">時間を足す</button></div>`).join("")}<p class="sub" style="margin-top:6px">時間が1つもない曜日は「定休日」になります。</p></div>
     <div class="card"><h2>特別な営業日（年末年始・臨時休業など）</h2><div id="sp"></div><button class="btn sec sm" id="sp-add">日を足す</button></div>
     <button class="btn" id="i-s">変えたところをGoogleに反映</button>`;
-  const rm=()=>document.querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=>b.parentElement.remove());rm();
-  document.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>{$("h-"+b.dataset.add).insertAdjacentHTML("beforeend",line(b.dataset.add));rm();});
+  const rm=()=>each("rm",b=>b.onclick=()=>b.parentElement.remove());rm();
+  each("add",(b,d)=>b.onclick=()=>{$("h-"+d).insertAdjacentHTML("beforeend",line(d));rm();});
   const dS=d=>`${d.year}-${String(d.month).padStart(2,"0")}-${String(d.day).padStart(2,"0")}`,sD=s=>{const [year,month,day]=s.split("-").map(Number);return {year,month,day};};
-  const spLine=p=>`<div class="row sp" style="margin-bottom:6px"><input type="date" aria-label="日付" value="${p?dS(p.startDate):jst(1)}"><label class="row"><input type="checkbox" ${!p||p.closed?"checked":""}>休み</label><input type="time" aria-label="開店" value="${p&&!p.closed?t2s(p.openTime):"17:00"}">〜<input type="time" aria-label="閉店" value="${p&&!p.closed?t2s(p.closeTime):"23:00"}"><button class="btn bad sm" data-rm>消す</button></div>`;
+  const spLine=p=>`<div class="row sp" style="margin-bottom:6px"><input type="date" aria-label="日付" value="${p?dS(p.startDate):jst(1)}"><label class="ck"><input type="checkbox" ${!p||p.closed?"checked":""}>休み</label><input type="time" aria-label="開店" value="${p&&!p.closed?t2s(p.openTime):"17:00"}">〜<input type="time" aria-label="閉店" value="${p&&!p.closed?t2s(p.closeTime):"23:00"}"><button class="btn bad sm" data-rm>消す</button></div>`;
   $("sp").innerHTML=(i.specialHours?.specialHourPeriods||[]).filter(p=>p.startDate).map(spLine).join("");rm();$("sp-add").onclick=()=>{$("sp").insertAdjacentHTML("beforeend",spLine());rm();};
-  const hours=()=>[...document.querySelectorAll(".hr")].map(h=>{const [o,c]=[...h.querySelectorAll("input")].map(x=>x.value),d=h.dataset.d,k=DAY.findIndex(x=>x[0]===d),next=c!=="00:00"&&c<=o;return {openDay:d,openTime:s2t(o),closeDay:next?DAY[(k+1)%7][0]:d,closeTime:close2t(c)};});
-  const spec=()=>[...document.querySelectorAll(".sp")].map(h=>{const [d,x,o,c]=h.querySelectorAll("input"),s=sD(d.value);if(x.checked)return {startDate:s,closed:true};const next=c.value!=="00:00"&&c.value<=o.value,e=new Date(Date.UTC(s.year,s.month-1,s.day+(next?1:0)));return {startDate:s,endDate:{year:e.getUTCFullYear(),month:e.getUTCMonth()+1,day:e.getUTCDate()},openTime:s2t(o.value),closeTime:close2t(c.value)};});
+  const hours=()=>all(".hr").map(h=>{const [o,c]=all("input",h).map(x=>x.value),d=h.dataset.d,k=DAY.findIndex(x=>x[0]===d),next=c!=="00:00"&&c<=o;return {openDay:d,openTime:s2t(o),closeDay:next?DAY[(k+1)%7][0]:d,closeTime:close2t(c)};});
+  const spec=()=>all(".sp").map(h=>{const [d,x,o,c]=all("input",h),s=sD(d.value);if(x.checked)return {startDate:s,closed:true};const next=c.value!=="00:00"&&c.value<=o.value,e=new Date(Date.UTC(s.year,s.month-1,s.day+(next?1:0)));return {startDate:s,endDate:{year:e.getUTCFullYear(),month:e.getUTCMonth()+1,day:e.getUTCDate()},openTime:s2t(o.value),closeTime:close2t(c.value)};});
   const h0=JSON.stringify(hours()),s0=JSON.stringify(spec());
   $("i-s").onclick=async e=>{const x={},n=[];const f=(k,el,old,name)=>{if($(el).value.trim()!==String(old||"").trim()){x[k]=$(el).value;n.push(name);}};
     f("title","i-t",i.title,"お店の名前");f("phone","i-p",i.phoneNumbers?.primaryPhone,"電話番号");f("website","i-w",i.websiteUri,"ウェブサイト");f("description","i-d",i.profile?.description,"お店の説明");
-    if([...document.querySelectorAll(".hr input,.sp input[type=date]")].some(v=>!v.value))return flash(false,"時刻か日付が空のところがあります");
+    if(all(".hr input,.sp input[type=date]").some(v=>!v.value))return flash(false,"時刻か日付が空のところがあります");
     if(JSON.stringify(hours())!==h0){x.regularHours=hours();n.push("営業時間");}if(JSON.stringify(spec())!==s0){x.specialHours=spec();n.push("特別な営業日");}
     if(!n.length)return flash(false,"変わったところがありません");if(!confirm(`${locName(id)} の「${n.join("・")}」をGoogleに反映します。よろしいですか？`))return;
     if(await act(e.target,"info_save",{locationId:id,...x},"Googleに反映しました（表示が変わるまで少し時間がかかることがあります）")){if(x.title)await reloadStatus();vInfo();scrollTo(0,0);}};
 }
 const lab=o=>o.labels?.[0]||{},setLab=(o,k,v)=>{o.labels??=[];o.labels[0]??={displayName:"",languageCode:"ja"};if(v||k==="displayName")o.labels[0][k]=v;else delete o.labels[0][k];};
-async function iMenu(id){
-  const r=await call("menu",{locationId:id});if(id!==LOC||ITAB!=="menu"||!$("i-b"))return;if(!r.ok)return iFail(r);
+async function iMenu(id,my){
+  const r=await call("menu",{locationId:id});if(my!==SEQ||id!==ILOC||ITAB!=="menu"||!$("i-b"))return;if(!r.ok)return iFail(r);
   const base=r.body.menu.menus||[],menus=structuredClone(base);
-  const draw=()=>{$("i-b").innerHTML=menus.map((m,a)=>`<div class="card"><h2>${esc(lab(m).displayName||"メニュー")}</h2>${(m.sections||[]).map((s,b)=>`<div class="row" style="margin-top:12px"><input class="grow" aria-label="区分の名前" data-e="${a},${b}" value="${esc(lab(s).displayName||"")}" placeholder="区分（例: 焼き鳥）" style="font-weight:600"><button class="btn bad sm" data-x="${a},${b}">区分を消す</button></div><div style="margin:8px 0 0 10px">${(s.items||[]).map((t,c)=>`<div class="mi"><input aria-label="品名" data-n="${a},${b},${c}" value="${esc(lab(t).displayName||"")}" placeholder="品名"><input aria-label="値段（円）" type="number" min="0" data-p="${a},${b},${c}" value="${esc(t.attributes?.price?.units??"")}" placeholder="円"><input aria-label="説明" data-c="${a},${b},${c}" value="${esc(lab(t).description||"")}" placeholder="説明"><button class="btn bad sm" data-x="${a},${b},${c}">消す</button></div>`).join("")}<button class="btn sec sm" data-ai="${a},${b}">＋ 品を足す</button></div>`).join("")}<button class="btn sec sm" data-as="${a}" style="margin-top:12px">＋ 区分を足す</button></div>`).join("")+`<div class="row">${menus.length?"":`<button class="btn sec" id="m-new">メニューを作る</button>`}<button class="btn" id="m-s">メニューをGoogleに反映</button></div>`;
-    const at=s=>s.split(",").map(Number),S=(a,b)=>menus[a].sections[b],each=(k,f)=>document.querySelectorAll(`[data-${k}]`).forEach(e=>f(e,at(e.dataset[k])));
-    each("e",(e,[a,b])=>e.oninput=()=>setLab(S(a,b),"displayName",e.value));each("n",(e,[a,b,c])=>e.oninput=()=>setLab(S(a,b).items[c],"displayName",e.value));each("c",(e,[a,b,c])=>e.oninput=()=>setLab(S(a,b).items[c],"description",e.value));
-    each("p",(e,[a,b,c])=>e.oninput=()=>{const t=S(a,b).items[c];t.attributes??={};if(e.value==="")delete t.attributes.price;else t.attributes.price={currencyCode:"JPY",units:String(Math.round(+e.value))};});
-    each("x",(e,[a,b,c])=>e.onclick=()=>{if(c===undefined){if(!confirm("この区分と、中の品をすべて消しますか？"))return;menus[a].sections.splice(b,1);}else S(a,b).items.splice(c,1);draw();});
-    each("ai",(e,[a,b])=>e.onclick=()=>{(S(a,b).items??=[]).push({labels:[{displayName:"",languageCode:"ja"}],attributes:{}});draw();});each("as",(e,[a])=>e.onclick=()=>{(menus[a].sections??=[]).push({labels:[{displayName:"",languageCode:"ja"}],items:[]});draw();});
+  const draw=()=>{$("i-b").innerHTML=menus.map((m,a)=>`<div class="card"><h2>${esc(lab(m).displayName||"メニュー")}</h2>${(m.sections||[]).map((s,b)=>`<div class="row" style="margin-top:12px"><input class="grow" aria-label="区分の名前" data-e="${a},${b}" value="${esc(lab(s).displayName||"")}" placeholder="区分（例: 焼き鳥）" style="font-weight:600"><button class="btn bad sm" data-x="${a},${b}">区分を消す</button></div><div style="margin:8px 0 0 10px">${(s.items||[]).map((t,c)=>`<div class="mi"><input aria-label="品名" data-n="${a},${b},${c}" value="${esc(lab(t).displayName||"")}" placeholder="品名"><input aria-label="値段（円）" type="number" min="0" data-p="${a},${b},${c}" value="${esc(t.attributes?.price?.units??"")}" placeholder="円"><input aria-label="説明" data-c="${a},${b},${c}" value="${esc(lab(t).description||"")}" placeholder="説明"><button class="btn bad sm" data-x="${a},${b},${c}">消す</button></div>`).join("")}<button class="btn sec sm" data-ai="${a},${b}">品を足す</button></div>`).join("")}<button class="btn sec sm" data-as="${a}" style="margin-top:12px">区分を足す</button></div>`).join("")+`<div class="row">${menus.length?"":`<button class="btn sec" id="m-new">メニューを作る</button>`}<button class="btn" id="m-s">メニューをGoogleに反映</button></div>`;
+    const at=s=>s.split(",").map(Number),S=(a,b)=>menus[a].sections[b],ea=(k,f)=>each(k,(e,v)=>f(e,at(v)),$("i-b"));
+    ea("e",(e,[a,b])=>e.oninput=()=>setLab(S(a,b),"displayName",e.value));ea("n",(e,[a,b,c])=>e.oninput=()=>setLab(S(a,b).items[c],"displayName",e.value));ea("c",(e,[a,b,c])=>e.oninput=()=>setLab(S(a,b).items[c],"description",e.value));
+    ea("p",(e,[a,b,c])=>e.oninput=()=>{const t=S(a,b).items[c];t.attributes??={};if(e.value==="")delete t.attributes.price;else t.attributes.price={currencyCode:"JPY",units:String(Math.round(+e.value))};});
+    ea("x",(e,[a,b,c])=>e.onclick=()=>{if(c===undefined){if(!confirm("この区分と、中の品をすべて消しますか？"))return;menus[a].sections.splice(b,1);}else S(a,b).items.splice(c,1);draw();});
+    ea("ai",(e,[a,b])=>e.onclick=()=>{(S(a,b).items??=[]).push({labels:[{displayName:"",languageCode:"ja"}],attributes:{}});draw();});ea("as",(e,[a])=>e.onclick=()=>{(menus[a].sections??=[]).push({labels:[{displayName:"",languageCode:"ja"}],items:[]});draw();});
     if($("m-new"))$("m-new").onclick=()=>{menus.push({labels:[{displayName:"メニュー",languageCode:"ja"}],sections:[{labels:[{displayName:"",languageCode:"ja"}],items:[]}]});draw();};
     $("m-s").onclick=async e=>{if(JSON.stringify(menus)===JSON.stringify(base))return flash(false,"変わったところがありません");if(menus.some(m=>(m.sections||[]).some(s=>!lab(s).displayName||(s.items||[]).some(t=>!lab(t).displayName))))return flash(false,"区分か品名が空のところがあります");
       if(!confirm(`${locName(id)} のGoogleのメニューを、この内容に置き換えます。よろしいですか？`))return;if(await act(e.target,"menu_save",{locationId:id,menus,base},"メニューを反映しました")){vInfo();scrollTo(0,0);}};};
   draw();
 }
 const CAT={COVER:"カバー",PROFILE:"プロフィール",LOGO:"ロゴ",EXTERIOR:"外観",INTERIOR:"店内",FOOD_AND_DRINK:"料理・飲み物",MENU:"メニュー",TEAMS:"スタッフ",ADDITIONAL:"その他"};
-async function iPhoto(id){
-  const r=await call("photos",{locationId:id});if(id!==LOC||ITAB!=="photo"||!$("i-b"))return;if(!r.ok)return iFail(r);
-  $("i-b").innerHTML=`<div class="card"><h2>写真を足す</h2><div class="row"><select id="ph-c" aria-label="種類">${Object.entries(CAT).map(([k,n])=>`<option value="${k}" ${k==="FOOD_AND_DRINK"?"selected":""}>${n}</option>`).join("")}</select><input type="file" id="ph-f" aria-label="写真" accept="image/jpeg,image/png"><button class="btn" id="ph-a">Googleに足す</button></div></div><div class="card"><h2>お店が出した写真（${num(r.body.total)}枚）</h2><div class="photos">${r.body.rows.map(p=>`<figure><a href="${safeUrl(p.url)}" target="_blank" rel="noopener"><img src="${safeUrl(p.thumb)}" alt="${CAT[p.category]||"写真"}" loading="lazy"></a><figcaption>${CAT[p.category]||"その他"}<button class="btn bad sm" data-ph="${esc(p.name)}">消す</button></figcaption></figure>`).join("")||`<p class="sub">まだありません。</p>`}</div></div>`;
+async function iPhoto(id,my){
+  const r=await call("photos",{locationId:id});if(my!==SEQ||id!==ILOC||ITAB!=="photo"||!$("i-b"))return;if(!r.ok)return iFail(r);
+  $("i-b").innerHTML=`<div class="card"><h2>写真を足す</h2><div class="row"><select id="ph-c" aria-label="種類">${Object.entries(CAT).map(([k,n])=>`<option value="${k}" ${k==="FOOD_AND_DRINK"?"selected":""}>${n}</option>`).join("")}</select><input type="file" id="ph-f" aria-label="写真" accept="image/jpeg,image/png"><button class="btn" id="ph-a">Googleに足す</button></div></div><div class="card"><h2>お店が出した写真（${num(r.body.total)}枚）</h2><div class="photos">${r.body.rows.map(p=>`<figure><a href="${safeUrl(p.url)}" target="_blank" rel="noopener"><img src="${imgSrc(p.thumb)}" alt="${CAT[p.category]||"写真"}" loading="lazy"></a><figcaption>${CAT[p.category]||"その他"}<button class="btn bad sm" data-ph="${esc(p.name)}">消す</button></figcaption></figure>`).join("")||`<p class="sub">まだありません。</p>`}</div></div>`;
   $("ph-a").onclick=e=>busy(e.target,async()=>{const f=$("ph-f").files[0];if(!f)return flash(false,"写真を選んでください");if(!confirm(`${locName(id)} のGoogleに、この写真を公開します。よろしいですか？`))return;try{const photoUrl=await uploadPhoto(f);if(await act(null,"photo_add",{locationId:id,photoUrl,category:$("ph-c").value},"写真を足しました"))vInfo();}catch(x){flash(false,x.message);}});
-  document.querySelectorAll("[data-ph]").forEach(b=>b.onclick=async()=>{if(confirm("Googleからこの写真を消します。元に戻せません。よろしいですか？")&&await act(b,"photo_delete",{locationId:id,name:b.dataset.ph},"写真を消しました"))vInfo();});
+  each("ph",(b,name)=>b.onclick=async()=>{if(confirm("Googleからこの写真を消します。元に戻せません。よろしいですか？")&&await act(b,"photo_delete",{locationId:id,name},"写真を消しました"))vInfo();});
 }
 
-/* ---- サービス連携 ---- */
-async function vLink(){
-  const r=await call("connections");if(TAB!=="link"||!$("body"))return;if(!r.ok){$("body").innerHTML="";flash(false,r.body?.error||"読み込めませんでした");return;}
-  const d=r.body,opt=(xs,v,none)=>`<option value="">${none}</option>`+xs.map(x=>`<option value="${x.id}" ${x.id===v?"selected":""}>${esc(x.name)}</option>`).join("");
-  $("body").innerHTML=`${d.ready?"":`<div class="card"><h2>Googleの許可を待っています</h2><p>GoogleにAPIの利用を申請し、許可が出ると、ここから会社のGoogleアカウントをつなげるようになります。${DEMO?"":`画面の見た目は <a href="?demo=1${EMBED?"&embed=1":""}">見本</a> で確かめられます。`}</p></div>`}
-    <div class="card"><div class="row"><h2 class="grow" style="margin:0">Googleアカウント</h2><select id="k-c" aria-label="法人">${opt(d.corporations,"","法人を選ぶ（あとでも可）")}</select><button class="btn" id="k-n" ${d.ready?"":"disabled"}>＋ アカウントを足す</button></div>
-    ${d.connections.map(c=>`<div class="row" style="padding:10px 0;border-top:1px solid var(--line);margin-top:10px"><div class="grow"><b>${esc(c.account_email)}</b> <span class="tag ${c.status==="active"?"ok":"bad"}">${c.status==="active"?"つながっています":"つなぎ直しが必要"}</span><div class="sub">つないだ日 ${fmtD(c.connected_at)}　最後に使った日 ${fmtD(c.last_used_at)||"—"}</div></div><select data-kc="${c.id}" aria-label="このアカウントの法人">${opt(d.corporations,c.corporation_id,"法人を選ぶ")}</select><button class="btn sec sm" data-kr="${c.id}">Google店舗を再取得</button><button class="btn bad sm" data-kd="${c.id}">解除</button></div>`).join("")||`<p class="sub" style="margin-top:8px">まだありません。法人を分けたときも、その法人のGoogleアカウントをここに足すだけで、そのアカウントのお店をつなげます。</p>`}</div>
-    ${d.connections.map(c=>{const ls=d.locations.filter(l=>l.connection_id===c.id);return ls.length?`<div class="card"><h2>つなぐお店 <span class="sub">${esc(c.account_email)}・${ls.filter(l=>l.enabled).length}/${ls.length}店</span></h2><p class="sub">左のスイッチで「つなぐ／つながない」、右で管理システムのどのお店かを選びます。</p>${ls.map(l=>`<div class="loc"><span class="sw"><input type="checkbox" role="switch" aria-label="${esc(l.title)}をつなぐ" data-le="${l.id}" ${l.enabled?"checked":""}><i></i></span><div><b>${esc(l.title)}</b><div class="sub">${esc(l.address)}</div></div><div class="row"><select class="grow" aria-label="管理システムのお店" data-ls="${l.id}">${opt(d.stores,l.store_id,"お店を選ぶ")}</select><button class="btn sec sm" data-ln="${l.id}">返信の決まりごと</button></div></div>`).join("")}</div>`:""}).join("")}
-    <div class="card"><h2>Instagram・ホットペッパー・ぐるなび など</h2><p class="sub">Googleのあとに、ここへ足していきます。</p></div>`;
-  const re=async()=>{await reloadStatus();vLink();};
-  $("k-n").onclick=async e=>{const r=await act(e.target,"connect_start",{corporationId:$("k-c").value});if(r?.url)(EMBED&&window.top!==window?window.top:window).location.href=r.url;};
-  const each=(k,f)=>document.querySelectorAll(`[data-${k}]`).forEach(e=>f(e,e.dataset[k]));
-  each("kc",(e,id)=>e.onchange=()=>act(e,"connection_set",{id,corporationId:e.value},"法人を保存しました"));
-  each("kr",(e,id)=>e.onclick=async()=>{const r=await act(e,"locations_refresh",{id});if(r){flash(true,`${r.found}店が見つかりました`);vLink();}});
+/* ---- 広告管理（いまは見本だけ） ---- */
+const MEDIA=[["hotpepper","ホットペッパー"],["gnavi","ぐるなび"],["tabelog","食べログ"]];
+const ADK=[["cost","広告費（円）"],["access","アクセス"],["tel","電話"],["groups","ネット予約（組）"],["people","ネット予約（人）"]];
+const AD={month:"",media:""};
+const months=()=>{const [y,m]=jst().split("-").map(Number);return Array.from({length:6},(_,i)=>new Date(Date.UTC(y,m-1-i,1)).toISOString().slice(0,7));};
+const mName=m=>`${m.slice(0,4)}年${Number(m.slice(5))}月`;
+const nz=v=>v==null?`<span class="sub">未入力</span>`:num(v);
+const perRes=(c,g)=>c!=null&&g?Math.round(c/g):null;
+async function vAds(my){
+  AD.month=AD.month||months()[1];
+  const r=await call("ads");if(my!==SEQ)return;if(!r.ok){$("body").innerHTML=empty(r.body?.error||"読み込めませんでした");return;}
+  const data=new Map(r.body.rows.map(x=>[`${x.month}|${x.media}|${x.brandId}`,x]));
+  const medias=MEDIA.filter(m=>!AD.media||m[0]===AD.media),pairs=brandPairs();
+  const get=(mo,md,b)=>data.get(`${mo}|${md}|${b}`)||{};
+  const total=(mo,k)=>{const v=pairs.flatMap(p=>medias.map(([md])=>get(mo,md,p.b.id)[k])).filter(x=>x!=null);return v.length?v.reduce((a,b)=>a+b,0):null;};
+  const prevM=mo=>{const [y,m]=mo.split("-").map(Number);return new Date(Date.UTC(y,m-2,1)).toISOString().slice(0,7);};
+  const cur=AD.month,pm=prevM(cur),unit=mo=>perRes(total(mo,"cost"),total(mo,"groups"));
+  const rows=pairs.flatMap(p=>medias.map(([md,mn])=>({...p,md,mn,v:get(cur,md,p.b.id),p:get(pm,md,p.b.id)})));
+  const missing=rows.filter(x=>ADK.some(([k])=>x.v[k]==null)).length;
+  const card=(n,k,u="")=>{const v=total(cur,k);return kpi(n,v==null?`<span class="sub">未入力</span>`:num(v)+u,diff(v,total(pm,k),"前月より",k==="cost"));};
+  const trend=[...months()].reverse();
+  $("acts").innerHTML=`<button class="btn sec" id="ad-csv">${ic("down")}CSVで保存</button>`;
+  $("body").innerHTML=`<div class="row" style="margin-bottom:12px"><select id="ad-m" aria-label="月">${opts(months().map(m=>({id:m,name:mName(m)})),cur)}</select><select id="ad-md" aria-label="媒体">${opts(MEDIA.map(([id,name])=>({id,name})),AD.media,"すべての媒体")}</select></div>
+    ${missing?`<div class="note">${mName(cur)}は、まだ入力していない欄のある行が ${missing} 行あります。合計は入力した分だけです。</div>`:""}
+    <div class="kpis">${card("広告費","cost","円")}${card("アクセス","access")}${card("電話","tel")}${card("ネット予約（組）","groups")}${card("ネット予約（人）","people")}${kpi("1予約（1組）あたりの費用",unit(cur)==null?`<span class="sub">未入力</span>`:num(unit(cur))+"円",diff(unit(cur),unit(pm),"前月より",true))}</div>
+    <div class="two"><div class="card"><h2>広告費（月ごと）</h2><p class="sub">棒が無い月は未入力です。</p>${barChart(trend.map(m=>({label:mName(m).slice(5),vals:[total(m,"cost")||0]})),["広告費"]).replace("いちばん多い日","いちばん多い月")}</div><div class="card"><h2>ネット予約の組数（月ごと）</h2><p class="sub">棒が無い月は未入力です。</p>${barChart(trend.map(m=>({label:mName(m).slice(5),vals:[total(m,"groups")||0]})),["ネット予約（組）"]).replace("いちばん多い日","いちばん多い月")}</div></div>
+    <div class="card"><h2>媒体・お店・看板ごと（${mName(cur)}）</h2><div class="tw"><table><tr><th>媒体</th><th class="l">お店 / 看板</th>${ADK.map(([,n])=>`<th>${n}</th>`).join("")}<th>1組あたり</th><th>広告費の前月比</th><th></th></tr>${rows.map((x,i)=>`<tr><td>${x.mn}</td><td class="l">${esc(x.s.name)}<span class="sub"> / ${esc(x.b.name)}</span></td>${ADK.map(([k])=>`<td>${nz(x.v[k])}</td>`).join("")}<td>${perRes(x.v.cost,x.v.groups)==null?"—":num(perRes(x.v.cost,x.v.groups))+"円"}</td><td>${diff(x.v.cost,x.p.cost,"")||"—"}</td><td><button class="btn sec sm" data-ae="${i}">入力</button></td></tr>`).join("")}</table></div></div>`;
+  $("ad-m").onchange=e=>{AD.month=e.target.value;render();};$("ad-md").onchange=e=>{AD.media=e.target.value;render();};
+  $("ad-csv").onclick=()=>csv(`広告管理_${cur}.csv`,[["月","媒体","お店","看板",...ADK.map(a=>a[1]),"1組あたりの費用"],...rows.map(x=>[cur,x.mn,x.s.name,x.b.name,...ADK.map(([k])=>x.v[k]??""),perRes(x.v.cost,x.v.groups)??""])]);
+  each("ae",(b,i)=>b.onclick=()=>{const x=rows[+i],{close}=modal(`<h2>数字を入力</h2><p class="sub">${mName(cur)}・${x.mn}・${esc(x.s.name)} / ${esc(x.b.name)}。分からない欄は空のままにします。</p>${ADK.map(([k,n])=>`<label class="f" for="ad-${k}">${n}</label><input id="ad-${k}" class="full" type="number" min="0" inputmode="numeric" value="${x.v[k]??""}">`).join("")}<div class="row" style="margin-top:12px"><button class="btn" id="ad-s">保存</button><button class="btn sec" data-close>やめる</button></div>`);
+    $("ad-s").onclick=async e=>{const v=Object.fromEntries(ADK.map(([k])=>[k,$("ad-"+k).value===""?null:Math.max(0,Math.round(+$("ad-"+k).value))]));if(await act(e.target,"ads_save",{month:cur,media:x.md,brandId:x.b.id,...v},"保存しました")){close();render();}};});
+}
+
+/* ---- サービス連携（社長・本部） ---- */
+const SV=[["google","Google"],...(FEAT.instagram?[["instagram","Instagram"]]:[]),...(FEAT.media?MEDIA:[])];
+async function startConnect(btn,corporationId){
+  if(!corporationId){flash(false,"法人を選んでください");return;}
+  const r=await act(btn,"connect_start",{corporationId});if(r?.url)(EMBED&&window.top!==window?window.top:window).location.href=r.url;return r;
+}
+function svCell(s,b,k){
+  const loc=ST.locations.find(l=>l.id===b.locationId),on=k==="google"?!!(b.locationId||loc):!!b[k],ready=k==="google"?d_ready:true;
+  if(on)return `<span class="tag on">つながっている</span> <button class="btn sec sm" data-sv="${k}|${esc(b.id)}">${MEDIA.some(m=>m[0]===k)?"変更":"内容"}</button>`;
+  return `<span class="tag">${ready?"未接続":"準備中"}</span> ${ready?`<button class="btn sec sm" data-sv="${k}|${esc(b.id)}">つなぐ</button>`:""}`;
+}
+let d_ready=true;
+function svModal(key,brandId){
+  const {s,b}=brandById(brandId),name=SV.find(x=>x[0]===key)[1],isMedia=MEDIA.some(m=>m[0]===key),on=key==="google"?!!b.locationId:!!b[key];
+  const head=`<h2>${name}（${esc(b.name)}）</h2><p class="sub">${esc(s.name)}</p>`,again=async()=>{await reloadStatus();render();};
+  if(isMedia){
+    const {close}=modal(`${head}<p>${name}の管理画面のIDとパスワードを入れます。保存した後は、この画面に表示しません。</p>${DEMO?`<div class="note">見本です。本物のIDやパスワードは入れないでください。</div>`:""}
+      <label class="f" for="md-i">ログインID</label><input id="md-i" class="full" autocomplete="off"><label class="f" for="md-p">パスワード</label><input id="md-p" class="full" type="password" autocomplete="new-password"><div id="md-er"></div>
+      <div class="row" style="margin-top:12px"><button class="btn" id="md-s">保存</button>${on?`<button class="btn bad" id="md-d">解除</button>`:""}<button class="btn sec" data-close>やめる</button></div>`);
+    $("md-s").onclick=async e=>{const loginId=$("md-i").value.trim(),password=$("md-p").value;if(!loginId||!password)return inErr("md-er","IDとパスワードの両方を入れてください");if(await act(e.target,"media_save",{media:key,brandId,loginId,password},"保存しました")){close();again();}};
+    if($("md-d"))$("md-d").onclick=async e=>{if(confirm(`${name}の接続を解除しますか？`)&&await act(e.target,"media_delete",{media:key,brandId},"解除しました")){close();again();}};
+    return;
+  }
+  const {close}=modal(on?`${head}<p><span class="tag on">つながっています</span></p><p style="margin-top:8px">${key==="google"?"お店のつなぎ替えや解除は、下の「つなぐお店」で行います。":"このアカウントへの投稿ができます。"}</p><div class="row" style="margin-top:12px">${key==="instagram"?`<button class="btn bad" id="sv-d">解除</button>`:""}<button class="btn sec" data-close>閉じる</button></div>`
+    :`${head}<p>${name}の公式ログイン画面に移って、許可します。パスワードをこの画面に入れることはありません。</p><div class="row" style="margin-top:12px"><button class="btn" id="sv-go">${name}の画面へ進む</button><button class="btn sec" data-close>やめる</button></div>`);
+  if($("sv-d"))$("sv-d").onclick=async e=>{if(confirm("Instagramの接続を解除しますか？")&&await act(e.target,"ig_disconnect",{brandId},"解除しました")){close();again();}};
+  if($("sv-go"))$("sv-go").onclick=async e=>{
+    if(!DEMO){if(key==="google"){await startConnect(e.target,s.corporationId||ST.corporations[0]?.id);}return;}
+    close();const x=modal(`<h2>${name}の公式ログイン画面（見本）</h2><p class="sub">本物では、ここは${name}の画面になります。</p><p style="margin-top:8px">「${esc(b.name)}」の管理を許可しますか？</p><div class="row" style="margin-top:12px"><button class="btn" id="sv-ok">許可する</button><button class="btn sec" data-close>許可しない</button></div>`);
+    $("sv-ok").onclick=async ev=>{if(await act(ev.target,"demo_connect",{service:key,brandId},"つながりました")){x.close();again();}};
+  };
+}
+async function vLink(my){
+  my=my??++SEQ;
+  const r=await call("connections");if(my!==SEQ||TAB!=="link")return;if(!r.ok){$("body").innerHTML=empty(r.body?.error||"読み込めませんでした");return;}
+  const d=r.body;d_ready=!!d.ready;
+  const cs=d.corporations||[],pairs=brandPairs(),demoHref="?demo=1"+(EMBED?"&embed=1":"");
+  const conns=d.connections.filter(c=>!F.corp||!c.corporation_id||c.corporation_id===F.corp);
+  const brandsOf=sid=>ST.stores.find(s=>s.id===sid)?.brands||[];
+  const brandOf=l=>l.brand_id||l.brandId||ST.stores.flatMap(s=>s.brands).find(b=>b.locationId===l.id)?.id||"";
+  $("body").innerHTML=`${d.ready?"":`<div class="note"><b>Googleの許可を待っています</b><div>GoogleにAPIの利用を申請し、許可が出ると、ここから会社のGoogleアカウントをつなげるようになります。${DEMO?"":`画面の見た目は <a href="${demoHref}">見本</a> で確かめられます。`}</div></div>`}
+    <div class="card"><h2>看板ごとのつながり</h2><div class="tw"><table><tr><th>看板</th>${SV.map(([,n])=>`<th class="l">${n}</th>`).join("")}</tr>${pairs.map(({s,b})=>`<tr><td><b>${esc(b.name)}</b><div class="sub">${esc(s.name)}</div></td>${SV.map(([k])=>`<td class="l">${svCell(s,b,k)}</td>`).join("")}</tr>`).join("")||`<tr><td colspan="${SV.length+1}">看板がありません。</td></tr>`}</table></div></div>
+    <div class="card"><div class="row"><h2 class="grow" style="margin:0">Googleアカウント</h2><select id="k-c" aria-label="法人">${opts(cs,F.corp||(cs.length===1?cs[0].id:""),cs.length===1?null:"法人を選ぶ")}</select><button class="btn" id="k-n" ${d.ready?"":"disabled"}>${ic("plus")}アカウントを足す</button></div>
+    ${conns.map(c=>`<div class="row" style="padding-top:10px;border-top:1px solid var(--line);margin-top:10px"><div class="grow"><b>${esc(c.account_email)}</b> <span class="tag ${c.status==="active"?"on":"bad"}">${c.status==="active"?"つながっています":"つなぎ直しが必要"}</span><div class="sub">つないだ日 ${fmtD(c.connected_at)}　最後に使った日 ${fmtD(c.last_used_at)||"—"}</div></div><select data-kc="${esc(c.id)}" aria-label="このアカウントの法人">${opts(cs,c.corporation_id,"法人を選ぶ")}</select><button class="btn sec sm" data-kr="${esc(c.id)}">Google店舗を再取得</button><button class="btn bad sm" data-kd="${esc(c.id)}">解除</button></div>`).join("")||`<p class="sub" style="margin-top:8px">まだありません。法人を分けたときも、その法人のGoogleアカウントをここに足すだけで、そのアカウントのお店をつなげます。</p>`}</div>
+    ${conns.map(c=>{const ls=d.locations.filter(l=>l.connection_id===c.id);return ls.length?`<div class="card"><h2>つなぐお店 <span class="sub">${esc(c.account_email)}・${ls.filter(l=>l.enabled).length}/${ls.length}店</span></h2><p class="sub">左のスイッチで「つなぐ／つながない」、右で管理システムのどのお店・看板かを選びます。</p>${ls.map(l=>`<div class="loc"><span class="sw"><input type="checkbox" role="switch" aria-label="${esc(l.title)}をつなぐ" data-le="${esc(l.id)}" ${l.enabled?"checked":""}><i></i></span><div><b>${esc(l.title)}</b><div class="sub">${esc(l.address)}</div></div><div class="row"><select data-ls="${esc(l.id)}" aria-label="管理システムのお店">${opts(d.stores,l.store_id,"お店を選ぶ")}</select><select data-lb="${esc(l.id)}" aria-label="看板" ${l.store_id?"":"disabled"}>${opts(brandsOf(l.store_id),brandOf(l),"看板を選ぶ")}</select><button class="btn sec sm" data-ln="${esc(l.id)}">返信の決まりごと</button></div></div>`).join("")}</div>`:""}).join("")}`;
+  const re=async()=>{await reloadStatus();render();};
+  each("sv",(b,v)=>b.onclick=()=>{const [k,id]=v.split("|");svModal(k,id);});
+  $("k-n").onclick=e=>startConnect(e.currentTarget,$("k-c").value);
+  each("kc",(e,id)=>e.onchange=async()=>{if(await act(e,"connection_set",{id,corporationId:e.value},"法人を保存しました"))re();});
+  each("kr",(e,id)=>e.onclick=async()=>{const r=await act(e,"locations_refresh",{id});if(r){flash(true,`${r.found}店が見つかりました`);re();}});
   each("kd",(e,id)=>e.onclick=async()=>{if(confirm("このGoogleアカウントとの接続を解除します。Googleのお店や口コミは消えません。よろしいですか？")&&await act(e,"disconnect",{id},"解除しました"))re();});
-  each("le",(e,id)=>e.onchange=async()=>{const v=e.checked;if(await act(e,"location_set",{id,enabled:v,storeId:document.querySelector(`[data-ls="${id}"]`).value},v?"つなぎました。口コミは10分ほどで入ります":"つながないにしました"))reloadStatus();else e.checked=!v;});
+  each("le",(e,id)=>e.onchange=async()=>{const v=e.checked;if(await act(e,"location_set",{id,enabled:v,storeId:document.querySelector(`[data-ls="${CSS.escape(id)}"]`).value},v?"つなぎました。口コミは10分ほどで入ります":"つながないにしました"))re();else e.checked=!v;});
   each("ls",(e,id)=>e.onchange=async()=>{if(await act(e,"location_set",{id,storeId:e.value},"お店を保存しました"))re();});
-  each("ln",(e,id)=>e.onclick=()=>{const l=d.locations.find(x=>x.id===id),{close}=modal(`<h2>返信の決まりごと</h2><p class="sub">${esc(l.title)} のAIの下書きで守ってほしいこと。例: 最後に「店長より」と入れる／「焼き鳥」ではなく「焼鳥」と書く</p><textarea id="ln-t" maxlength="1000">${esc(l.reply_note)}</textarea><div class="row"><button class="btn" id="ln-s">保存</button><button class="btn sec" data-close>やめる</button></div>`);$("ln-s").onclick=async b=>{const v=$("ln-t").value;if(await act(b.target,"location_set",{id,replyNote:v},"保存しました")){l.reply_note=v;close();}};});
+  each("lb",(e,id)=>e.onchange=async()=>{if(e.value&&await act(e,"location_set",{id,brandId:e.value},"看板を保存しました"))re();});
+  each("ln",(e,id)=>e.onclick=()=>{const l=d.locations.find(x=>x.id===id),{close}=modal(`<h2>返信の決まりごと</h2><p class="sub">${esc(l.title)} の下書きを作るときに守ってほしいこと。例: 最後に「店長より」と入れる／「焼き鳥」ではなく「焼鳥」と書く</p><textarea id="ln-t" maxlength="1000" aria-label="決まりごと">${esc(l.reply_note)}</textarea><div class="row" style="margin-top:8px"><button class="btn" id="ln-s">保存</button><button class="btn sec" data-close>やめる</button></div>`);$("ln-s").onclick=async b=>{const v=$("ln-t").value;if(await act(b.target,"location_set",{id,replyNote:v},"保存しました")){l.reply_note=v;close();}};});
 }
 
-/* ---- 見本（?demo=1）: 送信はせず、この画面の中だけで動く ---- */
+/* ---- 設定（看板・返信のひな形） ---- */
+let STAB="brand";
+async function vSettings(my){
+  $("body").innerHTML=`${tabbar("sg",[["brand","看板"],["tpl","返信のひな形"]],STAB)}<div id="sg-b"><p class="sub">読み込み中…</p></div>`;
+  each("sg",(b,k)=>b.onclick=()=>{STAB=k;render();});
+  if(STAB==="tpl"){await reloadTpl();if(my!==SEQ)return;$("sg-b").innerHTML=`<p class="sub">口コミの返信の画面で選ぶと、文章がそのまま入ります。</p>${tplHtml()}`;tplBind(()=>render());return;}
+  $("acts").innerHTML=`<button class="btn" id="bd-new">${ic("plus")}看板を足す</button>`;
+  const stores=visStores().filter(s=>!F.store||s.id===F.store);
+  $("sg-b").innerHTML=`<p class="sub" style="margin-bottom:8px">1つのお店（レジ）の中に、複数の看板を持てます。Googleの掲載・クチコミURL・広告費は、看板ごとに分かれます。</p>${stores.map(s=>`<div class="card"><h2>${esc(s.name)} <span class="sub">${esc(corpName(s.corporationId))}</span></h2><div class="tw"><table><tr><th>看板</th><th class="l">Googleの場所の番号</th><th class="l">Google掲載</th><th></th></tr>${allBrands(s).filter(b=>!F.brand||b.id===F.brand).map(b=>`<tr><td><b>${esc(b.name)}</b> ${b.isActive===false?`<span class="tag bad">使わない</span>`:""}</td><td class="l">${b.placeId?`<span class="sub">${esc(b.placeId)}</span>`:`<span class="tag warn">未登録</span>`}</td><td class="l">${b.locationId?`<span class="tag on">つながっている</span>`:`<span class="tag">未接続</span>`}</td><td><button class="btn sec sm" data-be="${esc(b.id)}">直す</button></td></tr>`).join("")||`<tr><td colspan="4">看板がありません。</td></tr>`}</table></div></div>`).join("")||empty("お店がありません。")}`;
+  const edit=(b={},sid)=>{const {close}=modal(`<h2>${b.id?"看板を直す":"看板を足す"}</h2><label class="f" for="bd-s">お店</label><select id="bd-s" class="full" ${b.id?"disabled":""}>${opts(visStores(),sid||F.store||visStores()[0]?.id)}</select><label class="f" for="bd-n">看板の名前</label><input id="bd-n" class="full" maxlength="40" value="${esc(b.name||"")}"><label class="f" for="bd-p">Googleの場所の番号（Place ID。分からなければ空のまま）</label><input id="bd-p" class="full" maxlength="200" value="${esc(b.placeId||"")}"><label class="f" for="bd-o">並び順（任意・小さいほど上）</label><input id="bd-o" type="number" min="0" value="${esc(b.sortOrder??"")}">${b.id?`<label class="ck"><input type="checkbox" id="bd-a" ${b.isActive===false?"":"checked"}>この看板を使う</label>`:""}<div id="bd-er"></div><div class="row" style="margin-top:12px"><button class="btn" id="bd-save">保存</button><button class="btn sec" data-close>やめる</button></div>`);
+    $("bd-save").onclick=e=>busy(e.target,async()=>{const name=$("bd-n").value.trim();if(!name)return inErr("bd-er","看板の名前を入れてください");const x={id:b.id,storeId:$("bd-s").value,name,placeId:$("bd-p").value.trim()};if($("bd-o").value!=="")x.sortOrder=+$("bd-o").value;if($("bd-a"))x.isActive=$("bd-a").checked;
+      const r=await call("brand_save",x);if(!r.ok)return inErr("bd-er",r.body?.error||"保存できませんでした");close();flash(true,"保存しました");await reloadStatus();render();});};
+  $("bd-new").onclick=()=>edit();
+  each("be",(el,id)=>el.onclick=()=>{const {s,b}=brandById(id);edit(b,s.id);});
+}
+
+/* ---- 見本（?demo=1 または window.SHUKYAKU_DEMO=true）: どこへも送らず、この画面の中だけで動く。名前と数字は作り物 ---- */
 let DM=null;
+const hash=s=>{let h=2166136261;for(const c of String(s))h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0;};
+const rnd=(s,a,b)=>a+hash(s)%(b-a+1);
+const pic=(label,c)=>"data:image/svg+xml,"+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="260"><rect width="400" height="260" fill="${c}"/><circle cx="200" cy="130" r="72" fill="#f3efe8"/><circle cx="200" cy="130" r="44" fill="#b9a48a"/><text x="200" y="240" font-size="18" text-anchor="middle" fill="#fff">${label}</text></svg>`);
+const newCode=()=>Math.random().toString(36).slice(2,7)+Math.random().toString(36).slice(2,7);
 function demoInit(){
-  const names=["見本 焼鳥店 A","見本 焼鳥店 B","見本 居酒屋 C"],now=Date.now(),L=names.map((title,i)=>({id:"l"+i,title,store:title,rating:[4.4,4.1,3.9][i],reviewTotal:[812,430,265][i],syncedAt:new Date().toISOString(),reviewUri:"https://example.com/",mapsUri:"https://example.com/",canFoodMenu:true,canPost:true}));
-  const R=(id,l,n,star,comment,h,x={})=>({id,location_id:"l"+l,reviewer_name:n,star,comment,reviewed_at:new Date(now-h*36e5).toISOString(),reply_comment:null,reply_at:null,no_reply_needed:false,draft_reply:null,draft_reply_ja:null,comment_ja:null,draft_caution:null,draft_source:null,...x});
-  DM={L,rv:[R("r1",0,"見本 太郎",5,"焼き加減が絶妙で、つくねがとてもおいしかったです。また行きます。",3,{draft_reply:"このたびはご来店いただき、うれしいお言葉をありがとうございます。つくねと焼き加減をお楽しみいただけたとのこと、励みになります。またのお越しを、スタッフ一同お待ちしております。",draft_source:"ai"}),
-    R("r2",1,"見本 花子",2,"料理は良かったけれど、注文してから30分以上待ちました。",9,{draft_reply:"ご来店いただきありがとうございました。お料理のご提供まで長くお待たせしてしまい、申し訳ございません。いただいたお声は店内で共有いたします。",draft_source:"ai"}),
-    R("r3",2,"Sample Guest",5,"Great yakitori and very friendly staff!",20,{comment_ja:"焼き鳥がとてもおいしく、スタッフもとても親切でした！",draft_reply:"Thank you so much for visiting us and for your kind words about our yakitori and staff. We hope to welcome you again soon!",draft_reply_ja:"ご来店と、焼き鳥とスタッフへのうれしいお言葉をありがとうございます。またのお越しをお待ちしております。",draft_source:"ai"}),
-    R("r4",0,"見本 次郎",1,"食べた後におなかが痛くなりました。",30,{draft_reply:"ご来店後に体調を崩されたとのこと、心よりお見舞い申し上げます。詳しい状況を確認させていただきたく、お手数ですが店舗までご連絡いただけますと幸いです。",draft_caution:"体調不良の訴え。責任者が確認",draft_source:"ai"}),
-    R("r5",1,"見本 三郎",4,"",50),R("r6",0,"見本 良子",5,"接客がすばらしかったです。",80,{reply_comment:"うれしいお言葉をありがとうございます。またのご来店をお待ちしております。",reply_at:new Date(now-70*36e5).toISOString()})],
-    po:[{id:"p1",location_id:"l0",topic:"STANDARD",body:"【見本】冬の水炊きコースが始まりました。寒い日に、あたたかいお鍋をどうぞ。",title:"",status:"published",published_at:new Date(now-864e5).toISOString()},{id:"p2",location_id:"l1",topic:"EVENT",title:"見本イベント",start_date:jst(5),end_date:jst(12),body:"【見本】年始の営業のお知らせです。",status:"scheduled",scheduled_at:new Date(now+864e5).toISOString()}],
-    tp:[{id:"t1",name:"★5 コメントなし用",body:"高い評価をいただき、ありがとうございます。またのご来店を心よりお待ちしております。"}],
-    cn:{ready:true,connections:[{id:"c1",account_email:"sample@example.com",corporation_id:"k1",status:"active",connected_at:new Date().toISOString(),last_used_at:new Date().toISOString()}],locations:[...L.map((l,i)=>({id:l.id,connection_id:"c1",title:l.title,address:"見本県見本市"+(i+1),store_id:"s"+i,enabled:true,reply_note:""})),{id:"l9",connection_id:"c1",title:"見本 つながないお店 D",address:"見本県見本市9",store_id:null,enabled:false,reply_note:""}],stores:names.map((name,i)=>({id:"s"+i,name})),corporations:[{id:"k1",name:"見本法人 1"},{id:"k2",name:"見本法人 2"}]},
-    info:{title:names[0],phoneNumbers:{primaryPhone:"00-0000-0000"},websiteUri:"https://example.com/",profile:{description:"見本の説明文です。"},storefrontAddress:{administrativeArea:"見本県",locality:"見本市",addressLines:["1-1"]},categories:{primaryCategory:{displayName:"焼き鳥店"}},regularHours:{periods:DAY.slice(0,6).map(([d])=>({openDay:d,openTime:{hours:17},closeDay:d,closeTime:{hours:23}}))},specialHours:{specialHourPeriods:[{startDate:{year:2027,month:1,day:1},closed:true}]}},
-    menu:{menus:[{labels:[{displayName:"メニュー",languageCode:"ja"}],sections:[{labels:[{displayName:"焼き鳥",languageCode:"ja"}],items:[{labels:[{displayName:"もも",languageCode:"ja",description:"見本"}],attributes:{price:{currencyCode:"JPY",units:"200"}}},{labels:[{displayName:"つくね",languageCode:"ja"}],attributes:{price:{currencyCode:"JPY",units:"250"}}}]}]}]}};
+  const now=Date.now(),ago=h=>new Date(now-h*36e5).toISOString();
+  const S=[["s1","黒霧屋 新横浜","k1",["黒霧屋","うお蔵","彩"]],["s2","鶏武者 新横浜","k1",["鶏武者","匠味"]],["s3","鶏武者 川崎","k1",["鶏武者","匠味"]],["s4","鳥一代 本店","k2",["鳥一代"]],["s5","鳥一代 はなれ","k2",["鳥一代"]],["s6","芝の鳥一代","k2",["芝の鳥一代"]]];
+  const stores=S.map(([id,name,corporationId,bs],i)=>({id,name,corporationId,brands:bs.map((n,j)=>({id:`b${i+1}-${j+1}`,name:n,placeId:`SAMPLE-PLACE-${i+1}${j+1}`,locationId:`l${i+1}-${j+1}`,sortOrder:j+1,isActive:true,instagram:n!=="匠味"&&n!=="彩"&&n!=="うお蔵",hotpepper:j===0,gnavi:i<3&&j===0,tabelog:i===0}))}));
+  stores[2].brands[1].locationId=null;
+  const locations=[];for(const s of stores)for(const b of s.brands){const k=b.locationId||"l3-2",area=s.name.split(" ")[1]||"";locations.push({id:k,title:area?`${b.name} ${area}`:(b.name===s.name?b.name:s.name),store:s.name,storeId:s.id,brandId:b.id,brandName:b.name,rating:rnd(k+"r",37,46)/10,reviewTotal:rnd(k+"t",90,900),syncedAt:ago(2),reviewUri:"https://example.com/review",mapsUri:null,canFoodMenu:true,canPost:true,address:"見本県見本市"+(locations.length+1),enabled:!!b.locationId,reply_note:""});}
+  const R=(id,l,n,star,comment,h,x={})=>({id,location_id:l,reviewer_name:n,star,comment,reviewed_at:ago(h),reply_comment:null,reply_at:null,no_reply_needed:false,draft_reply:null,draft_reply_ja:null,comment_ja:null,draft_caution:null,draft_source:null,...x});
+  const thanks="このたびはご来店いただき、うれしいお言葉をありがとうございます。またのお越しを、スタッフ一同お待ちしております。";
+  const rv=[R("r1","l1-1","見本 太郎",5,"焼き加減が絶妙で、とてもおいしかったです。また行きます。",3,{draft_reply:thanks,draft_source:"ai"}),
+    R("r2","l1-2","見本 花子",2,"料理は良かったけれど、注文してから30分以上待ちました。",9,{draft_reply:"ご来店いただきありがとうございました。ご提供まで長くお待たせしてしまい、申し訳ございません。いただいたお声は店内で共有いたします。",draft_source:"ai"}),
+    R("r3","l2-1","Sample Guest",5,"Great yakitori and very friendly staff!",20,{comment_ja:"焼き鳥がとてもおいしく、スタッフもとても親切でした！",draft_reply:"Thank you so much for visiting us and for your kind words. We hope to welcome you again soon!",draft_reply_ja:"ご来店とうれしいお言葉をありがとうございます。またのお越しをお待ちしております。",draft_source:"ai"}),
+    R("r4","l4-1","見本 次郎",1,"食べた後におなかが痛くなりました。",30,{draft_reply:"ご来店後に体調を崩されたとのこと、心よりお見舞い申し上げます。詳しい状況を確認させていただきたく、店舗までご連絡いただけますと幸いです。",draft_caution:"体調不良の訴え。責任者が確認",draft_source:"ai"}),
+    R("r5","l1-3","見本 三郎",4,"",50),R("r6","l5-1","見本 良子",5,"接客がすばらしかったです。",80,{reply_comment:"うれしいお言葉をありがとうございます。またのご来店をお待ちしております。",reply_at:ago(70)}),
+    R("r7","l2-2","見本 四郎",4,"個室が落ち着けて良かったです。",100),R("r8","l6-1","見本 五郎",3,"味は良いが少し混んでいました。",130)];
+  const po=[{id:"p1",location_id:"l1-1",topic:"STANDARD",body:"【見本】冬の水炊きコースが始まりました。寒い日に、あたたかいお鍋をどうぞ。",title:"",status:"published",photo_url:pic("見本の写真","#5b6b7a"),published_at:ago(24),created_at:ago(24)},
+    {id:"p2",location_id:"l2-1",topic:"EVENT",title:"見本イベント",start_date:jst(5),end_date:jst(12),body:"【見本】年始の営業のお知らせです。",status:"scheduled",photo_url:pic("見本の写真","#7a6658"),scheduled_at:new Date(now+864e5).toISOString(),created_at:ago(5)},
+    {id:"p3",location_id:"l4-1",topic:"STANDARD",title:"",body:"【見本】忘年会のご予約を受け付けています。",status:"published",published_at:ago(96),created_at:ago(96)},
+    {id:"p4",location_id:"l1-2",topic:"STANDARD",title:"",body:"【見本】下書きの投稿です。",status:"draft",created_at:ago(2)}];
+  const ig=[{id:"g1",brand_id:"b1-1",body:"【見本】本日の仕入れ。お席のご予約はプロフィールから。",status:"published",photo_url:pic("見本の写真","#46615a"),published_at:ago(30),created_at:ago(30)},{id:"g2",brand_id:"b4-1",body:"【見本】年末の営業予定です。",status:"scheduled",photo_url:pic("見本の写真","#6a5570"),scheduled_at:new Date(now+2*864e5).toISOString(),created_at:ago(3)}];
+  const staff=[["あおい","s1"],["はると","s1"],["ゆい","s1 s2"],["そうた","s2"],["ひな","s2"],["れん","s3"],["みお","s3"],["いつき","s4"],["こはる","s4"],["かいと","s5"],["さくら","s5 s6"],["なぎ","s6"]].map(([n,st],i)=>({id:"u"+i,name:"見本 "+n,storeIds:st.split(" ")}));
+  const links=[["b1-1","u0",""],["b1-1","u1",""],["b1-2","u2",""],["b1-1",null,"レジ前"],["b2-1","u3",""],["b2-1","u4",""],["b3-1","u5",""],["b4-1","u7",""],["b6-1","u11",""]].map(([brandId,userId,label],i)=>({id:"k"+i,code:"sample"+String(i).padStart(4,"0"),brandId,userId,label,active:true,seed:true}));
+  const tp=[{id:"t1",name:"★5 コメントなし用",body:"高い評価をいただき、ありがとうございます。またのご来店を心よりお待ちしております。",corporationId:"k1"}];
+  const ads=[],ms=months();
+  ms.forEach((mo,i)=>stores.forEach(s=>s.brands.forEach(b=>MEDIA.forEach(([md])=>{if(!b[md])return;const k=mo+md+b.id,cost=rnd(k+"c",3,12)*5000,groups=rnd(k+"g",4,40);
+    ads.push({month:mo,media:md,brandId:b.id,cost,access:i===0?null:rnd(k+"a",200,2400),tel:i===0?null:rnd(k+"t",3,40),groups:i===0?null:groups,people:i===0?null:groups*rnd(k+"p",2,4)});}))));
+  DM={stores,locations,rv,po,ig,staff,links,tp,ads,photos:{},menus:{},info:{},
+    corporations:[{id:"k1",name:"見本法人 1"},{id:"k2",name:"見本法人 2"}],
+    connections:[{id:"c1",account_email:"sample-1@example.com",corporation_id:"k1",status:"active",connected_at:ago(900),last_used_at:ago(1)},{id:"c2",account_email:"sample-2@example.com",corporation_id:"k2",status:"active",connected_at:ago(500),last_used_at:ago(1)}]};
+}
+const dates=(from,to)=>{const out=[];for(let t=Date.parse(from);t<=Date.parse(to)&&out.length<190;t+=864e5)out.push(new Date(t).toISOString().slice(0,10));return out;};
+function demoLinks(x){
+  const ds=dates(x.from,x.to),today=jst(),daily=ds.map(date=>({date,opens:0,estimated:0}));
+  const rows=DM.links.map(k=>({k,p:DM.stores.flatMap(s=>s.brands.map(b=>({s,b}))).find(p=>p.b.id===k.brandId)})).filter(({k,p})=>p&&(!x.storeId||p.s.id===x.storeId)&&(!x.brandId||k.brandId===x.brandId)).map(({k,p})=>{
+    let opens=0,estimated=0;if(k.seed)ds.forEach((d,i)=>{if(d>today)return;const o=rnd(k.id+d,0,4),e=o>2&&rnd(k.id+d+"e",0,2)===0?1:0;opens+=o;estimated+=e;daily[i].opens+=o;daily[i].estimated+=e;});
+    return {id:k.id,url:"https://example.com/review-go?c="+k.code,brandId:p.b.id,brandName:p.b.name,storeId:p.s.id,storeName:p.s.name,userId:k.userId,staffName:DM.staff.find(u=>u.id===k.userId)?.name||"",label:k.label,active:k.active,opens,estimated};});
+  const brands=[...new Set(rows.map(r=>r.brandId))];
+  return {rows,unknown:brands.map(b=>({brandId:b,count:rnd(b+x.from,0,5)})),daily,creditReady:true,staff:DM.staff.filter(u=>!x.storeId||u.storeIds.includes(x.storeId))};
 }
 async function demoCall(a,x){
-  if(!DM)demoInit();await new Promise(r=>setTimeout(r,150));const ok=body=>({ok:true,status:200,body:structuredClone(body)}),ng=e=>({ok:false,status:400,body:{error:e}}),rv=DM.rv.find(r=>r.id===x.id),po=DM.po.find(p=>p.id===x.id),todo=r=>!r.reply_comment&&!r.no_reply_needed;
+  if(!DM)demoInit();await new Promise(r=>setTimeout(r,80));
+  const ok=body=>({ok:true,status:200,body:structuredClone(body)}),ng=e=>({ok:false,status:400,body:{error:e}}),rv=DM.rv.find(r=>r.id===x.id),todo=r=>!r.reply_comment&&!r.no_reply_needed;
+  const on=()=>DM.locations.filter(l=>l.enabled),ids=()=>new Set(on().map(l=>l.id));
+  const brand=id=>DM.stores.flatMap(s=>s.brands).find(b=>b.id===id),loc=id=>DM.locations.find(l=>l.id===id);
+  const link=()=>{for(const s of DM.stores)for(const b of s.brands)b.locationId=DM.locations.find(l=>l.enabled&&l.brandId===b.id)?.id||null;};
   const send=(r,t)=>{r.reply_comment=t;r.reply_at=new Date().toISOString();r.draft_reply=null;};
+  const list=a.startsWith("ig_")?DM.ig:DM.po,po=list.find(p=>p.id===x.id);
   switch(a){
-    case "status":return ok({admin:true,ready:true,todo:DM.rv.filter(todo).length,locations:DM.L});
-    case "connections":return ok(DM.cn);case "connection_set":case "locations_refresh":return ok({found:4});
-    case "location_set":{const l=DM.cn.locations.find(l=>l.id===x.id);if(x.enabled&&!x.storeId)return ng("先に、管理システムのお店を選んでください");if(x.storeId!==undefined)l.store_id=x.storeId||null;if(x.enabled!==undefined)l.enabled=x.enabled;if(x.replyNote!==undefined)l.reply_note=x.replyNote;return ok({ok:true});}
-    case "reviews":{const f=DM.rv.filter(r=>(!x.locationId||r.location_id===x.locationId)&&(x.tab==="todo"?todo(r):x.tab==="done"?r.reply_comment:x.tab==="skip"?r.no_reply_needed:true)&&(!x.stars?.length||x.stars.includes(r.star))&&(x.hasComment!=="yes"||r.comment)&&(x.hasComment!=="no"||!r.comment)&&(!x.q||r.comment.includes(x.q)));if(x.old)f.reverse();return ok({rows:f,total:f.length});}
-    case "templates":return ok({rows:DM.tp});case "template_save":{const t=DM.tp.find(t=>t.id===x.id);if(!x.name||!x.body)return ng("名前と文章を入れてください");t?Object.assign(t,x):DM.tp.push({...x,id:"t"+Date.now()});return ok({});}case "template_delete":DM.tp=DM.tp.filter(t=>t.id!==x.id);return ok({});
-    case "reply_draft":Object.assign(rv,{draft_reply:"【見本】高い評価をいただき、ありがとうございます。またのご来店をお待ちしております。",draft_source:"ai"});return ok({row:rv});
-    case "reply_save":rv.draft_reply=x.text;return ok({});case "reply_send":send(rv,x.text);return ok({});case "reply_send_many":x.items.forEach(i=>send(DM.rv.find(r=>r.id===i.id),i.text));return ok({results:x.items.map(i=>({id:i.id,ok:true}))});
-    case "reply_delete":rv.reply_comment=null;return ok({});case "review_skip":rv.no_reply_needed=x.skip;return ok({});case "reviews_sync":return ok({count:6});
-    case "posts":return ok({rows:DM.po.filter(p=>p.status===x.tab&&(!x.locationId||p.location_id===x.locationId))});case "posts_google":return ok({rows:[]});
-    case "post_save":if(!x.body)return ng("投稿の文章を入れてください");x.locationIds.forEach((l,i)=>DM.po.unshift({id:"p"+Date.now()+i,location_id:l,topic:x.topic,title:x.topic==="STANDARD"?"":x.title,start_date:x.startDate,end_date:x.endDate,body:x.body,status:({now:"published",schedule:"scheduled",draft:"draft"})[x.mode],scheduled_at:x.scheduledAt,published_at:new Date().toISOString()}));return ok({results:x.locationIds.map(l=>({ok:true}))});
-    case "post_publish":po.status="published";po.published_at=new Date().toISOString();return ok({});case "post_unschedule":po.status="draft";return ok({});case "post_delete":DM.po=DM.po.filter(p=>p!==po);return ok({});
+    case "status":return ok({admin:true,master:true,ready:true,todo:DM.rv.filter(r=>todo(r)&&ids().has(r.location_id)).length,locations:on(),corporations:DM.corporations,stores:DM.stores.map(s=>{const bs=[...s.brands].sort((p,q)=>p.sortOrder-q.sortOrder);return {...s,brands:bs.filter(b=>b.isActive),inactiveBrands:bs.filter(b=>!b.isActive)};})});
+    case "connections":return ok({ready:true,connections:DM.connections,stores:DM.stores.map(s=>({id:s.id,name:s.name})),corporations:DM.corporations,locations:DM.locations.map(l=>({id:l.id,connection_id:DM.stores.find(s=>s.id===l.storeId)?.corporationId==="k2"?"c2":"c1",title:l.title,address:l.address,store_id:l.storeId,brandId:l.brandId,enabled:l.enabled,reply_note:l.reply_note}))});
+    case "connect_start":return ok({});
+    case "connection_set":{const c=DM.connections.find(c=>c.id===x.id);c.corporation_id=x.corporationId||null;return ok({ok:true});}
+    case "locations_refresh":return ok({found:DM.locations.filter(l=>(DM.stores.find(s=>s.id===l.storeId)?.corporationId==="k2")===(x.id==="c2")).length});
+    case "disconnect":DM.locations.forEach(l=>{if((DM.stores.find(s=>s.id===l.storeId)?.corporationId==="k2")===(x.id==="c2"))l.enabled=false;});DM.connections=DM.connections.filter(c=>c.id!==x.id);link();return ok({ok:true});
+    case "location_set":{const l=loc(x.id);if(x.enabled&&!(x.storeId??l.storeId))return ng("先に、管理システムのお店を選んでください");if(x.storeId!==undefined&&x.storeId!==l.storeId){l.storeId=x.storeId||null;l.brandId=DM.stores.find(s=>s.id===x.storeId)?.brands[0]?.id||null;if(!x.storeId)l.enabled=false;}if(x.brandId!==undefined)l.brandId=x.brandId;if(x.enabled!==undefined)l.enabled=x.enabled;if(x.replyNote!==undefined)l.reply_note=x.replyNote;l.brandName=brand(l.brandId)?.name||"";link();return ok({ok:true});}
+    case "demo_connect":{const b=brand(x.brandId);if(x.service==="google"){const s=DM.stores.find(s=>s.brands.includes(b));let l=DM.locations.find(l=>l.brandId===b.id);if(!l){l={id:"l-"+b.id,title:b.name,storeId:s.id,brandId:b.id,brandName:b.name,store:s.name,rating:4,reviewTotal:0,address:"見本県見本市",reply_note:"",canPost:true,canFoodMenu:true,reviewUri:"https://example.com/review"};DM.locations.push(l);}l.enabled=true;link();}else b[x.service]=true;return ok({ok:true});}
+    case "ig_disconnect":brand(x.brandId).instagram=false;return ok({ok:true});
+    case "media_save":brand(x.brandId)[x.media]=true;return ok({ok:true}); // 見本ではIDもパスワードも持たない
+    case "media_delete":brand(x.brandId)[x.media]=false;return ok({ok:true});
+    case "brand_save":{let b=brand(x.id);if(!x.name)return ng("看板の名前を入れてください");if(!b){const s=DM.stores.find(s=>s.id===x.storeId);if(s.brands.some(y=>y.name===x.name))return ng("同じ名前の看板があります");b={id:"b"+Date.now(),locationId:null,sortOrder:s.brands.length+1,isActive:true};s.brands.push(b);}for(const k of ["name","placeId","sortOrder","isActive"])if(x[k]!==undefined)b[k]=x[k];DM.locations.filter(l=>l.brandId===b.id).forEach(l=>l.brandName=b.name);return ok({ok:true,id:b.id});}
+    case "links":return ok(demoLinks(x));
+    case "links_create":{let n=0;if(x.userIds?.length)x.userIds.forEach(u=>{if(!DM.links.some(k=>k.brandId===x.brandId&&k.userId===u)){DM.links.push({id:"k"+Date.now()+u,code:newCode(),brandId:x.brandId,userId:u,label:"",active:true});n++;}});else{DM.links.push({id:"k"+Date.now(),code:newCode(),brandId:x.brandId,userId:null,label:x.label,active:true});n++;}return ok({ok:true,created:n,skipped:(x.userIds?.length||1)-n});}
+    case "link_set":{const k=DM.links.find(k=>k.id===x.id);if(x.active!==undefined)k.active=x.active;if(x.label!==undefined)k.label=x.label;return ok({ok:true});}
+    case "ads":return ok({rows:DM.ads});
+    case "ads_save":{const {month,media,brandId,cost,access,tel,groups,people}=x,v={month,media,brandId,cost,access,tel,groups,people},r=DM.ads.find(r=>r.month===month&&r.media===media&&r.brandId===brandId);r?Object.assign(r,v):DM.ads.push(v);return ok({ok:true});}
+    case "reviews":{const f=DM.rv.filter(r=>ids().has(r.location_id)&&(!x.locationId||r.location_id===x.locationId)&&(x.tab==="todo"?todo(r):x.tab==="done"?r.reply_comment:x.tab==="skip"?r.no_reply_needed&&!r.reply_comment:true)&&(!x.stars?.length||x.stars.includes(r.star))&&(x.hasComment!=="yes"||r.comment)&&(x.hasComment!=="no"||!r.comment)&&(!(+x.days)||Date.parse(r.reviewed_at)>=Date.now()-x.days*864e5)&&(!x.q||r.comment.includes(x.q)));f.sort((p,q)=>(x.old?1:-1)*(Date.parse(p.reviewed_at)-Date.parse(q.reviewed_at)));const size=x.all?1000:30,p=x.page||0;return ok({rows:f.slice(p*size,(p+1)*size),total:f.length});}
+    case "reviews_sync":return ok({count:0});
+    case "templates":return ok({rows:DM.tp});
+    case "template_save":{if(!x.name?.trim()||!x.body?.trim())return ng("名前と文章を入れてください");if(!x.corporationId)return ng("どの法人のひな形かを選んでください");const v={name:x.name,body:x.body,corporationId:x.corporationId},t=DM.tp.find(t=>t.id===x.id);t?Object.assign(t,v):DM.tp.push({...v,id:"t"+Date.now()});return ok({ok:true});}
+    case "template_delete":DM.tp=DM.tp.filter(t=>t.id!==x.id);return ok({ok:true});
+    case "reply_draft":Object.assign(rv,{draft_reply:({friendly:"【見本】ご来店ありがとうございます。楽しんでいただけてうれしいです。また気軽に寄ってくださいね。",short:"【見本】ご来店ありがとうございます。またお待ちしております。"})[x.tone]||"【見本】このたびはご来店いただき、ありがとうございます。またのお越しを心よりお待ちしております。",draft_source:"ai"});return ok({row:rv});
+    case "reply_save":rv.draft_reply=x.text;return ok({ok:true});
+    case "reply_send":send(rv,x.text);return ok({ok:true});
+    case "reply_send_many":x.items.forEach(i=>send(DM.rv.find(r=>r.id===i.id),i.text));return ok({results:x.items.map(i=>({id:i.id,ok:true}))});
+    case "reply_delete":rv.reply_comment=null;rv.reply_at=null;return ok({ok:true});
+    case "review_skip":rv.no_reply_needed=x.skip;return ok({ok:true});
+    case "posts":case "ig_posts":return ok({rows:list.filter(p=>p.status===x.tab&&(!x.locationId||p.location_id===x.locationId))});
+    case "posts_google":return ok({rows:DM.po.filter(p=>p.location_id===x.locationId&&p.status==="published").map(p=>({name:p.id,body:p.body,state:"LIVE",createdAt:p.created_at,url:null}))});
+    case "post_save":case "ig_save":{if(!String(x.body||"").trim())return ng("投稿の文章を入れてください");if(a==="post_save"&&x.topic!=="STANDARD"&&!x.title)return ng("イベント・特典の投稿には、タイトルと、正しい開始日・終了日が必要です");if(a==="ig_save"&&!x.photoUrl)return ng("写真を1枚選んでください");if(x.mode==="schedule"&&!(Date.parse(x.scheduledAt)>Date.now()+60e3))return ng("予約の日時は、今より後を選んでください");
+      const at=new Date().toISOString(),keys=x.locationIds||x.brandIds;keys.forEach((k,i)=>list.unshift({id:"p"+Date.now()+i,[x.locationIds?"location_id":"brand_id"]:k,topic:x.topic,title:x.topic&&x.topic!=="STANDARD"?x.title:"",start_date:x.startDate,end_date:x.endDate,body:x.body,photo_url:x.photoUrl,cta_type:x.ctaType,cta_url:x.ctaUrl,status:({now:"published",schedule:"scheduled",draft:"draft"})[x.mode],scheduled_at:x.scheduledAt,published_at:x.mode==="now"?at:null,created_at:at}));return ok({results:keys.map(k=>({id:k,ok:true}))});}
+    case "post_publish":case "ig_publish":po.status="published";po.published_at=new Date().toISOString();return ok({ok:true});
+    case "post_unschedule":case "ig_unschedule":po.status="draft";return ok({ok:true});
+    case "post_delete":DM.po=DM.po.filter(p=>p!==po);return ok({ok:true});
+    case "ig_delete":DM.ig=DM.ig.filter(p=>p!==po);return ok({ok:true});
     case "post_ai":return ok({ideas:["【見本の案1】寒い日が続きますね。あたたかいお鍋をご用意してお待ちしております。","【見本の案2】年末年始のお集まりに、個室のご用意もございます。"]});
-    case "photo_upload":return ok({url:"https://example.com/sample.jpg"});case "info":return ok({info:{...DM.info,title:locName(x.locationId)}});case "info_save":case "photo_add":case "photo_delete":return ok({});
-    case "menu":return ok({menu:DM.menu});case "menu_save":DM.menu.menus=x.menus;return ok({});case "photos":return ok({rows:[],total:0});
-    case "report":return ok({rows:DM.L.filter(l=>!x.locationId||l.id===x.locationId).map((l,i)=>({id:l.id,title:l.title,rating:l.rating,reviewTotal:l.reviewTotal,reviews:[12,7,4][i],replied:[10,5,1][i],posts:[4,2,0][i],now:{views:[8200,5100,2600][i],directions:[210,130,60][i],website:[340,150,80][i],calls:[95,60,22][i],bookings:[40,18,5][i]},prev:{views:[7600,5300,2400][i],directions:[190,140,50][i],website:[300,160,70][i],calls:[90,55,25][i],bookings:[33,20,4][i]},days:[]}))});
+    case "photo_upload":return ok({url:x.data});
+    case "info":DM.info[x.locationId]??={title:loc(x.locationId).title,phoneNumbers:{primaryPhone:"00-0000-0000"},websiteUri:"https://example.com/",profile:{description:"見本の説明文です。"},storefrontAddress:{administrativeArea:"見本県",locality:"見本市",addressLines:["1-1"]},categories:{primaryCategory:{displayName:"焼き鳥店"}},regularHours:{periods:DAY.slice(0,6).map(([d])=>({openDay:d,openTime:{hours:17},closeDay:d,closeTime:{hours:23}}))},specialHours:{specialHourPeriods:[{startDate:{year:2027,month:1,day:1},closed:true}]}};return ok({info:DM.info[x.locationId]});
+    case "info_save":{const i=DM.info[x.locationId];if(x.title!==undefined){i.title=x.title;loc(x.locationId).title=x.title;}if(x.phone!==undefined)i.phoneNumbers={primaryPhone:x.phone};if(x.website!==undefined)i.websiteUri=x.website;if(x.description!==undefined)i.profile={description:x.description};if(x.regularHours)i.regularHours={periods:x.regularHours};if(x.specialHours)i.specialHours={specialHourPeriods:x.specialHours};return ok({info:i});}
+    case "menu":{const item=(n,p,d)=>({labels:[{displayName:n,languageCode:"ja",...(d?{description:d}:{})}],attributes:{price:{currencyCode:"JPY",units:String(p)}}});DM.menus[x.locationId]??=[{labels:[{displayName:"メニュー",languageCode:"ja"}],sections:[{labels:[{displayName:"焼き鳥",languageCode:"ja"}],items:[item("もも",200,"見本"),item("つくね",250)]}]}];return ok({menu:{menus:DM.menus[x.locationId]}});}
+    case "menu_save":DM.menus[x.locationId]=x.menus;return ok({ok:true});
+    case "photos":case "photo_add":case "photo_delete":{const p=DM.photos[x.locationId]??=[["FOOD_AND_DRINK","#7a5c46"],["INTERIOR","#56606b"],["EXTERIOR","#4d6157"]].map(([category,c],i)=>({name:"ph"+i,category,thumb:pic("見本の写真",c),url:""}));
+      if(a==="photo_add")p.unshift({name:"ph"+Date.now(),category:x.category,thumb:x.photoUrl,url:""});if(a==="photo_delete")DM.photos[x.locationId]=p.filter(y=>y.name!==x.name);return ok({rows:p,total:p.length,ok:true});}
+    case "report":{const ds=dates(x.from,x.to),KS=Object.keys(KN),base={views:[60,260],directions:[1,9],website:[2,12],calls:[0,4],bookings:[0,3]};const day=(l,d)=>Object.fromEntries(KS.map(k=>[k,rnd(l+d+k,...base[k])]));const sum=xs=>Object.fromEntries(KS.map(k=>[k,xs.reduce((s,y)=>s+y[k],0)]));
+      return ok({rows:on().filter(l=>!x.locationId||l.id===x.locationId).map(l=>{const days=ds.map(d=>({date:d,...day(l.id,d)})),prev=ds.map(d=>day(l.id,d+"p")),rs=DM.rv.filter(r=>r.location_id===l.id);return {id:l.id,title:l.title,rating:l.rating,reviewTotal:l.reviewTotal,reviews:rnd(l.id+x.from,3,18),replied:0,posts:DM.po.filter(p=>p.location_id===l.id&&p.status==="published").length,now:sum(days),prev:sum(prev),days};}).map(r=>({...r,replied:Math.max(0,r.reviews-rnd(r.id+"x",0,3))}))});}
     case "keywords":return ok({rows:[{word:"見本 焼き鳥",count:820},{word:"見本 居酒屋",count:310},{word:"見本 個室",count:null,under:15}]});
   }
   return ng("見本ではできません");
