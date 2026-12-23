@@ -638,7 +638,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-23-v239";
+const BUILD_TAG="2026-12-23-v240";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -1099,6 +1099,9 @@ function apvCollect_(modal,d){
 }
 // 貸借の表示と、主の貸方の金額の自動調整（借方の合計−追加の貸方）
 function apvRecalc_(modal){
+  { const db=modal.querySelector("#apv-diffbox"); if(db&&modal.dataset.invCheck==="1"){   // 2026-12-23: 請求書の金額と仕訳の借方合計が違うときの赤い警告
+      const debit0=[...modal.querySelectorAll(".apv-amt")].reduce((t,x)=>t+(Math.round(Number(x.value)||0)),0); const ia=Number(modal.dataset.invAmt)||0;
+      if(ia>0&&debit0!==ia){ db.style.display="block"; const t=modal.querySelector("#apv-difftxt"); if(t) t.textContent=`請求書 ${yen(ia)} ／ 仕訳の借方合計 ${yen(debit0)}（差 ${yen(debit0-ia)}）`; } else db.style.display="none"; } }
   const bal=modal.querySelector("#apv-bal"); const main=modal.querySelector(".apv-cmain"); if(!main||!main.querySelector(".apv-camt")) return;
   const debit=[...modal.querySelectorAll(".apv-amt")].reduce((t,x)=>t+(Math.round(Number(x.value)||0)),0);
   const ex=[...modal.querySelectorAll("tr.apv-cextra .apv-camt")].reduce((t,x)=>t+(Math.round(Number(x.value)||0)),0);
@@ -1159,7 +1162,7 @@ async function openApprovalModal(u,invoiceId,opt){
     if(st&&m) return plfeeSeisanRoute(st,inv.corporation_id,m+"-01")==="seisan"?"精算書へ":"PLへ";   // 計上日の月の運営会社で判定（2026-12-10）
     const x=routes.find(v=>v.store_id===sid); return x?(x.route==="seisan"?"精算書へ":"PLへ"):"—"; };
   const modal=document.createElement("div");
-  modal.className="modal-bg mail-shell"; modal.id="apvModal"; modal.dataset.rtItem=inv.email_id||inv.id;   // 「対応中」表示用（同じメール/請求書を開いている人）
+  modal.className="modal-bg mail-shell"; modal.id="apvModal"; modal.dataset.invAmt=String(Number(inv.amount)||0); modal.dataset.invCheck=((d.credit_lines||[]).length||inv.is_payroll_related||inv.is_receivable_related)?"0":"1"; modal.dataset.rtItem=inv.email_id||inv.id;   // 「対応中」表示用（同じメール/請求書を開いている人）
   const ym=(inv.target_year_month||"").slice(0,7);
   const canEditLines=!((d.credit_lines||[]).length);   // 売上入金（貸方が複数行の下書き）は、従来どおり行の追加はできない
   await ensureCorpStoreCache();
@@ -1201,7 +1204,7 @@ async function openApprovalModal(u,invoiceId,opt){
         ${d.credit?`<tr class="apv-cmain" style="background:var(--bg-soft,#f7f7f5)"><td></td><td colspan="4"><b>貸方</b> <input class="apv-cacc" list="apv-acc-dl" value="${esc(d.credit.account||"")}" style="width:110px"> <input class="apv-csub" value="${esc(d.credit.sub_account||"")}" placeholder="補助" style="width:140px"></td><td style="text-align:right">${canEditLines?`<input class="apv-camt" type="number" data-auto="1" value="${Number(d.credit.amount)||0}" style="width:100px;text-align:right;font-weight:700">`:`<b>${d.credit.amount!=null?yen(d.credit.amount):"—"}</b>`}</td><td></td></tr>`:""}
         ${canEditLines?(d.extra_credits||[]).map(apvExtraCreditRowHtml_).join(""):""}
       </tbody></table></div>
-      ${canEditLines?`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px"><button type="button" class="hq-btn" id="apv-add-d">＋ 借方の行を追加</button><button type="button" class="hq-btn" id="apv-add-c">＋ 貸方の行を追加</button><span id="apv-bal" style="font-size:12px"></span></div>`:""}
+      ${canEditLines?`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px"><button type="button" class="hq-btn" id="apv-add-d">＋ 借方の行を追加</button><button type="button" class="hq-btn" id="apv-add-c">＋ 貸方の行を追加</button><span id="apv-bal" style="font-size:12px"></span></div><div id="apv-diffbox" style="display:none;margin:6px 0;padding:8px 10px;border:2px solid #b91c1c;background:#fef2f2;border-radius:6px;font-size:12px"><b style="color:#b91c1c">⚠️ 請求書の金額と仕訳の合計が違います</b> <span id="apv-difftxt"></span><br>消費税の端数・値引き・別の請求書の混入などが考えられます。金額を直すか、違ってよい理由を書いてください（理由なしでは登録できません）。<br>金額が違う理由：<input id="apv-diffreason" style="width:70%" placeholder="例: 請求書の消費税の端数のため／値引き分を別に処理するため"></div>`:""}
       ${(d.adjustments||[]).length?`<div style="font-size:11px;color:var(--muted)">1円調整: ${d.adjustments.map(a=>`行${a.line_no} ${a.amount>0?"+":""}${a.amount}円`).join("、")}</div>`:""}
       <datalist id="apv-acc-dl"></datalist><datalist id="apv-dept-dl"></datalist><datalist id="apv-sub-dl"></datalist>
     </div>
@@ -1502,6 +1505,10 @@ async function apvRun0_(inv,d,lines,o){
     }
     if(missing.length) return fail("MFに見つからない項目があるため、登録していません:<br>・"+missing.map(esc).join("<br>・")+"<br>（行の科目・部門などを直すか、MF側で作成してください）");
     const total=lines.reduce((t,l)=>t+l.amount,0);
+    // 2026-12-23: 請求書の金額と仕訳の合計が違うときは、理由なしでは登録しない（一括登録など承認画面を通らない経路も止める）
+    if(!isSales&&!inv.is_payroll_related&&!inv.is_receivable_related&&Number(inv.amount)>0&&total!==Number(inv.amount)&&!String(o.amountDiffReason||"").trim()){
+      return fail(`<b style="color:#c00">⚠️ 請求書の金額と仕訳の合計が違います</b><br>請求書 ${yen(inv.amount)} ／ 仕訳の借方合計 ${yen(total)}（差 ${yen(total-Number(inv.amount))}）。承認画面で金額を直すか、「金額が違う理由」を書いてから登録してください。`);
+    }
     if(total!==creditTotal) return fail(`借方合計（${yen(total)}）と貸方合計（${yen(creditTotal)}）が一致しません（差 ${yen(total-creditTotal)}）。${o.structureChanged||lines.some(l=>l.added)?"画面の金額を直して、借方と貸方の合計を合わせてください。":"下書きを作り直してください。"}`);
     if(dry) return {ok:true,dry:true,total,html:`✅ 登録前チェックOK（登録はしていません）: MFの科目・部門・税区分がすべて見つかり、借方${yen(total)}＝貸方です。`};
     const reflect=!!o.reflect;
@@ -1596,8 +1603,16 @@ async function apvApprove_(u,inv,d,modal,dry){
     const routes=((inv.checks&&inv.checks.routes)||[]).filter(r=>!lines.some(l=>l.store_id===r.store_id));
     for(const sid of [...new Set(lines.filter(x=>x.store_id).map(x=>x.store_id))]){ const l=lines.find(x=>x.store_id===sid); const st=(CORP_STORE_CACHE.stores||[]).find(x=>x.id===sid); routes.push({store_id:sid,store_name:l.store_name,route:(st&&plfeeSeisanRoute(st,inv.corporation_id,routeYm)==="seisan")?"seisan":"pl"}); }
     inv.checks={...(inv.checks||{}),routes}; }
+  // 2026-12-23: 請求書の金額と借方合計が違うときは、理由を書かないと登録しない
+  const diffBox=modal.querySelector("#apv-diffbox"); const amountDiffReason=(diffBox&&diffBox.style.display!=="none")?(($("apv-diffreason")||{}).value||"").trim():"";
+  if(diffBox&&diffBox.style.display!=="none"&&!amountDiffReason){ btn.disabled=false; msg.className="err"; msg.textContent="請求書の金額と仕訳の合計が違います。金額を直すか、「金額が違う理由」を書いてください"; try{ diffBox.scrollIntoView({block:"center"}); const f=$("apv-diffreason"); if(f) f.focus(); }catch(_){} return; }
   if(!dry&&!(await dupGuard_([inv.id],"MFに登録"))){ btn.disabled=false; msg.textContent="登録していません（二重の疑いを確認してください）"; return; }
-  const r=await apvRun_(inv,d,lines,{dry,structureChanged:col.structureChanged,reflect:plMode==="yes",plReason,say:x=>{ msg.textContent=x; },
+  // 理由は、MFに登録する前にコメント（監査ログ）へ残す。記録できなかったら登録しない
+  if(!dry&&amountDiffReason){
+    const rr=await authed("/rest/v1/rpc/invoice_add_comment",{method:"POST",body:JSON.stringify({p_email_id:inv.email_id||null,p_invoice_id:inv.email_id?null:inv.id,p_body:`【金額が違うまま登録】請求書 ${yen(inv.amount)}／仕訳の借方合計 ${yen(lines.reduce((t,l)=>t+(Number(l.amount)||0),0))}　理由: ${amountDiffReason}`})});
+    if(!rr.ok){ btn.disabled=false; msg.className="err"; msg.textContent="理由の記録に失敗したため、登録していません。もう一度お試しください"; return; }
+  }
+  const r=await apvRun_(inv,d,lines,{dry,structureChanged:col.structureChanged,reflect:plMode==="yes",plReason,amountDiffReason,say:x=>{ msg.textContent=x; },
     confirmFn:c=>confirm(`MFに仕訳を登録します（${c.n}行・${yen(c.total)}・計上日 ${c.date}）。\n${c.reflect?"登録後、PL・広告費・精算書にも反映します（PL・広告費は税抜／精算書は税込）。":"PL・広告費・精算書への反映は行いません。"}\n\n一度登録すると、取り消しはMF側での対応になります。よろしいですか？`)});
   if(r.cancelled){ btn.disabled=false; return; }
   if(!r.ok){ msg.className="err"; msg.innerHTML=r.html; btn.disabled=false; return; }
