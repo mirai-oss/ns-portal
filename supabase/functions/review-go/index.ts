@@ -37,8 +37,9 @@ async function record(sb: Sb, req: Request, linkId: string): Promise<void> {
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "GET" && req.method !== "HEAD") return text("このURLは、そのまま開いてください。", 405);
-  const code = new URL(req.url).searchParams.get("c") ?? "";
-  if (!/^[A-Za-z0-9]{10}$/.test(code)) return text(NOT_FOUND, 404);
+  // misemieru.com からの転送では、LINE や Instagram が付けた「?fbclid=…」が番号の後ろに続くことがある
+  const code = /^([A-Za-z0-9]{10})(?:[?&\/#].*)?$/.exec(new URL(req.url).searchParams.get("c") ?? "")?.[1];
+  if (!code) return text(NOT_FOUND, 404);
   const sb = svc();
   const { data, error } = await sb.from("review_links").select("id,is_active,shukyaku_brands!inner(place_id,is_active)").eq("code", code).maybeSingle();
   if (error) { console.error("review-go lookup", error.code); return text("ただいま混み合っています。少し待ってもう一度開いてください。", 503); }

@@ -77,7 +77,9 @@ async function needBrand(sb: Sb, c: Caller, id: unknown): Promise<any> {
 }
 
 // ---- 口コミURL ----
-const LINK_BASE = "https://uuvsxzhpxtghojoubjcc.supabase.co/functions/v1/review-go?c=";
+// QR・口コミURLのアドレス。misemieru.com（Cloudflare・名義 N-Style）の Redirect Rule「QR review link」が
+// /r/番号 を review-go?c=番号 へ 302 で送る。配ったQRが使えなくなるので、このアドレスは変えない。
+const LINK_BASE = "https://misemieru.com/r/";
 const CODE_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 function newCode(): string {
   let s = "";
