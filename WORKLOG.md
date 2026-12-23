@@ -28,6 +28,11 @@
   - 未分類だった受付名は、下の 2026-12-23d で割り当て済み。PL の広告宣伝費に「ガス料金」が1件（2026-09）→ 科目違いの疑い・**直していない**。
   - 残り: 請求書の費用の看板が未定（9〜11月で40行）は画面で選ぶ。請求書を取り込み直して PL の行が作り直されると、選んだ看板は外れる。
 - 戻し方: `shukyaku.html` の `ads` を false → `2026-12-23c_shukyaku_media_rollback.sql`。
+- **12/23 夜 物件の履歴（第1段・マスターだけ）を本番へ（社長OK）**: SQL `2026-12-23e_places.sql` 適用済み・EF `place-history` 配置済み・画面 `place-history.html`・`portal.html` の「経営管理」に1項目（`roles:[]`＝マスターだけ）。
+  - 新しい3表と関数を足しただけ。適用の前後で `stores`・会社の期間・看板・運営の形の中身が同じことを確認。売上は `kd_store_monthly_summary.sales`（321店月すべて一致）、広告と予約は集客と同じ `buildAds`、口コミは `google_review_store_kpi`。
+  - 下書きは13店（住所が無いのは5店・「確かめた」印は全部オフ）。公開権限0・未ログイン401・1物件 平均0.5秒。**未確認: 社長の実ログインでの表示と保存**。
+  - 注意: 下書きがある店は `smv2_undo_add_store`（店舗追加の取り消し）が断る。今後足す店の物件は画面の「物件を足す」から作る。
+  - 残り（設計書 §6）: 媒体アカウントの期間・会社ごとの見える範囲。戻し方: ポータルの項目を外す → EF を消す → `2026-12-23e_places_rollback.sql`。
 - **12/23 夜 QRのドメインを `misemieru.com` に決定・購入・接続済み**（Cloudflare・名義 N-Style・期限 2027-12-23・自動更新オン。ログインは shunji.nakayama@ の Google）。
   - しくみ: DNS `@` A 192.0.2.1（プロキシ）＋ Redirect Rule「QR review link」`http*://misemieru.com/r/*` → `review-go?c=${2}`（302・無料の範囲）。`gbp-api` の `LINK_BASE`＝`https://misemieru.com/r/`、`review-go` は後ろに `?fbclid=…` などが付いても番号を読む。どちらも配置済み。
   - 確認: http/https とも転送・大文字小文字そのまま・使い捨ての番号で Google の口コミ画面まで到達・二度開きは1回・テスト行は削除して0件。**未確認: スマホの実機（LINEのアプリ内など）**。
