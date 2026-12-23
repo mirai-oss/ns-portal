@@ -638,7 +638,7 @@ body.embed-mode .wrap{padding-top:16px}
 // 見出しバー）に小さくビルド日時を表示する。キャッシュで古い版を見ているかどうかを、
 // スクリーンショット1枚で即座に判別できるようにするための診断用マーカー
 // （デプロイのたびにここを更新する）
-const BUILD_TAG="2026-12-22-v238";
+const BUILD_TAG="2026-12-23-v239";
 const PAYROLL_CANCEL_READY=true;
 /* ============================================================
    認証・セッション（index.html / expenses.html と同一実装）
@@ -938,6 +938,42 @@ async function plFeeTargetAccounts(){
 //   - どちらのフラグも無い店舗 → "normal"（精算とは無関係の通常店舗）
 // 2026-10-17（黒霧屋 新横浜の運営変更 2026-11-01）：運営会社が時期で変わる店舗は、その月の運営会社で判定する。
 // 運営関係の行に法人が2つ以上ある店舗（＝運営会社が変わった店舗）だけが対象で、それ以外は従来どおり stores.corporation_id。対象月は引数ymか、PL反映パネルの対象年月
+// 2026-12-23 R1（社長要望）: 請求書で選べる店は、その請求書の法人の店だけ（運営の法人 または 賃貸借の法人 ＝ 請求書の法人）。
+// ほかの法人の店は「理由を書いたときだけ」（OTHERCORP_UNLOCK・理由は請求書のコメント＝監査ログに残す）。選択済みの店は「（他法人）」付きで残す。法人が空の請求書は絞らない。
+const OTHERCORP_UNLOCK=new Set();
+function invStoreDate_(inv,d){   // 絞る日付: 計上月 → 計上日 → 発行日 → 今日
+  const ym=String((inv&&inv.target_year_month)||"").slice(0,7); if(/^\d{4}-\d{2}$/.test(ym)) return ym+"-01";
+  const t=String((d&&d.transaction_date)||"").slice(0,10); if(/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
+  const r=String((inv&&(inv.received_at||inv.created_at))||"").slice(0,10); if(/^\d{4}-\d{2}-\d{2}$/.test(r)) return r;
+  return new Date(Date.now()+9*3600e3).toISOString().slice(0,10);
+}
+function storeCorpOn_(s,date){   // その月の運営法人。store_operation_relations（だれでも読める）の運営期間で決める（plfeeOperatorCorpAt_ と同じ）。期間が1つなら店の法人
+  return plfeeOperatorCorpAt_(s,String(date||"").slice(0,7));
+}
+function storeInCorp_(s,corpId,date){
+  if(!corpId||!s||!s.corporation_id||s.name==="本部") return true;   // 法人が空の請求書・「本部」（どの法人の請求書でも選べる）は絞らない
+  if(storeCorpOn_(s,date)===corpId) return true;
+  return ((CORP_STORE_CACHE&&CORP_STORE_CACHE.relations)||[]).some(x=>x.store_id===s.id&&x.lease_entity_type==="corporation"&&x.lease_entity_id===corpId&&x.effective_from<=date&&(!x.effective_to||x.effective_to>=date));
+}
+function scopedStores_(stores,corpId,date,selIds,unlocked){   // → [{s, other}]
+  const sel=new Set([].concat(selIds||[]).filter(Boolean)); const out=[];
+  for(const s of stores){ const inC=storeInCorp_(s,corpId,date); if(inC||unlocked||sel.has(s.id)) out.push({s,other:!inC}); }
+  return out;
+}
+function scopedStoreOptionsHtml_(stores,corpId,date,selectedId,selIds,unlocked,blank){
+  return `<option value="">${blank||"（店舗を選ぶ）"}</option>`+scopedStores_(stores,corpId,date,selIds,unlocked).map(o=>`<option value="${esc(o.s.id)}" data-name="${esc(o.s.name)}" ${o.s.id===selectedId?"selected":""}>${esc(o.s.name)}${o.other?"（他法人）":""}</option>`).join("");
+}
+function otherCorpUnlockHtml_(inv){
+  if(!inv||!inv.corporation_id) return "";
+  return OTHERCORP_UNLOCK.has(inv.id)?`<span style="font-size:11px;color:#b45309">ほかの法人の店も表示中（理由を記録済み）</span>`:`<button type="button" class="hq-btn" data-othercorp="${esc(inv.id)}" style="font-size:11px;padding:2px 8px">ほかの法人の店も出す（理由を書く）</button> <span style="font-size:11px;color:var(--muted)">今は「${esc(mfCorpName_(inv.corporation_id))}」の店だけ表示しています</span>`;
+}
+async function otherCorpUnlock_(inv){   // 理由を聞いて、請求書のコメント（監査ログ）に残してから表示を広げる。true=広げた
+  const r=prompt("この請求書で、ほかの法人の店を選ぶ理由を書いてください（例: 付け替え・賃貸借・精算書）。記録に残ります。");
+  if(!r||!r.trim()) return false;
+  const res=await authed("/rest/v1/rpc/invoice_add_comment",{method:"POST",body:JSON.stringify({p_email_id:inv.email_id||null,p_invoice_id:inv.email_id?null:inv.id,p_body:"【ほかの法人の店を選べるようにした】理由: "+r.trim()})});
+  if(!res.ok){ alert("理由の記録に失敗したため、表示は広げませんでした。もう一度お試しください。"); return false; }
+  OTHERCORP_UNLOCK.add(inv.id); return true;
+}
 function plfeeOperatorCorpAt_(store,ym){
   const rels=((CORP_STORE_CACHE&&CORP_STORE_CACHE.relations)||[]).filter(x=>x.store_id===store.id&&x.operator_entity_type==="corporation");
   if(new Set(rels.map(x=>x.operator_entity_id)).size<2) return store.corporation_id;
@@ -1031,7 +1067,7 @@ function apvExtraCreditRowHtml_(c){
 }
 function apvAddedDebitRowHtml_(ln,tpl,stores,defStoreId){
   const rate=(tpl&&isBsAcct_(tpl.account))?0:(tpl?Number(tpl.rate):10);   // BS科目は対象外
-  const so=`<option value="">（店舗を選ぶ）</option>`+stores.map(x=>`<option value="${esc(x.id)}" ${x.id===defStoreId?"selected":""}>${esc(x.name)}</option>`).join("");
+  const so=`<option value="">（店舗を選ぶ）</option>`+stores.map(x=>`<option value="${esc(x.id)}" data-name="${esc(x.name)}" ${x.id===defStoreId?"selected":""}>${esc(x.name)}${x.other?"（他法人）":""}</option>`).join("");
   return `<tr data-apv-row="${ln}" data-added="1" data-remark="${esc((tpl&&tpl.remark)||"")}" data-amt0="0" data-net0="" data-rate0="-1">
     <td>${ln}</td>
     <td><select class="apv-store" style="max-width:150px">${so}</select><div style="font-size:10px;color:#b45309">追加した行</div></td>
@@ -1050,7 +1086,7 @@ function apvCollect_(modal,d){
     const o=(d.debit_lines||[]).find(x=>x.line_no===ln); const storeSel=g(".apv-store");
     const net0=tr.dataset.net0, amt0=Number(tr.dataset.amt0), rate0=Number(tr.dataset.rate0);
     lines.push({line_no:ln,source_line_id:o&&o.source_line_id,added,store_id:storeSel?(storeSel.value||null):(tr.dataset.storeId||null),
-      store_name:storeSel?((storeSel.options[storeSel.selectedIndex]||{}).text||"").replace(/^（店舗を選ぶ）$/,""):(tr.dataset.storeName||""),
+      store_name:storeSel?(()=>{ const o=storeSel.options[storeSel.selectedIndex]||{}; return String((o.dataset&&o.dataset.name)||o.text||"").replace(/^（店舗を選ぶ）$/,"").replace(/（他法人）$/,""); })():(tr.dataset.storeName||""),
       remark:tr.dataset.remark||"",amount,net:(!added&&net0!==""&&amount===amt0&&rate===rate0)?Number(net0):null,
       account:(g(".apv-acc").value||"").trim(),sub:(g(".apv-sub").value||"").trim(),dept:(g(".apv-dept").value||"").trim(),rate,
       orig:added?{account:"",sub:"",dept:"",rate:-1}:{account:(o&&o.debit.account)||"",sub:(o&&o.debit.sub_account)||"",dept:(o&&o.debit.department)||"",rate:(o&&o.debit.tax)?Number(o.debit.tax.rate):0}});
@@ -1130,7 +1166,7 @@ async function openApprovalModal(u,invoiceId,opt){
   const apvStoreOpts_=(()=>{ const l=((CORP_STORE_CACHE&&CORP_STORE_CACHE.stores)||[]).slice(); if(!l.some(x=>x.name==="本部")) l.push({id:"7750652c-6766-4246-9855-a20fe97c0c37",name:"本部"}); return l.sort((a,b)=>String(a.name).localeCompare(String(b.name),"ja")); })();   // 2026-10-19: 本部経費を選べるように「本部」を追加
   const rowHtml=l=>`<tr data-apv-row="${l.line_no}" data-store-id="${esc(l.store_id||"")}" data-store-name="${esc(l.store_name||"")}" data-remark="${esc(l.remark||"")}" data-amt0="${Number(l.debit.amount)||0}" data-net0="${l.debit.net_amount!=null?Number(l.debit.net_amount):""}" data-rate0="${l.debit.tax?Number(l.debit.tax.rate):0}">
     <td>${l.line_no}</td>
-    <td>${canEditLines?`<select class="apv-store" style="max-width:150px"><option value="">（店舗を選ぶ）</option>${apvStoreOpts_.map(x=>`<option value="${esc(x.id)}" ${x.id===l.store_id?"selected":""}>${esc(x.name)}</option>`).join("")}</select>`:esc(l.store_name||"—")}<div style="font-size:10px;color:var(--muted)">${esc(routeOf(l.store_id))}</div></td>
+    <td>${canEditLines?`<select class="apv-store" style="max-width:150px"><option value="">（店舗を選ぶ）</option>${scopedStores_(apvStoreOpts_,inv.corporation_id,invStoreDate_(inv,d),(d.debit_lines||[]).map(x=>x.store_id),OTHERCORP_UNLOCK.has(inv.id)).map(o=>`<option value="${esc(o.s.id)}" data-name="${esc(o.s.name)}" ${o.s.id===l.store_id?"selected":""}>${esc(o.s.name)}${o.other?"（他法人）":""}</option>`).join("")}</select>`:esc(l.store_name||"—")}<div style="font-size:10px;color:var(--muted)">${esc(routeOf(l.store_id))}</div></td>
     <td><input class="apv-acc" data-ln="${l.line_no}" list="apv-acc-dl" value="${esc(l.debit.account||"")}" style="width:110px"> <input class="apv-sub" data-ln="${l.line_no}" value="${esc(l.debit.sub_account||"")}" placeholder="補助" style="width:120px"></td>
     <td><input class="apv-dept" data-ln="${l.line_no}" list="apv-dept-dl" value="${esc(l.debit.department||"")}" style="width:130px"></td>
     <td><select class="apv-tax" data-ln="${l.line_no}">${[8,10,0].map(t=>`<option value="${t}" ${(isBsAcct_(l.debit.account)?0:(l.debit.tax?Number(l.debit.tax.rate):0))===t?"selected":""}>${t?`課税仕入 ${t}%`:"対象外"}</option>`).join("")}</select></td>
@@ -1158,6 +1194,7 @@ async function openApprovalModal(u,invoiceId,opt){
     <div style="margin-top:10px"><b style="font-size:13px">明細ごとの仕訳</b>　<span style="font-size:11px;color:var(--muted)">MF事業者: ${esc(d.tenant_id)}／摘要 ${esc(d.remark||"")}</span>
       <div style="margin:6px 0;font-size:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>会計計上日</b><input type="date" id="apv-date" value="${esc(String(d.transaction_date||"").slice(0,10))}" style="width:auto"><span id="apv-date-note" style="color:#b45309"></span></div>
       <div id="apv-edited" style="display:none;margin:4px 0;font-size:12px;color:#b45309">✏️ 内容を修正しています（修正して承認すると、新しい版のルールとして保存されます）</div>
+      ${canEditLines?`<div id="apv-othercorp" style="margin:4px 0">${otherCorpUnlockHtml_(inv)}</div>`:""}
       <div style="overflow-x:auto"><table class="invoice-table" style="font-size:12px"><thead><tr><th>#</th><th>店舗／反映先</th><th>借方（科目／補助）</th><th>部門</th><th>税区分</th><th style="text-align:right">金額（税込）</th><th>ルール</th></tr></thead><tbody>
         ${(d.debit_lines||[]).map(rowHtml).join("")}
         ${(d.credit_lines||[]).map(c=>`<tr style="background:var(--bg-soft,#f7f7f5)"><td>貸${c.line_no}</td><td style="font-size:11px;color:var(--muted)">${esc(c.remark||"")}</td><td><b>貸方</b> ${esc(c.account)}${c.sub_account?"／"+esc(c.sub_account):""}</td><td>${esc(c.department||"")}</td><td>${esc(c.tax&&c.tax.name||"")}</td><td style="text-align:right">${yen(c.amount)}</td><td></td></tr>`).join("")}
@@ -1215,14 +1252,19 @@ async function openApprovalModal(u,invoiceId,opt){
     upd(); apvPlSummary_(modal,d,inv); }
   // 明細の行の追加・削除・金額の修正（借方・貸方）
   if(canEditLines&&$("apv-add-d")){
-    const stores=apvStoreOpts_.slice();
+    const apvScopedNow_=()=>scopedStores_(apvStoreOpts_,inv.corporation_id,invStoreDate_(inv,d),[...modal.querySelectorAll(".apv-store")].map(x=>x.value),OTHERCORP_UNLOCK.has(inv.id)).map(o=>({id:o.s.id,name:o.s.name,other:o.other}));
+    const wireOtherCorp_=()=>{ const b=modal.querySelector("[data-othercorp]"); if(!b) return;
+      b.onclick=async()=>{ if(!(await otherCorpUnlock_(inv))) return;
+        modal.querySelectorAll(".apv-store").forEach(sel=>{ const v=sel.value; sel.innerHTML=scopedStoreOptionsHtml_(apvStoreOpts_,inv.corporation_id,invStoreDate_(inv,d),v,[v],true); sel.value=v; });
+        const box=$("apv-othercorp"); if(box) box.innerHTML=otherCorpUnlockHtml_(inv); }; };
+    wireOtherCorp_();
     const markEdited=()=>{ const e=$("apv-edited"); if(e) e.style.display="block"; };
     const fixDelButtons=()=>{ const n=modal.querySelectorAll("tr[data-apv-row]").length; modal.querySelectorAll(".apv-del").forEach(b=>{ b.style.visibility=n>1?"visible":"hidden"; }); };
     $("apv-add-d").onclick=()=>{
       const rows=[...modal.querySelectorAll("tr[data-apv-row]")]; const last=rows[rows.length-1];
       const ln=Math.max(...rows.map(r=>Number(r.dataset.apvRow)),0)+1;
       const tpl=last?{account:last.querySelector(".apv-acc").value,sub:last.querySelector(".apv-sub").value,dept:last.querySelector(".apv-dept").value,rate:last.querySelector(".apv-tax").value,remark:last.dataset.remark}:null;
-      last.insertAdjacentHTML("afterend",apvAddedDebitRowHtml_(ln,tpl,stores,last&&last.dataset.storeId));
+      last.insertAdjacentHTML("afterend",apvAddedDebitRowHtml_(ln,tpl,apvScopedNow_(),last&&last.dataset.storeId));
       markEdited(); fixDelButtons(); apvRecalc_(modal);
     };
     $("apv-add-c").onclick=()=>{
@@ -1714,7 +1756,7 @@ async function invlinesInit(invoiceId){
   const box=$("invlinesbox"); if(!box) return;
   const [lr,ir]=await Promise.all([
     authed(`/rest/v1/invoice_lines?invoice_id=eq.${invoiceId}&select=*&order=line_no`),
-    authed(`/rest/v1/invoices?id=eq.${invoiceId}&select=lines_check,subtotal_amount,tax_amount,target_year_month`),
+    authed(`/rest/v1/invoices?id=eq.${invoiceId}&select=lines_check,subtotal_amount,tax_amount,target_year_month,corporation_id,received_at,created_at`),
   ]);
   const lines=(lr.ok&&Array.isArray(lr.body))?lr.body:[];
   if(!lines.length){ box.innerHTML=""; return; }
@@ -1724,7 +1766,9 @@ async function invlinesInit(invoiceId){
   const inv=(ir.ok&&Array.isArray(ir.body)&&ir.body[0])||{};
   const chk=inv.lines_check||{}; const mp=chk.mapping||null;
   const need=lines.filter(l=>!l.resolved_store_id&&(l.store_text||l.store_code));
-  const storeOpts=sel=>`<option value="">（店舗を選択）</option>`+stores.map(s=>`<option value="${esc(s.id)}" ${sel===s.id?"selected":""}>${esc(s.name)}</option>`).join("");
+  const lineInvCorp=(ir.ok&&Array.isArray(ir.body)&&ir.body[0]&&ir.body[0].corporation_id)||null;   // 2026-12-23 R1: 請求書の法人の店だけ（ほかの法人は承認画面で理由を書いたときだけ）
+  const lineDate=invStoreDate_(ir.ok&&ir.body&&ir.body[0],null);
+  const storeOpts=sel=>scopedStoreOptionsHtml_(stores,lineInvCorp,lineDate,sel,[sel],OTHERCORP_UNLOCK.has(invoiceId),"（店舗を選択）");
   const rowHtml=l=>{
     const info=l.resolve_info||{};
     const resolvedCell=l.resolved_store_id
@@ -1741,10 +1785,12 @@ async function invlinesInit(invoiceId){
       ${mp?`<span style="font-size:11px;color:var(--muted)">／店舗: 確定${mp.resolved}・要確認${(mp.low||0)+(mp.unresolved||0)}</span>`:""}</summary>
     ${probs.length?`<div class="err" style="margin:6px 0">⚠️ ${probs.map(esc).join("／")}</div>`:""}
     <div style="font-size:11px;color:var(--muted);margin:4px 0">税抜合計 ${inv.subtotal_amount!=null?yen(inv.subtotal_amount):"—"}／税額 ${inv.tax_amount!=null?yen(inv.tax_amount):"—"}／対象月 ${esc((inv.target_year_month||"—").slice(0,7))}　<button class="hq-btn" id="invl-rerun" style="font-size:11px;padding:3px 6px">🔄 店舗を再判定</button></div>
+    ${lineInvCorp?`<div id="invl-oc" style="margin:4px 0">${otherCorpUnlockHtml_({id:invoiceId,corporation_id:lineInvCorp})}</div>`:""}
     <div style="overflow-x:auto"><table class="invoice-table" style="font-size:12px"><thead><tr><th>#</th><th>請求書の店舗表記</th><th>店舗（正式）</th><th>品目</th><th style="text-align:right">金額</th><th>税</th></tr></thead><tbody>${lines.map(rowHtml).join("")}</tbody></table></div>
     <div class="err" id="invl-msg" style="margin-top:6px"></div>
   </details>`;
   const msg=$("invl-msg");
+  { const ocb=box.querySelector("[data-othercorp]"); if(ocb) ocb.onclick=async()=>{ if(await otherCorpUnlock_({id:invoiceId,email_id:null,corporation_id:lineInvCorp})) invlinesInit(invoiceId); }; }
   if($("invl-rerun")) $("invl-rerun").onclick=async()=>{
     msg.className="err"; msg.textContent="店舗を判定中…";
     const s=sess.get();
@@ -6439,7 +6485,7 @@ async function ensureCorpStoreCache(){
   const [corpRes,storeRes,relRes]=await Promise.all([
     authed("/rest/v1/corporations?select=id,name,corp_code&order=name"),
     authed("/rest/v1/stores?select=id,name,corporation_id,location_type,mf_department_name,seisan_target,seisan_pl_categories_target,seisan_store_name&order=name"),
-    authed("/rest/v1/store_operation_relations?select=store_id,operator_entity_type,operator_entity_id,effective_from,effective_to"),   // 運営会社の期間履歴（黒霧屋 新横浜の運営変更の経路判定用）
+    authed("/rest/v1/store_operation_relations?select=store_id,operator_entity_type,operator_entity_id,lease_entity_type,lease_entity_id,effective_from,effective_to"),   // 運営会社の期間履歴（黒霧屋 新横浜の運営変更の経路判定用）＋賃貸借の法人（2026-12-23: 店の選び先を法人で絞る用）
   ]);
   CORP_STORE_CACHE={
     corporations:(corpRes.ok&&Array.isArray(corpRes.body))?corpRes.body:[],
@@ -8185,7 +8231,7 @@ function wireDetailActions(u){
     }[ADCOST_STATE.source]||"";
   }
   function adcostRowHtml(row,idx){
-    const opts=`<option value="">（店舗を選択）</option>`+ADCOST_STATE.stores.map(s=>`<option value="${esc(s.id)}" ${row.store_id===s.id?"selected":""}>${esc(s.name)}</option>`).join("");
+    const opts=scopedStoreOptionsHtml_(ADCOST_STATE.stores,invoice.corporation_id,invStoreDate_(invoice,null),row.store_id,ADCOST_STATE.rows.map(r=>r.store_id),OTHERCORP_UNLOCK.has(invoice.id),"（店舗を選択）");   // 2026-12-23 R1: 請求書の法人の店だけ
     return `<tr data-idx="${idx}">
       <td><select class="adcost-store" data-idx="${idx}">${opts}</select></td>
       <td class="amt"><input type="number" class="adcost-amount" data-idx="${idx}" value="${row.amount}"></td>
@@ -8215,6 +8261,7 @@ function wireDetailActions(u){
         <div class="ai-field"><small>対象年月</small><input id="adcost-ym" type="month" value="${ADCOST_STATE.yearMonth.slice(0,7)}"></div>
       </div>
       <div class="adcost-source">${adcostSourceLabel()}</div>
+      <div id="adcost-oc" style="margin:4px 0">${otherCorpUnlockHtml_(invoice)}</div>
       <table class="adcost-table">
         <thead><tr><th>店舗</th><th style="text-align:right">金額</th><th></th></tr></thead>
         <tbody id="adcost-rows">${ADCOST_STATE.rows.map((r,i)=>adcostRowHtml(r,i)).join("")}</tbody>
@@ -8232,6 +8279,7 @@ function wireDetailActions(u){
       <div class="adcost-hint">💡 反映は「🧾仕訳を作成」で仕訳登録するのと同時に行うのが基本ですが、先にこちらだけ確定しても構いません。広告費用対効果_管理シートとBigQueryへの実際の書き込みは担当Aの対応が完了してから有効になります（それまでは反映内容の記録のみです）。</div>
       <div class="err" id="adcost-msg" style="margin-top:6px"></div>
     </div>`;
+    { const ocb=box.querySelector("[data-othercorp]"); if(ocb) ocb.onclick=async()=>{ if(await otherCorpUnlock_(invoice)) adcostRenderForm(); }; }
     $("adcost-media").onchange=()=>{ ADCOST_STATE.media=$("adcost-media").value; };
     $("adcost-ym").onchange=()=>{ ADCOST_STATE.yearMonth=$("adcost-ym").value+"-01"; };
     document.querySelectorAll(".adcost-store").forEach(el=>el.onchange=()=>{
