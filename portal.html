@@ -1409,6 +1409,7 @@ const GROUPS=[
     // 週報管理・アカウント管理は社長・本部のみ（tori-dashboard ROLE_TABS準拠）
     {key:"keiei-weeklyadmin", sysKey:"keiei", roles:["HQ","CEO"], ico:"🗂️", label:"週報管理",     url:keieiTab("weeklyAdmin")},
     {key:"keiei-accounts",    sysKey:"keiei", roles:["HQ","CEO"], ico:"👤", label:"アカウント管理", url:keieiTab("accounts")},
+    {key:"place-history", ico:"🏢", label:"物件の履歴", url:"place-history.html?embed=1", roles:[]},
   ]},
   // W2-A（2026-09-02）: 精算ダッシュボードのタブをURLで直接指定できるようになった
   // （seisan-dashboard側の?embed=1&view=X対応）ため、経営管理と同じ開閉グループ方式に変更。

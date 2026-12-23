@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>物件の履歴 — N-Styleグループ ポータル</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231a73e8'/><path d='M9 25V8h14v17M13 13h6M13 18h6' stroke='white' stroke-width='2.5' stroke-linecap='round' fill='none'/></svg>">
+<style>
+:root{color-scheme:light dark;--bg:#f4f1eb;--card:#fff;--ink:#231f1a;--muted:#756d65;--line:#e4ddd4;--accent:#1a73e8;--on-accent:#fff;--accent-soft:#e8f0fe;--warn:#b45309;--warn-soft:#fff4e5;--warn-fill:#e8870e;--bad:#c62828;--bad-soft:#fdecec;--soft:#faf8f4;--s1:#1a73e8;--s2:#6ea6f0;--s3:#a9caf6;--s4:#0b478f}
+@media(prefers-color-scheme:dark){:root{--bg:#211d18;--card:#2b2620;--ink:#f2ede6;--muted:#b3aa9f;--line:#433c33;--accent:#7fb0f8;--on-accent:#0d1117;--accent-soft:#22304a;--warn:#f0b05a;--warn-soft:#382a15;--warn-fill:#c9791a;--bad:#f28b82;--bad-soft:#3d2221;--soft:#332d26;--s1:#7fb0f8;--s2:#4f86d6;--s3:#355a8f;--s4:#c3dafc}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.6;font-variant-numeric:tabular-nums}
+a{color:var(--accent)}
+svg.ic{width:18px;height:18px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+h1{font-size:19px}h2{font-size:14.5px;margin-bottom:8px}h3{font-size:13.5px;margin:12px 0 6px}
+.grow{flex:1 1 auto}.sub{font-size:12.5px;color:var(--muted)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin-bottom:12px;min-width:0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:4px 14px;font:inherit;font-size:13.5px;font-weight:600;color:var(--on-accent);background:var(--accent);border:1px solid var(--accent);border-radius:6px;cursor:pointer;text-decoration:none}
+.btn.sec{background:var(--card);color:var(--ink);border-color:var(--line);font-weight:500}
+.btn.bad{background:var(--card);color:var(--bad);border-color:var(--line);font-weight:500}
+.btn.sm{padding:2px 10px;font-size:12.5px}
+.btn:disabled{opacity:.45;cursor:default}
+.btn svg.ic{width:15px;height:15px}
+input,select,textarea{font:inherit;font-size:14px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);max-width:100%;min-width:0}
+input,select{min-height:36px;padding:4px 10px}
+textarea{width:100%;min-height:100px;padding:8px 10px;resize:vertical}
+input[type=checkbox]{width:18px;height:18px;min-height:0;accent-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.full{width:100%}
+label.f{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:11px 0 3px}
+label.ck{display:flex;gap:8px;align-items:center;min-height:36px;cursor:pointer}
+.tw{overflow-x:auto;max-width:100%}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;vertical-align:middle}
+th{color:var(--muted);font-weight:600;font-size:12px;background:var(--soft)}
+th.l,td.l,th:first-child,td:first-child{text-align:left}
+tr:last-child td{border-bottom:0}
+.lnk{border:0;background:none;color:var(--accent);font:inherit;cursor:pointer;min-height:36px;text-align:left;padding:0}
+.tag{display:inline-block;font-size:11.5px;line-height:20px;border-radius:4px;padding:0 7px;border:1px solid var(--line);color:var(--muted);background:var(--soft);white-space:nowrap}
+.tag.on{color:var(--accent);background:var(--accent-soft);border-color:transparent}
+.tag.warn{color:var(--warn);background:var(--warn-soft);border-color:transparent}
+.tag.bad{color:var(--bad);background:var(--bad-soft);border-color:transparent}
+.note{border:1px solid var(--line);border-left:3px solid var(--warn-fill);background:var(--card);border-radius:6px;padding:9px 12px;margin-bottom:12px;font-size:13px}
+.note.bad{border-left-color:var(--bad);color:var(--bad)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:30;width:max-content;max-width:calc(100% - 24px);display:flex;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:6px;padding:6px 8px 6px 14px;box-shadow:0 4px 16px rgba(0,0,0,.14)}
+.toast.bad{border-left-color:var(--bad);color:var(--bad)}
+.toast button{border:0;background:none;color:var(--muted);min-width:36px;min-height:36px;cursor:pointer}
+.mbg{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:flex-start;justify-content:center;padding:20px 12px;overflow:auto;z-index:20}
+.modal{position:relative;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:18px;max-width:620px;width:100%;min-width:0;box-shadow:0 8px 30px rgba(0,0,0,.18)}
+.modal h2{padding-right:36px}
+.modal .x{position:absolute;top:8px;right:8px;width:36px;height:36px;border:0;background:none;color:var(--muted);cursor:pointer;display:flex;align-items:center;justify-content:center}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+.axis{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:3px}
+.btn,.btn.sm,input,select,.seg button,.tabs button,.nav button,.lnk,label.ck{min-height:44px}
+input[type=checkbox]{width:22px;height:22px;min-height:0}
+input,select,textarea{font-size:16px}
+.content{max-width:1200px;margin:0 auto;padding:18px 24px 90px}
+.ph{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;min-height:36px}
+.embed .ph h1{display:none}.embed .content{max-width:1500px}
+.places{display:grid;gap:8px}
+.place{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.6fr) auto;gap:4px 14px;align-items:center;width:100%;text-align:left;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;cursor:pointer;overflow-wrap:anywhere}
+.place:hover{background:var(--soft)}
+.tl{display:grid;grid-template-columns:76px minmax(0,1fr);gap:6px 10px}
+.tl .lane{font-size:12px;color:var(--muted);padding-top:3px}
+.track{position:relative}
+.seg-b{position:absolute;height:24px;border-radius:4px;border:1px solid var(--card);font-size:12px;line-height:22px;padding:0 6px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:var(--accent-soft);color:var(--ink)}
+.seg-b.alt{background:var(--warn-soft)}
+.cl{position:absolute;top:0;bottom:0;width:0;border-left:2px dashed var(--bad);pointer-events:none}
+.tlaxis{position:relative;height:16px;font-size:11px;color:var(--muted)}
+.tlaxis span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.tlaxis span:first-child{transform:none}.tlaxis span:last-child{transform:translateX(-100%)}
+.events{list-style:none;margin-top:10px}.events li{padding:4px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.no{display:inline-block;min-width:18px;border-radius:9px;background:var(--bad);color:var(--card);font-size:11px;font-weight:700;text-align:center;line-height:18px;margin-right:6px}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:12px}
+.bars{display:flex;align-items:stretch;height:140px;border-bottom:1px solid var(--line)}
+.bars>div{flex:1 1 0;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;position:relative;padding:0 1px}
+.bars i{display:block;width:100%;background:var(--s1);min-height:1px}
+.bars .none{height:100%;background:repeating-linear-gradient(45deg,transparent 0 3px,var(--line) 3px 4px)}
+.bars .chg{border-left:2px dashed var(--bad)}
+.bars .chg b{position:absolute;top:0;left:0;background:var(--bad);color:var(--card);font-size:10px;line-height:14px;min-width:14px;border-radius:0 7px 7px 0;text-align:center;z-index:1}
+.axis{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:3px}
+.scroll{max-height:420px;overflow:auto}
+details summary{cursor:pointer;min-height:36px;display:flex;align-items:center;color:var(--accent)}
+.help{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:13px;margin-top:10px}
+input[type=search]{width:100%;margin-bottom:10px}
+@media(max-width:759px){
+.content{padding:12px 12px 90px}
+.btn,.btn.sm,input,select,label.ck,.lnk,details summary{min-height:44px}
+input[type=checkbox]{width:22px;height:22px;min-height:0}
+input,select,textarea{font-size:16px}
+.modal .x,.toast button{width:44px;height:44px}
+.place{grid-template-columns:minmax(0,1fr)}
+.tl{grid-template-columns:minmax(0,1fr);gap:2px}
+th,td{padding:6px 7px}
+.ten tr{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px;padding:6px 0;border-bottom:1px solid var(--line)}
+.ten tr:first-child{display:none}
+.ten td{border:0;white-space:normal;padding:2px 4px}
+.ten td:first-child{flex:1 1 100%}
+.ten td:last-child{margin-left:auto}
+}
+</style>
+</head>
+<body>
+<main class="content"><div class="ph"><h1>物件の履歴</h1><span id="demo"></span></div><div id="body"><p class="sub">読み込み中…</p></div></main>
+<div id="toast" aria-live="polite"></div>
+<script>
+/* 認証・セッションは shukyaku.html 等と同じ（nsportal_session_v1 の形式は変更しない） */
+const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
+const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
+const LS_KEY="nsportal_session_v1";
+const Q=new URLSearchParams(location.search),EMBED=Q.get("embed")==="1",DEMO=Q.get("demo")==="1";
+if(EMBED)document.documentElement.classList.add("embed");
+const $=id=>document.getElementById(id);
+const all=(sel,root)=>[...(root||document).querySelectorAll(sel)];
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const sess={get:()=>{try{return JSON.parse(localStorage.getItem(LS_KEY))}catch(e){return null}},set:v=>localStorage.setItem(LS_KEY,JSON.stringify(v)),clear:()=>localStorage.removeItem(LS_KEY)};
+async function api(path,opt={},token){
+  let r;try{r=await fetch(SUPA_URL+path,{...opt,headers:{"apikey":SUPA_KEY,"Content-Type":"application/json",...(token?{"Authorization":"Bearer "+token}:{}),...(opt.headers||{})}});}catch(e){return {ok:false,status:0,body:{error:"通信できませんでした。電波を確かめてください"}}}
+  let body=null;const tx=await r.text();try{body=tx?JSON.parse(tx):null}catch(e){}
+  return {ok:r.ok,status:r.status,body};
+}
+async function refresh(){const s=sess.get();if(!s?.rt)return false;const r=await api("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:s.rt})});if(!r.ok){if(r.status)sess.clear();return false}sess.set({at:r.body.access_token,rt:r.body.refresh_token,uid:r.body.user.id});return true;}
+async function authed(path,opt){const s=sess.get();if(!s)return {ok:false,status:401,body:null};let r=await api(path,opt,s.at);if(r.status===401&&await refresh())r=await api(path,opt,sess.get().at);return r;}
+const call=async(action,x={})=>DEMO?await demoCall(action,x):await authed("/functions/v1/place-history",{method:"POST",body:JSON.stringify({action,...x})});
+
+/* ---- 小さな部品 ---- */
+const P={x:'<path d="M6 6l12 12M18 6L6 18"/>',plus:'<path d="M12 5v14M5 12h14"/>',back:'<path d="M14 6l-6 6 6 6"/>'};
+const ic=k=>`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${P[k]}</svg>`;
+const num=n=>n==null?"記録なし":Number(n).toLocaleString("ja-JP");
+const ymd=d=>d?`${+d.slice(0,4)}年${+d.slice(5,7)}月${+d.slice(8,10)}日`:"";
+const ymJ=m=>`${+m.slice(0,4)}年${+m.slice(5,7)}月`;
+let toastTimer;
+function flash(ok,m){const t=$("toast");clearTimeout(toastTimer);if(!m){t.innerHTML="";return;}t.innerHTML=`<div class="toast ${ok?"":"bad"}" role="${ok?"status":"alert"}"><span>${esc(m)}</span><button aria-label="閉じる">${ic("x")}</button></div>`;t.querySelector("button").onclick=()=>flash(true,"");if(ok)toastTimer=setTimeout(()=>flash(true,""),4500);}
+async function busy(btn,f){if(btn)btn.disabled=true;try{return await f()}finally{if(btn&&btn.isConnected)btn.disabled=false}}
+function modal(html){const from=document.activeElement,m=document.createElement("div");m.className="mbg";m.innerHTML=`<div class="modal" role="dialog" aria-modal="true"><button class="x" data-close aria-label="閉じる">${ic("x")}</button>${html}</div>`;document.body.appendChild(m);const close=()=>{m.remove();removeEventListener("keydown",key);if(from&&from.isConnected)from.focus();},key=e=>{if(e.key==="Escape"&&m===all(".mbg").pop())close();};addEventListener("keydown",key);m.onclick=e=>{if(e.target===m)close()};all("[data-close]",m).forEach(b=>b.onclick=close);(m.querySelector("input,select")||m.querySelector("button")).focus();return {m,close};}
+const inErr=(id,t)=>{const e=$(id);if(e)e.innerHTML=t?`<div class="note bad" role="alert" style="margin-top:10px">${esc(t)}</div>`:"";};
+async function save(btn,action,x,errId,okMsg){return busy(btn,async()=>{const r=await call(action,x);if(!r.ok){const t=r.body?.error||"うまくいきませんでした";errId?inErr(errId,t):flash(false,t);return null}flash(true,okMsg);return r.body;});}
+
+/* ---- 一覧 ---- */
+let LIST=null,D=null,SEQ=0,WORD="";
+const addrMark=p=>!p.address?`<span class="tag warn">住所がまだ</span>`:p.address_checked?"":`<span class="tag warn">住所を確かめていません</span>`;
+const fullAddr=p=>[p.postal_code?"〒"+p.postal_code:"",p.address,p.building&&!(p.address||"").includes(p.building)?p.building:"",p.floor].filter(Boolean).join(" ");
+function fail(r){$("body").innerHTML=`<div class="card"><p>${esc(r.status===401?"ポータルにログインしてから開いてください。":r.body?.error||"読み込めませんでした")}</p>${EMBED?"":`<p><a href="portal.html">ポータルへ</a></p>`}</div>`;}
+async function showList(){
+  const my=++SEQ;D=null;$("body").innerHTML=`<p class="sub">読み込み中…</p>`;
+  const r=await call("list");if(my!==SEQ)return;if(!r.ok)return fail(r);LIST=r.body;drawList();
+}
+function drawList(){
+  $("body").innerHTML=`<p class="sub" style="margin-bottom:10px">建物の場所ごとに、入っていたお店と数字を昔までたどれます。</p>
+  <div class="row" style="margin-bottom:10px"><label class="grow"><span class="sub">さがす（物件の名前・住所・お店・会社）</span><input type="search" id="q" value="${esc(WORD)}"></label><button class="btn sec" id="addp">${ic("plus")}物件を足す</button></div>
+  <div class="places" id="places"></div>`;
+  const draw=()=>{
+    const w=WORD.trim().toLowerCase();
+    const xs=LIST.places.filter(p=>!w||[p.name,fullAddr(p),...p.now.flatMap(n=>[n.name,n.corp]),...p.past].join(" ").toLowerCase().includes(w));
+    $("places").innerHTML=xs.map(p=>`<button class="place" data-id="${esc(p.id)}"><span><b>${esc(p.name)}</b><br><span class="sub">${esc(fullAddr(p)||"住所の記録なし")}</span></span>
+      <span>${p.now.length?p.now.map(n=>`${esc(n.name)}<span class="sub">　${esc(n.corp||"会社の記録なし")}</span>`).join("<br>"):`<span class="sub">いまはお店がありません</span>`}</span><span>${addrMark(p)}</span></button>`).join("")||`<div class="card"><p>あてはまる物件がありません。</p></div>`;
+    all("#places [data-id]").forEach(b=>b.onclick=()=>showDetail(b.dataset.id));
+  };
+  $("q").oninput=e=>{WORD=e.target.value;draw();};$("addp").onclick=()=>placeForm(null);draw();
+}
+
+/* ---- 詳しい画面 ---- */
+async function showDetail(id){
+  const my=++SEQ;$("body").innerHTML=`<p class="sub">読み込み中…</p>`;
+  const r=await call("detail",{placeId:id});if(my!==SEQ)return;if(!r.ok)return fail(r);D=r.body;drawDetail();scrollTo(0,0);
+}
+const LANE={tenant:"お店",corp:"運営の会社",brand:"看板",operation:"運営の形",lease:"契約の会社"};
+const day=d=>Date.parse(d+"T00:00:00Z")/864e5;
+const fromTo=s=>`${s.from?ymd(s.from):"はじめから"} 〜 ${s.to?ymd(s.to):"いまも"}`;
+/* 縦線と番号を付けるのは、お店と会社が変わった日 */
+const marks=()=>{const ds=[...new Set(D.changes.filter(c=>c.lane==="tenant"||c.lane==="corp").map(c=>c.date))];return ds.map((d,i)=>({date:d,no:i+1,text:D.changes.filter(c=>c.date===d&&(c.lane==="tenant"||c.lane==="corp")).map(c=>c.text).join("／")}));};
+function timelineHtml(mk){
+  const segs=D.segments;if(!segs.length)return `<p class="sub">お店の記録がありません。「店を足す」から入れてください。</p>`;
+  const dates=[...segs.flatMap(s=>[s.from,s.to]),D.months[0]?.ym+"-01",D.today].filter(d=>/^\d{4}-\d\d-\d\d$/.test(d||"")).sort();
+  let a=day(dates[0]),b=day(dates.at(-1));if(b-a<365)a=b-365;
+  const x=d=>Math.max(0,Math.min(100,(day(d)-a)/(b-a)*100));
+  const lines=mk.map(m=>`<i class="cl" style="left:${x(m.date)}%"></i>`).join("");
+  const rows=Object.keys(LANE).map(lane=>{
+    const xs=segs.filter(s=>s.lane===lane);if(!xs.length)return "";
+    const ends=[],names=[...new Set(xs.map(s=>s.name))];
+    const bars=xs.map(s=>{const l=s.from?x(s.from):0,r=s.to?Math.min(100,x(s.to)+100/(b-a)):100;let k=ends.findIndex(e=>e<=l+.01);if(k<0)k=ends.length;ends[k]=r;
+      const t=`${s.name}${s.sub&&lane==="tenant"?"（"+s.sub+"）":""}　${fromTo(s)}`;
+      return `<div class="seg-b ${names.indexOf(s.name)%2?"alt":""}" style="left:${l}%;width:${Math.max(1.5,r-l)}%;top:${k*27}px" title="${esc(t)}">${esc(s.name)}</div>`;}).join("");
+    return `<div class="lane">${LANE[lane]}</div><div class="track" style="height:${ends.length*27-3}px">${bars}${lines}</div>`;
+  }).join("");
+  const y0=new Date(a*864e5).getUTCFullYear(),y1=new Date(b*864e5).getUTCFullYear(),step=Math.max(1,Math.ceil((y1-y0)/4));
+  let ticks="";for(let y=y0+1;y<=y1;y+=step){const p=x(y+"-01-01");if(p>6&&p<94)ticks+=`<span style="left:${p}%">${y}年</span>`;}
+  return `<div class="tl">${rows}<div class="lane"></div><div class="tlaxis"><span style="left:0">${y0}年</span>${ticks}<span style="left:100%">今日</span></div></div>`;
+}
+function chart(title,key,unit,mk){
+  const ms=D.months,vals=ms.map(m=>m[key]).filter(v=>v!=null),max=Math.max(1,...vals);
+  const bars=ms.map(m=>{const c=mk.filter(k=>k.date.slice(0,7)===m.ym),v=m[key];
+    return `<div class="${c.length?"chg":""}" title="${esc(ymJ(m.ym)+"　"+(v==null?"記録なし":num(v)+unit)+(m.partial?"（月の一部）":"")+(c.length?"　"+c.map(k=>k.text).join("／"):""))}">${c.length?`<b>${c.map(k=>k.no).join(",")}</b>`:""}${v==null?`<i class="none"></i>`:`<i style="height:${(v/max*100).toFixed(2)}%${m.partial?";opacity:.55":""}"></i>`}</div>`;}).join("");
+  return `<div class="card"><h2>${title}</h2><div class="sub">${vals.length?`いちばん多い月: ${num(max)}${unit}`:"この数字の記録はありません"}</div>
+    <div class="bars" role="img" aria-label="${esc(title+"の月ごとのグラフ。数字は下の表で読めます")}">${bars}</div>
+    <div class="axis"><span>${ymJ(ms[0].ym)}</span><span>${ymJ(ms.at(-1).ym)}</span></div></div>`;
+}
+function drawDetail(){
+  const p=D.place,mk=marks();
+  const storeRows=[...D.storeMonths].sort((a,b)=>b.ym.localeCompare(a.ym)||a.storeName.localeCompare(b.storeName));
+  const ten=D.tenants;
+  $("body").innerHTML=`<div class="row" style="margin-bottom:8px"><button class="btn sec" id="back">${ic("back")}一覧へ</button></div>
+  <div class="card"><div class="row"><h2 class="grow" style="margin:0">${esc(p.name)}</h2>${addrMark(p)}<button class="btn sec" id="editp">住所を直す</button></div>
+    <p class="sub">${esc(fullAddr(p)||"住所の記録なし")}</p>${p.memo?`<p class="sub">メモ: ${esc(p.memo)}</p>`:""}</div>
+  <div class="card"><div class="row" style="margin-bottom:8px"><h2 class="grow" style="margin:0">年表</h2><button class="btn" id="addt">${ic("plus")}店を足す</button></div>
+    ${timelineHtml(mk)}
+    ${mk.length?`<ul class="events">${mk.map(m=>`<li><span class="no">${m.no}</span><b>${ymd(m.date)}</b>　${esc(m.text)}</li>`).join("")}</ul>`:`<p class="sub" style="margin-top:8px">お店や会社が変わった記録はありません。</p>`}
+    <p class="sub" style="margin-top:8px">会社の変更は、法人・店舗マスタで行います（見える人の決まりにも関係するため、この画面からは変えられません）。</p>
+    <h3>この物件に入っていたお店</h3>
+    <div class="tw"><table class="ten"><tr><th>お店</th><th class="l">いつから 〜 いつまで</th><th class="l">業態</th><th></th></tr>${ten.map((t,i)=>`<tr><td>${esc(t.label||t.storeName)}${t.is_void?` <span class="tag bad">取り消し</span>`:""}${t.store_id?"":` <span class="tag">昔の店</span>`}</td><td class="l">${esc(fromTo({from:t.valid_from,to:t.valid_to}))}</td><td class="l">${esc(t.business_type||"記録なし")}</td><td><button class="btn sec sm" data-t="${i}">${t.is_void?"元に戻す":"期間を直す"}</button></td></tr>`).join("")||`<tr><td colspan="4">まだありません。</td></tr>`}</table></div>
+    <details><summary>会社・看板・運営の形の期間を文字で見る</summary><div class="tw"><table><tr><th>しゅるい</th><th class="l">中身</th><th class="l">いつから 〜 いつまで</th></tr>${D.segments.filter(s=>s.lane!=="tenant").map(s=>`<tr><td>${LANE[s.lane]}</td><td class="l">${esc(s.name)}</td><td class="l">${esc(fromTo(s))}</td></tr>`).join("")}</table></div></details></div>
+  ${D.months.length?`<p class="sub" style="margin-bottom:8px">斜線の月は「記録なし」です（0 とはちがいます）。うすい色の月は、月の一部だけ（今月や、月の途中で出入りした月）です。赤い点線の番号は、年表の下の番号と同じです。</p>
+  <div class="charts">${chart("売上","sales","円",mk)}${chart("ネット予約（組）","netGroups","組",mk)}${chart("口コミ（月の終わりの件数）","reviewTotal","件",mk)}${chart("広告費","cost","円",mk)}</div>
+  ${D.excluded.length?`<div class="note">「PL（損益）に広告費を入れない」設定の月があります: ${esc(D.excluded.map(e=>ymJ(e.ym)+" "+e.storeName).join("、"))}</div>`:""}
+  <div class="card"><h2>月ごとの表</h2><div class="tw scroll"><table><tr><th>月</th><th class="l">お店</th><th>売上（円）</th><th>ネット予約（組）</th><th>ネット予約（人）</th><th>口コミ（件）</th><th>平均の星</th><th>その月に増えた口コミ</th><th>広告費（円）</th></tr>${storeRows.map(m=>`<tr><td>${ymJ(m.ym)}${m.partial?` <span class="tag">月の一部</span>`:""}</td><td class="l">${esc(m.storeName)}</td><td>${num(m.sales)}</td><td>${num(m.netGroups)}</td><td>${num(m.netPeople)}</td><td>${num(m.reviewTotal)}</td><td>${m.rating==null?"記録なし":Number(m.rating).toFixed(2)}</td><td>${num(m.reviewInc)}</td><td>${num(m.cost)}</td></tr>`).join("")}</table></div>
+    <p class="sub" style="margin-top:8px">売上は経営ダッシュボードの月の数字、広告費とネット予約は集客の広告管理と同じ数え方です。月の途中でお店が入れ替わった月は、そのお店の1か月分まるごとの数字です。</p></div>`
+  :`<div class="card"><p>この物件の月の数字は、まだありません。</p></div>`}`;
+  $("back").onclick=showList;$("editp").onclick=()=>placeForm(p);$("addt").onclick=()=>tenantForm(null);
+  all("[data-t]").forEach(b=>b.onclick=async()=>{const t=ten[+b.dataset.t];if(!t.is_void)return tenantForm(t);if(await save(b,"tenant_save",{id:t.id,isVoid:false},null,"元に戻しました"))showDetail(p.id);});
+}
+
+/* ---- 入力 ---- */
+const field=(id,label,v,type="text",extra="")=>`<label class="f" for="${id}">${label}</label><input class="full" id="${id}" type="${type}" value="${esc(v||"")}" ${extra}>`;
+function placeForm(p){
+  const x=modal(`<h2>${p?"住所を直す":"物件を足す"}</h2><form id="pf">
+    ${field("p-name","物件の名前（建物の名前など）",p?.name,"text",'maxlength="80" required')}
+    ${field("p-zip","郵便番号",p?.postal_code,"text",'maxlength="20"')}${field("p-addr","住所",p?.address,"text",'maxlength="200"')}
+    ${field("p-bld","建物",p?.building,"text",'maxlength="100"')}${field("p-floor","階",p?.floor,"text",'maxlength="20"')}
+    ${field("p-memo","メモ",p?.memo,"text",'maxlength="500"')}
+    <label class="ck"><input type="checkbox" id="p-ok" ${p?.address_checked?"checked":""}>この住所で合っていると確かめた</label>
+    <div id="p-err"></div><div class="row" style="margin-top:12px"><button class="btn">保存する</button><button type="button" class="btn sec" data-close>やめる</button></div></form>`);
+  all("form [data-close]",x.m).forEach(b=>b.onclick=x.close);
+  $("pf").onsubmit=async e=>{e.preventDefault();const r=await save(e.submitter,"place_save",{id:p?.id,name:$("p-name").value,postalCode:$("p-zip").value,address:$("p-addr").value,building:$("p-bld").value,floor:$("p-floor").value,memo:$("p-memo").value,addressChecked:$("p-ok").checked},"p-err","保存しました");if(r){x.close();showDetail(r.id);}};
+}
+const HELP=`<div class="help"><b>迷ったら: 前のお店と数字を続けて見たいですか？</b><br>
+  <b>店名の変更</b>（同じお店のまま、名前や看板だけ変わる）: 新しく足しません。数字はそのまま続きます。看板は法人・店舗マスタで直します。<br>
+  <b>業態変更</b>（中身が変わって、別のお店になる）: 前のお店に「いつまで」を入れて、新しいお店を「店を足す」で足します。</div>`;
+function tenantForm(t){
+  const hasStore=!!t?.store_id,p=D.place;
+  const x=modal(`<h2>${t?"期間を直す":"店を足す（昔の店もここから）"}</h2><form id="tf">
+    ${t?`<p>${esc(t.label||t.storeName)}</p>`:`<label class="f" for="t-store">システムにあるお店（昔の店で、無いときは選ばない）</label><select class="full" id="t-store"><option value="">システムに無いお店</option>${D.stores.map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</select>`}
+    ${field("t-label","店の名前（システムに無いお店は必ず入れる）",t?.label,"text",'maxlength="80"')}
+    <div id="t-corpbox" ${hasStore?"hidden":""}>${field("t-corp","そのときの会社（分かれば）",t?.corp_label,"text",'maxlength="80"')}</div>
+    ${field("t-type","業態（焼き鳥・居酒屋 など）",t?.business_type,"text",'maxlength="60"')}
+    ${field("t-from","いつから（分からない・はじめから なら空のまま）",t?.valid_from,"date")}
+    ${field("t-to","いつまで（いまも入っているなら空のまま）",t?.valid_to,"date")}
+    ${field("t-note","メモ",t?.note,"text",'maxlength="500"')}
+    ${HELP}<div id="t-err"></div><div class="row" style="margin-top:12px"><button class="btn">保存する</button><button type="button" class="btn sec" data-close>やめる</button><span class="grow"></span>${t?`<button type="button" class="btn bad" id="t-void">この記録を取り消す</button>`:""}</div></form>`);
+  all("form [data-close]",x.m).forEach(b=>b.onclick=x.close);
+  if($("t-store"))$("t-store").onchange=e=>$("t-corpbox").hidden=!!e.target.value;
+  const done=r=>{if(r){x.close();showDetail(p.id);}};
+  $("tf").onsubmit=async e=>{e.preventDefault();done(await save(e.submitter,"tenant_save",{id:t?.id,placeId:p.id,storeId:$("t-store")?.value||undefined,label:$("t-label").value,corpLabel:$("t-corpbox").hidden?"":$("t-corp").value,businessType:$("t-type").value,validFrom:$("t-from").value,validTo:$("t-to").value,note:$("t-note").value},"t-err","保存しました"));};
+  if($("t-void"))$("t-void").onclick=async e=>{if(!confirm("この記録を取り消しますか？（消さずに残るので、あとで元に戻せます）"))return;done(await save(e.target,"tenant_save",{id:t.id,isVoid:true},"t-err","取り消しました"));};
+}
+
+/* ---- 見本（?demo=1）: どこへも送らず、この画面の中だけで動く。名前と数字は作り物 ---- */
+let DM=null;
+function demoInit(){
+  const today=new Date(Date.now()+9*36e5).toISOString().slice(0,10);
+  const months=[];for(let i=29;i>=0;i--){const d=new Date(Date.UTC(+today.slice(0,4),+today.slice(5,7)-1-i,1));months.push(d.toISOString().slice(0,7));}
+  const sw=months[18]+"-01",end=new Date(Date.parse(sw)-864e5).toISOString().slice(0,10);
+  const place=(id,name,address,ok)=>({id,name,postal_code:address?"000-0000":null,address,building:null,floor:address?"2F":null,memo:null,address_checked:ok});
+  const ten=(id,place_id,store_id,storeName,v={})=>({id,place_id,store_id,storeName,label:null,corp_label:null,business_type:null,valid_from:null,valid_to:null,note:null,is_void:false,...v});
+  DM={today,months,sw,end,stores:[{id:"s1",name:"見本の店 駅前"},{id:"s2",name:"見本の店 川沿い"}],
+    places:[place("p1","見本ビル","見本県見本市中央1-2-3",false),place("p2","見本の店 川沿いの場所",null,false)],
+    tenants:[ten("t0","p1",null,"",{label:"昔の喫茶店",corp_label:"見本の会社C",business_type:"喫茶店",valid_to:months[3]+"-15"}),ten("t1","p1","s1","見本の店 駅前",{business_type:"焼き鳥",valid_from:months[3]+"-16"}),ten("t2","p2","s2","見本の店 川沿い")],n:3};
+}
+function demoDetail(id){
+  const p=DM.places.find(x=>x.id===id),ts=DM.tenants.filter(t=>t.place_id===id),live=ts.filter(t=>!t.is_void);
+  const segments=[],changes=[],next=d=>new Date(Date.parse(d)+864e5).toISOString().slice(0,10);
+  for(const t of [...live].sort((a,b)=>(a.valid_from||"").localeCompare(b.valid_from||""))){
+    const name=t.label||t.storeName,stay={from:t.valid_from,to:t.valid_to};segments.push({lane:"tenant",name,sub:t.business_type||"",...stay});
+    if(!t.store_id){if(t.corp_label)segments.push({lane:"corp",name:t.corp_label,sub:"",...stay});continue;}
+    const cs=t.store_id==="s1"?[["見本の会社A",null,DM.end],["見本の会社B",DM.sw,null]]:[["見本の会社A",null,null]];
+    for(const [n,f,e] of cs){const from=(f||"")>(t.valid_from||"")?f:t.valid_from,to=(e||"9")<(t.valid_to||"9")?e:t.valid_to;if(!from||!to||from<=to)segments.push({lane:"corp",name:n,sub:"",from,to});}
+    segments.push({lane:"brand",name:"見本の看板",sub:"",...stay});
+    if(t.store_id==="s1"&&(!t.valid_to||t.valid_to>=DM.sw))changes.push({date:DM.sw,lane:"corp",text:"会社が変わりました: 見本の会社A → 見本の会社B"});
+    const before=live.find(o=>o.valid_to&&t.valid_from&&next(o.valid_to)===t.valid_from);
+    if(before)changes.push({date:t.valid_from,lane:"tenant",text:`お店が変わりました: ${before.label||before.storeName} → ${name}`});
+  }
+  const storeMonths=[];
+  DM.months.forEach((ym,i)=>live.filter(t=>t.store_id&&(t.valid_from||"")<=ym+"-31"&&(t.valid_to||"9")>=ym+"-01").forEach(t=>{const w=1+((i*7)%11)/20;
+    storeMonths.push({storeId:t.store_id,storeName:t.storeName,ym,partial:ym>=DM.today.slice(0,7)||(t.valid_from||"")>ym+"-01",sales:Math.round(3000000*w),netGroups:i<6?null:Math.round(120*w),netPeople:i<6?null:Math.round(380*w),cost:i%9===0?0:Math.round(90000*w),reviewTotal:i<20?null:200+i*4,rating:i<20?null:4.1,reviewInc:i<21?null:4});}));
+  storeMonths.sort((a,b)=>a.ym.localeCompare(b.ym));
+  const months=DM.months.map(ym=>{const xs=storeMonths.filter(s=>s.ym===ym),sum=k=>{const v=xs.map(s=>s[k]).filter(v=>v!=null);return v.length?v.reduce((a,b)=>a+b,0):null;};
+    return {ym,partial:xs.some(s=>s.partial),sales:sum("sales"),netGroups:sum("netGroups"),cost:sum("cost"),reviewTotal:sum("reviewTotal")};});
+  return {place:p,tenants:ts,segments,changes:changes.sort((a,b)=>a.date.localeCompare(b.date)),months,storeMonths,excluded:[],stores:DM.stores,today:DM.today};
+}
+async function demoCall(a,x){
+  if(!DM)demoInit();const ok=body=>({ok:true,status:200,body:structuredClone(body)}),ng=error=>({ok:false,status:400,body:{error}});
+  if(a==="list")return ok({stores:DM.stores,places:DM.places.map(p=>{const ts=DM.tenants.filter(t=>t.place_id===p.id&&!t.is_void);return {...p,now:ts.filter(t=>!t.valid_to||t.valid_to>=DM.today).map(t=>({name:t.label||t.storeName,corp:t.store_id==="s1"?"見本の会社B":t.store_id?"見本の会社A":t.corp_label||""})),past:ts.map(t=>t.label||t.storeName)};})});
+  if(a==="detail")return ok(demoDetail(x.placeId));
+  if(a==="place_save"){if(!x.name.trim())return ng("物件の名前を入れてください");let p=DM.places.find(p=>p.id===x.id);if(!p){p={id:"p"+(++DM.n)};DM.places.push(p);}Object.assign(p,{name:x.name,postal_code:x.postalCode,address:x.address,building:x.building,floor:x.floor,memo:x.memo,address_checked:!!x.address&&x.addressChecked});return ok({ok:true,id:p.id});}
+  let t=DM.tenants.find(t=>t.id===x.id);
+  if(t&&typeof x.isVoid==="boolean"){t.is_void=x.isVoid;return ok({ok:true});}
+  if(x.validFrom&&x.validTo&&x.validTo<x.validFrom)return ng("「いつまで」は「いつから」より後の日にしてください");
+  const storeId=t?t.store_id:x.storeId||null;
+  if(!storeId&&!x.label.trim())return ng("店の名前を入れてください");
+  if(!t){t={id:"t"+(++DM.n),place_id:x.placeId,store_id:storeId,storeName:DM.stores.find(s=>s.id===storeId)?.name||"",is_void:false};DM.tenants.push(t);}
+  Object.assign(t,{label:x.label||null,corp_label:x.corpLabel||null,business_type:x.businessType||null,valid_from:x.validFrom||null,valid_to:x.validTo||null,note:x.note||null});
+  return ok({ok:true,id:t.id});
+}
+showList();
+</script>
+<script>if(new URLSearchParams(location.search).get("demo")==="1")document.getElementById("demo").innerHTML='<span class="tag warn">見本（どこにも送りません）</span>';</script>
+</body>
+</html>
