@@ -173,7 +173,7 @@ async function costBrandSet(sb: Sb, c: Caller, b: any) {
   return { ok: true };
 }
 
-const KINDS = ["gourmet", "map", "sns", "ad", "agency", "other"];
+const KINDS = ["gourmet", "map", "sns", "ad", "agency", "gaihan", "other"];
 async function mediaSave(sb: Sb, c: Caller, b: any) {
   adminOnly(c);
   const name = str(b.name, 40);
@@ -212,7 +212,7 @@ async function aliasSave(sb: Sb, c: Caller, b: any) {
   const source = String(b.source ?? ""), raw = str(b.raw, 100);
   if (!["pl", "ad", "rsv_tabelog", "rsv_dinii"].includes(source) || !raw) bad("名前が見つかりません");
   const rsv = source.startsWith("rsv_");
-  const kind = !rsv ? null : ["net", "tel", "walkin", "other"].includes(b.channelKind) ? b.channelKind : "net";
+  const kind = !rsv ? null : ["net", "tel", "gaihan", "walkin", "other"].includes(b.channelKind) ? b.channelKind : "net";
   const mediaId = b.mediaId ? String(b.mediaId) : null;
   if (mediaId && !(await mediasAll(sb)).some((m) => m.id === mediaId)) bad("媒体を選んでください");
   if (!mediaId && !["tel", "walkin", "other"].includes(kind ?? "")) bad("媒体を選んでください");

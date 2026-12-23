@@ -15,7 +15,7 @@ export type Row = {
   ym: string; storeId: string; storeName: string; brandId: string | null; brandName: string; mediaId: string | null; mediaName: string; raw?: string;
   cost: number | null; costSource: string | null; costManual?: number; pl?: { id: string; brandId: string | null; amount: number }[];
   access: number | null; tel: number | null; netGroups: number | null; netPeople: number | null; netSource: string | null;
-  telReservations: number | null; cancels: number | null; partial: boolean;
+  telReservations: number | null; gaihanGroups: number | null; gaihanPeople: number | null; cancels: number | null; partial: boolean;
 };
 export type Unmapped = { source: string; raw: string; count: number; amount?: number };
 
@@ -78,7 +78,7 @@ export function buildAds(o: { raw: Raw; stores: Store[]; brands: Brand[]; medias
         ym, storeId, storeName: storeMap.get(storeId)?.name ?? "", brandId: brand?.id ?? null,
         brandName: brand?.name ?? (brandsFor(storeId).length > 1 ? "看板の区別なし" : ""),
         mediaId: m?.id ?? null, mediaName: m?.name ?? (name ? "未分類（" + name + "）" : "媒体の区別なし"), ...(m ? {} : { raw: name }),
-        cost: null, costSource: null, access: null, tel: null, netGroups: null, netPeople: null, netSource: null, telReservations: null, cancels: null,
+        cost: null, costSource: null, access: null, tel: null, netGroups: null, netPeople: null, netSource: null, telReservations: null, gaihanGroups: null, gaihanPeople: null, cancels: null,
         partial: ym >= o.thisMonth,
       };
       rows.set(k, r);
@@ -130,13 +130,16 @@ export function buildAds(o: { raw: Raw; stores: Store[]; brands: Brand[]; medias
     const src = rsvSource(v.source), { media, alias, known } = resolve(src, v.raw, corpOf(v.store_id));
     if (!known) { if (!v.cancelled) miss(src, v.raw, Number(v.groups)); continue; }
     const kind = alias?.channel_kind ?? "net";
-    if (kind !== "net" && kind !== "tel") continue;
+    if (kind !== "net" && kind !== "tel" && kind !== "gaihan") continue;
+    if (kind === "gaihan" && v.cancelled) continue;
     const bs = brandsFor(v.store_id), book = brandOfBook(bs, v.source, v.account);
     const brand = book.shared ? bs.find((b) => b.name === alias?.brand_name_hint) ?? null : book.brand;
     const r = row(v.ym, v.store_id, brand, media, "");
     // 月の途中から予約帳が始まった月は、数が欠けるので使わない（下の ad_effects の値にする）
     const full = covered(v.store_id, brand?.id ?? null, v.ym);
     if (kind === "tel") { if (!v.cancelled) r.telReservations = add(r.telReservations, Number(v.groups)); continue; }
+    // 外販（いちご屋・Ring-style など）は、ネット予約と分けて数える（2026-12-23 社長確認）
+    if (kind === "gaihan") { r.gaihanGroups = add(r.gaihanGroups, Number(v.groups)); r.gaihanPeople = add(r.gaihanPeople, Number(v.people)); continue; }
     if (!full) continue;
     r.netSource = "予約帳";
     r.netGroups = add(r.netGroups, v.cancelled ? 0 : Number(v.groups));
@@ -176,7 +179,7 @@ export function buildAds(o: { raw: Raw; stores: Store[]; brands: Brand[]; medias
 
   const order = new Map(o.medias.map((m) => [m.id, m.sort_order]));
   const list = [...rows.values()]
-    .filter((r) => [r.cost, r.access, r.tel, r.netGroups, r.telReservations, r.cancels].some((v) => v !== null))
+    .filter((r) => [r.cost, r.access, r.tel, r.netGroups, r.telReservations, r.gaihanGroups, r.cancels].some((v) => v !== null))
     .sort((a, b) => b.ym.localeCompare(a.ym) || (storeMap.get(a.storeId)!.sortOrder - storeMap.get(b.storeId)!.sortOrder) ||
       ((order.get(a.mediaId ?? "") ?? 9999) - (order.get(b.mediaId ?? "") ?? 9999)) || a.brandName.localeCompare(b.brandName));
   return {

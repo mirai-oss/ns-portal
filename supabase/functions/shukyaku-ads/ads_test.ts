@@ -59,6 +59,20 @@ Deno.test("ad_sales_save に渡す値は、変えた項目だけ差し替える"
   assertEquals(v, { access: "8", netGrp: "4", netPpl: "9", tel: "0", totGrp: "0", totPpl: "0", totSales: "1000", fee: "3" });
 });
 
+Deno.test("外販は、ネット予約と分けて数える。取消は数えない", () => {
+  const G = { ...medias[0], id: "gg", name: "Ring-style", kind: "gaihan", has_net_reservation: false, corporation_id: null };
+  const v = { ym: "2026-10", store_id: S1, source: "dinii", account: "台帳", raw: "Ring-style" };
+  const out = buildAds({
+    raw: { pl: [], ad: [], effects: [], excluded: [], books: [{ store_id: S1, source: "dinii", account: "台帳", first_visit: "2026-07-01" }],
+      rsv: [{ ...v, cancelled: false, groups: 5, people: 12 }, { ...v, cancelled: true, groups: 2, people: 4 }] },
+    stores: [{ id: S1, name: "テスト店", corporationId: C1, sortOrder: 1 }], brands: brands.filter((b) => b.store_id === S1), medias: [G],
+    aliases: [{ media_id: "gg", source: "rsv_dinii", raw: "Ring-style", brand_name_hint: "", channel_kind: "gaihan" }],
+    thisMonth: "2026-12", from: "2026-10", to: "2026-10", showCost: true,
+  });
+  assertEquals(out.rows.map((r) => [r.mediaName, r.gaihanGroups, r.gaihanPeople, r.netGroups, r.cancels]), [["Ring-style", 5, 12, null, null]]);
+  assertEquals(out.unmapped, []);
+});
+
 // ---- 権限と保存の断り方（DBは作り物）----
 function fakeSb(tables: Record<string, any[]>) {
   const from = (t: string) => {

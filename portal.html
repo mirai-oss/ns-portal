@@ -355,6 +355,7 @@ const SYS_ROLES={
   expenses:["AL","SHAIN","TENCHO","TEAM","HQ","CEO"],
   invoices:["HQ","CEO"],
   hqtasks: ["TEAM","HQ","CEO"],
+  shukyaku:["TENCHO","HQ","CEO"], // 2026-12-23 集客。いま見えるのは社長だけ（GROUPSの「集客」のrolesで絞っている）
   // nippoの「管理」「設定」（アカウント無効化・外部連携キー等の重い機能）用。
   // 既定は誰にも見せず、マスターと「マスターが個別に許可した本部の人」だけに
   // 見せる（ユーザー指示・2026-08-24）。既存の仕組み（portal_user_overrides）
@@ -1324,9 +1325,6 @@ const SYS_ITEMS=[
   {key:"export", ico:"📤", label:"データ出力", url:"export.html?embed=1", roles:["TENCHO","TEAM","HQ","CEO"], section:"keiei"},
   // 2026-12-14 Googleカレンダー連携（担当F・段階1）: 最初の対象は社長・本部・チーム長（マスター含む）。判定は画面だけでなくEF側（サーバー）でも行う
   {key:"calendar", ico:"📅", label:"カレンダー", url:"calendar.html?embed=1", roles:["TEAM","HQ","CEO"], section:"keiei"},
-  // 2026-12-23 集客（Googleビジネスプロフィール連携）: Googleの許可が出て、つなぎ終わるまでは社長だけに見せる。
-  // 公開するときは roles を ["TENCHO","HQ","CEO"] にする（店長が自分の店だけになる判定は、EF gbp-api 側にある）
-  {key:"shukyaku", ico:"📣", label:"集客", url:"shukyaku.html?embed=1", roles:["CEO"], section:"keiei"},
   // A-6「予約管理」（実装指示書_ラウンド4_2026-08-27.md §2.6）。参照デザイン
   // docs/mockups/NStyle_統合ポータル_予約管理_UI_v3_日別タイムライン対応.htmlでは
   // 経営管理グループのサブ項目ではなく独立したトップ項目として置かれているため、
@@ -1379,6 +1377,21 @@ const GROUPS=[
   // tori-dashboardのTAB_LABELS(app.js:38)・ROLE_TABS(app.js:29)を突き合わせて全項目を反映
   // （2026-08-24追加分。partner=外販専用タブのため対象外。tori-dashboard側にも
   // 権限チェックがあるため、ここでの出し分けは主にUI上の分かりやすさのため）
+  // 2026-12-23 集客: 画面の中にもう1つメニューが出て二重だったため、項目をここに並べる（社長指示）。
+  // shukyaku.html は embed=1 のとき中のメニューを出さず、nsPortalSetTab で切り替わる。
+  // Googleの許可が出て、つなぎ終わるまでは社長だけに見せる。公開するときは、グループの roles を ["TENCHO","HQ","CEO"] にする
+  //（店長が自分の店だけになる判定は、EF gbp-api・shukyaku-ads 側にある）
+  {cap:"集客",ico:"📣", roles:["CEO"], section:"keiei", items:[
+    {key:"shukyaku",          sysKey:"shukyaku", ico:"📊", label:"集客ダッシュボード", url:"shukyaku.html?embed=1&tab=dash"},
+    {key:"shukyaku-get",      sysKey:"shukyaku", ico:"🔳", label:"クチコミ獲得", url:"shukyaku.html?embed=1&tab=get"},
+    {key:"shukyaku-reviews",  sysKey:"shukyaku", ico:"💬", label:"クチコミ返信", url:"shukyaku.html?embed=1&tab=reviews"},
+    {key:"shukyaku-posts",    sysKey:"shukyaku", ico:"✏️", label:"投稿",         url:"shukyaku.html?embed=1&tab=posts"},
+    {key:"shukyaku-info",     sysKey:"shukyaku", ico:"🏪", label:"店舗情報",     url:"shukyaku.html?embed=1&tab=info"},
+    {key:"shukyaku-report",   sysKey:"shukyaku", ico:"📈", label:"集客レポート", url:"shukyaku.html?embed=1&tab=report"},
+    {key:"shukyaku-ads",      sysKey:"shukyaku", ico:"💴", label:"広告管理（集客）", url:"shukyaku.html?embed=1&tab=ads"},
+    {key:"shukyaku-link",     sysKey:"shukyaku", roles:["HQ","CEO"], ico:"🔗", label:"サービス連携", url:"shukyaku.html?embed=1&tab=link"},
+    {key:"shukyaku-settings", sysKey:"shukyaku", roles:["HQ","CEO"], ico:"⚙️", label:"集客の設定",   url:"shukyaku.html?embed=1&tab=settings"},
+  ]},
   {cap:"経営管理",ico:"📊", section:"keiei", items:[
     {key:"keiei-dash",     sysKey:"keiei", ico:"📊", label:"経営ダッシュボード", url:keieiTab("dash")},
     {key:"keiei-target",   sysKey:"keiei", ico:"🎯", label:"目標管理",   url:keieiTab("target")},
@@ -1507,14 +1520,14 @@ let NAV_EXPENSE_CNT=0, NAV_PROFILE_APPROVAL_CNT=0, NAV_CRED_APPROVAL_CNT=0, NAV_
    tori-dashboard（sysKey:"keiei"）はapp.js側の受け口デプロイ済み・確認済み。
    nippo（sysKey:"nippo"）は担当Bと連携のうえ追加予定（2026-08-26時点は未追加）
    ============================================================ */
-const SYS_TAB_PARAM={keiei:"tab",nippo:"page",cockpit:"page",seisan:"view",invoices:"tab"}; // その システムの「タブ」がURLのどのクエリパラメータで表されるか
+const SYS_TAB_PARAM={keiei:"tab",nippo:"page",cockpit:"page",seisan:"view",invoices:"tab",shukyaku:"tab"}; // その システムの「タブ」がURLのどのクエリパラメータで表されるか
 // 2026-09-17追加：ユーザー報告「請求書一覧の表示が遅い」（TK-92/93）に対応。invoicesは
 // 今まで高速切替の対象外で、会計・請求グループ内のどれを開いてもiframeを毎回作り直し、
 // invoices.html側のログイン確認・4本の並列読み込み等のブートストラップを都度やり直して
 // いた（一覧クエリ自体は軽い＝EXPLAIN ANALYZEで1.3msと実測済みのため、この毎回の
 // フルリロードが体感の重さの主因とみられる）。invoices.html側にnsPortalSetTabの受け口を
 // 実装済みのため追加する
-const FAST_SWITCH_SYSKEYS=new Set(["keiei","nippo","cockpit","seisan","invoices"]); // nippo側の受け口は担当Bが実装・デプロイ済み（コミットbe020d2・2026-08-27確認）。cockpit側は2026-08-31実装。seisan側はW2-A（2026-09-02）実装。invoices側は担当Cが2026-09-17実装
+const FAST_SWITCH_SYSKEYS=new Set(["keiei","nippo","cockpit","seisan","invoices","shukyaku"]); // nippo側の受け口は担当Bが実装・デプロイ済み（コミットbe020d2・2026-08-27確認）。cockpit側は2026-08-31実装。seisan側はW2-A（2026-09-02）実装。invoices側は担当Cが2026-09-17実装
 let CUR_IFRAME=null, CUR_IFRAME_SYSKEY=null, CUR_IFRAME_ORIGIN=null, CUR_IFRAME_BASE=null;
 // 2026-11-30: 同じsysKeyでも別のページ（例: 経営管理の中の store-accounts.html）を開いている間は、
 // postMessageでは画面が切り替わらないため、読み込み先（origin＋パス）が同じときだけ高速切替する
@@ -2441,6 +2454,14 @@ window.addEventListener("message",e=>{
   const a=Number(e.data.approve);
   if(e.data.approve!=null&&Number.isFinite(a)&&a!==NAV_INV_APPROVE_CNT){ NAV_INV_APPROVE_CNT=a; changed=true; }
   if(changed) refreshNavActive(ME);
+});
+// 2026-12-23: 集客の画面の中のボタンで別の項目へ移ったとき、左メニューの印と上の題名を合わせる
+window.addEventListener("message",e=>{
+  if(e.origin!==location.origin||!e.data||e.data.type!=="nsPortalFrameTab"||!ME||!CUR_IFRAME||e.source!==CUR_IFRAME.contentWindow) return;
+  const grp=GROUPS.find(g=>g.cap==="集客");
+  const it=CUR_IFRAME_SYSKEY==="shukyaku"&&grp.items.find(x=>new URL(x.url,location.href).searchParams.get("tab")===e.data.tab);
+  if(!it||it.key===CUR||!itemVisible(it,grp,ME)) return;
+  CUR=it.key; $("pagetitle").textContent=it.label; refreshNavActive(ME);
 });
 if(!handleRecoveryHash_()) handleOAuthReturn_().then(done=>{ if(!done) main(); });
 </script>
