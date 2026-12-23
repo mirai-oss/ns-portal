@@ -122,6 +122,7 @@ tr:last-child td{border-bottom:0}
 .hbar .v{text-align:right;font-size:12px;color:var(--muted)}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:12px}
 .qr{display:block;width:100%;max-width:220px;height:auto;margin:10px auto;background:#fff;border:1px solid var(--line);border-radius:6px}
+.src{font-size:11px;line-height:1.4;white-space:nowrap}
 .url{font-size:12px;overflow-wrap:anywhere;color:var(--muted)}
 .sheet{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-height:50vh;overflow:auto;background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:10px;margin:10px 0}
 .pc{background:#fff;color:#111;border:1px dashed #999;display:flex;overflow:hidden;line-height:1.45;break-inside:avoid;page-break-inside:avoid}
@@ -1374,7 +1375,7 @@ const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
 const LS_KEY="nsportal_session_v1";
 const Q=new URLSearchParams(location.search),EMBED=Q.get("embed")==="1",DEMO=Q.get("demo")==="1"||window.SHUKYAKU_DEMO===true;
 /* まだサーバーが無い機能。本物の画面で出せるようになったら、ここを true にする（見本では常に出る） */
-const LIVE_FEATURES={ads:false,instagram:false,media:false};
+const LIVE_FEATURES={ads:true,instagram:false,media:false};
 const FEAT=DEMO?{ads:true,instagram:true,media:true}:LIVE_FEATURES;
 const $=id=>document.getElementById(id);
 const all=(sel,root)=>[...(root||document).querySelectorAll(sel)];
@@ -1391,6 +1392,9 @@ async function refresh(){const s=sess.get();if(!s?.rt)return false;const r=await
 async function authed(path,opt){const s=sess.get();if(!s)return {ok:false,status:401,body:null};let r=await api(path,opt,s.at);if(r.status===401&&await refresh())r=await api(path,opt,sess.get().at);return r;}
 const clean=s=>String(s??"").replace(/AIの下書き/g,"下書き").replace(/AI/g,"下書き機能");
 const call=async(action,x={})=>{const r=DEMO?await demoCall(action,x):await authed("/functions/v1/gbp-api",{method:"POST",body:JSON.stringify({action,...x})});if(!r.ok&&r.body?.error)r.body.error=clean(r.body.error);return r;};
+/* 広告管理と媒体の一覧は、別のサーバー（shukyaku-ads）。失敗の文はそのまま出す（媒体名に AI を含んでも書き換えない） */
+const adsCall=async(action,x={})=>DEMO?await demoAds(action,x):await authed("/functions/v1/shukyaku-ads",{method:"POST",body:JSON.stringify({action,...x})});
+async function adsAct(btn,action,x,okMsg){return busy(btn,async()=>{const r=await adsCall(action,x);if(!r.ok){flash(false,r.body?.error||"うまくいきませんでした");return null}if(okMsg)flash(true,okMsg);return r.body;});}
 
 /* ---- 小さな部品 ---- */
 const P={dash:'<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
@@ -1838,53 +1842,123 @@ async function iPhoto(id,my){
   each("ph",(b,name)=>b.onclick=async()=>{if(confirm("Googleからこの写真を消します。元に戻せません。よろしいですか？")&&await act(b,"photo_delete",{locationId:id,name},"写真を消しました"))vInfo();});
 }
 
-/* ---- 広告管理（いまは見本だけ） ---- */
-const MEDIA=[["hotpepper","ホットペッパー"],["gnavi","ぐるなび"],["tabelog","食べログ"]];
-const ADK=[["cost","広告費（円）"],["access","アクセス"],["tel","電話"],["groups","ネット予約（組）"],["people","ネット予約（人）"]];
+/* ---- 広告管理 ---- */
 const AD={month:"",media:""};
-const months=()=>{const [y,m]=jst().split("-").map(Number);return Array.from({length:6},(_,i)=>new Date(Date.UTC(y,m-1-i,1)).toISOString().slice(0,7));};
+const months=(n=12)=>{const [y,m]=jst().split("-").map(Number);return Array.from({length:n},(_,i)=>new Date(Date.UTC(y,m-1-i,1)).toISOString().slice(0,7));};
 const mName=m=>`${m.slice(0,4)}年${Number(m.slice(5))}月`;
+const prevM=mo=>{const [y,m]=mo.split("-").map(Number);return new Date(Date.UTC(y,m-2,1)).toISOString().slice(0,7);};
 const nz=v=>v==null?`<span class="sub">未入力</span>`:num(v);
 const perRes=(c,g)=>c!=null&&g?Math.round(c/g):null;
+const sumOf=(rs,k)=>{const v=rs.map(r=>r[k]).filter(x=>x!=null);return v.length?v.reduce((a,b)=>a+Number(b),0):null;};
+const mKey=r=>r.mediaId||r.mediaName;
+const src=t=>t?`<div class="sub src">${esc(t)}</div>`:"";
+/* 同じ 店・看板・媒体 の行を1つにまとめる（未分類の別名はそのまま別の行） */
+function adMerge(rows){
+  const m=new Map();
+  for(const r of rows){const k=[r.storeId,r.brandId||"",mKey(r)].join("|");if(!m.has(k))m.set(k,{...r,key:k,list:[]});m.get(k).list.push(r);}
+  return [...m.values()].map(g=>{for(const k of ["cost","costManual","access","tel","netGroups","netPeople","telReservations","cancels"])g[k]=sumOf(g.list,k);
+    for(const k of ["costSource","netSource"])g[k]=g.list.find(r=>r[k])?.[k]||null;g.pl=g.list.flatMap(r=>r.pl||[]);return g;});
+}
+const SRC_NAME={pl:"請求書の費用",ad:"広告管理の手入力",rsv_tabelog:"予約帳（食べログノート）",rsv_dinii:"予約帳（ダイニー）"};
 async function vAds(my){
-  AD.month=AD.month||months()[1];
-  const r=await call("ads");if(my!==SEQ)return;if(!r.ok){$("body").innerHTML=empty(r.body?.error||"読み込めませんでした");return;}
-  const data=new Map(r.body.rows.map(x=>[`${x.month}|${x.media}|${x.brandId}`,x]));
-  const medias=MEDIA.filter(m=>!AD.media||m[0]===AD.media),pairs=brandPairs();
-  const get=(mo,md,b)=>data.get(`${mo}|${md}|${b}`)||{};
-  const total=(mo,k)=>{const v=pairs.flatMap(p=>medias.map(([md])=>get(mo,md,p.b.id)[k])).filter(x=>x!=null);return v.length?v.reduce((a,b)=>a+b,0):null;};
-  const prevM=mo=>{const [y,m]=mo.split("-").map(Number);return new Date(Date.UTC(y,m-2,1)).toISOString().slice(0,7);};
-  const cur=AD.month,pm=prevM(cur),unit=mo=>perRes(total(mo,"cost"),total(mo,"groups"));
-  const rows=pairs.flatMap(p=>medias.map(([md,mn])=>({...p,md,mn,v:get(cur,md,p.b.id),p:get(pm,md,p.b.id)})));
-  const missing=rows.filter(x=>ADK.some(([k])=>x.v[k]==null)).length;
-  const card=(n,k,u="")=>{const v=total(cur,k);return kpi(n,v==null?`<span class="sub">未入力</span>`:num(v)+u,diff(v,total(pm,k),"前月より",k==="cost"));};
-  const trend=[...months()].reverse();
-  $("acts").innerHTML=`<button class="btn sec" id="ad-csv">${ic("down")}CSVで保存</button>`;
-  $("body").innerHTML=`<div class="row" style="margin-bottom:12px"><select id="ad-m" aria-label="月">${opts(months().map(m=>({id:m,name:mName(m)})),cur)}</select><select id="ad-md" aria-label="媒体">${opts(MEDIA.map(([id,name])=>({id,name})),AD.media,"すべての媒体")}</select></div>
-    ${missing?`<div class="note">${mName(cur)}は、まだ入力していない欄のある行が ${missing} 行あります。合計は入力した分だけです。</div>`:""}
-    <div class="kpis">${card("広告費","cost","円")}${card("アクセス","access")}${card("電話","tel")}${card("ネット予約（組）","groups")}${card("ネット予約（人）","people")}${kpi("1予約（1組）あたりの費用",unit(cur)==null?`<span class="sub">未入力</span>`:num(unit(cur))+"円",diff(unit(cur),unit(pm),"前月より",true))}</div>
-    <div class="two"><div class="card"><h2>広告費（月ごと）</h2><p class="sub">棒が無い月は未入力です。</p>${barChart(trend.map(m=>({label:mName(m).slice(5),vals:[total(m,"cost")||0]})),["広告費"]).replace("いちばん多い日","いちばん多い月")}</div><div class="card"><h2>ネット予約の組数（月ごと）</h2><p class="sub">棒が無い月は未入力です。</p>${barChart(trend.map(m=>({label:mName(m).slice(5),vals:[total(m,"groups")||0]})),["ネット予約（組）"]).replace("いちばん多い日","いちばん多い月")}</div></div>
-    <div class="card"><h2>媒体・お店・看板ごと（${mName(cur)}）</h2><div class="tw"><table><tr><th>媒体</th><th class="l">お店 / 看板</th>${ADK.map(([,n])=>`<th>${n}</th>`).join("")}<th>1組あたり</th><th>広告費の前月比</th><th></th></tr>${rows.map((x,i)=>`<tr><td>${x.mn}</td><td class="l">${esc(x.s.name)}<span class="sub"> / ${esc(x.b.name)}</span></td>${ADK.map(([k])=>`<td>${nz(x.v[k])}</td>`).join("")}<td>${perRes(x.v.cost,x.v.groups)==null?"—":num(perRes(x.v.cost,x.v.groups))+"円"}</td><td>${diff(x.v.cost,x.p.cost,"")||"—"}</td><td><button class="btn sec sm" data-ae="${i}">入力</button></td></tr>`).join("")}</table></div></div>`;
+  const ms=months();AD.month=AD.month||ms[1];
+  const r=await adsCall("ads",{from:ms[11],to:ms[0],...(F.store?{storeId:F.store}:{})});if(my!==SEQ)return;
+  if(!r.ok){$("body").innerHTML=empty(r.body?.error||"読み込めませんでした");return;}
+  const d=r.body,cost=!!d.showCost,cur=AD.month,pm=prevM(cur);
+  /* 絞り込んでいないときは、サーバーが返した行を全部出す（お店の一覧に無い閉めたお店の分も消さない） */
+  const corpIds=new Set(visStores().map(s=>s.id)),inView=x=>F.store?x.storeId===F.store:!F.corp||corpIds.has(x.storeId);
+  const inStore=d.rows.filter(inView);
+  const scoped=inStore.filter(x=>!F.brand||x.brandId===F.brand);
+  const mediaOpts=[...new Map(scoped.map(x=>[mKey(x),{id:mKey(x),name:x.mediaName}])).values()];
+  if(AD.media&&!mediaOpts.some(m=>m.id===AD.media))AD.media="";
+  const view=scoped.filter(x=>!AD.media||mKey(x)===AD.media);
+  const of=mo=>view.filter(x=>x.ym===mo);
+  const total=(mo,k)=>sumOf(of(mo),k),unit=mo=>perRes(total(mo,"cost"),total(mo,"netGroups"));
+  const rows=adMerge(of(cur)),prev=new Map(adMerge(of(pm)).map(x=>[x.key,x]));
+  const partial=cur>=ms[0];
+  const card=(n,k,u="")=>{const v=total(cur,k);return kpi(n,v==null?`<span class="sub">未入力</span>`:num(v)+u,partial?"この月は途中です":diff(v,total(pm,k),"前月より",k==="cost"));};
+  const trend=months(6).reverse(),chart=(title,k,label)=>`<div class="card"><h2>${title}</h2><p class="sub">棒が無い月は未入力です。${ms[0]} は途中です。</p>${barChart(trend.map(m=>({label:mName(m).slice(5),vals:[total(m,k)||0]})),[label]).replace("いちばん多い日","いちばん多い月")}</div>`;
+  /* 看板が2つ以上の店で、請求書の費用がどの看板の分か決まっていないもの */
+  const noBrand=cost?inStore.filter(x=>x.ym===cur&&(ST.stores.find(s=>s.id===x.storeId)?.brands.length||0)>1).flatMap(x=>(x.pl||[]).filter(p=>!p.brandId).map(p=>({...p,row:x}))):[];
+  const done=cost?inStore.filter(x=>x.ym===cur&&(ST.stores.find(s=>s.id===x.storeId)?.brands.length||0)>1&&(!F.brand||x.brandId===F.brand)).flatMap(x=>(x.pl||[]).filter(p=>p.brandId).map(p=>({...p,row:x}))):[];
+  const brandSelect=p=>`<select data-pb="${esc(p.id)}" aria-label="看板">${opts(ST.stores.find(s=>s.id===p.row.storeId).brands,p.brandId,"看板の区別なし")}</select>`;
+  const plList=xs=>xs.map(p=>`<div class="row" style="padding-top:8px;border-top:1px solid var(--line);margin-top:8px"><div class="grow"><b>${esc(p.row.storeName)}</b> <span class="sub">${esc(p.row.mediaName)}・${num(p.amount)}円</span></div>${brandSelect(p)}</div>`).join("");
+  const excluded=d.excluded.filter(x=>x.ym===cur&&inView(x));
+  const master=!!ST.master,activeMedias=d.medias.filter(m=>m.isActive);
+  $("acts").innerHTML=`<button class="btn" id="ad-new">${ic("plus")}数字を入力</button><button class="btn sec" id="ad-csv">${ic("down")}CSVで保存</button>`;
+  $("body").innerHTML=`<div class="row" style="margin-bottom:12px"><select id="ad-m" aria-label="月">${opts(ms.map(m=>({id:m,name:mName(m)+(m===ms[0]?"（途中）":"")})),cur)}</select><select id="ad-md" aria-label="媒体">${opts(mediaOpts,AD.media,"すべての媒体")}</select></div>
+    ${F.brand&&noBrand.length?`<div class="note">看板が決まっていない請求書の費用は、この看板の合計に入れていません。下で看板を選んでください。</div>`:""}
+    ${excluded.length?`<div class="note">${mName(cur)}は「PL（損益）に広告費を入れない」設定のお店があります: ${esc([...new Set(excluded.map(x=>x.storeName))].join("、"))}</div>`:""}
+    <div class="kpis">${cost?card("広告費","cost","円"):""}${card("アクセス","access")}${card("電話","tel")}${card("ネット予約（組）","netGroups")}${card("ネット予約（人）","netPeople")}${cost?kpi("1予約（1組）あたりの費用",unit(cur)==null?`<span class="sub">出せません</span>`:num(unit(cur))+"円",partial?"この月は途中です":diff(unit(cur),unit(pm),"前月より",true)):""}</div>
+    <div class="two">${cost?chart("広告費（月ごと）","cost","広告費"):""}${chart("ネット予約の組数（月ごと）","netGroups","ネット予約（組）")}</div>
+    <div class="card"><h2>媒体・お店・看板ごと（${mName(cur)}）${partial?` <span class="tag warn">途中</span>`:""}</h2>${cost?`<p class="sub">広告費は、請求書から入った分（税抜）があればそれを使い、手入力は足しません。手入力や以前の表の金額は、税込のことがあります。</p>`:""}
+      <div class="tw"><table><tr><th>媒体</th><th class="l">お店 / 看板</th>${cost?"<th>広告費</th>":""}<th>アクセス</th><th>電話</th><th>ネット予約（組）</th><th>ネット予約（人）</th><th>電話予約（組）</th><th>ネット取消（組）</th>${cost?"<th>1組あたり</th><th>広告費の前月比</th>":""}<th></th></tr>${rows.map((x,i)=>`<tr><td>${esc(x.mediaName)}</td><td class="l">${esc(x.storeName)}${x.brandName?`<span class="sub"> / ${esc(x.brandName)}</span>`:""}</td>${cost?`<td>${nz(x.cost)}${src(x.costSource)}${x.costManual!=null&&x.costManual!==x.cost?src(`手入力は${num(x.costManual)}円（税込かも）`):""}</td>`:""}<td>${nz(x.access)}${x.access!=null?src("手入力"):""}</td><td>${nz(x.tel)}${x.tel!=null?src("手入力"):""}</td><td>${nz(x.netGroups)}${src(x.netSource)}</td><td>${nz(x.netPeople)}${src(x.netSource)}</td><td>${x.telReservations==null?"—":num(x.telReservations)}${x.telReservations!=null?src("予約帳"):""}</td><td>${x.cancels==null?"—":num(x.cancels)}</td>${cost?`<td>${perRes(x.cost,x.netGroups)==null?"—":num(perRes(x.cost,x.netGroups))+"円"}</td><td>${(!partial&&diff(x.cost,prev.get(x.key)?.cost,""))||"—"}</td>`:""}<td>${x.mediaId?`<button class="btn sec sm" data-ae="${i}">入力</button>`:""}</td></tr>`).join("")||`<tr><td colspan="12">この月の数字はまだありません。</td></tr>`}</table></div></div>
+    ${noBrand.length?`<div class="card"><h2>看板が決まっていない請求書の費用（${mName(cur)}）</h2><p class="sub">どの看板の分かを選ぶと、看板ごとの合計に入ります。</p>${plList(noBrand)}</div>`:""}
+    ${done.length?`<div class="card"><details><summary class="lnk">請求書の費用の看板を選び直す（${done.length}件）</summary>${plList(done)}</details></div>`:""}
+    ${d.unmapped.length?`<div class="card" id="ad-un"><h2>未分類の名前</h2><p class="sub">どの媒体か決まっていない名前です（表示中のお店・直近12か月）。費用は「未分類」の行として合計に入っています。予約の受付名は、割り当てるまでネット予約に数えません。${master?"":"割り当てはマスターが行います。"}</p>${d.unmapped.map((u,i)=>`<div class="row" style="padding-top:8px;border-top:1px solid var(--line);margin-top:8px"><div class="grow"><b>${esc(u.raw||"（名前なし）")}</b><div class="sub">${esc(SRC_NAME[u.source]||u.source)}・${num(u.count)}件${u.amount?`・${num(u.amount)}円`:""}</div></div>${master&&u.raw?`<select data-um="${i}" aria-label="${esc(u.raw)}の媒体">${opts(activeMedias,"","媒体を選ぶ")}</select>${u.source.startsWith("rsv_")?`<select data-uk="${i}" aria-label="受付の種類"><option value="net">ネット予約</option><option value="tel">電話予約</option><option value="walkin">ウォークイン</option><option value="other">数えない</option></select>`:""}<button class="btn sec sm" data-us="${i}">割り当てる</button>`:""}</div>`).join("")}</div>`:""}`;
   $("ad-m").onchange=e=>{AD.month=e.target.value;render();};$("ad-md").onchange=e=>{AD.media=e.target.value;render();};
-  $("ad-csv").onclick=()=>csv(`広告管理_${cur}.csv`,[["月","媒体","お店","看板",...ADK.map(a=>a[1]),"1組あたりの費用"],...rows.map(x=>[cur,x.mn,x.s.name,x.b.name,...ADK.map(([k])=>x.v[k]??""),perRes(x.v.cost,x.v.groups)??""])]);
-  each("ae",(b,i)=>b.onclick=()=>{const x=rows[+i],{close}=modal(`<h2>数字を入力</h2><p class="sub">${mName(cur)}・${x.mn}・${esc(x.s.name)} / ${esc(x.b.name)}。分からない欄は空のままにします。</p>${ADK.map(([k,n])=>`<label class="f" for="ad-${k}">${n}</label><input id="ad-${k}" class="full" type="number" min="0" inputmode="numeric" value="${x.v[k]??""}">`).join("")}<div class="row" style="margin-top:12px"><button class="btn" id="ad-s">保存</button><button class="btn sec" data-close>やめる</button></div>`);
-    $("ad-s").onclick=async e=>{const v=Object.fromEntries(ADK.map(([k])=>[k,$("ad-"+k).value===""?null:Math.max(0,Math.round(+$("ad-"+k).value))]));if(await act(e.target,"ads_save",{month:cur,media:x.md,brandId:x.b.id,...v},"保存しました")){close();render();}};});
+  $("ad-csv").onclick=()=>csv(`広告管理_${cur}.csv`,[["月","媒体","お店","看板",...(cost?["広告費","費用の出どころ","手入力の費用"]:[]),"アクセス","電話","ネット予約（組）","ネット予約（人）","ネット予約の出どころ","電話予約（組）","ネット取消（組）",...(cost?["1組あたりの費用"]:[])],...rows.map(x=>[cur,x.mediaName,x.storeName,x.brandName,...(cost?[x.cost??"",x.costSource??"",x.costManual??""]:[]),x.access??"",x.tel??"",x.netGroups??"",x.netPeople??"",x.netSource??"",x.telReservations??"",x.cancels??"",...(cost?[perRes(x.cost,x.netGroups)??""]:[])])]);
+  each("pb",(e,id)=>e.onchange=async()=>{if(await adsAct(e,"cost_brand_set",{plEntryId:id,brandId:e.value||null},"看板を保存しました"))render();});
+  each("us",(b,i)=>b.onclick=async()=>{const u=d.unmapped[+i],mediaId=document.querySelector(`[data-um="${i}"]`).value,kind=document.querySelector(`[data-uk="${i}"]`)?.value;
+    if(!mediaId&&(!kind||kind==="net")){flash(false,"媒体を選んでください");return;}
+    if(await adsAct(b,"alias_save",{source:u.source,raw:u.raw,mediaId:mediaId||null,channelKind:kind},"割り当てました"))render();});
+  each("ae",(b,i)=>b.onclick=()=>adInput(d,cur,rows[+i]));
+  $("ad-new").onclick=()=>adInput(d,cur,null);
+}
+function adInput(d,cur,row){
+  const stores=visStores(),medias=d.medias.filter(m=>m.isActive||m.id===row?.mediaId);
+  if(!stores.length){flash(false,"お店がありません");return;}
+  const sid=row?.storeId||F.store||stores[0].id,ms=months();
+  const {close}=modal(`<h2>数字を入力</h2><p class="sub">経営ダッシュボードの広告管理と同じ場所に保存します。変えた欄だけが保存されます。</p>
+    <label class="f" for="ai-m">月</label><select id="ai-m" class="full">${opts(ms.map(m=>({id:m,name:mName(m)})),cur)}</select>
+    <label class="f" for="ai-s">お店</label><select id="ai-s" class="full">${opts(stores,sid)}</select>
+    <div id="ai-bw"><label class="f" for="ai-b">看板</label><select id="ai-b" class="full"></select></div>
+    <label class="f" for="ai-md">媒体</label><select id="ai-md" class="full">${opts(medias,row?.mediaId||(medias.some(m=>m.id===AD.media)?AD.media:medias[0]?.id))}</select>
+    <div id="ai-f"></div><div id="ai-er"></div><div class="row" style="margin-top:12px"><button class="btn" id="ai-ok">保存</button><button class="btn sec" data-close>やめる</button></div>`);
+  let first={};
+  const FIELDS=[...(d.showCost?[["cost","広告費（円）"]]:[]),["access","アクセス"],["tel","電話"],["netGroups","ネット予約（組）"],["netPeople","ネット予約（人）"]];
+  const brands=()=>stores.find(s=>s.id===$("ai-s").value).brands;
+  const brandList=()=>{const bs=brands();$("ai-bw").hidden=bs.length<2;$("ai-b").innerHTML=opts(bs,row&&row.storeId===$("ai-s").value&&row.brandId||F.brand||bs[0]?.id);};
+  const fill=()=>{
+    const ym=$("ai-m").value,s=$("ai-s").value,b=$("ai-b").value||null,md=$("ai-md").value;
+    const hit=d.rows.filter(r=>r.ym===ym&&r.storeId===s&&r.mediaId===md),mine=hit.filter(r=>r.brandId===b);
+    const invoiced=hit.some(r=>r.pl?.length),books=mine.some(r=>r.netSource==="予約帳");
+    first=Object.fromEntries(FIELDS.map(([k])=>[k,sumOf(mine,k)]));
+    $("ai-f").innerHTML=FIELDS.map(([k,n])=>{const lock=k==="cost"&&invoiced?"請求書から入っているため、ここでは変えられません":k.startsWith("net")&&books?"予約帳から自動で入ります":"";
+      return `<label class="f" for="ai-${k}">${n}</label><input id="ai-${k}" class="full" type="number" min="0" inputmode="numeric" value="${first[k]??""}" ${lock?"disabled":""}>${lock?`<div class="sub">${lock}</div>`:""}`;}).join("");
+  };
+  brandList();fill();
+  $("ai-s").onchange=()=>{brandList();fill();};for(const id of ["ai-m","ai-b","ai-md"])$(id).onchange=fill;
+  $("ai-ok").onclick=e=>busy(e.target,async()=>{
+    const base={ym:$("ai-m").value,storeId:$("ai-s").value,brandId:$("ai-b").value||null,mediaId:$("ai-md").value},ch={};
+    for(const [k] of FIELDS){const el=$("ai-"+k);if(el.disabled)continue;const v=el.value===""?null:Math.max(0,Math.round(+el.value));if(v!==first[k])ch[k]=v??"";}
+    if(!Object.keys(ch).length)return inErr("ai-er","変えた欄がありません");
+    const {cost,...fx}=ch;
+    if(cost!==undefined){const r=await adsCall("ads_save_cost",{...base,cost});if(!r.ok)return inErr("ai-er",r.body?.error||"保存できませんでした");}
+    if(Object.keys(fx).length){const r=await adsCall("ads_save_effect",{...base,...fx});if(!r.ok){if(cost!==undefined)render();return inErr("ai-er",(cost!==undefined?"広告費は保存しました。ほかの欄: ":"")+(r.body?.error||"保存できませんでした"));}}
+    close();flash(true,"保存しました");AD.month=base.ym;render();
+  });
 }
 
 /* ---- サービス連携（社長・本部） ---- */
-const SV=[["google","Google"],...(FEAT.instagram?[["instagram","Instagram"]]:[]),...(FEAT.media?MEDIA:[])];
+/* 列は、媒体の一覧（つなぎ方がある媒体）から作る。Googleマップは Google の列、Instagram は専用の列 */
+let SV=[["google","Google"]],SVM=[];
+function setSv(medias){
+  SVM=medias.filter(m=>m.isActive&&m.connect!=="none"&&m.name!=="Googleマップ");
+  SV=[["google","Google"],...SVM.map(m=>[m.name==="Instagram"?"instagram":m.id,m.name])];
+}
 async function startConnect(btn,corporationId){
   if(!corporationId){flash(false,"法人を選んでください");return;}
   const r=await act(btn,"connect_start",{corporationId});if(r?.url)(EMBED&&window.top!==window?window.top:window).location.href=r.url;return r;
 }
 function svCell(s,b,k){
-  const loc=ST.locations.find(l=>l.id===b.locationId),on=k==="google"?!!(b.locationId||loc):!!b[k],ready=k==="google"?d_ready:true;
-  if(on)return `<span class="tag on">つながっている</span> <button class="btn sec sm" data-sv="${k}|${esc(b.id)}">${MEDIA.some(m=>m[0]===k)?"変更":"内容"}</button>`;
+  const loc=ST.locations.find(l=>l.id===b.locationId),m=SVM.find(x=>x.id===k),on=k==="google"?!!(b.locationId||loc):m?!!b.conn?.[k]:!!b[k],ready=k==="google"?d_ready:m?FEAT.media&&m.connect==="password":FEAT.instagram;
+  if(on)return `<span class="tag on">つながっている</span> <button class="btn sec sm" data-sv="${k}|${esc(b.id)}">${m?"変更":"内容"}</button>`;
   return `<span class="tag">${ready?"未接続":"準備中"}</span> ${ready?`<button class="btn sec sm" data-sv="${k}|${esc(b.id)}">つなぐ</button>`:""}`;
 }
 let d_ready=true;
 function svModal(key,brandId){
-  const {s,b}=brandById(brandId),name=SV.find(x=>x[0]===key)[1],isMedia=MEDIA.some(m=>m[0]===key),on=key==="google"?!!b.locationId:!!b[key];
+  const {s,b}=brandById(brandId),name=SV.find(x=>x[0]===key)[1],isMedia=SVM.some(m=>m.id===key&&m.connect==="password"),on=key==="google"?!!b.locationId:isMedia?!!b.conn?.[key]:!!b[key];
   const head=`<h2>${name}（${esc(b.name)}）</h2><p class="sub">${esc(s.name)}</p>`,again=async()=>{await reloadStatus();render();};
   if(isMedia){
     const {close}=modal(`${head}<p>${name}の管理画面のIDとパスワードを入れます。保存した後は、この画面に表示しません。</p>${DEMO?`<div class="note">見本です。本物のIDやパスワードは入れないでください。</div>`:""}
@@ -1905,7 +1979,8 @@ function svModal(key,brandId){
 }
 async function vLink(my){
   my=my??++SEQ;
-  const r=await call("connections");if(my!==SEQ||TAB!=="link")return;if(!r.ok){$("body").innerHTML=empty(r.body?.error||"読み込めませんでした");return;}
+  const [r,md]=await Promise.all([call("connections"),adsCall("medias")]);if(my!==SEQ||TAB!=="link")return;
+  setSv(md.ok?md.body.medias:[]);if(!r.ok){$("body").innerHTML=empty(r.body?.error||"読み込めませんでした");return;}
   const d=r.body;d_ready=!!d.ready;
   const cs=d.corporations||[],pairs=brandPairs(),demoHref="?demo=1"+(EMBED?"&embed=1":"");
   const conns=d.connections.filter(c=>!F.corp||!c.corporation_id||c.corporation_id===F.corp);
@@ -1928,11 +2003,12 @@ async function vLink(my){
   each("ln",(e,id)=>e.onclick=()=>{const l=d.locations.find(x=>x.id===id),{close}=modal(`<h2>返信の決まりごと</h2><p class="sub">${esc(l.title)} の下書きを作るときに守ってほしいこと。例: 最後に「店長より」と入れる／「焼き鳥」ではなく「焼鳥」と書く</p><textarea id="ln-t" maxlength="1000" aria-label="決まりごと">${esc(l.reply_note)}</textarea><div class="row" style="margin-top:8px"><button class="btn" id="ln-s">保存</button><button class="btn sec" data-close>やめる</button></div>`);$("ln-s").onclick=async b=>{const v=$("ln-t").value;if(await act(b.target,"location_set",{id,replyNote:v},"保存しました")){l.reply_note=v;close();}};});
 }
 
-/* ---- 設定（看板・返信のひな形） ---- */
+/* ---- 設定（看板・媒体・返信のひな形） ---- */
 let STAB="brand";
 async function vSettings(my){
-  $("body").innerHTML=`${tabbar("sg",[["brand","看板"],["tpl","返信のひな形"]],STAB)}<div id="sg-b"><p class="sub">読み込み中…</p></div>`;
+  $("body").innerHTML=`${tabbar("sg",[["brand","看板"],["media","媒体"],["tpl","返信のひな形"]],STAB)}<div id="sg-b"><p class="sub">読み込み中…</p></div>`;
   each("sg",(b,k)=>b.onclick=()=>{STAB=k;render();});
+  if(STAB==="media")return await vMedia(my);
   if(STAB==="tpl"){await reloadTpl();if(my!==SEQ)return;$("sg-b").innerHTML=`<p class="sub">口コミの返信の画面で選ぶと、文章がそのまま入ります。</p>${tplHtml()}`;tplBind(()=>render());return;}
   $("acts").innerHTML=`<button class="btn" id="bd-new">${ic("plus")}看板を足す</button>`;
   const stores=visStores().filter(s=>!F.store||s.id===F.store);
@@ -1944,6 +2020,19 @@ async function vSettings(my){
   each("be",(el,id)=>el.onclick=()=>{const {s,b}=brandById(id);edit(b,s.id);});
 }
 
+const MKIND=[["gourmet","グルメサイト"],["map","地図"],["sns","SNS"],["ad","ネット広告"],["agency","代理店"],["other","その他"]];
+async function vMedia(my){
+  const r=await adsCall("medias");if(my!==SEQ)return;if(!r.ok){$("sg-b").innerHTML=empty(r.body?.error||"読み込めませんでした");return;}
+  const list=r.body.medias;
+  $("acts").innerHTML=`<button class="btn" id="mm-new">${ic("plus")}媒体を足す</button>`;
+  $("sg-b").innerHTML=`<p class="sub" style="margin-bottom:8px">広告管理とサービス連携に出る媒体の一覧です。${ST.master?"ここで足した媒体は、全部の法人に出ます。":"ここで足した媒体は、自分の法人だけに出ます。共通の媒体は変えられません。"}</p><div class="card"><div class="tw"><table><tr><th>媒体</th><th class="l">種類</th><th class="l">使える範囲</th><th class="l">使う</th><th>並び順</th><th></th></tr>${list.map(m=>`<tr><td><b>${esc(m.name)}</b></td><td class="l">${esc(MKIND.find(k=>k[0]===m.kind)?.[1]||"その他")}</td><td class="l">${m.common?"共通":"自分の法人"}</td><td class="l">${m.isActive?`<span class="tag on">使う</span>`:`<span class="tag">使わない</span>`}</td><td>${Number(m.sortOrder)}</td><td>${m.editable?`<button class="btn sec sm" data-me="${esc(m.id)}">直す</button>`:""}</td></tr>`).join("")}</table></div></div>`;
+  const edit=(m={})=>{const cs=corps();const {close}=modal(`<h2>${m.id?"媒体を直す":"媒体を足す"}</h2><label class="f" for="mm-n">名前</label><input id="mm-n" class="full" maxlength="40" value="${esc(m.name||"")}"><label class="f" for="mm-k">種類</label><select id="mm-k" class="full">${opts(MKIND.map(([id,name])=>({id,name})),m.kind||"other")}</select>${!m.id&&!ST.master&&cs.length>1?`<label class="f" for="mm-c">法人</label><select id="mm-c" class="full">${opts(cs,F.corp||cs[0].id)}</select>`:""}<label class="f" for="mm-o">並び順（小さいほど上）</label><input id="mm-o" type="number" min="0" value="${esc(m.sortOrder??500)}"><label class="ck"><input type="checkbox" id="mm-a" ${m.isActive===false?"":"checked"}>この媒体を使う</label><div id="mm-er"></div><div class="row" style="margin-top:12px"><button class="btn" id="mm-s">保存</button><button class="btn sec" data-close>やめる</button></div>`);
+    $("mm-s").onclick=e=>busy(e.target,async()=>{const name=$("mm-n").value.trim();if(!name)return inErr("mm-er","名前を入れてください");
+      const x=await adsCall("media_save",{id:m.id,name,kind:$("mm-k").value,isActive:$("mm-a").checked,sortOrder:+$("mm-o").value,corporationId:$("mm-c")?.value});if(!x.ok)return inErr("mm-er",x.body?.error||"保存できませんでした");close();flash(true,"保存しました");render();});};
+  $("mm-new").onclick=()=>edit();
+  each("me",(b,id)=>b.onclick=()=>edit(list.find(m=>m.id===id)));
+}
+
 /* ---- 見本（?demo=1 または window.SHUKYAKU_DEMO=true）: どこへも送らず、この画面の中だけで動く。名前と数字は作り物 ---- */
 let DM=null;
 const hash=s=>{let h=2166136261;for(const c of String(s))h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0;};
@@ -1953,7 +2042,7 @@ const newCode=()=>Math.random().toString(36).slice(2,7)+Math.random().toString(3
 function demoInit(){
   const now=Date.now(),ago=h=>new Date(now-h*36e5).toISOString();
   const S=[["s1","黒霧屋 新横浜","k1",["黒霧屋","うお蔵","彩"]],["s2","鶏武者 新横浜","k1",["鶏武者","匠味"]],["s3","鶏武者 川崎","k1",["鶏武者","匠味"]],["s4","鳥一代 本店","k2",["鳥一代"]],["s5","鳥一代 はなれ","k2",["鳥一代"]],["s6","芝の鳥一代","k2",["芝の鳥一代"]]];
-  const stores=S.map(([id,name,corporationId,bs],i)=>({id,name,corporationId,brands:bs.map((n,j)=>({id:`b${i+1}-${j+1}`,name:n,placeId:`SAMPLE-PLACE-${i+1}${j+1}`,locationId:`l${i+1}-${j+1}`,sortOrder:j+1,isActive:true,instagram:n!=="匠味"&&n!=="彩"&&n!=="うお蔵",hotpepper:j===0,gnavi:i<3&&j===0,tabelog:i===0}))}));
+  const stores=S.map(([id,name,corporationId,bs],i)=>({id,name,corporationId,brands:bs.map((n,j)=>({id:`b${i+1}-${j+1}`,name:n,placeId:`SAMPLE-PLACE-${i+1}${j+1}`,locationId:`l${i+1}-${j+1}`,sortOrder:j+1,isActive:true,instagram:n!=="匠味"&&n!=="彩"&&n!=="うお蔵",conn:{"m2":j===0,"m3":i<3&&j===0,"m1":i===0}}))}));
   stores[2].brands[1].locationId=null;
   const locations=[];for(const s of stores)for(const b of s.brands){const k=b.locationId||"l3-2",area=s.name.split(" ")[1]||"";locations.push({id:k,title:area?`${b.name} ${area}`:(b.name===s.name?b.name:s.name),store:s.name,storeId:s.id,brandId:b.id,brandName:b.name,rating:rnd(k+"r",37,46)/10,reviewTotal:rnd(k+"t",90,900),syncedAt:ago(2),reviewUri:"https://example.com/review",mapsUri:null,canFoodMenu:true,canPost:true,address:"見本県見本市"+(locations.length+1),enabled:!!b.locationId,reply_note:""});}
   const R=(id,l,n,star,comment,h,x={})=>({id,location_id:l,reviewer_name:n,star,comment,reviewed_at:ago(h),reply_comment:null,reply_at:null,no_reply_needed:false,draft_reply:null,draft_reply_ja:null,comment_ja:null,draft_caution:null,draft_source:null,...x});
@@ -1972,10 +2061,16 @@ function demoInit(){
   const staff=[["あおい","s1"],["はると","s1"],["ゆい","s1 s2"],["そうた","s2"],["ひな","s2"],["れん","s3"],["みお","s3"],["いつき","s4"],["こはる","s4"],["かいと","s5"],["さくら","s5 s6"],["なぎ","s6"]].map(([n,st],i)=>({id:"u"+i,name:"見本 "+n,storeIds:st.split(" ")}));
   const links=[["b1-1","u0",""],["b1-1","u1",""],["b1-2","u2",""],["b1-1",null,"レジ前"],["b2-1","u3",""],["b2-1","u4",""],["b3-1","u5",""],["b4-1","u7",""],["b6-1","u11",""]].map(([brandId,userId,label],i)=>({id:"k"+i,code:"sample"+String(i).padStart(4,"0"),brandId,userId,label,active:true,seed:true}));
   const tp=[{id:"t1",name:"★5 コメントなし用",body:"高い評価をいただき、ありがとうございます。またのご来店を心よりお待ちしております。",corporationId:"k1"}];
+  const medias=[["食べログ","gourmet","password",true],["ホットペッパー","gourmet","password",true],["ぐるなび","gourmet","password",true],["Googleマップ","map","oauth",true],["Google広告","ad","oauth",false],["Instagram","sns","oauth",false],["TikTok","sns","oauth",false],["TAGZ","agency","none",false],["その他","other","none",true]]
+    .map(([name,kind,connect,hasNet],i)=>({id:"m"+(i+1),name,kind,connect,hasNet,sortOrder:(i+1)*10,isActive:true,common:true,editable:true}));
   const ads=[],ms=months();
-  ms.forEach((mo,i)=>stores.forEach(s=>s.brands.forEach(b=>MEDIA.forEach(([md])=>{if(!b[md])return;const k=mo+md+b.id,cost=rnd(k+"c",3,12)*5000,groups=rnd(k+"g",4,40);
-    ads.push({month:mo,media:md,brandId:b.id,cost,access:i===0?null:rnd(k+"a",200,2400),tel:i===0?null:rnd(k+"t",3,40),groups:i===0?null:groups,people:i===0?null:groups*rnd(k+"p",2,4)});}))));
-  DM={stores,locations,rv,po,ig,staff,links,tp,ads,photos:{},menus:{},info:{},
+  ms.forEach((ym,i)=>stores.forEach(s=>s.brands.forEach(b=>medias.slice(0,3).forEach(md=>{if(!b.conn[md.id])return;const k=ym+md.id+b.id,g=rnd(k+"g",4,40),books=i<8;
+    ads.push(demoRow({ym,s,b,md,cost:rnd(k+"c",3,12)*5000,costSource:i<4?"請求書":"以前の表",access:i===0?null:rnd(k+"a",200,2400),tel:i===0?null:rnd(k+"t",3,40),
+      netGroups:g,netPeople:g*rnd(k+"p",2,4),netSource:books?"予約帳":"手入力",telReservations:books?rnd(k+"y",0,9):null,cancels:books?rnd(k+"x",0,4):null}));}))));
+  ads.filter(r=>r.costSource==="請求書").forEach((r,i)=>{r.pl=[{id:"pl"+i,brandId:r.brandId,amount:r.cost}];if(i%5===0)r.costManual=Math.round(r.cost*1.1);});
+  for(const ym of ms.slice(0,3)){const s=stores[0],r=demoRow({ym,s,b:null,md:medias[7],cost:30000,costSource:"請求書"});r.pl=[{id:"plx"+ym,brandId:null,amount:30000}];ads.push(r);}
+  const unmapped=[{source:"rsv_dinii",raw:"見本の受付名",count:42},{source:"pl",raw:"見本の請求名",count:1,amount:5000}];
+  DM={stores,locations,rv,po,ig,staff,links,tp,ads,medias,unmapped,photos:{},menus:{},info:{},
     corporations:[{id:"k1",name:"見本法人 1"},{id:"k2",name:"見本法人 2"}],
     connections:[{id:"c1",account_email:"sample-1@example.com",corporation_id:"k1",status:"active",connected_at:ago(900),last_used_at:ago(1)},{id:"c2",account_email:"sample-2@example.com",corporation_id:"k2",status:"active",connected_at:ago(500),last_used_at:ago(1)}]};
 }
@@ -1987,6 +2082,29 @@ function demoLinks(x){
     return {id:k.id,url:"https://example.com/review-go?c="+k.code,brandId:p.b.id,brandName:p.b.name,storeId:p.s.id,storeName:p.s.name,userId:k.userId,staffName:DM.staff.find(u=>u.id===k.userId)?.name||"",label:k.label,active:k.active,opens,estimated};});
   const brands=[...new Set(rows.map(r=>r.brandId))];
   return {rows,unknown:brands.map(b=>({brandId:b,count:rnd(b+x.from,0,5)})),daily,creditReady:true,staff:DM.staff.filter(u=>!x.storeId||u.storeIds.includes(x.storeId))};
+}
+function demoRow({ym,s,b,md,...v}){
+  return {ym,storeId:s.id,storeName:s.name,brandId:b?.id||null,brandName:b?b.name:(s.brands.length>1?"看板の区別なし":""),mediaId:md.id,mediaName:md.name,cost:null,costSource:null,access:null,tel:null,netGroups:null,netPeople:null,netSource:null,telReservations:null,cancels:null,partial:ym>=jst().slice(0,7),...v};
+}
+async function demoAds(a,x){
+  if(!DM)demoInit();await new Promise(r=>setTimeout(r,80));
+  const ok=body=>({ok:true,status:200,body:structuredClone(body)}),ng=e=>({ok:false,status:400,body:{error:e}});
+  const store=DM.stores.find(s=>s.id===x.storeId),md=DM.medias.find(m=>m.id===x.mediaId);
+  const find=()=>DM.ads.find(r=>r.ym===x.ym&&r.storeId===x.storeId&&r.brandId===x.brandId&&r.mediaId===x.mediaId);
+  const make=()=>{let r=find();if(!r){r=demoRow({ym:x.ym,s:store,b:store.brands.find(b=>b.id===x.brandId),md});DM.ads.push(r);}return r;};
+  switch(a){
+    case "ads":return ok({rows:DM.ads.filter(r=>r.ym>=x.from&&r.ym<=x.to&&(!x.storeId||r.storeId===x.storeId)),unmapped:DM.unmapped,medias:DM.medias,excluded:[],showCost:true});
+    case "medias":return ok({medias:[...DM.medias].sort((p,q)=>p.sortOrder-q.sortOrder)});
+    case "ads_save_cost":{const r=make();r.cost=x.cost===""?null:x.cost;r.costSource=r.cost==null?null:"手入力";return ok({ok:true});}
+    case "ads_save_effect":{const r=make();for(const k of ["access","tel","netGroups","netPeople"])if(x[k]!==undefined)r[k]=x[k]===""?null:x[k];if(x.netGroups!==undefined||x.netPeople!==undefined)r.netSource="手入力";return ok({ok:true});}
+    case "cost_brand_set":{const from=DM.ads.find(r=>r.pl?.some(p=>p.id===x.plEntryId)),p=from.pl.find(p=>p.id===x.plEntryId),s=DM.stores.find(s=>s.id===from.storeId),b=s.brands.find(b=>b.id===x.brandId)||null;
+      from.pl=from.pl.filter(y=>y!==p);from.cost-=p.amount;if(!from.pl.length&&!from.cost){from.cost=null;from.costSource=null;}
+      const n=demoRow({ym:from.ym,s,b,md:DM.medias.find(m=>m.id===from.mediaId),cost:p.amount,costSource:"請求書"});n.pl=[{...p,brandId:b?.id||null}];DM.ads.push(n);
+      if(from.cost==null&&[from.access,from.tel,from.netGroups].every(v=>v==null))DM.ads.splice(DM.ads.indexOf(from),1);return ok({ok:true});}
+    case "media_save":{if(DM.medias.some(m=>m.id!==x.id&&m.name===x.name))return ng("同じ名前の媒体があります");let m=DM.medias.find(m=>m.id===x.id);if(!m){m={id:"m"+Date.now(),connect:"none",hasNet:false,common:true,editable:true};DM.medias.push(m);}Object.assign(m,{name:x.name,kind:x.kind,isActive:x.isActive,sortOrder:x.sortOrder});DM.ads.filter(r=>r.mediaId===m.id).forEach(r=>r.mediaName=m.name);return ok({ok:true,id:m.id});}
+    case "alias_save":DM.unmapped=DM.unmapped.filter(u=>!(u.source===x.source&&u.raw===x.raw));return ok({ok:true});
+  }
+  return ng("見本ではできません");
 }
 async function demoCall(a,x){
   if(!DM)demoInit();await new Promise(r=>setTimeout(r,80));
@@ -2004,16 +2122,14 @@ async function demoCall(a,x){
     case "locations_refresh":return ok({found:DM.locations.filter(l=>(DM.stores.find(s=>s.id===l.storeId)?.corporationId==="k2")===(x.id==="c2")).length});
     case "disconnect":DM.locations.forEach(l=>{if((DM.stores.find(s=>s.id===l.storeId)?.corporationId==="k2")===(x.id==="c2"))l.enabled=false;});DM.connections=DM.connections.filter(c=>c.id!==x.id);link();return ok({ok:true});
     case "location_set":{const l=loc(x.id);if(x.enabled&&!(x.storeId??l.storeId))return ng("先に、管理システムのお店を選んでください");if(x.storeId!==undefined&&x.storeId!==l.storeId){l.storeId=x.storeId||null;l.brandId=DM.stores.find(s=>s.id===x.storeId)?.brands[0]?.id||null;if(!x.storeId)l.enabled=false;}if(x.brandId!==undefined)l.brandId=x.brandId;if(x.enabled!==undefined)l.enabled=x.enabled;if(x.replyNote!==undefined)l.reply_note=x.replyNote;l.brandName=brand(l.brandId)?.name||"";link();return ok({ok:true});}
-    case "demo_connect":{const b=brand(x.brandId);if(x.service==="google"){const s=DM.stores.find(s=>s.brands.includes(b));let l=DM.locations.find(l=>l.brandId===b.id);if(!l){l={id:"l-"+b.id,title:b.name,storeId:s.id,brandId:b.id,brandName:b.name,store:s.name,rating:4,reviewTotal:0,address:"見本県見本市",reply_note:"",canPost:true,canFoodMenu:true,reviewUri:"https://example.com/review"};DM.locations.push(l);}l.enabled=true;link();}else b[x.service]=true;return ok({ok:true});}
+    case "demo_connect":{const b=brand(x.brandId);if(x.service==="google"){const s=DM.stores.find(s=>s.brands.includes(b));let l=DM.locations.find(l=>l.brandId===b.id);if(!l){l={id:"l-"+b.id,title:b.name,storeId:s.id,brandId:b.id,brandName:b.name,store:s.name,rating:4,reviewTotal:0,address:"見本県見本市",reply_note:"",canPost:true,canFoodMenu:true,reviewUri:"https://example.com/review"};DM.locations.push(l);}l.enabled=true;link();}else if(x.service==="instagram")b.instagram=true;else (b.conn??={})[x.service]=true;return ok({ok:true});}
     case "ig_disconnect":brand(x.brandId).instagram=false;return ok({ok:true});
-    case "media_save":brand(x.brandId)[x.media]=true;return ok({ok:true}); // 見本ではIDもパスワードも持たない
-    case "media_delete":brand(x.brandId)[x.media]=false;return ok({ok:true});
+    case "media_save":(brand(x.brandId).conn??={})[x.media]=true;return ok({ok:true}); // 見本ではIDもパスワードも持たない
+    case "media_delete":(brand(x.brandId).conn??={})[x.media]=false;return ok({ok:true});
     case "brand_save":{let b=brand(x.id);if(!x.name)return ng("看板の名前を入れてください");if(!b){const s=DM.stores.find(s=>s.id===x.storeId);if(s.brands.some(y=>y.name===x.name))return ng("同じ名前の看板があります");b={id:"b"+Date.now(),locationId:null,sortOrder:s.brands.length+1,isActive:true};s.brands.push(b);}for(const k of ["name","placeId","sortOrder","isActive"])if(x[k]!==undefined)b[k]=x[k];DM.locations.filter(l=>l.brandId===b.id).forEach(l=>l.brandName=b.name);return ok({ok:true,id:b.id});}
     case "links":return ok(demoLinks(x));
     case "links_create":{let n=0;if(x.userIds?.length)x.userIds.forEach(u=>{if(!DM.links.some(k=>k.brandId===x.brandId&&k.userId===u)){DM.links.push({id:"k"+Date.now()+u,code:newCode(),brandId:x.brandId,userId:u,label:"",active:true});n++;}});else{DM.links.push({id:"k"+Date.now(),code:newCode(),brandId:x.brandId,userId:null,label:x.label,active:true});n++;}return ok({ok:true,created:n,skipped:(x.userIds?.length||1)-n});}
     case "link_set":{const k=DM.links.find(k=>k.id===x.id);if(x.active!==undefined)k.active=x.active;if(x.label!==undefined)k.label=x.label;return ok({ok:true});}
-    case "ads":return ok({rows:DM.ads});
-    case "ads_save":{const {month,media,brandId,cost,access,tel,groups,people}=x,v={month,media,brandId,cost,access,tel,groups,people},r=DM.ads.find(r=>r.month===month&&r.media===media&&r.brandId===brandId);r?Object.assign(r,v):DM.ads.push(v);return ok({ok:true});}
     case "reviews":{const f=DM.rv.filter(r=>ids().has(r.location_id)&&(!x.locationId||r.location_id===x.locationId)&&(x.tab==="todo"?todo(r):x.tab==="done"?r.reply_comment:x.tab==="skip"?r.no_reply_needed&&!r.reply_comment:true)&&(!x.stars?.length||x.stars.includes(r.star))&&(x.hasComment!=="yes"||r.comment)&&(x.hasComment!=="no"||!r.comment)&&(!(+x.days)||Date.parse(r.reviewed_at)>=Date.now()-x.days*864e5)&&(!x.q||r.comment.includes(x.q)));f.sort((p,q)=>(x.old?1:-1)*(Date.parse(p.reviewed_at)-Date.parse(q.reviewed_at)));const size=x.all?1000:30,p=x.page||0;return ok({rows:f.slice(p*size,(p+1)*size),total:f.length});}
     case "reviews_sync":return ok({count:0});
     case "templates":return ok({rows:DM.tp});
