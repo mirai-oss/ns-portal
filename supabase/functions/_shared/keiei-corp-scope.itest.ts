@@ -165,13 +165,13 @@ Deno.test("⑤店長: 担当店と法人の共通部分（A1,B1 の担当 × 法
   assertEquals((await call(h, "t.tenchoA.sig", { kind: "pl", ...P, store_id: B1 })).json.rows, []);
   const p = await call(h, "t.tenchoplain.sig", { kind: "pl", ...P });
   assertEquals(storesOf(p.json.rows), [A1]); assertEquals(Object.keys(p.json.scope).sort(), ["restrictedStoreIds", "role"]);
-  // 店長の全社共通行（commonVisible）: 許可なしの店長には従来どおり見える／法人を限定された店長には出ない
+  // 店に属さない全社共通の行は、店長には出さない（2026-12-23）
   const pe = await call(h, "t.tenchoplain.sig", { kind: "pl_entries", ...P });
-  assert(pe.json.rows.some((r: any) => r.id === "pe-common"));
+  assert(!pe.json.rows.some((r: any) => r.id === "pe-common"));
   const pe2 = await call(h, "t.tenchoA.sig", { kind: "pl_entries", ...P });
   assert(!pe2.json.rows.some((r: any) => r.id === "pe-common")); assertEquals(storesOf(pe2.json.rows), [A1]);
   const ln = await call(h, "t.tenchoplain.sig", { kind: "loan", ...P });
-  assert(ln.json.rows.some((r: any) => r.id === "ln-common"));
+  assert(!ln.json.rows.some((r: any) => r.id === "ln-common"));
   // 権限なし
   assertEquals((await call(h, "t.staff.sig", { kind: "pl", ...P })).status, 403);
   assertEquals((await call(h, null, { kind: "pl", ...P })).status, 401);

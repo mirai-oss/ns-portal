@@ -98,9 +98,9 @@ const KINDS: Record<string, { table: string; columns: string; periodCol: string;
   // 2026-12-21: デリバリー分析タブ用の注文明細（時刻・注文内容つき）。ビュー delivery_orders_v＝月次確定がある店舗×月は日次速報を使わない規則つき（GAS bqGetDeliveryOrders の置き換え）
   delivery_orders: { table: "delivery_orders_v", columns: "id,store_id,biz_date,txn_at,txn_type,order_no,items_text,sales,channel", periodCol: "biz_date", periodKind: "day", tie: "id" },
   media_daily: { table: "kd_media_daily", columns: MEDIA_DAILY_COLUMNS, periodCol: "biz_date", periodKind: "day", tie: "id" },
-  pl_entries: { table: "kd_pl_entries", columns: PL_ENTRIES_COLUMNS, periodCol: "year_month", periodKind: "ym", tie: "id", commonVisible: true },
+  pl_entries: { table: "kd_pl_entries", columns: PL_ENTRIES_COLUMNS, periodCol: "year_month", periodKind: "ym", tie: "id" },
   spot: { table: "kd_spot_entries", columns: SPOT_COLUMNS, periodCol: "work_date", periodKind: "day", tie: "id" },
-  loan: { table: "kd_loan_entries", columns: LOAN_COLUMNS, periodCol: "year_month", periodKind: "ym", tie: "id", commonVisible: true },
+  loan: { table: "kd_loan_entries", columns: LOAN_COLUMNS, periodCol: "year_month", periodKind: "ym", tie: "id" },
 };
 function addMonthFirst(ym: string): string {
   const [y, m] = ym.split("-").map(Number);
