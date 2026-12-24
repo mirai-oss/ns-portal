@@ -2,7 +2,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { callerOf, GbpError } from "../_shared/gbp.ts";
 import { handle } from "./core.ts";
-import { checkCrop, cropNote, initialCrop, outSize, PHOTO, photosFor, allWarnings, blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, gnaviValues, mediaOverrides, parseGnavi, parseTabelog, phaseOf, preview, sameText, stateOf, tabelogOverrides, taxOut, todosOf, warnings } from "./formats.ts";
+import { cardOf, checkCrop, cropNote, initialCrop, outSize, PHOTO, photosFor, allWarnings, blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, gnaviValues, mediaOverrides, parseGnavi, parseTabelog, phaseOf, preview, sameText, stateOf, tabelogOverrides, taxOut, todosOf, warnings } from "./formats.ts";
 
 const eq = (a: unknown, b: unknown) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} != ${JSON.stringify(b)}`); };
 const rejects = async (f: () => Promise<unknown>, status: number) => {
@@ -588,4 +588,15 @@ Deno.test("写真: 店長は見るだけ。ほかの店の写真には触れな�
   await rejects(() => handle(sb, outsider, { action: "photo_add", courseId: other, data: jpeg(8, 6), width: 8, height: 6 }), 403);
   await rejects(() => handle(sb, admin, { action: "photo_sort", courseId: id, ids: [theirs] }), 409);
   eq(t.crs_photos.map((p: any) => p.is_active), [true, true]);
+});
+
+Deno.test("媒体と同じ見え方: 写真は台帳が先、無ければ媒体の今の写真。題名・印・順番は媒体から", () => {
+  const c: any = { id: "a", name: "梅コース", price_in: 5500, photo_url: null }, l: any = { media: "tabelog", media_course_id: "9" };
+  const now = { listed: true, read_at: "t", fields: { title: "今の題名", __photo: "https://x.example/a.jpg", __order: "2", __badges: "おすすめ|人気No.1", __tags: "掲載中" } };
+  const a = cardOf("tabelog", c, [], null, l, now, []);
+  eq([a.title, a.photo, a.nowPhoto, a.order, a.badges, a.tags, a.no], ["今の題名", null, "https://x.example/a.jpg", 2, ["おすすめ", "人気No.1"], ["掲載中"], "9"]);
+  const p = { id: "p", url: "https://x.example/own.jpg", width: 1600, height: 1200, caption: "", crops: { tabelog: { x: 0, y: 0, w: 0.75, h: 1, enabled: true, outUrl: "https://x.example/cut.jpg" } } };
+  eq([cardOf("tabelog", c, [], null, l, now, [p]).photo, cardOf("gnavi", c, [], null, null, null, [p]).photo], ["https://x.example/cut.jpg", "https://x.example/own.jpg"]);
+  const b = cardOf("tabelog", c, [], null, l, { listed: true, fields: { __photo: "javascript:1", __order: "x" } }, []);
+  eq([b.nowPhoto, b.order, b.title.includes("梅コース")], [null, null, true]);
 });

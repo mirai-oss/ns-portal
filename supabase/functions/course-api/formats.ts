@@ -244,7 +244,7 @@ export function todosOf(courses, recorded, today) {
 }
 
 // 一覧の中身（サーバーと見本で同じものを使う）。courses は、見える店の内容の全部
-export function listView(courses, { dishesOf, drinkOf, listingsOf, brandsOf, logs }, today) {
+export function listView(courses, { dishesOf, drinkOf, listingsOf, brandsOf, logs, nowOf, photosOf }, today) {
   const recorded = {};
   for (const c of courses) {
     const r = recorded[c.store_id] ??= [];
@@ -256,7 +256,8 @@ export function listView(courses, { dishesOf, drinkOf, listingsOf, brandsOf, log
     return {
       id: c.id, store_id: c.store_id, family_id: familyId(c), name: c.name, headline: c.headline, prefix: c.prefix, price_in: c.price_in,
       status: c.status, version: c.version, apply_from: c.apply_from ?? null, apply_to: c.apply_to ?? null, phase: phaseOf(c, today),
-      dishCount: dishes.length, media: state,
+      dishCount: dishes.length, media: state, sort_order: c.sort_order ?? 0, net: !!c.net_reservation, drinkMinutes: drink?.minutes ?? null,
+      cards: Object.fromEntries(Object.keys(MEDIA).map((m) => { const l = ls.find((z) => z.media === m); return [m, cardOf(m, c, dishes, drink, l, nowOf(m, c, l), photosOf(c))]; })),
       enabled: Object.fromEntries(Object.keys(MEDIA).map((m) => [m, ls.find((l) => l.media === m)?.enabled !== false])),
       need: Object.keys(MEDIA).filter((m) => ["変更あり", "取り下げが必要"].includes(state[m]) || (state[m] === "未記録" && recorded[c.store_id].includes(m))),
       warnings: allWarnings(c, dishes, ls, brandsOf(c), today, family).length,
@@ -265,6 +266,21 @@ export function listView(courses, { dishesOf, drinkOf, listingsOf, brandsOf, log
   const todos = {};
   for (const storeId of new Set(views.map((v) => v.store_id))) todos[storeId] = todosOf(views.filter((v) => v.store_id === storeId), recorded[storeId], today);
   return { courses: views, todos };
+}
+// ---- 媒体のページと同じ見え方（一覧の1枚分）----
+export const TITLE_KEY = { tabelog: "title", hotpepper: "courseName", gnavi: "COURSE_NAME" };
+// now: 媒体から読んだ今の値（crs_media_current の行。無ければ null）／ photos: このコースの写真（順番のまま、crops 付き）
+export function cardOf(media, course, dishes, drink, listing, now, photos) {
+  const f = now?.fields ?? {}, own = photosFor(media, photos)[0], list = (s) => String(s ?? "").split("|").map((x) => x.trim()).filter(Boolean);
+  const url = own ? own.saved?.outUrl || own.photo.url : course.photo_url || null;
+  return {
+    no: listing?.media_course_id ?? null,
+    title: text(f[TITLE_KEY[media]]) || preview(media, course, dishes, drink, listing).find((x) => x.key === TITLE_KEY[media]).value,
+    photo: url, // 台帳の写真（切り抜き済みか、真ん中で切り抜いて見せる）
+    nowPhoto: /^https:\/\//.test(f.__photo ?? "") ? f.__photo : null, // 媒体に今出ている写真
+    order: /^\d+$/.test(f.__order ?? "") ? Number(f.__order) : null,
+    badges: list(f.__badges), tags: list(f.__tags), listed: now ? now.listed : null, readAt: now?.read_at ?? null,
+  };
 }
 // 同じコースの内容の一覧（古い順）
 export const termsOf = (family, today) => [...family].sort((a, b) => since(a).localeCompare(since(b))).map((c) => ({

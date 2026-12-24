@@ -349,14 +349,15 @@ async function needPhoto(sb: Sb, c: Caller, id: unknown): Promise<any> {
   if (!p || !p.is_active || !c.storeIds.includes(p.store_id)) throw new GbpError(403, "この写真は操作できません");
   return p;
 }
+const photoView = (p: any, crops: any[]) => ({
+  id: p.id, url: p.url, width: p.width, height: p.height, caption: p.caption ?? "",
+  crops: Object.fromEntries(crops.filter((z) => z.photo_id === p.id).map((z) => [z.media, { x: z.x, y: z.y, w: z.w, h: z.h, enabled: z.enabled !== false, outUrl: z.out_url ?? null }])),
+});
 async function photoList(sb: Sb, course: any) {
   const photos = await familyPhotos(sb, course);
   const crops = photos.length ? ck(await sb.from("crs_photo_crops").select("*").in("photo_id", photos.map((p) => p.id))) as any[] : [];
   return {
-    photos: photos.map((p) => ({
-      id: p.id, url: p.url, width: p.width, height: p.height, caption: p.caption ?? "",
-      crops: Object.fromEntries(crops.filter((z) => z.photo_id === p.id).map((z) => [z.media, { x: z.x, y: z.y, w: z.w, h: z.h, enabled: z.enabled !== false, outUrl: z.out_url ?? null }])),
-    })),
+    photos: photos.map((p) => photoView(p, crops)),
   };
 }
 async function cropSave(sb: Sb, c: Caller, b: any) {
@@ -450,15 +451,24 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       ]);
       const drinks = c.corpIds.length ? ck(await sb.from("crs_drink_plans").select("*").in("corporation_id", c.corpIds).order("sort_order").order("name")) as any[] : [];
       const storeName = new Map(x.stores.map((s) => [s.id, s.name]));
+      const sids = stores.map((s) => s.id);
+      const accounts = sids.length ? ck(await sb.from("crs_media_accounts").select("*").in("store_id", sids).eq("is_active", true).order("ext_id")) as any[] : [];
+      // 媒体と同じ見え方のため: 今の値と、台帳の写真
+      const [current, photos] = await Promise.all([
+        accounts.length ? sb.from("crs_media_current").select("*").in("account_id", accounts.map((a) => a.id)).then(ck) as Promise<any[]> : [],
+        ids.length ? sb.from("crs_photos").select("*").in("store_id", ids).eq("is_active", true).order("sort_order").then(ck) as Promise<any[]> : [],
+      ]);
+      const crops = photos.length ? ck(await sb.from("crs_photo_crops").select("*").in("photo_id", photos.map((p) => p.id))) as any[] : [];
+      const accountOf = (m: string, k: any) => accounts.find((a) => a.media === m && a.store_id === k.store_id && (a.brand_id ?? null) === (k.brand_id ?? null));
       const view = listView(courses, {
+        nowOf: (m: string, k: any, l: any) => l?.media_course_id ? current.find((r) => r.account_id === accountOf(m, k)?.id && r.media_course_id === l.media_course_id) ?? null : null,
+        photosOf: (k: any) => photos.filter((p) => p.course_family_id === (k.family_id ?? k.id) && p.store_id === k.store_id).map((p) => photoView(p, crops)),
         dishesOf: (id: string) => dishes.filter((z) => z.course_id === id),
         listingsOf: (id: string) => listings.filter((z) => z.course_id === id),
         drinkOf: (k: any) => drinks.find((z) => z.id === k.drink_plan_id) ?? null,
         brandsOf: (k: any) => brandsOfCorp(x, k.store_id),
         logs,
       }, today());
-      const sids = stores.map((s) => s.id);
-      const accounts = sids.length ? ck(await sb.from("crs_media_accounts").select("*").in("store_id", sids).eq("is_active", true).order("ext_id")) as any[] : [];
       return {
         admin: c.admin,
         stores: stores.map((s) => ({
@@ -476,7 +486,7 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       const users = uids.length ? ck(await sb.from("users").select("id,name").in("id", uids)) as any[] : [];
       return {
         course, phase: phaseOf(course, today()), dishes: p.dishes, warnings: warnsOf(x, course, p.dishes, p.listings, f.family),
-        listings: p.listings.map((l) => ({ media: l.media, media_course_id: l.media_course_id, published_at: l.published_at, enabled: l.enabled !== false, title_prefix: l.title_prefix ?? "", extra_text: l.extra_text ?? "" })),
+        listings: p.listings.map((l) => ({ media: l.media, media_course_id: l.media_course_id, published_at: l.published_at, enabled: l.enabled !== false, title_prefix: l.title_prefix ?? "", extra_text: l.extra_text ?? "", overrides: l.overrides ?? {} })),
         terms: termsOf(f.family, today()),
         logs: logs.map((l) => ({ id: l.id, at: l.at, media: l.media, kind: l.kind, name: users.find((u) => u.id === l.by_user)?.name ?? "" })),
       };

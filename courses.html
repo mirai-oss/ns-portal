@@ -59,10 +59,23 @@ input,select,textarea{font-size:16px}
 .content{max-width:1300px;margin:0 auto;padding:18px 24px 90px}
 .embed .ph h1{display:none}
 .ph{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
-.cols{display:grid;grid-template-columns:300px minmax(0,1fr);gap:14px;align-items:start}
+.cols{display:grid;grid-template-columns:400px minmax(0,1fr);gap:14px;align-items:start}
 .item{display:block;width:100%;text-align:left;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px;cursor:pointer}
 .item.on{border-color:var(--accent);background:var(--accent-soft)}
 .item b{display:block;overflow-wrap:anywhere}
+.shop{display:grid;grid-template-columns:76px minmax(0,1fr);gap:10px}
+.shop .th{width:76px;height:76px}
+.th{display:flex;align-items:center;justify-content:center;background:var(--soft);border-radius:4px;overflow:hidden;font-size:11px;color:var(--muted)}
+.th img{display:block;width:100%;height:100%;object-fit:cover}
+.mk{display:inline-block;font-size:11px;line-height:18px;border-radius:2px;padding:0 5px;border:1px solid;white-space:nowrap}
+.mk.st{background:#24508c;border-color:#24508c;color:#fff}.mk.off{background:#6b6b6b;border-color:#6b6b6b;color:#fff}
+.mk.co{color:#4c7d12;border-color:#8db35a;background:#f4faea}.mk.nt{color:#c0392b;border-color:#e08a80;background:#fdf1ef}
+.mk.bd{color:#8a5a00;border-color:#e3b75a;background:#fff7e3;font-weight:600}
+.look{background:#fff;color:#222;color-scheme:light;border:1px solid var(--line);border-radius:8px;padding:14px;margin:8px 0;display:grid;grid-template-columns:220px minmax(0,1fr);gap:14px}
+.look .th{width:100%;background:#eee;color:#666;align-self:start}
+.look h3{margin:0 0 6px;font-size:16px;line-height:1.5;color:#1a4f9c;overflow-wrap:anywhere}
+.look .yen{font-size:19px;font-weight:700;color:#c0392b}
+.look p{margin:6px 0 0;color:#333;font-size:13px;overflow-wrap:anywhere}
 .fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0 12px}
 .fgrid input,.fgrid select{width:100%}
 .dish{display:grid;grid-template-columns:28px minmax(0,1.2fr) minmax(0,1fr) auto;gap:6px;align-items:center;margin-bottom:6px}
@@ -108,6 +121,8 @@ summary{cursor:pointer;min-height:36px}
 @media(max-width:759px){
 .content{padding:12px 12px 90px}
 .cols{grid-template-columns:minmax(0,1fr)}
+.look{grid-template-columns:minmax(0,1fr)}
+.look .th{max-width:260px}
 .btn,.btn.sm,input,select,.seg button,.tabs button,label.ck{min-height:44px}
 input[type=checkbox]{width:22px;height:22px;min-height:0}
 .modal .x,.toast button{width:44px;height:44px}
@@ -216,22 +231,44 @@ function shell(){
   if($("add"))$("add").onclick=()=>{if(!SID||!guard())return;newCourse();};
   drawList();drawDetail();
 }
+// 一覧と「見え方」で、どの媒体の形で見るか
+let LOOK="tabelog";try{const k=localStorage.getItem("crs_look");if(MEDIA_TABS.some(m=>m[0]===k))LOOK=k;}catch(e){}
+const lookSeg=()=>`<div class="seg tight" role="group" aria-label="どの媒体の見え方か">${MEDIA_TABS.map(([k,n])=>`<button data-look="${k}" class="${LOOK===k?"on":""}">${n}</button>`).join("")}</div>`;
+function setLook(k){LOOK=k;try{localStorage.setItem("crs_look",k)}catch(e){}drawList();drawLook();}
+// 写真: 台帳の写真があればそれ、無ければ媒体に今出ている写真
+const thumb=(url,label)=>`<span class="th">${imgSrc(url)?`<img src="${imgSrc(url)}" alt="${label}" loading="lazy" referrerpolicy="no-referrer">`:"写真なし"}</span>`;
+const MK={"掲載中":"st","掲載予定":"st","おすすめ":"bd","人気No.1":"bd"};
+function marks(c,k){
+  const x=c.cards[k];
+  const xs=x.tags.length?[...x.badges,...x.tags]:[x.listed===false?"非掲載":c.phase==="now"?"掲載中":PHASE_NAME[c.phase],c.dishCount?"コース料理":"飲み放題",...(c.net?["ネット予約"]:[])];
+  return xs.map(t=>`<span class="mk ${MK[t]||(/ネット予約/.test(t)?"nt":/非掲載|終了|下書き|過去/.test(t)?"off":/これから/.test(t)?"st":"co")}">${esc(t)}</span>`).join(" ");
+}
 function cardHtml(c){
   const period=[c.apply_from&&c.apply_from>today()?md(c.apply_from)+"から":"",c.apply_to?md(c.apply_to)+"まで":""].filter(Boolean);
   const only=MEDIA_TABS.filter(([k])=>c.enabled[k]);
   const need=c.phase==="draft"?[]:c.need.filter(k=>c.phase!=="past"||c.media[k]==="取り下げが必要");
   const calm=c.phase==="draft"||c.phase==="past"?"":Object.values(c.media).every(v=>v==="未記録"||v==="出さない")?"媒体の記録はまだありません":"媒体はすべて反映済み";
-  return `<button class="item ${E?.course.id===c.id?"on":""}" data-id="${esc(c.id)}"><b>${esc(c.name)}</b><span>${esc(yen(c.price_in))}・${c.dishCount}品</span>
-    <span class="row">${period.map(x=>`<span class="tag">${x}</span>`).join("")}${only.length===1?`<span class="tag on">${only[0][1]}だけ</span>`:""}${need.length?need.map(k=>mediaTag(k,c.media[k])).join(""):calm?`<span class="sub">${calm}</span>`:""}${c.warnings&&c.phase!=="past"?`<span class="tag warn">注意 ${c.warnings}</span>`:""}</span></button>`;
+  const x=c.cards[LOOK];
+  return `<button class="item shop ${E?.course.id===c.id?"on":""}" data-id="${esc(c.id)}">${thumb(x.photo||x.nowPhoto,"")}<span>
+    <span class="row" style="gap:4px">${marks(c,LOOK)}</span><b>${esc(x.title||c.name)}</b><span>${esc(yen(c.price_in))}（税込） / ${c.dishCount}品</span>${x.no?`<span class="sub">　番号 ${esc(x.no)}</span>`:""}
+    <span class="row">${period.map(x=>`<span class="tag">${x}</span>`).join("")}${only.length===1?`<span class="tag on">${only[0][1]}だけ</span>`:""}${need.length?need.map(k=>mediaTag(k,c.media[k])).join(""):calm?`<span class="sub">${calm}</span>`:""}${c.warnings&&c.phase!=="past"?`<span class="tag warn">注意 ${c.warnings}</span>`:""}</span></span></button>`;
+}
+// 媒体に今並んでいる順（読めていないコースは、台帳の並び順であとに続ける）
+const byMedia=(a,b)=>{const p=a.cards[LOOK].order??1e6,q=b.cards[LOOK].order??1e6;return p-q||a.sort_order-b.sort_order;};
+function listHtml(xs){
+  const name=mediaName(LOOK),on=xs.filter(c=>c.enabled[LOOK]),off=xs.filter(c=>!c.enabled[LOOK]),read=on.map(c=>c.cards[LOOK]).filter(x=>x.order!==null).map(x=>x.readAt).sort()[0];
+  return `<p class="sub" style="margin:0 0 6px">${read?`${name}に今並んでいる順です（${esc(fmtD(read))}に読みました）`:`${name}の今の写真と並び順は、まだ読めていません。台帳の内容と順番で出しています`}</p>
+    ${on.map(cardHtml).join("")}${off.length?`<p class="sub" style="margin:10px 0 6px">${name}には出さないコース</p>${off.map(cardHtml).join("")}`:""}`;
 }
 const TODO_KIND={new:"新しく入れる",change:"直す",remove:"取り下げる"};
 function drawList(){
   const mine=LIST.courses.filter(c=>c.store_id===SID),xs=mine.filter(c=>c.phase===FILTER),todos=LIST.todos?.[SID]||[];
-  if(FILTER==="past")xs.sort((a,b)=>String(b.apply_to||"").localeCompare(String(a.apply_to||"")));
+  if(FILTER==="past")xs.sort((a,b)=>String(b.apply_to||"").localeCompare(String(a.apply_to||"")));else xs.sort(byMedia);
   $("list").innerHTML=`${LIST.admin?`<div class="row" style="justify-content:flex-end;margin-bottom:8px"><button class="btn sec sm" id="bulk">時期の切り替えをまとめて作る</button></div>`:""}
     ${todos.length?`<div class="card todo"><button class="lnk" id="todo-t" aria-expanded="${TODO_OPEN}"><b>媒体に入れる作業 ${todos.length}件</b>（${TODO_OPEN?"閉じる":"開く"}）</button>${TODO_OPEN?todos.map((t,i)=>`<button class="lnk" data-todo="${i}">${esc(t.name)}・${mediaName(t.media)}・${TODO_KIND[t.kind]}${t.due?`（${md(t.due)}から）`:""}</button>`).join(""):""}</div>`:""}
     <div class="seg tight" role="group" aria-label="時期">${Object.entries(PHASE_NAME).map(([k,n])=>{const num=mine.filter(c=>c.phase===k).length;return `<button data-ph="${k}" class="${FILTER===k?"on":""} ${num?"":"zero"}">${n} ${num}</button>`;}).join("")}</div>
-    ${xs.map(cardHtml).join("")||`<div class="card">${mine.length?`「${PHASE_NAME[FILTER]}」のコースはありません。`:"このお店のコースは、まだありません。"}</div>`}`;
+    ${lookSeg()}${xs.length?listHtml(xs):`<div class="card">${mine.length?`「${PHASE_NAME[FILTER]}」のコースはありません。`:"このお店のコースは、まだありません。"}</div>`}`;
+  all("[data-look]",$("list")).forEach(b=>b.onclick=()=>setLook(b.dataset.look));
   all("[data-ph]",$("list")).forEach(b=>b.onclick=()=>{FILTER=b.dataset.ph;drawList();});
   all("[data-id]",$("list")).forEach(b=>b.onclick=()=>{if(guard())openCourse(b.dataset.id);});
   all("[data-todo]",$("list")).forEach(b=>b.onclick=()=>{const t=todos[b.dataset.todo];if(!guard())return;TAB="media";MEDIA=t.media;openCourse(t.courseId);});
@@ -240,7 +277,7 @@ function drawList(){
 }
 function setEdit(course,dishes){E={course,dishes};ORIG=JSON.stringify(E);PV=null;}
 function newCourse(){
-  SEQ++;WARN=[];TAB="main";PHASE="draft";TERMS=[];LOGS=[];FILTER="draft";
+  SEQ++;LISTINGS=[];WARN=[];TAB="main";PHASE="draft";TERMS=[];LOGS=[];FILTER="draft";
   setEdit({store_id:SID,brand_id:curStore()?.brands[0]?.id||null,name:"",headline:"",prefix:"",price_in:"",list_price_in:"",description:"",dishes_note:"",top_note:"",drink_plan_id:null,stay_minutes:"",min_people:"",max_people:"",caution:"",question:"",net_reservation:true,photo_url:null,status:"draft",starts_on:"",ends_on:"",apply_from:"",apply_to:"",match_word:"",sort_order:0},[]);
   drawList();drawDetail();
 }
@@ -248,7 +285,7 @@ async function openCourse(id){
   const my=++SEQ,r=await call("get",{id});if(my!==SEQ)return;
   if(!r.ok){flash(false,r.body?.error||"読み込めませんでした");return;}
   setEdit(r.body.course,r.body.dishes.map(d=>({name:d.name,note:d.note||"",offset_minutes:d.offset_minutes??"",station:d.station||""})));
-  WARN=r.body.warnings;PHASE=r.body.phase;TERMS=r.body.terms;LOGS=r.body.logs;FILTER=PHASE;drawList();drawDetail();
+  LISTINGS=r.body.listings||[];WARN=r.body.warnings;PHASE=r.body.phase;TERMS=r.body.terms;LOGS=r.body.logs;FILTER=PHASE;drawList();drawDetail();
   if(innerWidth<760)$("detail").scrollIntoView();
 }
 function showConflict(){
@@ -283,7 +320,8 @@ function drawDetail(){
   if($("del"))$("del").onclick=async e=>{if(!confirm(`「${c.name}」を消します。元に戻せません。よろしいですか？`))return;if(await act(e.target,"delete",{id:c.id},"消しました")){E=null;await loadList();shell();}};
   touched();
 }
-const touched=()=>{if($("state"))$("state").innerHTML=dirty()?`<span class="tag warn">保存していない変更があります</span>`:"";};
+let LISTINGS=[],PHOTOS=[];
+const touched=()=>{drawLook();if($("state"))$("state").innerHTML=dirty()?`<span class="tag warn">保存していない変更があります</span>`:"";};
 async function save(btn){
   const keep=E.dishes.filter(d=>String(d.name).trim()||String(d.note).trim());
   const r=await act(btn,"save",{course:E.course,dishes:keep},"保存しました");if(!r)return false;
@@ -294,7 +332,9 @@ function paneMain(){
   const inp=(k,label,type="text",extra="")=>`<div><label class="f" for="f-${k}">${label}</label><input id="f-${k}" data-f="${k}" type="${type}" value="${esc(c[k]??"")}" ${extra} ${dis}></div>`;
   const area=(k,label)=>`<label class="f" for="f-${k}">${label}</label><textarea id="f-${k}" data-f="${k}" ${dis}>${esc(c[k]??"")}</textarea>`;
   const sel=(k,label,html)=>`<div><label class="f" for="f-${k}">${label}</label><select id="f-${k}" data-f="${k}" ${dis}>${html}</select></div>`;
-  $("pane").innerHTML=`<div class="fgrid">${inp("name","コース名（例：梅コース）")}${inp("headline","目玉の料理")}${inp("prefix","季節の言葉（例：忘年会に◎）")}
+  PHOTOS=[];
+  $("pane").innerHTML=`<h2>写真と見え方</h2><div id="look"></div><div id="photos"></div>
+    <h2 style="margin-top:18px">コースの内容</h2><div class="fgrid">${inp("name","コース名（例：梅コース）")}${inp("headline","目玉の料理")}${inp("prefix","季節の言葉（例：忘年会に◎）")}
     ${inp("price_in","値段（税込・円）","number",'min="0"')}${inp("list_price_in","割引前の値段（税込・なければ空）","number",'min="0"')}
     ${sel("drink_plan_id","飲み放題",opts(corpDrinks().filter(d=>d.is_active||d.id===c.drink_plan_id).map(d=>({id:d.id,name:`${d.name}（${d.minutes}分）`})),c.drink_plan_id,"付けない"))}
     ${s?.brands.length?sel("brand_id","看板",opts(s.brands,c.brand_id,"指定しない")):""}
@@ -307,12 +347,25 @@ function paneMain(){
     <label class="ck"><input type="checkbox" data-f="net_reservation" ${c.net_reservation?"checked":""} ${dis}>ネット予約を受け付ける</label>
     ${area("description","コースの説明")}${area("top_note","料理の前に足す文（クーポンの案内など）")}
     <h2 style="margin-top:14px">料理（<span id="ndish"></span>品）</h2><div id="dishes"></div>${canEdit()?`<button class="btn sec sm" id="d-add">料理の行を足す</button>`:""}
-    ${area("dishes_note","料理のあとに足す文")}${area("caution","注意事項")}${area("question","予約のときに、お客様に聞くこと")}
-    <h2 style="margin-top:14px">写真</h2><div id="photos"></div>`;
+    ${area("dishes_note","料理のあとに足す文")}${area("caution","注意事項")}${area("question","予約のときに、お客様に聞くこと")}`;
   all("[data-f]",$("pane")).forEach(el=>el.oninput=el.onchange=()=>{const k=el.dataset.f;c[k]=el.type==="checkbox"?el.checked:(["brand_id","drink_plan_id"].includes(k)?el.value||null:el.value);touched();});
   drawDishes();
   if($("d-add"))$("d-add").onclick=()=>{E.dishes.push({name:"",note:"",offset_minutes:"",station:""});drawDishes();touched();all("#dishes [data-n]").pop().focus();};
   drawPhotos();
+}
+// お客様からの見え方。写真も、下で直している文も、そのまま映す
+function drawLook(){
+  const box=$("look"),c=E?.course;if(!box||!c)return;
+  if(!FM){needFM().then(()=>{if(FM)drawLook();}).catch(()=>{});return;}
+  const name=mediaName(LOOK),drink=corpDrinks().find(d=>d.id===c.drink_plan_id)||null,card=LIST.courses.find(x=>x.id===c.id)?.cards[LOOK];
+  const dishes=E.dishes.filter(d=>String(d.name).trim()),xs=FM.preview(LOOK,c,dishes,drink,LISTINGS.find(l=>l.media===LOOK)||null);
+  const title=xs.find(x=>x.key===FM.TITLE_KEY[LOOK])?.value,about=xs.find(x=>x.label==="コース説明")?.value;
+  const own=FM.photosFor(LOOK,PHOTOS.filter(p=>p.width))[0],url=own?own.saved?.outUrl||own.photo.url:card?.nowPhoto,p=FM.PHOTO[LOOK],people=c.min_people?`${c.min_people}名様〜${c.max_people?c.max_people+"名様":""}`:"";
+  box.innerHTML=`${lookSeg()}<div class="look">${thumb(url,name+"に出る写真").replace('class="th"',`class="th" style="aspect-ratio:${p.rw}/${p.rh}"`)}<div>
+    <h3>${esc(title||"（コース名がまだありません）")}</h3><div class="yen">${c.price_in?esc(yen(c.price_in)):"—"}<span style="font-size:12px;font-weight:400">（税込）</span></div>
+    <p>${[dishes.length?dishes.length+"品":"",people,drink?`飲み放題 ${drink.minutes}分`:""].filter(Boolean).map(esc).join("　/　")}</p>${about?`<p class="txt">${esc(about)}</p>`:""}</div></div>
+    <p class="sub">${own?`写真は、台帳に入れたものです。${name}のページには、まだ自動では入りません。`:url?`写真は、${name}に今出ているものです。下から新しい写真を入れると、ここで見え方を確かめられます。`:`${name}に出す写真は、まだありません。下から入れてください。`}</p>`;
+  all("[data-look]",box).forEach(b=>b.onclick=()=>setLook(b.dataset.look));
 }
 /* ---- コースの写真（入れたり直したりは、その場で保存。下の「保存」とは別） ---- */
 const BAD_PHOTO="この写真は開けません。JPEG か PNG にしてください";
@@ -365,12 +418,15 @@ async function photosOf(c){
   }
   return xs;
 }
+// 写真を変えたあと: 右も左の一覧も出し直す
+const photosChanged=async()=>{drawPhotos();const r=await loadList();if(r.ok)drawList();};
 async function drawPhotos(){
   const box=$("photos"),c=E.course;if(!box)return;
   if(!c.id){box.innerHTML=`<p>コースを保存すると、写真を入れられます。</p>`;return;}
   if(!box.innerHTML)box.innerHTML=`<p>読み込み中…</p>`;
   let xs;try{xs=await photosOf(c);}catch(e){if(box.isConnected)box.innerHTML=`<div class="note bad">${esc(e.message)}</div>`;return;}
   if(!box.isConnected||E?.course!==c)return;
+  PHOTOS=xs;drawLook();
   const ed=canEdit(),mine=xs.filter(p=>!p.old);
   box.innerHTML=`${ed?`<label class="drop" id="ph-drop">写真を選ぶ（何枚かまとめて選べます。ここへ引っぱって入れることもできます）<input type="file" id="ph-file" accept="image/*" multiple></label><div id="ph-doing" class="sub" role="status"></div>`:""}
     ${xs.length?`<p class="sub">写真を押すと、媒体ごとの切り取られ方を見て直せます。1枚目がメインです。</p>`:`<p>まだありません。</p>`}
@@ -383,10 +439,10 @@ async function drawPhotos(){
   all("[data-open]",box).forEach(b=>b.onclick=()=>photoModal(xs,+b.dataset.open));
   if($("ph-old-x"))$("ph-old-x").onclick=()=>{c.photo_url=null;box.innerHTML="";drawPhotos();touched();};
   all("[data-cap]",box).forEach(el=>el.onchange=()=>act(null,"photo_caption",{photoId:mine[el.dataset.cap].id,caption:el.value},"説明を保存しました"));
-  const move=async(btn,i,j)=>{const ids=mine.map(p=>p.id);[ids[i],ids[j]]=[ids[j],ids[i]];await act(btn,"photo_sort",{courseId:c.id,ids});drawPhotos();};
+  const move=async(btn,i,j)=>{const ids=mine.map(p=>p.id);[ids[i],ids[j]]=[ids[j],ids[i]];await act(btn,"photo_sort",{courseId:c.id,ids});photosChanged();};
   all("[data-pup]",box).forEach(b=>b.onclick=()=>move(b,+b.dataset.pup,+b.dataset.pup-1));
   all("[data-pdn]",box).forEach(b=>b.onclick=()=>move(b,+b.dataset.pdn,+b.dataset.pdn+1));
-  all("[data-pdel]",box).forEach(b=>b.onclick=async()=>{if(!confirm("この写真を消します。よろしいですか？"))return;if(await act(b,"photo_delete",{photoId:mine[b.dataset.pdel].id},"消しました"))drawPhotos();});
+  all("[data-pdel]",box).forEach(b=>b.onclick=async()=>{if(!confirm("この写真を消します。よろしいですか？"))return;if(await act(b,"photo_delete",{photoId:mine[b.dataset.pdel].id},"消しました"))photosChanged();});
   if(!ed)return;
   const drop=$("ph-drop"),input=$("ph-file");
   const add=async files=>{
@@ -398,7 +454,7 @@ async function drawPhotos(){
       catch(e){ng.push(`${f.name}: ${e.message}`);}
     }
     if(ng.length)flash(false,ng.join("／"));else flash(true,`${ok}枚の写真を入れました`);
-    if(box.isConnected)drawPhotos();
+    if(box.isConnected)photosChanged();
   };
   input.onchange=()=>add([...input.files]);
   drop.ondragover=e=>{e.preventDefault();drop.classList.add("over");};
@@ -453,12 +509,12 @@ async function photoModal(xs,index){
   q("#pm-off").onchange=async e=>{
     const k=cur,on=!e.target.checked;
     if(!await act(e.target,"photo_crop_save",{photoId:p.id,media:k,enabled:on},on?"使うようにしました":"この媒体では使いません")){paint();return;}
-    st[k].on=on;select(k);
+    st[k].on=on;select(k);photosChanged();
   };
   if(q("#pm-save"))q("#pm-save").onclick=async e=>{
     const k=cur,crop=st[k].crop;let data;try{data=cropData(img,k,crop);}catch(x){flash(false,x.message);return;}
     if(!await act(e.target,"photo_crop_save",{photoId:p.id,media:k,...crop,data},`${mediaName(k)}の形を保存しました`))return;
-    p.crops[k]={...crop,enabled:true};st[k].edited=false;changed=keys.some(z=>st[z].edited);
+    p.crops[k]={...crop,enabled:true};st[k].edited=false;changed=keys.some(z=>st[z].edited);photosChanged();
   };
   q("#pm-dl").onclick=async()=>{try{await saveFile(cropData(img,cur,st[cur].crop),fileName(cur,index+1));}catch(x){flash(false,x.message);}};
 }
@@ -862,7 +918,8 @@ async function demoInit(){
   stores[0].media_accounts[0].ext_id="10000001";stores[0].media_accounts[0].loginId="l1";
   DM.photos=[["#8a5a3b","焼き鳥の盛り合わせ",1600,1200],["#3f6b57","参鶏湯",900,1200]].map(([color,caption,w,h],i)=>({id:"p"+i,family_id:"c1",url:demoPicture(color,w,h),width:w,height:h,caption,crops:{}}));
   for(const [id,media] of [["c1","tabelog"],["c1","hotpepper"],["c4","tabelog"],["c2","tabelog"]])demoCall("mark_published",{id,media,mediaCourseId:id==="c1"?"1001":id==="c2"?"1002":""});
-  DM.current.a4["1001"]={fields:demoFields("c1",{description:"食べログに今出ている、古い説明の見本です。",precaution:"2名様から承ります。"}),listed:true,read_at:new Date().toISOString()};
+  DM.current.a4["1001"]={fields:demoFields("c1",{description:"食べログに今出ている、古い説明の見本です。",precaution:"2名様から承ります。",__order:"1",__photo:"",__badges:"",__tags:"掲載中|コース料理|ネット予約"}),listed:true,read_at:new Date().toISOString()};
+  DM.current.a4["1002"]={fields:demoFields("c2",{__order:"0",__photo:"",__badges:"おすすめ|人気No.1",__tags:"掲載中|コース料理|ネット予約"}),listed:true,read_at:new Date().toISOString()};
 }
 // 作り物の料理の絵（見本）
 function demoPicture(color,w,h){
@@ -966,7 +1023,8 @@ function demoCall(action,x){
   const accountFor=(c,m)=>DM.stores.find(s=>s.id===c.store_id)?.media_accounts?.find(a=>a.media===m&&(!c.brand_id||a.brandId===c.brand_id));
   switch(action){
     case "list":return ok({admin:true,stores:DM.stores,drinks:DM.drinks.map(d=>({...d,courses:[...new Map(DM.courses.filter(c=>c.drink_plan_id===d.id).map(c=>[c.family_id,{id:c.id,name:c.name,storeName:DM.stores.find(s=>s.id===c.store_id).name}])).values()]})),
-      ...FM.listView(DM.courses,{dishesOf:id=>DM.dishes[id]||[],drinkOf:drink,listingsOf:listings,brandsOf:()=>DM.brands,logs:DM.logs},t)});
+      ...FM.listView(DM.courses,{dishesOf:id=>DM.dishes[id]||[],drinkOf:drink,listingsOf:listings,brandsOf:()=>DM.brands,logs:DM.logs,
+        nowOf:(m,c,l)=>m==="tabelog"&&l?.media_course_id?DM.current.a4[l.media_course_id]||null:null,photosOf:c=>DM.photos.filter(p=>p.family_id===c.family_id)},t)});
     case "get":return ok({course,phase:FM.phaseOf(course,t),dishes:DM.dishes[course.id]||[],warnings:warns(course),listings:listings(course.id),terms:FM.termsOf(family(course),t),
       logs:DM.logs.filter(l=>family(course).some(k=>k.id===l.course_id)).slice().reverse().slice(0,20)});
     case "save":{if(!String(x.course.name).trim())return ng("コース名を入れてください");if(x.dishes.some(d=>!String(d.name).trim()))return ng("名前が空の料理があります");
