@@ -10,87 +10,115 @@ label{display:block;font-weight:600;font-size:15px;margin:14px 0 4px}label:first
 textarea{width:100%;font:inherit;color:inherit;background:#fff;border:1px solid #9aa2ab;border-radius:8px;padding:10px;resize:vertical}
 button,a.btn{display:block;width:100%;min-height:50px;font:inherit;font-weight:600;border-radius:8px;border:1px solid var(--main);background:var(--main);color:#fff;padding:11px;margin-top:12px;text-align:center;text-decoration:none;cursor:pointer}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 8px}.chips button{width:auto;min-height:44px;margin:0;padding:6px 14px;font-size:15px;font-weight:500;background:#fff;color:var(--ink);border-color:#9aa2ab;border-radius:22px}.chips button[aria-pressed=true]{background:#e3eef8;border-color:var(--main);color:#174a78;font-weight:600}
+.lang{margin:0 0 14px;gap:6px}.lang button{min-height:44px;padding:4px 12px;font-size:14px}
 .sec{background:#fff!important;color:var(--main)!important}button:disabled{opacity:.6}
 :focus-visible{outline:3px solid #8db8e0;outline-offset:2px}.err{color:#a4261d;font-size:15px;margin:10px 0 0}ol{padding-left:1.4em;margin:0}[hidden]{display:none!important}
 </style></head><body><main>
-<div id="bad" class="card" hidden><p style="margin:0">このURLは使えません。お手数ですが、お店のスタッフにお声がけください。</p></div>
+<div id="lang" class="chips lang" role="group" aria-label="Language"></div>
+<div id="bad" class="card" hidden><p style="margin:0" data-t="gone"></p></div>
 <div id="app" hidden>
-<h1 id="t">口コミを書く</h1>
-<p class="sub">あてはまるものを押すか、ひとことずつ書いてください。読みやすい文章に整えます。よかったことも、気になったことも、感じたままどうぞ。</p>
+<h1 id="t"></h1>
+<p class="sub" data-t="lead"></p>
 <section id="s1" class="card">
-<label for="ate">食べたもの・飲んだもの</label><div class="chips" data-f="ate"></div><textarea id="ate" rows="2" maxlength="200" placeholder="例：料理の名前、飲み物"></textarea>
-<label for="good">よかったこと</label><div class="chips" data-f="good"></div><textarea id="good" rows="2" maxlength="200" placeholder="例：味、量、席、接客、値段、入りやすさ"></textarea>
-<label for="bad2">気になったこと</label><div class="chips" data-f="bad2"></div><textarea id="bad2" rows="2" maxlength="200" placeholder="例：味、量、席、接客、値段、待ち時間"></textarea>
-<label for="scene">どんな来店でしたか（書かなくてもかまいません）</label><div class="chips" data-f="scene"></div><textarea id="scene" rows="1" maxlength="200" placeholder="例：友人と、仕事帰りに"></textarea>
-<p class="sub" style="margin:8px 0 0">全部うめなくても大丈夫です。</p>
+<label for="ate" data-t="ate"></label><div class="chips" data-f="ate"></div><textarea id="ate" rows="2" maxlength="200" data-p="ateP"></textarea>
+<label for="good" data-t="good"></label><div class="chips" data-f="good"></div><textarea id="good" rows="2" maxlength="200" data-p="goodP"></textarea>
+<label for="bad2" data-t="bad"></label><div class="chips" data-f="bad2"></div><textarea id="bad2" rows="2" maxlength="200" data-p="badP"></textarea>
+<label for="scene" data-t="scene"></label><div class="chips" data-f="scene"></div><textarea id="scene" rows="1" maxlength="200" data-p="sceneP"></textarea>
+<p class="sub" style="margin:8px 0 0" data-t="any"></p>
 <p id="e1" class="err" role="alert" hidden></p>
-<button id="go">文章に整える</button>
-<a class="btn sec" data-g>自分で書く（Googleを開く）</a>
+<button id="go" data-t="go"></button>
+<a class="btn sec" data-g data-t="self"></a>
 </section>
 <section id="s2" class="card" hidden>
-<label for="out">できた文章</label><p class="sub" style="margin-bottom:6px">ちがうところは、自由に直してください。</p>
+<label for="out" data-t="out"></label><p class="sub" style="margin-bottom:6px" data-t="fix"></p>
 <textarea id="out" rows="8" maxlength="4000"></textarea><p class="sub" id="len" style="margin:4px 0 0"></p>
 <p id="e2" class="err" role="alert" hidden></p>
-<div class="sub" style="margin-top:12px"><b>このあとすること</b><ol><li>下のボタンを押す（文章がコピーされます）</li><li>Googleの画面で、星をえらぶ</li><li>文章の欄を長く押して「ペースト（貼り付け）」</li></ol></div>
-<button id="copy">コピーしてGoogleを開く</button>
-<div id="more" style="margin-top:22px"><p style="margin:14px 0 0;font-weight:600;font-size:15px">文章に足す</p><p class="sub" style="margin:0">あてはまるものがあれば、押してください。</p><div class="chips" id="add"></div><button id="put" class="sec" hidden></button></div>
-<button id="again" class="sec">もう一度整える</button>
-<button id="back" class="sec">入れ直す</button>
-<a class="btn sec" data-g>自分で書く（Googleを開く）</a>
+<div class="sub" style="margin-top:12px"><b data-t="next"></b><ol><li data-t="s1"></li><li data-t="s2"></li><li data-t="s3"></li></ol></div>
+<button id="copy" data-t="copy"></button>
+<div id="more" style="margin-top:22px"><p style="margin:14px 0 0;font-weight:600;font-size:15px" data-t="more"></p><p class="sub" style="margin:0" data-t="moreP"></p><div class="chips" id="add"></div><button id="put" class="sec" hidden></button></div>
+<button id="again" class="sec" data-t="again"></button>
+<button id="back" class="sec" data-t="back"></button>
+<a class="btn sec" data-g data-t="self"></a>
 </section>
-<p class="sub">入れた言葉は、AI（Anthropic社のClaude）で文章を整えるためだけに送ります。お店は保存しません。お名前や電話番号は書かないでください。</p>
+<p class="sub" data-t="priv"></p>
 </div></main>
 <script>
 const $=id=>document.getElementById(id),q=new URLSearchParams(location.search),C=q.get("c")||"",P=q.get("p")||"";
 const API="https://uuvsxzhpxtghojoubjcc.supabase.co/functions/v1/review-assist",KEY="ns-review-"+C;
-let seed=0,made="";
+const G="https://search.google.com/local/writereview?placeid="+encodeURIComponent(P);
+const NAMES={ja:"日本語",en:"English",zh:"简体中文",tw:"繁體中文",ko:"한국어"};
+// 候補。よかったこと・気になったことは、同じ数・同じ見た目で出す（pts を両方に使う）。最初から選んだ状態にはしない（Googleの決まり）
+const TX={
+ja:{"sep":"、","title":"{n}の口コミを書く","t0":"口コミを書く","lead":"あてはまるものを押すか、ひとことずつ書いてください。読みやすい文章に整えます。よかったことも、気になったことも、感じたままどうぞ。","ate":"食べたもの・飲んだもの","ateP":"例：料理の名前、飲み物","good":"よかったこと","goodP":"例：味、量、席、接客、値段、入りやすさ","bad":"気になったこと","badP":"例：味、量、席、接客、値段、待ち時間","scene":"どんな来店でしたか（書かなくてもかまいません）","sceneP":"例：友人と、仕事帰りに","any":"全部うめなくても大丈夫です。","go":"文章に整える","self":"自分で書く（Googleを開く）","out":"できた文章","fix":"ちがうところは、自由に直してください。","next":"このあとすること","s1":"下のボタンを押す（文章がコピーされます）","s2":"Googleの画面で、星をえらぶ","s3":"文章の欄を長く押して「ペースト（貼り付け）」","copy":"コピーしてGoogleを開く","more":"文章に足す","moreP":"あてはまるものがあれば、押してください。","again":"もう一度整える","back":"入れ直す","priv":"入れた言葉は、AI（Anthropic社のClaude）で文章を整えるためだけに送ります。お店は保存しません。お名前や電話番号は書かないでください。","gone":"このURLは使えません。お手数ですが、お店のスタッフにお声がけください。","len":"{n}文字","short":"（100文字くらいが読みやすい長さです。短いままでも投稿できます）","put":"選んだ{n}つを文章に足す","wait":"整えています…（5〜10秒ほど）","e0":"食べたもの・よかったこと・気になったことのどれかを、1つは入れてください。","e429":"今日はここまでです。続きはご自身で書いてください。","e5":"うまく整えられませんでした。","e1":"入れた言葉をそのまま使えます。","e2":"いまの文章は、そのまま使えます。","empty":"文章が空です。","nocopy":"コピーできませんでした。文章を長く押してコピーしてから「自分で書く」を押してください。","gl":"よかった：","bl":"気になった：","pts":["料理の味","スタッフの対応","店の雰囲気","席の広さ","料理が出る早さ","値段"],"sc":["ひとりで","家族と","友人と","仕事の仲間と","はじめて来た","前にも来たことがある"]},
+en:{"sep":", ","title":"Write a review of {n}","t0":"Write a review","lead":"Tap anything that applies, or type a few words. We'll turn them into an easy-to-read review. Good or bad, please say what you really felt.","ate":"What you ate and drank","ateP":"e.g. dishes, drinks","good":"What you liked","goodP":"e.g. taste, portions, seats, service, price","bad":"What could be better","badP":"e.g. taste, portions, seats, service, waiting time","scene":"About your visit (optional)","sceneP":"e.g. with friends, after work","any":"You don't need to fill in everything.","go":"Write it for me","self":"Write it myself (open Google)","out":"Your review","fix":"Feel free to change anything.","next":"What to do next","s1":"Tap the button below (your review is copied)","s2":"Choose your star rating on Google","s3":"Press and hold the text box, then tap Paste","copy":"Copy and open Google","more":"Add to your review","moreP":"Tap anything that applies.","again":"Rewrite","back":"Start over","priv":"Your words are sent to an AI (Claude by Anthropic) only to write this text. The restaurant does not store them. Please don't enter names or phone numbers.","gone":"This link can't be used. Please ask a member of staff.","len":"{n} characters","short":"","put":"Add {n} selected","wait":"Writing… (5–10 seconds)","e0":"Please enter at least one thing you ate, liked, or think could be better.","e429":"The daily limit has been reached. Please write your review yourself.","e5":"Sorry, that didn't work.","e1":"You can use your own words as they are.","e2":"You can still use the text below.","empty":"The text is empty.","nocopy":"Couldn't copy. Press and hold the text to copy it, then tap \"Write it myself\".","gl":"Liked: ","bl":"Could be better: ","pts":["Taste of the food","Staff service","Atmosphere","Seating space","Speed of serving","Price"],"sc":["On my own","With family","With friends","With coworkers","First visit","Been here before"]},
+zh:{"sep":"、","title":"为{n}写评价","t0":"写评价","lead":"请点选符合的内容，或简单写几个词，我们会帮您整理成通顺的评价。无论满意还是不满意，请按真实感受填写。","ate":"吃了什么、喝了什么","ateP":"例：菜名、饮料","good":"满意的地方","goodP":"例：味道、分量、座位、服务、价格","bad":"不太满意的地方","badP":"例：味道、分量、座位、服务、等待时间","scene":"这次用餐的情况（可不填）","sceneP":"例：和朋友、下班后","any":"不需要全部填写。","go":"整理成文章","self":"自己写（打开Google）","out":"整理好的评价","fix":"如有不符，请随意修改。","next":"接下来","s1":"点击下面的按钮（文章会自动复制）","s2":"在Google页面选择星级","s3":"长按输入框，选择“粘贴”","copy":"复制并打开Google","more":"补充内容","moreP":"如有符合的内容，请点选。","again":"重新整理","back":"重新填写","priv":"您填写的内容只会发送给AI（Anthropic公司的Claude）用于整理文章，本店不会保存。请不要填写姓名或电话号码。","gone":"此链接无法使用，请咨询店员。","len":"{n}字","short":"","put":"把选中的{n}项加入文章","wait":"正在整理…（约5～10秒）","e0":"请至少填写一项：吃了什么、满意的地方或不太满意的地方。","e429":"今天的使用次数已达上限，请您自己填写。","e5":"整理失败。","e1":"可以直接使用您填写的内容。","e2":"现在的文章可以继续使用。","empty":"文章是空的。","nocopy":"无法复制。请长按文章进行复制，然后点击“自己写”。","gl":"满意：","bl":"不太满意：","pts":["菜的味道","店员的服务","店里的氛围","座位的宽敞程度","上菜速度","价格"],"sc":["一个人","和家人","和朋友","和同事","第一次来","以前来过"]},
+tw:{"sep":"、","title":"為{n}撰寫評論","t0":"撰寫評論","lead":"請點選符合的內容，或簡單寫幾個詞，我們會幫您整理成通順的評論。無論滿意或不滿意，請依真實感受填寫。","ate":"吃了什麼、喝了什麼","ateP":"例：菜名、飲料","good":"滿意的地方","goodP":"例：味道、份量、座位、服務、價格","bad":"不太滿意的地方","badP":"例：味道、份量、座位、服務、等候時間","scene":"這次用餐的情況（可不填）","sceneP":"例：和朋友、下班後","any":"不需要全部填寫。","go":"整理成文章","self":"自己寫（開啟Google）","out":"整理好的評論","fix":"如有不符，請自由修改。","next":"接下來","s1":"點選下面的按鈕（文章會自動複製）","s2":"在Google頁面選擇星等","s3":"長按輸入框，選擇「貼上」","copy":"複製並開啟Google","more":"補充內容","moreP":"如有符合的內容，請點選。","again":"重新整理","back":"重新填寫","priv":"您填寫的內容只會傳送給AI（Anthropic公司的Claude）用於整理文章，本店不會保存。請不要填寫姓名或電話號碼。","gone":"此連結無法使用，請洽詢店員。","len":"{n}字","short":"","put":"把選取的{n}項加入文章","wait":"整理中…（約5～10秒）","e0":"請至少填寫一項：吃了什麼、滿意的地方或不太滿意的地方。","e429":"今天的使用次數已達上限，請您自己填寫。","e5":"整理失敗。","e1":"可以直接使用您填寫的內容。","e2":"目前的文章可以繼續使用。","empty":"文章是空的。","nocopy":"無法複製。請長按文章進行複製，再點選「自己寫」。","gl":"滿意：","bl":"不太滿意：","pts":["餐點的味道","店員的服務","店內的氣氛","座位的寬敞度","上菜速度","價格"],"sc":["一個人","和家人","和朋友","和同事","第一次來","以前來過"]},
+ko:{"sep":", ","title":"{n} 리뷰 쓰기","t0":"리뷰 쓰기","lead":"해당하는 항목을 누르거나 짧게 적어 주세요. 읽기 쉬운 글로 정리해 드립니다. 좋았던 점도 아쉬웠던 점도 느낀 그대로 적어 주세요.","ate":"먹은 것・마신 것","ateP":"예: 요리 이름, 음료","good":"좋았던 점","goodP":"예: 맛, 양, 자리, 서비스, 가격","bad":"아쉬웠던 점","badP":"예: 맛, 양, 자리, 서비스, 대기 시간","scene":"어떤 방문이었나요? (선택)","sceneP":"예: 친구와, 퇴근길에","any":"모두 채우지 않아도 됩니다.","go":"글로 정리하기","self":"직접 쓰기 (Google 열기)","out":"정리된 글","fix":"다른 부분은 자유롭게 고쳐 주세요.","next":"다음 순서","s1":"아래 버튼 누르기 (글이 복사됩니다)","s2":"Google 화면에서 별점 선택","s3":"입력란을 길게 눌러 ‘붙여넣기’","copy":"복사하고 Google 열기","more":"글에 추가하기","moreP":"해당하는 항목이 있으면 눌러 주세요.","again":"다시 정리하기","back":"다시 입력하기","priv":"입력한 내용은 글을 정리하기 위해서만 AI(Anthropic의 Claude)로 전송됩니다. 가게는 저장하지 않습니다. 이름이나 전화번호는 적지 말아 주세요.","gone":"사용할 수 없는 링크입니다. 직원에게 문의해 주세요.","len":"{n}자","short":"","put":"선택한 {n}개를 글에 추가","wait":"정리하는 중… (5~10초)","e0":"먹은 것, 좋았던 점, 아쉬웠던 점 중 하나는 입력해 주세요.","e429":"오늘 이용 한도에 도달했습니다. 직접 작성해 주세요.","e5":"정리하지 못했습니다.","e1":"입력한 내용을 그대로 사용할 수 있습니다.","e2":"지금 글은 그대로 사용할 수 있습니다.","empty":"글이 비어 있습니다.","nocopy":"복사하지 못했습니다. 글을 길게 눌러 복사한 뒤 ‘직접 쓰기’를 눌러 주세요.","gl":"좋았음: ","bl":"아쉬움: ","pts":["음식 맛","직원 서비스","가게 분위기","자리 넓이","음식 나오는 속도","가격"],"sc":["혼자","가족과","친구와","직장 동료와","첫 방문","전에도 방문함"]}};
 const F4=["ate","good","bad2","scene"];
-// 候補。よかったこと・気になったことは、同じ数・同じ見た目で出す。最初から選んだ状態にはしない（Googleの決まり）
-const CH={ate:[],good:["料理の味","スタッフの対応","店の雰囲気","席の広さ","料理が出る早さ","値段"],bad2:["料理の味","スタッフの対応","店の雰囲気","席の広さ","料理が出る早さ","値段"],scene:["ひとりで","家族と","友人と","仕事の仲間と","はじめて来た","前にも来たことがある"]};
+let seed=0,made="",name="",L="ja",ADD=new Set(),MENU={}; // MENU: 言語ごとの料理の呼び名（並びは同じ）
+const T=(k,n)=>TX[L][k].replace("{n}",n);
+const ch=(id,l=L)=>id==="ate"?MENU[l]||[]:id==="scene"?TX[l].sc:TX[l].pts;
+const device=()=>{for(const x of navigator.languages?.length?navigator.languages:[navigator.language||"ja"]){const v=x.toLowerCase();if(v.startsWith("ja"))return"ja";if(v.startsWith("ko"))return"ko";if(v.startsWith("zh"))return/hant|tw|hk|mo/.test(v)?"tw":"zh";if(v.startsWith("en"))return"en";}return"en";};
+const err=(id,m)=>{$(id).textContent=m||"";$(id).hidden=!m;};
+const post=async b=>{try{const r=await fetch(API,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:C,lang:L,...b})});return{ok:r.ok,status:r.status,body:await r.json().catch(()=>({}))};}catch(e){return{ok:false,status:0,body:{}};}};
+const save=()=>{try{sessionStorage.setItem(KEY,JSON.stringify({v:F4.map(i=>$(i).value),o:$("out").value,m:made,s:$("s1").hidden,l:L}));}catch(e){}};
 const words=id=>$(id).value.split(/[、,，。\n]+/).map(t=>t.trim()).filter(Boolean);
-const put=(id,w)=>{const v=$(id).value.trim().replace(/[、,，]+$/,"");$(id).value=v?v+"、"+w:w;};
-const drop=(id,w)=>{$(id).value=words(id).filter(x=>x!==w).join("、");};
-let ADD=new Set();
+const put=(id,w)=>{const v=$(id).value.trim().replace(/[、,，]+$/,"");$(id).value=v?v+TX[L].sep+w:w;};
+const drop=(id,w)=>{$(id).value=words(id).filter(x=>x!==w).join(TX[L].sep);};
+const chip=(text,on,f)=>{const b=document.createElement("button");b.type="button";b.textContent=text;b.setAttribute("aria-pressed",on);b.onclick=()=>f(b);return b;};
 function chips(){
-  document.querySelectorAll("[data-f]").forEach(box=>{const id=box.dataset.f;box.replaceChildren(...CH[id].map(w=>{const b=document.createElement("button"),on=words(id).includes(w);b.type="button";b.textContent=w;b.setAttribute("aria-pressed",on);b.onclick=()=>{words(id).includes(w)?drop(id,w):put(id,w);b.setAttribute("aria-pressed",words(id).includes(w));save();};return b;}));});
-  const TL={ate:"",good:"よかった：",bad2:"気になった：",scene:""},rest=F4.flatMap(id=>CH[id].filter(w=>!words(id).includes(w)).map(w=>[id,w]));
-  $("add").replaceChildren(...rest.map(([id,w])=>{const k=id+"|"+w,b=document.createElement("button");b.type="button";b.textContent=TL[id]+w;b.setAttribute("aria-pressed",ADD.has(k));b.onclick=()=>{ADD.has(k)?ADD.delete(k):ADD.add(k);b.setAttribute("aria-pressed",ADD.has(k));putBtn();};return b;}));
+  document.querySelectorAll("[data-f]").forEach(box=>{const id=box.dataset.f;box.replaceChildren(...ch(id).map(w=>chip(w,words(id).includes(w),b=>{words(id).includes(w)?drop(id,w):put(id,w);b.setAttribute("aria-pressed",words(id).includes(w));save();})));});
+  const tl={ate:"",good:TX[L].gl,bad2:TX[L].bl,scene:""},rest=F4.flatMap(id=>ch(id).filter(w=>!words(id).includes(w)).map(w=>[id,w]));
+  $("add").replaceChildren(...rest.map(([id,w])=>{const k=id+"|"+w;return chip(tl[id]+w,ADD.has(k),b=>{ADD.has(k)?ADD.delete(k):ADD.add(k);b.setAttribute("aria-pressed",ADD.has(k));putBtn();});}));
   $("more").hidden=!rest.length;putBtn();
 }
-const putBtn=()=>{$("put").hidden=!ADD.size;$("put").textContent=`選んだ${ADD.size}つを文章に足す`;};
-const G="https://search.google.com/local/writereview?placeid="+encodeURIComponent(P);
-const err=(id,m)=>{$(id).textContent=m||"";$(id).hidden=!m;};
-const post=async b=>{try{const r=await fetch(API,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:C,...b})});return{ok:r.ok,status:r.status,body:await r.json().catch(()=>({}))};}catch(e){return{ok:false,status:0,body:{}};}};
-const save=()=>{try{sessionStorage.setItem(KEY,JSON.stringify({a:$("ate").value,g:$("good").value,b:$("bad2").value,c:$("scene").value,o:$("out").value,m:made,s:$("s1").hidden}));}catch(e){}};
-const len=()=>{const n=$("out").value.trim().length;$("len").textContent=n+"文字"+(n<100?"（100文字くらいが読みやすい長さです。短いままでも投稿できます）":"");};
+const putBtn=()=>{$("put").hidden=!ADD.size;$("put").textContent=T("put",ADD.size);};
+const len=()=>{const n=$("out").value.trim().length;$("len").textContent=T("len",n)+(n<100?TX[L].short:"");};
 const show=two=>{$("s1").hidden=two;$("s2").hidden=!two;chips();len();save();scrollTo(0,0);};
+function paint(){
+  document.documentElement.lang={zh:"zh-Hans",tw:"zh-Hant"}[L]||L;document.title=TX[L].t0;
+  document.querySelectorAll("[data-t]").forEach(e=>e.textContent=TX[L][e.dataset.t]);document.querySelectorAll("[data-p]").forEach(e=>e.placeholder=TX[L][e.dataset.p]);
+  $("t").textContent=name?T("title",name):TX[L].t0;err("e1");err("e2");
+  $("lang").replaceChildren(...Object.keys(NAMES).map(k=>{const b=chip(NAMES[k],k===L,()=>setLang(k));b.lang={zh:"zh-Hans",tw:"zh-Hant"}[k]||k;return b;}));
+  chips();len();
+}
+// 料理の呼び名を、その言語でもらう（失敗しても、ほかの欄は使える）
+async function menu(l){if(MENU[l])return;const r=await post({action:"info",lang:l});if(r.ok){name=r.body.name;MENU[l]=r.body.labels||r.body.menu||[];}}
+async function setLang(to){
+  const from=L;if(to===from)return;await menu(to);
+  if(L!==from)return; // 待っている間に、別の言語が押された
+  // 選んであった候補は、新しい言語の言葉に入れ替える（手で書いた言葉はそのまま）
+  const sel=F4.map(id=>words(id).map(w=>{const i=ch(id,from).indexOf(w);return i<0?w:ch(id,to)[i]??w;}));
+  L=to;ADD.clear();F4.forEach((id,n)=>{if(sel[n].length)$(id).value=sel[n].join(TX[L].sep);});paint();save();
+}
 async function make(btn,e){
-  err("e1");err("e2");const a=$("ate").value.trim(),g=$("good").value.trim(),b=$("bad2").value.trim(),c=$("scene").value.trim();
-  if((a+g+b).length<2){err(e,"食べたもの・よかったこと・気になったことのどれかを、1つは入れてください。");return false;}
+  err("e1");err("e2");const [a,g,b,c]=F4.map(i=>$(i).value.trim()),l=L;
+  if((a+g+b).length<2&&!/[^\x00-\x7f]/.test(a+g+b)){err(e,TX[L].e0);return false;}
   const o=$("out").value.trim(),cur=e==="e2"&&o!==made?o:""; // お客様が手で直した文章は、消さずに土台にする
-  const t=btn.textContent;btn.disabled=true;btn.textContent="整えています…（5〜10秒ほど）";
+  const all=document.querySelectorAll("main button");all.forEach(x=>x.disabled=true);btn.textContent=TX[L].wait;
   const r=await post({action:"polish",ate:a,good:g,bad:b,scene:c,cur,seed:seed++});
-  btn.disabled=false;btn.textContent=t;
+  all.forEach(x=>x.disabled=false);if(btn.dataset.t)btn.textContent=TX[l][btn.dataset.t];else putBtn();
   if(r.ok){$("out").value=made=r.body.text;ADD.clear();show(true);return true;}
   // うまくいかないときは、書いた言葉をそのまま並べて先へ進めるようにする
-  if(e==="e1"){$("out").value=[a,g&&"よかったこと："+g,b&&"気になったこと："+b,c].filter(Boolean).map(x=>x.replace(/[。．.!！]+$/,"")+"。").join("");made="";show(true);}
-  err("e2",(r.body.error||"通信できませんでした")+(e==="e1"?"。入れた言葉をそのまま使えます。":"。いまの文章は、そのまま使えます。"));
+  if(e==="e1"){$("out").value=[a,g&&TX[L].gl+g,b&&TX[L].bl+b,c].filter(Boolean).join("\n");made="";show(true);}
+  err("e2",TX[L][r.status===429?"e429":"e5"]+" "+TX[L][e==="e1"?"e1":"e2"]);
   $("e2").scrollIntoView({block:"center"});return false;
 }
-if(!/^[A-Za-z0-9]{10}$/.test(C)||!/^[A-Za-z0-9_-]{10,200}$/.test(P))$("bad").hidden=false;
-else{
+(async()=>{
+  let s=null;try{s=JSON.parse(sessionStorage.getItem(KEY)||"null");}catch(e){}
+  L=s&&TX[s.l]?s.l:device();
+  if(!/^[A-Za-z0-9]{10}$/.test(C)||!/^[A-Za-z0-9_-]{10,200}$/.test(P)){$("bad").hidden=false;paint();return;}
   $("app").hidden=false;document.querySelectorAll("[data-g]").forEach(a=>a.href=G);
-  try{const s=JSON.parse(sessionStorage.getItem(KEY)||"null");if(s){$("ate").value=s.a;$("good").value=s.g;$("bad2").value=s.b;$("scene").value=s.c||"";$("out").value=s.o;made=s.m||"";if(s.s&&s.o)show(true);}}catch(e){}
-  chips();
-  post({action:"info"}).then(r=>{if(r.ok){$("t").textContent=r.body.name+"の口コミを書く";CH.ate=r.body.menu||[];chips();}});
-  F4.forEach(i=>$(i).oninput=()=>{save();chips();});
-  $("put").onclick=async()=>{const old=F4.map(i=>$(i).value);ADD.forEach(k=>{const i=k.indexOf("|");put(k.slice(0,i),k.slice(i+1));});if(!await make($("put"),"e2")){F4.forEach((i,n)=>$(i).value=old[n]);save();putBtn();}};$("out").oninput=()=>{len();save();};
+  if(s&&Array.isArray(s.v)){F4.forEach((i,n)=>$(i).value=s.v[n]||"");$("out").value=s.o||"";made=s.m||"";if(s.s&&s.o)show(true);}
+  F4.forEach(i=>$(i).oninput=()=>{save();chips();});$("out").oninput=()=>{len();save();};
   $("go").onclick=()=>make($("go"),"e1");$("again").onclick=()=>make($("again"),"e2");$("back").onclick=()=>show(false);
+  $("put").onclick=async()=>{const old=F4.map(i=>$(i).value);ADD.forEach(k=>{const i=k.indexOf("|");put(k.slice(0,i),k.slice(i+1));});if(!await make($("put"),"e2")){F4.forEach((i,n)=>$(i).value=old[n]);save();}};
   $("copy").onclick=async()=>{
-    const v=$("out").value.trim();if(!v){err("e2","文章が空です。");return;}
+    const v=$("out").value.trim();if(!v){err("e2",TX[L].empty);return;}
     let ok=false;try{await navigator.clipboard.writeText(v);ok=true;}catch(e){$("out").focus();$("out").select();try{ok=document.execCommand("copy");}catch(_){}}
-    if(!ok){err("e2","コピーできませんでした。文章を長く押してコピーしてから「自分で書く」を押してください。");return;}
+    if(!ok){err("e2",TX[L].nocopy);return;}
     save();location.href=G;
   };
-}
+  paint();const l=L;await menu(l);if(L===l)paint();
+})();
 </script></body></html>
