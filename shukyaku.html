@@ -1379,7 +1379,7 @@ const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
 const LS_KEY="nsportal_session_v1";
 const Q=new URLSearchParams(location.search),EMBED=Q.get("embed")==="1",DEMO=Q.get("demo")==="1"||window.SHUKYAKU_DEMO===true;
 /* まだサーバーが無い機能。本物の画面で出せるようになったら、ここを true にする（見本では常に出る） */
-const LIVE_FEATURES={ads:true,instagram:false,media:false};
+const LIVE_FEATURES={ads:true,instagram:true,media:false};
 const FEAT=DEMO?{ads:true,instagram:true,media:true}:LIVE_FEATURES;
 if(EMBED)document.documentElement.classList.add("embed");
 const $=id=>document.getElementById(id);
@@ -1396,7 +1396,7 @@ async function api(path,opt={},token){
 async function refresh(){const s=sess.get();if(!s?.rt)return false;const r=await api("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:s.rt})});if(!r.ok){if(r.status)sess.clear();return false}sess.set({at:r.body.access_token,rt:r.body.refresh_token,uid:r.body.user.id});return true;}
 async function authed(path,opt){const s=sess.get();if(!s)return {ok:false,status:401,body:null};let r=await api(path,opt,s.at);if(r.status===401&&await refresh())r=await api(path,opt,sess.get().at);return r;}
 const clean=s=>String(s??"").replace(/AIの下書き/g,"下書き").replace(/AI/g,"下書き機能");
-const call=async(action,x={})=>{const r=DEMO?await demoCall(action,x):await authed("/functions/v1/gbp-api",{method:"POST",body:JSON.stringify({action,...x})});if(!r.ok&&r.body?.error)r.body.error=clean(r.body.error);return r;};
+const call=async(action,x={})=>{const r=DEMO?await demoCall(action,x):await authed("/functions/v1/"+(action.startsWith("ig_")?"ig-api":"gbp-api"),{method:"POST",body:JSON.stringify({action,...x})});if(!r.ok&&r.body?.error)r.body.error=clean(r.body.error);return r;};
 /* 広告管理と媒体の一覧は、別のサーバー（shukyaku-ads）。失敗の文はそのまま出す（媒体名に AI を含んでも書き換えない） */
 const adsCall=async(action,x={})=>DEMO?await demoAds(action,x):await authed("/functions/v1/shukyaku-ads",{method:"POST",body:JSON.stringify({action,...x})});
 async function adsAct(btn,action,x,okMsg){return busy(btn,async()=>{const r=await adsCall(action,x);if(!r.ok){flash(false,r.body?.error||"うまくいきませんでした");return null}if(okMsg)flash(true,okMsg);return r.body;});}
@@ -1486,15 +1486,27 @@ async function boot(){
   if(Q.get("gbp")){const why={denied:"Googleでの許可が取り消されました",state:"手続きの時間が切れました。もう一度やり直してください",forbidden:"この設定は社長・本部だけができます",scope:"「ビジネス情報の管理」の許可にチェックを入れてください",no_refresh:"もう一度つなぎ直してください",other_corp:"このGoogleアカウントは、別の法人ですでにつながっています。社長（マスター）に相談してください"};
     TAB="link";if(Q.get("gbp")==="ok")flash(true,"Googleアカウントとつながりました。「Google店舗を再取得」を押して、つなぐお店を選んでください。");else flash(false,why[Q.get("reason")]||"つなげませんでした。もう一度やり直してください");
     history.replaceState(null,"",location.pathname+(EMBED?"?embed=1":""));}
+  if(Q.get("ig")){const why={denied:"Instagramでの許可が取り消されました",state:"手続きの時間が切れました。もう一度やり直してください",forbidden:"この設定は社長・本部だけができます",scope:"アカウントの情報と投稿の、両方の許可が必要です。もう一度つないでください",account_type:"プロアカウント（ビジネスかクリエイター）のInstagramだけがつなげます",other_brand:"このInstagramアカウントは、別の看板につながっています。先にそちらを解除してください",not_ready:"Instagramの設定が終わっていません（準備中）"};
+    TAB="link";if(Q.get("ig")==="ok")flash(true,"Instagramとつながりました。「投稿」から出せます。");else flash(false,why[Q.get("reason")]||"つなげませんでした。もう一度やり直してください");
+    history.replaceState(null,"",location.pathname+(EMBED?"?embed=1":""));}
   const r=await call("status");
   if(!r.ok){$("app").innerHTML=`<div class="content"><div class="card"><h1>集客</h1><p class="sub">${esc(r.status===401?"ポータルにログインしてから開いてください。":r.body?.error||"読み込めませんでした")}</p>${EMBED?"":`<p><a href="portal.html">ポータルへ</a></p>`}</div></div>`;return;}
-  ST=norm(r.body);const want=START||Q.get("tab");
-  if(!Q.get("gbp")){if(NAV.some(([k])=>k===want))TAB=want;else if(!ST.locations.length&&ST.admin)TAB="link";}
+  ST=norm(r.body);await loadIg();const want=START||Q.get("tab");
+  if(!Q.get("gbp")&&!Q.get("ig")){if(NAV.some(([k])=>k===want))TAB=want;else if(!ST.locations.length&&ST.admin)TAB="link";}
   if(PC)setPortalCorp(PC);
   shell();render();
   if(EMBED&&window.parent!==window&&!PC)window.parent.postMessage({type:"ns-active-corp-request"},location.origin);
 }
-async function reloadStatus(){const r=await call("status");if(r.ok){ST=norm(r.body);drawNav();drawFilters();}}
+/* Instagramのつながりは別のサーバー（ig-api）。取れなければ「準備中」のまま、ほかの画面は使える。見本は見本のデータのまま */
+async function loadIg(){
+  if(DEMO){ST.igReady=true;return;}
+  ST.igReady=false;if(!FEAT.instagram)return;
+  const r=await call("ig_status");if(!r.ok)return;ST.igReady=!!r.body.ready;
+  const m=new Map(r.body.brands.map(a=>[a.brandId,a]));
+  for(const s of ST.stores)for(const b of allBrands(s)){const a=m.get(b.id);b.instagram=!!a&&a.status!=="disconnected";b.ig=a||null;}
+}
+const hasIg=()=>FEAT.instagram&&ST.stores.some(s=>s.brands.some(b=>b.instagram));
+async function reloadStatus(){const r=await call("status");if(r.ok){ST=norm(r.body);await loadIg();drawNav();drawFilters();}}
 function shell(){
   let mini=false;try{mini=localStorage.getItem("shukyaku_menu_mini")==="1"}catch(e){}
   $("app").innerHTML=`<div class="shell ${mini?"mini":""}" id="shell"><aside class="side"><div class="ttl">${ic("report")}<span>集客</span>${DEMO?`<span class="tag warn">見本</span>`:""}</div><nav class="nav" id="nav" aria-label="メニュー"></nav><button class="fold" id="fold">${ic("fold")}<span class="lb">メニューをたたむ</span></button></aside><div class="scrim" id="scrim"></div>
@@ -1523,7 +1535,7 @@ function render(){
   if(!navs().some(([k])=>k===TAB))TAB="dash";
   drawNav();const title=NAV.find(n=>n[0]===TAB)[1];$("ptitle").textContent=title;$("mtitle").textContent=title;$("acts").innerHTML="";
   const my=++SEQ,b=$("body");b.innerHTML=`<p class="sub">読み込み中…</p>`;
-  if(NEEDS_GOOGLE.includes(TAB)){
+  if(NEEDS_GOOGLE.includes(TAB)&&!(TAB==="posts"&&!locsIn().length&&brandPairs().some(p=>p.b.instagram))){
     if(TAB==="dash"&&!locsIn().length){b.innerHTML=`<div id="d-ads"></div>`+empty("Googleの数字は、つながると出ます","口コミ・検索・地図の数字は、Googleの許可が出て、お店をつないだあとに出ます。");dashAds(my);return;}
     if(!ST.locations.length){b.innerHTML=empty("まだお店がつながっていません",ST.admin?"「サービス連携」で、Googleアカウントとお店をつなぐと使えます。":"本部がお店をつなぐと、ここに口コミや投稿が出ます。");return;}
     if(!locsIn().length){b.innerHTML=empty("このお店・看板は、まだGoogleにつながっていません","上の絞り込みを変えるか、「サービス連携」でつないでください。");return;}
@@ -1750,21 +1762,21 @@ function tplModal(){
 /* ---- 投稿 ---- */
 const PST={draft:["下書き",""],scheduled:["予約中","warn"],sending:["送信中","warn"],published:["公開済み","on"],failed:["失敗","bad"]};
 let PTAB="published",PCH="google";
-const igBrands=()=>brandPairs().filter(p=>p.b.instagram);
+const igBrands=()=>brandPairs().filter(p=>p.b.instagram&&p.b.ig?.status!=="invalid");
 async function vPosts(my){
-  my=my??++SEQ;const ig=FEAT.instagram&&PCH==="instagram";
+  my=my??++SEQ;const sw=hasIg();if(sw&&!locsIn().length)PCH="instagram";const ig=sw&&PCH==="instagram";
   $("acts").innerHTML=`<button class="btn" id="p-new">${ic("plus")}新しい投稿</button>`;
-  $("body").innerHTML=`${FEAT.instagram?`<div style="margin-bottom:10px">${seg("ch",[["google","Googleマップ"],["instagram","Instagram"]],PCH,"投稿先")}</div>`:""}${tabbar("pt",[["published","公開済み"],["scheduled","予約中"],["draft","下書き"],["failed","失敗"]],PTAB)}<div id="p-l"><p class="sub">読み込み中…</p></div><div id="p-g"></div>`;
+  $("body").innerHTML=`${sw?`<div style="margin-bottom:10px">${seg("ch",[["google","Googleマップ"],["instagram","Instagram"]],PCH,"投稿先")}</div>`:""}${tabbar("pt",[["published","公開済み"],["scheduled","予約中"],["draft","下書き"],["failed","失敗"]],PTAB)}<div id="p-l"><p class="sub">読み込み中…</p></div><div id="p-g"></div>`;
   each("ch",(b,k)=>b.onclick=()=>{PCH=k;vPosts();});each("pt",(b,k)=>b.onclick=()=>{PTAB=k;vPosts();});
   $("p-new").onclick=()=>ig?igModal():postModal();
   let rows;
-  if(ig){const r=await call("ig_posts",{tab:PTAB});if(my!==SEQ)return;const ids=new Set(igBrands().map(p=>p.b.id));rows=r.ok?r.body.rows.filter(p=>ids.has(p.brand_id)):[];}
+  if(ig){const r=await call("ig_posts",{tab:PTAB});if(my!==SEQ)return;const ids=new Set(brandPairs().map(p=>p.b.id));rows=r.ok?r.body.rows.filter(p=>ids.has(p.brand_id)):[];}
   else{const r=await callScope("posts",{tab:PTAB});if(my!==SEQ||!$("p-l"))return;if(r.ng){$("p-l").innerHTML=empty(r.ng.body?.error||"読み込めませんでした");return;}rows=r.bodies.flatMap(b=>b.rows).sort((a,b)=>Date.parse(b.created_at||b.published_at||0)-Date.parse(a.created_at||a.published_at||0));}
   const where=p=>ig?brandById(p.brand_id)?.b.name+"（"+brandById(p.brand_id)?.s.name+"）":locName(p.location_id);
   $("p-l").innerHTML=rows.length?`<div class="grid">${rows.map(p=>`<article class="post"><div class="ph-img">${p.photo_url?`<img src="${imgSrc(p.photo_url)}" alt="">`:"写真なし"}</div><div class="bd"><div class="row"><span class="tag ${PST[p.status][1]}">${PST[p.status][0]}</span><span class="sub">${ig?"Instagram":"Googleマップ"}・${p.status==="scheduled"?fmtD(p.scheduled_at)+" に公開":fmtD(p.published_at||p.created_at)}</span></div>${p.title?`<b>${esc(p.title)}</b><span class="sub">${esc(p.start_date)}〜${esc(p.end_date)}</span>`:""}<p class="clamp">${esc(p.body)}</p><div class="sub grow">${esc(where(p))}</div>${p.error?`<div class="note bad">${esc(clean(p.error))}</div>`:""}
-    <div class="row">${["draft","scheduled","failed"].includes(p.status)?`<button class="btn sm" data-pp="${esc(p.id)}">今すぐ公開</button>`:""}${p.status==="scheduled"?`<button class="btn sec sm" data-pu="${esc(p.id)}">予約をやめる</button>`:""}<button class="btn sec sm" data-pv="${esc(p.id)}">全文</button><button class="btn sec sm" data-pc="${esc(p.id)}">元に作る</button>${p.status!=="sending"?`<button class="btn bad sm" data-pd="${esc(p.id)}">消す</button>`:""}</div></div></article>`).join("")}</div>`:empty(PTAB==="published"?"この画面から出した投稿は、まだありません。":"ありません。");
+    <div class="row">${["draft","scheduled","failed"].includes(p.status)?`<button class="btn sm" data-pp="${esc(p.id)}">今すぐ公開</button>`:""}${p.status==="scheduled"?`<button class="btn sec sm" data-pu="${esc(p.id)}">予約をやめる</button>`:""}<button class="btn sec sm" data-pv="${esc(p.id)}">全文</button><button class="btn sec sm" data-pc="${esc(p.id)}">元に作る</button>${ig&&p.permalink?`<a class="btn sec sm" href="${safeUrl(p.permalink)}" target="_blank" rel="noopener">Instagramで見る</a>`:""}${p.status!=="sending"&&!(ig&&!DEMO&&p.status==="published")?`<button class="btn bad sm" data-pd="${esc(p.id)}">消す</button>`:""}</div></div></article>`).join("")}</div>`:empty(PTAB==="published"?"この画面から出した投稿は、まだありません。":"ありません。");
   const by=id=>rows.find(p=>p.id===id),pre=ig?"ig":"post",run=async(b,a,id,m)=>{if(await act(b,a,{id},m))vPosts();};
-  each("pp",(b,id)=>b.onclick=()=>{if(confirm(`この投稿を、今すぐ${ig?"Instagram":"Google"}に公開します。よろしいですか？`))run(b,pre+"_publish",id,"公開しました");});
+  each("pp",(b,id)=>b.onclick=()=>{if(confirm(`この投稿を、今すぐ${ig?"Instagram":"Google"}に公開します。よろしいですか？`))ig?igPublish(b,id):run(b,pre+"_publish",id,"公開しました");});
   each("pu",(b,id)=>b.onclick=()=>run(b,pre+"_unschedule",id,"予約をやめて、下書きに戻しました"));
   each("pd",(b,id)=>b.onclick=()=>{const p=by(id);if(confirm(p.status==="published"?`${ig?"Instagram":"Google"}に出ている投稿も消えます。元に戻せません。よろしいですか？`:"この投稿を消しますか？"))run(b,pre+"_delete",id,"消しました");});
   each("pv",(b,id)=>b.onclick=()=>{const p=by(id);modal(`<h2>投稿の全文</h2><p class="sub">${esc(where(p))}</p>${p.photo_url?`<img src="${imgSrc(p.photo_url)}" alt="" style="max-width:100%;border-radius:6px;margin:8px 0">`:""}<p class="txt">${esc(p.body)}</p>`);});
@@ -1772,8 +1784,13 @@ async function vPosts(my){
   const ids=locsIn().map(l=>l.id);
   if(!ig&&PTAB==="published"&&ids.length===1){const g=await call("posts_google",{locationId:ids[0]});if(my!==SEQ)return;if($("p-g")&&g.ok)$("p-g").innerHTML=`<div class="card" style="margin-top:12px"><h2>Googleに出ている投稿（最近20件）</h2>${g.body.rows.map(p=>`<div style="padding:8px 0;border-bottom:1px solid var(--line)"><span class="tag ${p.state==="REJECTED"?"bad":p.state==="LIVE"?"on":""}">${({LIVE:"公開中",REJECTED:"Googleが却下",PROCESSING:"確認中"})[p.state]||"—"}</span> <span class="sub">${fmtD(p.createdAt)}</span> ${p.url?`<a href="${safeUrl(p.url)}" target="_blank" rel="noopener">見る</a>`:""}<p class="txt">${esc(p.body)}</p></div>`).join("")||`<p class="sub">ありません。</p>`}</div>`;}
 }
+const IG_WAIT="Instagramで処理中です。少しすると「公開済み」になります";
+/* 失敗しても一覧を出し直す（「失敗」に移るため） */
+async function igPublish(btn,id){const r=await act(btn,"ig_publish",{id});if(r)flash(true,r.pending?IG_WAIT:"公開しました");await vPosts();}
+/* Instagramは縦横比 4:5〜1.91:1 だけ。外れる写真は、白い余白を足して収める */
+function padPhoto(data){return new Promise((ok,ng)=>{const i=new Image();i.onload=()=>{const r=i.width/i.height,w=r<.8?Math.ceil(i.height*.8):i.width,h=r>1.91?Math.ceil(i.width/1.91):i.height;if(w===i.width&&h===i.height)return ok(data);const c=document.createElement("canvas");c.width=w;c.height=h;const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,w,h);x.drawImage(i,Math.round((w-i.width)/2),Math.round((h-i.height)/2));ok(c.toDataURL("image/jpeg",.9));};i.onerror=()=>ng(new Error("この写真は読めません。JPEGかPNGを選んでください"));i.src=data;});}
 function readPhoto(file){return new Promise((ok,ng)=>{if(!file)return ok(null);const u=URL.createObjectURL(file),i=new Image();i.onload=()=>{URL.revokeObjectURL(u);if(i.width<250||i.height<250)return ng(new Error("写真が小さすぎます（縦横250以上のものを選んでください）"));const k=Math.min(1,2048/Math.max(i.width,i.height)),c=document.createElement("canvas");c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);ok(c.toDataURL("image/jpeg",.9));};i.onerror=()=>ng(new Error("この写真は読めません。JPEGかPNGを選んでください"));i.src=u;});}
-async function uploadPhoto(file){const data=await readPhoto(file);const r=await call("photo_upload",{data});if(!r.ok)throw new Error(r.body?.error||"写真を送れませんでした");return r.body.url;}
+async function uploadPhoto(file,fit){let data=await readPhoto(file);if(fit)data=await fit(data);const r=await call("photo_upload",{data});if(!r.ok)throw new Error(r.body?.error||"写真を送れませんでした");return r.body.url;}
 const afterSave=(mode,ng)=>{PTAB=ng?"failed":({now:"published",schedule:"scheduled",draft:"draft"})[mode];return ({now:"公開しました",schedule:"予約しました",draft:"下書きに保存しました"})[mode];};
 function postModal(p={}){
   const narrowed=locsIn().length<ST.locations.length,sel=new Set(p.location_id?[p.location_id]:narrowed?locsIn().map(l=>l.id):[]),locs=ST.locations.filter(l=>l.canPost);let photo=p.photo_url||"";
@@ -1806,11 +1823,11 @@ function igModal(p={}){
     <label class="f" for="g-b">文章（2,200字まで）</label><textarea id="g-b" maxlength="2200" style="min-height:130px">${esc(p.body||"")}</textarea>
     <label class="f" for="g-at">予約する日時（予約するときだけ）</label><input type="datetime-local" id="g-at"><div id="g-er"></div>
     <div class="row" style="margin-top:14px"><button class="btn" data-m="now">今すぐ公開</button><button class="btn sec" data-m="schedule">予約する</button><button class="btn sec" data-m="draft">下書き保存</button><span class="grow"></span><button class="btn sec" data-close>やめる</button></div>`);
-  $("g-pf").onchange=async e=>{inErr("g-er","");try{photo=e.target.files[0]?await uploadPhoto(e.target.files[0]):"";$("g-pv").innerHTML=photo?`<img src="${imgSrc(photo)}" alt="" style="max-width:180px;border-radius:6px;margin-top:6px">`:"";}catch(x){photo="";e.target.value="";inErr("g-er",x.message);}};
+  $("g-pf").onchange=async e=>{inErr("g-er","");try{photo=e.target.files[0]?await uploadPhoto(e.target.files[0],padPhoto):"";$("g-pv").innerHTML=photo?`<img src="${imgSrc(photo)}" alt="" style="max-width:180px;border-radius:6px;margin-top:6px">`:"";}catch(x){photo="";e.target.value="";inErr("g-er",x.message);}};
   each("m",(b,mode)=>b.onclick=()=>busy(b,async()=>{const ids=all(".g-b:checked",m).map(x=>x.value);if(!ids.length)return inErr("g-er","アカウントを選んでください");if(mode==="schedule"&&!$("g-at").value)return inErr("g-er","予約する日時を入れてください");
     if(mode==="now"&&!confirm(`${ids.length}件のInstagramに、今すぐ公開します。よろしいですか？`))return;
     const r=await call("ig_save",{mode,brandIds:ids,body:$("g-b").value,photoUrl:photo,scheduledAt:mode==="schedule"?$("g-at").value+":00+09:00":undefined});
-    if(!r.ok)return inErr("g-er",r.body?.error||"保存できませんでした");close();const msg=afterSave(mode,0);await vPosts();flash(true,msg);}),m);
+    if(!r.ok)return inErr("g-er",r.body?.error||"保存できませんでした");const ng=r.body.results.filter(x=>!x.ok).length,wait=r.body.results.some(x=>x.pending);close();PCH="instagram";const msg=afterSave(mode,ng);await vPosts();flash(!ng,ng?`${ng}件で公開できませんでした。「失敗」を見てください`:wait?IG_WAIT:msg);}),m);
 }
 
 /* ---- 店舗情報 ---- */
@@ -1986,8 +2003,8 @@ async function startConnect(btn,corporationId){
   const r=await act(btn,"connect_start",{corporationId});if(r?.url)(EMBED&&window.top!==window?window.top:window).location.href=r.url;return r;
 }
 function svCell(s,b,k){
-  const loc=ST.locations.find(l=>l.id===b.locationId),m=SVM.find(x=>x.id===k),on=k==="google"?!!(b.locationId||loc):m?!!b.conn?.[k]:!!b[k],ready=k==="google"?d_ready:m?FEAT.media&&m.connect==="password":FEAT.instagram;
-  if(on)return `<span class="tag on">つながっている</span> <button class="btn sec sm" data-sv="${k}|${esc(b.id)}">${m?"変更":"内容"}</button>`;
+  const loc=ST.locations.find(l=>l.id===b.locationId),m=SVM.find(x=>x.id===k),on=k==="google"?!!(b.locationId||loc):m?!!b.conn?.[k]:!!b[k],ready=k==="google"?d_ready:m?FEAT.media&&m.connect==="password":FEAT.instagram&&ST.igReady;
+  if(on)return `${k==="instagram"&&b.ig?.status==="invalid"?`<span class="tag bad">つなぎ直しが必要</span>`:`<span class="tag on">つながっている</span>`} <button class="btn sec sm" data-sv="${k}|${esc(b.id)}">${m?"変更":"内容"}</button>`;
   return `<span class="tag">${ready?"未接続":"準備中"}</span> ${ready?`<button class="btn sec sm" data-sv="${k}|${esc(b.id)}">つなぐ</button>`:""}`;
 }
 let d_ready=true;
@@ -2002,11 +2019,12 @@ function svModal(key,brandId){
     if($("md-d"))$("md-d").onclick=async e=>{if(confirm(`${name}の接続を解除しますか？`)&&await act(e.target,"media_delete",{media:key,brandId},"解除しました")){close();again();}};
     return;
   }
-  const {close}=modal(on?`${head}<p><span class="tag on">つながっています</span></p><p style="margin-top:8px">${key==="google"?"お店のつなぎ替えや解除は、下の「つなぐお店」で行います。":"このアカウントへの投稿ができます。"}</p><div class="row" style="margin-top:12px">${key==="instagram"?`<button class="btn bad" id="sv-d">解除</button>`:""}<button class="btn sec" data-close>閉じる</button></div>`
+  const a=key==="instagram"?b.ig:null,stale=a?.status==="invalid";
+  const {close}=modal(on?`${head}<p>${stale?`<span class="tag bad">つなぎ直しが必要</span>`:`<span class="tag on">つながっています</span>`}</p>${a?`<p style="margin-top:8px"><b>@${esc(a.username||"")}</b>　フォロワー ${num(a.followersCount)}</p>`:""}<p style="margin-top:8px">${key==="google"?"お店のつなぎ替えや解除は、下の「つなぐお店」で行います。":stale?"接続が切れたため、投稿できません。もう一度つないでください。":"このアカウントへの投稿ができます。"}</p><div class="row" style="margin-top:12px">${stale&&ST.igReady?`<button class="btn" id="sv-go">${name}の画面へ進む</button>`:""}${key==="instagram"?`<button class="btn bad" id="sv-d">解除</button>`:""}<button class="btn sec" data-close>閉じる</button></div>`
     :`${head}<p>${name}の公式ログイン画面に移って、許可します。パスワードをこの画面に入れることはありません。</p><div class="row" style="margin-top:12px"><button class="btn" id="sv-go">${name}の画面へ進む</button><button class="btn sec" data-close>やめる</button></div>`);
   if($("sv-d"))$("sv-d").onclick=async e=>{if(confirm("Instagramの接続を解除しますか？")&&await act(e.target,"ig_disconnect",{brandId},"解除しました")){close();again();}};
   if($("sv-go"))$("sv-go").onclick=async e=>{
-    if(!DEMO){if(key==="google"){await startConnect(e.target,s.corporationId||ST.corporations[0]?.id);}return;}
+    if(!DEMO){if(key==="google"){await startConnect(e.target,s.corporationId||ST.corporations[0]?.id);}else if(key==="instagram"){const r=await act(e.target,"ig_connect_start",{brandId});if(r?.url)(EMBED&&window.top!==window?window.top:window).location.href=r.url;}return;}
     close();const x=modal(`<h2>${name}の公式ログイン画面（見本）</h2><p class="sub">本物では、ここは${name}の画面になります。</p><p style="margin-top:8px">「${esc(b.name)}」の管理を許可しますか？</p><div class="row" style="margin-top:12px"><button class="btn" id="sv-ok">許可する</button><button class="btn sec" data-close>許可しない</button></div>`);
     $("sv-ok").onclick=async ev=>{if(await act(ev.target,"demo_connect",{service:key,brandId},"つながりました")){x.close();again();}};
   };

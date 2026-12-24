@@ -16280,3 +16280,12 @@ Q5/Q6の回答を受け、設計メモ§9〜§10を確定し担当別指示書�
 - 料理のボタン: 鳥一代 恵比寿・新橋店・芝の鳥一代に「鳥刺し」を追加（社長確認・本番反映済み）。
 - これから作る: Instagram のつなぐ・投稿・予約・数字。触る所: `shukyaku.html`、新しい EF `ig-api`・`ig-oauth-callback`、`_shared/instagram.ts`、SQL `2026-12-24e_instagram.sql`。**終わるまで、ほかの担当は `shukyaku.html` を触らないでください。**
 - 自社のアカウントだけなら Meta の審査は不要（Standard Access）。他社へ売るときは審査が必要。Meta のアプリ登録は社長のログイン待ち。
+
+## 2026-12-24 集客 Instagram の土台を本番配置（採用Slack担当スレッド）
+- SQL `2026-12-24e_instagram.sql` 適用済み（`ig_accounts`・`ig_oauth_states`・`ig_posts`・cron `ig-tick` 10分ごと。やることが無ければ呼ばない）。戻し: `_rollback.sql`。
+- EF `ig-api`・`ig-oauth-callback` 配置済み（どちらも `--no-verify-jwt`。中身は `core.ts`、テストは `ig-api/ig_test.ts` 8件）。`shukyaku.html` は `LIVE_FEATURES.instagram=true`。
+- **まだ動かない**: Secrets `IG_APP_ID`・`IG_APP_SECRET` が未登録のため、画面は「準備中」。Meta のアプリ登録（社長の Facebook アカウント作成待ち）の後に登録する。
+- 決まり: 看板1つに Instagram 1つ／つなぐ・解除は社長・本部、投稿は店長も自分の店だけ／公開の命令は、結果が分からないとき自動で送り直さない（二重投稿防止）／公開済みの削除は Instagram のアプリで行う。
+- 未確認（本物のアカウントが要る）: つなぐ流れ、実際の投稿、トークンの更新、Meta からの連携解除の通知のID。
+- `privacy.html` に Instagram（と Google ビジネスプロフィール）の扱いの追記が要る。文案を社長に確認してから公開する。
+- `shukyaku.html` は、ほかの担当も触ってよい状態に戻った。
