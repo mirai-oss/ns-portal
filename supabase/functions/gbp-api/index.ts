@@ -65,7 +65,7 @@ async function all(q: (from: number, to: number) => PromiseLike<{ data: any; err
   }
 }
 const chunks = <T>(xs: T[], n = 100): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
-const BRAND_COLS = "id,store_id,name,place_id,sort_order,is_active";
+const BRAND_COLS = "id,store_id,name,place_id,sort_order,is_active,customer_name,review_menu,review_assist";
 async function brandsOf(sb: Sb, storeIds: string[]): Promise<any[]> {
   if (!storeIds.length) return [];
   return ck(await sb.from("shukyaku_brands").select(BRAND_COLS).in("store_id", storeIds).order("sort_order").order("name")) as any[];
@@ -380,7 +380,7 @@ async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       const brands = await brandsOf(sb, stores.map((s) => s.id));
       const corporations = c.corpIds.length ? ck(await sb.from("corporations").select("id,name").in("id", c.corpIds).eq("is_active", true).order("sort_order")) : [];
       const brandName = new Map(brands.map((x) => [x.id, x.name]));
-      const brandRow = (x: any) => ({ id: x.id, name: x.name, placeId: x.place_id, sortOrder: x.sort_order, isActive: x.is_active, locationId: locs.find((l) => l.brand_id === x.id)?.id ?? null });
+      const brandRow = (x: any) => ({ id: x.id, name: x.name, placeId: x.place_id, sortOrder: x.sort_order, isActive: x.is_active, customerName: x.customer_name, reviewMenu: x.review_menu ?? [], reviewAssist: x.review_assist, locationId: locs.find((l) => l.brand_id === x.id)?.id ?? null });
       return {
         admin: c.admin, master: c.master, ready: oauthReady(), todo: todo ?? 0, corporations,
         stores: stores.map((s) => ({
@@ -460,6 +460,8 @@ async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       const row: any = { store_id: storeId, name, updated_at: nowIso() };
       if (b.sortOrder !== undefined) row.sort_order = Math.max(0, Math.min(999, Math.trunc(Number(b.sortOrder)) || 0));
       if (b.isActive !== undefined) row.is_active = b.isActive === true;
+      if (b.customerName !== undefined) row.customer_name = str(b.customerName, 60);
+      if (b.reviewMenu !== undefined) row.review_menu = [...new Set((Array.isArray(b.reviewMenu) ? b.reviewMenu : []).map((x: unknown) => str(x, 20)).filter(Boolean))].slice(0, 12);
       if (b.placeId !== undefined) {
         const p = str(b.placeId, 300) || null;
         if (p && !/^[A-Za-z0-9_-]{10,300}$/.test(p)) bad("Googleのお店のID（場所ID）の形が正しくありません");
