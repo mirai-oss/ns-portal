@@ -44,11 +44,24 @@ function fakeDb(tables: Record<string, any[]>) {
   const dayBefore = (d: string) => new Date(Date.parse(d) - 864e5).toISOString().slice(0, 10);
   const rpc = (name: string, args: any) => {
     const done = (data: any) => Promise.resolve({ data, error: null });
-    if (name === "crs_login_save") { // 本物は vault。表にはパスワードを入れない
-      const rows = tables.crs_media_logins ??= [], old = rows.find((r) => r.id === args.p_id);
-      if (old) { Object.assign(old, { label: args.p_label, login_type: args.p_login_type, ...(args.p_password ? { status: "new" } : {}) }); return done(old.id); }
+    // 本物は社内情報管理（info.credentials）。ここでは info_ にだけ ID・パスワードを置く
+    const fail = (message: string) => Promise.resolve({ data: null, error: { message } });
+    const info = tables.info_ ??= [], hint = (k: any) => k.login.slice(0, 2) + "…";
+    if (name === "crs_info_list") return done({ canView: true, canEdit: true, items: info.map((k) => ({ id: k.id, media: k.media, service: k.media, corporationId: k.corp, storeIds: k.stores, storeNames: "", idHint: hint(k), ready: !!k.password })) });
+    if (name === "crs_login_link" || name === "crs_login_put") {
+      const rows = tables.crs_media_logins ??= [], put = name === "crs_login_put", old = rows.find((r) => put ? r.id === args.p_id : r.info_credential_id === args.p_cred);
+      if (put && old) {
+        const k = info.find((k) => k.id === old.info_credential_id);
+        if (k && args.p_login) k.login = args.p_login;
+        if (k && args.p_password) k.password = args.p_password;
+        Object.assign(old, { label: args.p_label, login_type: args.p_login_type, ...(args.p_password ? { status: "new" } : {}) });
+      }
+      if (old) return done(old.id);
+      let k = info.find((k) => put ? k.media === args.p_media && k.login === args.p_login : k.id === args.p_cred);
+      if (put && k) return fail("P0001: この ID は、もう社内情報管理にあります");
+      if (put) info.push(k = { id: crypto.randomUUID(), corp: args.p_corp, media: args.p_media, login: args.p_login, password: args.p_password, stores: args.p_stores });
       const id = crypto.randomUUID();
-      rows.push({ id, corporation_id: args.p_corp, media: args.p_media, label: args.p_label, login_type: args.p_login_type, source: "vault", id_hint: args.p_login.slice(0, 2) + "…", status: "new", is_active: true });
+      rows.push({ id, corporation_id: k.corp, media: k.media, label: args.p_label ?? "", login_type: args.p_login_type ?? "merchant", source: "info", info_credential_id: k.id, id_hint: hint(k), status: "new", is_active: true });
       return done(id);
     }
     if (name === "crs_login_delete") {
@@ -460,6 +473,32 @@ Deno.test("ログイン: ID とパスワードは返事・監査に出ない。�
   t.crs_push_jobs[0].status = "failed";
   await handle(sb, admin, { action: "login_check", id: saved.id });
   eq(t.crs_media_logins[0].status, "new");
+});
+Deno.test("社内情報管理: ある登録を選んで使う。二重に作らない。パスワードだけ直せる。お店の結びから案を出す", async () => {
+  const { sb, t, admin, tencho } = await world();
+  const K1 = crypto.randomUUID(), K2 = crypto.randomUUID(), K3 = crypto.randomUUID(), K4 = crypto.randomUUID();
+  t.info_ = [
+    { id: K1, corp: CORP, media: "gnavi", login: "g-one-id", password: SECRET, stores: [S1] }, { id: K2, corp: CORP, media: "gnavi", login: "g-two-id", password: "", stores: [S2] },
+    { id: K3, corp: CORP, media: "hotpepper", login: "h-id", password: SECRET, stores: [S1] }, { id: K4, corp: crypto.randomUUID(), media: "gnavi", login: "other-id", password: SECRET, stores: [] },
+  ];
+  const l0 = await handle(sb, admin, { action: "login_list" });
+  eq([l0.logins.length, l0.info.items.length, l0.info.items.map((k: any) => k.usable), JSON.stringify(l0).includes(SECRET) || JSON.stringify(l0).includes("g-one-id")], [0, 3, [true, true, false], false]);
+  await rejects(() => handle(sb, tencho, { action: "login_link", credentialIds: [K1] }), 403);
+  for (const x of [[], [K2], [K3], [K4], ["x"]]) await rejects(() => handle(sb, admin, { action: "login_link", credentialIds: x }), 400);
+  eq((t.crs_media_logins ?? []).length, 0);
+  await handle(sb, admin, { action: "login_link", credentialIds: [K1] });
+  await handle(sb, admin, { action: "login_link", credentialIds: [K1] }); // 2回押しても1つ
+  const login = t.crs_media_logins[0];
+  eq([t.crs_media_logins.length, t.crs_push_jobs.length, t.crs_push_jobs[0].kind, login.source], [1, 1, "discover", "info"]);
+  t.crs_media_found = [{ login_id: login.id, ext_id: "ga0r309", name: "まったく違う名前" }];
+  const l1 = await handle(sb, admin, { action: "login_list" });
+  eq([l1.info.items.some((k: any) => k.id === K1), l1.logins[0].credentialId, l1.logins[0].shops[0].suggest], [false, K1, { storeId: S1, brandId: B1 }]);
+  await handle(sb, admin, { action: "login_save", id: login.id, label: "", password: "NewPass" });
+  eq([t.info_[0].login, t.info_[0].password], ["g-one-id", "NewPass"]);
+  await rejects(() => handle(sb, admin, { action: "login_save", corporationId: CORP, media: "gnavi", login: "g-one-id", password: "zz" }), 400);
+  await rejects(() => handle(sb, tencho, { action: "login_save", id: login.id, password: "zz" }), 403);
+  login.info_credential_id = null; // 社内情報管理で消された
+  eq((await handle(sb, admin, { action: "login_list" })).logins[0].gone, true);
 });
 Deno.test("つなぐ: 一覧にある番号とその店の看板だけ。つないだら読む。外しても台帳は残る", async () => {
   const { sb, t, admin, id } = await world();

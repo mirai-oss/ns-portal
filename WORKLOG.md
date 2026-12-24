@@ -8,6 +8,12 @@
 
 ---
 
+## 2026-12-24 集客: コース管理 第8段（ID・パスワードの正本を社内情報管理の1か所に）（社長要望・採用Slack担当スレッド）
+- 正本 = `info.credentials` / `info.credential_secrets`。コース管理（crs_media_logins）は「どの登録を使うか」（info_credential_id）だけを持ち、仕事のたびにその場で読む。写しは持たない。
+- SQL `2026-12-24m_login_from_info.sql`: crs_info_list（一覧。ID は先頭2文字・パスワードは出さない）、crs_login_link（選んで使う）、crs_login_put（足す・直す＝社内情報管理に入る。履歴と監査も向こうに残る）、crs_login_secret（source=info はその場で読む）、info 側に変更の合図（トリガー crs_info_changed。ID かパスワードが変わったら「違います」の印を外す）。権限は info.has_perm / has_edit_perm / can_access_corp のまま。**この後に 24i を流し直さない**。
+- EF: login_link を追加、login_save は crs_login_put に変更（crs_login_save はもう使わない）。お店のパソコン側は変更なし。
+- 残り: 食べログの全店共通の ID は、お店のパソコンの設定（.env）にあり、予約の取り込みと共用。社内情報管理へ移すのは社長の返事待ち。ホットペッパーは一覧に出るだけ（準備中）。
+
 ## 2026-12-24 集客: コース管理 第7段（コースの写真を食べログに入れる）（社長要望・採用Slack担当スレッド）
 - SQL `2026-12-24l_course_photo_push.sql`（表 crs_media_photos・仕事の種類 photo。**この後に 24h・24i・24k を流し直さない**）。EF: photo_push、photo_list に push（入っているか）。
 - 画面「写真と見え方」の食べログに「この写真を食べログに入れる」。1枚目の切り抜き（まだ保存していなければ、今の形で保存してから）を送る。進み具合は一覧の上。
