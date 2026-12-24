@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>コース管理 — N-Styleグループ ポータル</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231a73e8'/><path d='M9 10h14M9 16h14M9 22h9' stroke='white' stroke-width='3' stroke-linecap='round' fill='none'/></svg>">
+<style>
+:root{color-scheme:light dark;--bg:#f4f1eb;--card:#fff;--ink:#231f1a;--muted:#756d65;--line:#e4ddd4;--accent:#1a73e8;--on-accent:#fff;--accent-soft:#e8f0fe;--warn:#b45309;--warn-soft:#fff4e5;--warn-fill:#e8870e;--bad:#c62828;--bad-soft:#fdecec;--soft:#faf8f4;--s1:#1a73e8;--s2:#6ea6f0;--s3:#a9caf6;--s4:#0b478f}
+@media(prefers-color-scheme:dark){:root{--bg:#211d18;--card:#2b2620;--ink:#f2ede6;--muted:#b3aa9f;--line:#433c33;--accent:#7fb0f8;--on-accent:#0d1117;--accent-soft:#22304a;--warn:#f0b05a;--warn-soft:#382a15;--warn-fill:#c9791a;--bad:#f28b82;--bad-soft:#3d2221;--soft:#332d26;--s1:#7fb0f8;--s2:#4f86d6;--s3:#355a8f;--s4:#c3dafc}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.6;font-variant-numeric:tabular-nums}
+a{color:var(--accent)}
+h1{font-size:19px}h2{font-size:14.5px;margin-bottom:8px}h3{font-size:13.5px;margin:12px 0 6px}
+.grow{flex:1 1 auto}.sub{font-size:12.5px;color:var(--muted)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin-bottom:12px;min-width:0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:4px 14px;font:inherit;font-size:13.5px;font-weight:600;color:var(--on-accent);background:var(--accent);border:1px solid var(--accent);border-radius:6px;cursor:pointer;text-decoration:none}
+.btn.sec{background:var(--card);color:var(--ink);border-color:var(--line);font-weight:500}
+.btn.bad{background:var(--card);color:var(--bad);border-color:var(--line);font-weight:500}
+.btn.sm{padding:2px 10px;font-size:12.5px}
+.btn:disabled{opacity:.45;cursor:default}
+.btn svg.ic{width:15px;height:15px}
+input,select,textarea{font:inherit;font-size:14px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);max-width:100%;min-width:0}
+input,select{min-height:36px;padding:4px 10px}
+textarea{width:100%;min-height:100px;padding:8px 10px;resize:vertical}
+input[type=checkbox]{width:18px;height:18px;min-height:0;accent-color:var(--accent)}
+input[type=file]{padding:4px;line-height:26px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.full{width:100%}
+label.f{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:11px 0 3px}
+label.ck{display:flex;gap:8px;align-items:center;min-height:36px;cursor:pointer}
+.tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line);margin-bottom:12px}
+.tabs button{border:0;border-bottom:2px solid transparent;background:none;color:var(--muted);font:inherit;min-height:38px;padding:0 12px;white-space:nowrap;cursor:pointer}
+.tabs button.on{color:var(--accent);border-color:var(--accent);font-weight:600}
+.seg{display:inline-flex;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:2px;gap:2px}
+.seg button{border:0;background:none;color:var(--ink);font:inherit;font-size:13px;min-height:32px;padding:0 12px;border-radius:4px;cursor:pointer}
+.seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.tag{display:inline-block;font-size:11.5px;line-height:20px;border-radius:4px;padding:0 7px;border:1px solid var(--line);color:var(--muted);background:var(--soft);white-space:nowrap}
+.tag.on{color:var(--accent);background:var(--accent-soft);border-color:transparent}
+.tag.warn{color:var(--warn);background:var(--warn-soft);border-color:transparent}
+.tag.bad{color:var(--bad);background:var(--bad-soft);border-color:transparent}
+.note{border:1px solid var(--line);border-left:3px solid var(--warn-fill);background:var(--card);border-radius:6px;padding:9px 12px;margin-bottom:12px;font-size:13px}
+.note.bad{border-left-color:var(--bad);color:var(--bad)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:30;width:max-content;max-width:calc(100% - 24px);display:flex;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:6px;padding:6px 8px 6px 14px;box-shadow:0 4px 16px rgba(0,0,0,.14)}
+.toast.bad{border-left-color:var(--bad);color:var(--bad)}
+.toast button{border:0;background:none;color:var(--muted);min-width:36px;min-height:36px;cursor:pointer}
+.txt{white-space:pre-wrap;overflow-wrap:anywhere}
+.tr{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-top:8px;font-size:13px}
+.mbg{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:flex-start;justify-content:center;padding:20px 12px;overflow:auto;z-index:20}
+.modal{position:relative;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:18px;max-width:620px;width:100%;min-width:0;box-shadow:0 8px 30px rgba(0,0,0,.18)}
+.modal h2{padding-right:36px}
+.modal .x{position:absolute;top:8px;right:8px;width:36px;height:36px;border:0;background:none;color:var(--muted);cursor:pointer;display:flex;align-items:center;justify-content:center}
+.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:0 10px;max-height:260px;overflow:auto}
+.btn,.btn.sm,input,select,.seg button,.tabs button,.nav button,.lnk,label.ck{min-height:44px}
+input[type=checkbox]{width:22px;height:22px;min-height:0}
+.modal .x,.toast button{width:44px;height:44px}
+input,select,textarea{font-size:16px}
+.content{max-width:1300px;margin:0 auto;padding:18px 24px 90px}
+.embed .ph h1{display:none}
+.ph{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.cols{display:grid;grid-template-columns:300px minmax(0,1fr);gap:14px;align-items:start}
+.item{display:block;width:100%;text-align:left;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px;cursor:pointer}
+.item.on{border-color:var(--accent);background:var(--accent-soft)}
+.item b{display:block;overflow-wrap:anywhere}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0 12px}
+.fgrid input,.fgrid select{width:100%}
+.dish{display:grid;grid-template-columns:28px minmax(0,1.2fr) minmax(0,1fr) auto;gap:6px;align-items:center;margin-bottom:6px}
+.time{display:grid;grid-template-columns:28px minmax(0,1fr) 150px 160px;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.time .mi{display:flex;gap:6px;align-items:center}
+.time .mi input{width:90px}
+.save{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 0;margin-top:12px;z-index:5}
+.it{border-top:1px solid var(--line);padding:12px 0}
+.it .txt{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:6px 0}
+.over{color:var(--bad);font-weight:700}
+img.photo{display:block;max-width:220px;border-radius:6px;margin:6px 0}
+@media(max-width:759px){
+.content{padding:12px 12px 90px}
+.cols{grid-template-columns:minmax(0,1fr)}
+.btn,.btn.sm,input,select,.seg button,.tabs button,label.ck{min-height:44px}
+input[type=checkbox]{width:22px;height:22px;min-height:0}
+.modal .x,.toast button{width:44px;height:44px}
+input,select,textarea{font-size:16px}
+.dish{grid-template-columns:28px minmax(0,1fr)}
+.dish>input,.dish>.row{grid-column:2}
+.time{grid-template-columns:28px minmax(0,1fr)}
+.time>.mi,.time>input{grid-column:2}
+}
+</style>
+</head>
+<body>
+<div id="app"><p style="padding:20px">読み込み中…</p></div>
+<div id="toast" aria-live="polite"></div>
+<script>
+/* 認証・セッションは shukyaku.html 等と同一実装（nsportal_session_v1 の形式は変更しない） */
+const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
+const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
+const LS_KEY="nsportal_session_v1";
+const Q=new URLSearchParams(location.search),EMBED=Q.get("embed")==="1",DEMO=Q.get("demo")==="1";
+if(EMBED)document.documentElement.classList.add("embed");
+const $=id=>document.getElementById(id);
+const all=(sel,root)=>[...(root||document).querySelectorAll(sel)];
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const imgSrc=u=>/^https:\/\//.test(String(u||""))||(DEMO&&/^data:image\//.test(String(u||"")))?esc(u):"";
+const sess={get:()=>{try{return JSON.parse(localStorage.getItem(LS_KEY))}catch(e){return null}},set:v=>localStorage.setItem(LS_KEY,JSON.stringify(v)),clear:()=>localStorage.removeItem(LS_KEY)};
+async function api(path,opt={},token){
+  let r;try{r=await fetch(SUPA_URL+path,{...opt,headers:{"apikey":SUPA_KEY,"Content-Type":"application/json",...(token?{"Authorization":"Bearer "+token}:{}),...(opt.headers||{})}});}catch(e){return {ok:false,status:0,body:{error:"通信できませんでした。電波を確かめてください"}}}
+  let body=null;const tx=await r.text();try{body=tx?JSON.parse(tx):null}catch(e){}
+  return {ok:r.ok,status:r.status,body};
+}
+async function refresh(){const s=sess.get();if(!s?.rt)return false;const r=await api("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:s.rt})});if(!r.ok){if(r.status)sess.clear();return false}sess.set({at:r.body.access_token,rt:r.body.refresh_token,uid:r.body.user.id});return true;}
+async function authed(path,opt){const s=sess.get();if(!s)return {ok:false,status:401,body:null};let r=await api(path,opt,s.at);if(r.status===401&&await refresh())r=await api(path,opt,sess.get().at);return r;}
+const call=async(action,x={})=>DEMO?demoCall(action,x):authed("/functions/v1/"+(action==="photo_upload"?"gbp-api":"course-api"),{method:"POST",body:JSON.stringify({action,...x})});
+
+/* ---- 小さな部品 ---- */
+let toastTimer;
+function flash(ok,m){const t=$("toast");clearTimeout(toastTimer);if(!m){t.innerHTML="";return;}t.innerHTML=`<div class="toast ${ok?"":"bad"}" role="${ok?"status":"alert"}"><span>${esc(m)}</span><button aria-label="閉じる">×</button></div>`;t.querySelector("button").onclick=()=>flash(true,"");if(ok)toastTimer=setTimeout(()=>flash(true,""),4500);}
+async function busy(btn,f){if(btn)btn.disabled=true;try{return await f()}finally{if(btn&&btn.isConnected)btn.disabled=false}}
+async function act(btn,action,x,okMsg){return busy(btn,async()=>{const r=await call(action,x);if(!r.ok){flash(false,r.body?.error||"うまくいきませんでした");if(r.body?.code==="conflict")showConflict();return null}if(okMsg)flash(true,okMsg);return r.body;});}
+function modal(html,canClose){const m=document.createElement("div");m.className="mbg";m.innerHTML=`<div class="modal" role="dialog" aria-modal="true"><button class="x" data-close aria-label="閉じる">×</button>${html}</div>`;document.body.appendChild(m);
+  const close=()=>{m.remove();removeEventListener("keydown",key);},ask=()=>{if(!canClose||canClose())close();},key=e=>{if(e.key==="Escape"&&m===all(".mbg").pop())ask();};
+  addEventListener("keydown",key);m.onclick=e=>{if(e.target===m)ask()};all("[data-close]",m).forEach(b=>b.onclick=ask);return {m,close};}
+async function copyText(t){
+  try{await navigator.clipboard.writeText(t);}catch(e){const a=document.createElement("textarea");a.value=t;a.style.cssText="position:fixed;opacity:0";document.body.appendChild(a);a.select();const ok=document.execCommand("copy");a.remove();if(!ok){prompt("コピーできませんでした。下の文字を選んでコピーしてください",t);return;}}
+  flash(true,"コピーしました");
+}
+const yen=n=>n==null||n===""?"値段が未入力":Number(n).toLocaleString("ja-JP")+"円";
+const fmtD=s=>s?new Date(s).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"}):"";
+const opts=(xs,v,none)=>(none!=null?`<option value="">${esc(none)}</option>`:"")+xs.map(x=>`<option value="${esc(x.id)}" ${x.id===v?"selected":""}>${esc(x.name)}</option>`).join("");
+const ST_NAME={draft:"下書き",active:"掲載中",ended:"終了"};
+const MEDIA_TABS=[["tabelog","食べログ"],["hotpepper","ホットペッパー"],["gnavi","ぐるなび"]];
+const mediaName=k=>MEDIA_TABS.find(m=>m[0]===k)[1];
+const mediaTag=(k,s)=>`<span class="tag ${s==="反映済み"?"on":s==="変更あり"?"warn":""}">${mediaName(k)} ${esc(s)}</span>`;
+
+/* ---- 状態 ---- */
+const OPEN=new Set(); // 開いたままにするまとまり
+let LIST=null,SID="",E=null,ORIG="",TAB="main",MEDIA="tabelog",PV=null,ONLY=false,WARN=[],LISTINGS=[],PC=null,SEQ=0;
+const dirty=()=>!!E&&JSON.stringify(E)!==ORIG;
+window.nsUnsaved=dirty; // ポータルで別の項目へ移るときに確かめるため
+addEventListener("beforeunload",e=>{if(dirty()){e.preventDefault();e.returnValue="";}});
+const guard=()=>!dirty()||confirm("保存していない変更があります。捨ててもよいですか？");
+const visStores=()=>{const c=PC?.mode==="corp"?PC.corporation_id:"",hit=LIST.stores.filter(s=>s.corporationId===c);return hit.length?hit:LIST.stores;};
+const curStore=()=>LIST.stores.find(s=>s.id===SID);
+const corpDrinks=()=>LIST.drinks.filter(d=>d.corporation_id===curStore()?.corporationId);
+
+if(EMBED&&window.parent!==window)addEventListener("message",e=>{
+  if(e.origin!==location.origin||e.data?.type!=="ns-active-corp")return;
+  PC=e.data.corp;
+  if(LIST&&visStores().length&&!visStores().some(s=>s.id===SID)){if(!guard())return;pickStore(visStores()[0].id);}else if(LIST&&!dirty())shell();
+});
+
+async function loadList(){const r=await call("list");if(!r.ok){flash(false,r.body?.error||"読み込めませんでした");return r;}LIST=r.body;return r;}
+async function boot(){
+  if(DEMO){try{await demoInit();}catch(e){$("app").innerHTML=`<div class="content"><div class="card">見本を読み込めませんでした。</div></div>`;return;}}
+  const r=await loadList();
+  if(!r.ok){$("app").innerHTML=`<div class="content"><div class="card"><h1>コース管理</h1><p>${esc(r.status===401?"ポータルにログインしてから開いてください。":r.body?.error||"読み込めませんでした")}</p></div></div>`;return;}
+  let saved="";try{saved=localStorage.getItem("crs_store")||""}catch(e){}
+  SID=visStores().some(s=>s.id===saved)?saved:visStores()[0]?.id||"";
+  shell();
+  if(!DEMO)loadFormats().catch(()=>{}); // 読めなくても、超えたかどうかはサーバーが判定する
+  if(EMBED&&window.parent!==window)window.parent.postMessage({type:"ns-active-corp-request"},location.origin);
+}
+function pickStore(id){SID=id;E=null;try{localStorage.setItem("crs_store",id)}catch(e){}shell();}
+function shell(){
+  $("app").innerHTML=`<main class="content"><div class="ph"><h1>コース管理</h1>${DEMO?`<span class="tag warn">見本（どこにも送りません）</span>`:""}
+    <label class="row">お店<select id="store">${opts(visStores(),SID)}</select></label><span class="grow"></span>
+    <button class="btn sec" id="drinks">${LIST.admin?"飲み放題をまとめて直す":"飲み放題を見る"}</button>${LIST.admin?`<button class="btn" id="add">コースを足す</button>`:""}</div>
+    ${LIST.stores.length?"":`<div class="card">見られるお店がありません。</div>`}<div class="cols"><div id="list"></div><div id="detail"></div></div></main>`;
+  $("store").onchange=e=>{if(!guard()){e.target.value=SID;return;}pickStore(e.target.value);};
+  $("drinks").onclick=drinkModal;
+  if($("add"))$("add").onclick=()=>{if(!SID||!guard())return;newCourse();};
+  drawList();drawDetail();
+}
+function drawList(){
+  const xs=LIST.courses.filter(c=>c.store_id===SID);
+  $("list").innerHTML=xs.map(c=>`<button class="item ${E?.course.id===c.id?"on":""}" data-id="${esc(c.id)}"><b>${esc(c.name)}</b><span>${esc(yen(c.price_in))}・${c.dishCount}品</span>
+    <span class="row"><span class="tag">${ST_NAME[c.status]}</span>${MEDIA_TABS.map(([k])=>mediaTag(k,c.media[k])).join("")}${c.warnings?`<span class="tag warn">注意 ${c.warnings}</span>`:""}</span></button>`).join("")||`<div class="card">このお店のコースは、まだありません。</div>`;
+  all("[data-id]",$("list")).forEach(b=>b.onclick=()=>{if(guard())openCourse(b.dataset.id);});
+}
+function setEdit(course,dishes){E={course,dishes};ORIG=JSON.stringify(E);PV=null;}
+function newCourse(){
+  SEQ++;WARN=[];LISTINGS=[];TAB="main";
+  setEdit({store_id:SID,brand_id:curStore()?.brands[0]?.id||null,name:"",headline:"",prefix:"",price_in:"",list_price_in:"",description:"",dishes_note:"",top_note:"",drink_plan_id:null,stay_minutes:"",min_people:"",max_people:"",caution:"",question:"",net_reservation:true,photo_url:null,status:"draft",starts_on:"",ends_on:"",match_word:"",sort_order:0},[]);
+  drawList();drawDetail();
+}
+async function openCourse(id){
+  const my=++SEQ,r=await call("get",{id});if(my!==SEQ)return;
+  if(!r.ok){flash(false,r.body?.error||"読み込めませんでした");return;}
+  setEdit(r.body.course,r.body.dishes.map(d=>({name:d.name,note:d.note||"",offset_minutes:d.offset_minutes??"",station:d.station||""})));
+  WARN=r.body.warnings;LISTINGS=r.body.listings;drawList();drawDetail();
+  if(innerWidth<760)$("detail").scrollIntoView();
+}
+function showConflict(){
+  const d=$("conflict");if(!d)return;
+  d.innerHTML=`<div class="note bad row"><span class="grow">ほかの人が先に直しました。読み直してから、もう一度直してください。</span><button class="btn sm" id="reload">読み直す</button></div>`;
+  $("reload").onclick=async()=>{if(!guard())return;await loadList();openCourse(E.course.id);};
+}
+
+/* ---- 右側（選んだコース） ---- */
+function drawDetail(){
+  const box=$("detail");if(!box)return;
+  if(!E){box.innerHTML=`<div class="card">一覧からコースを選んでください。</div>`;return;}
+  const c=E.course,ro=!LIST.admin;
+  box.innerHTML=`<div class="card"><div class="row"><h2 class="grow">${esc(c.name||"新しいコース")}</h2>${c.id&&!ro?`<button class="btn sec sm" id="copy">ほかの店へ写す</button>${c.status==="draft"?`<button class="btn bad sm" id="del">消す</button>`:""}`:""}</div>
+    <div id="conflict"></div>${WARN.length?`<div class="note"><b>確かめてください</b>${WARN.map(w=>`<div>${esc(w)}</div>`).join("")}</div>`:""}
+    <div class="tabs" role="tablist">${[["main","内容"],["time","出す順番と時間"],["media","媒体へ"]].map(([k,n])=>`<button role="tab" data-tab="${k}" class="${TAB===k?"on":""}">${n}</button>`).join("")}</div>
+    <div id="pane"></div>${ro||TAB==="media"?"":`<div class="save row"><button class="btn" id="save">保存</button><span id="state"></span></div>`}</div>`;
+  all("[data-tab]",box).forEach(b=>b.onclick=()=>{TAB=b.dataset.tab;drawDetail();});
+  ({main:paneMain,time:paneTime,media:paneMedia})[TAB]();
+  if($("save"))$("save").onclick=e=>save(e.target);
+  if($("copy"))$("copy").onclick=copyModal;
+  if($("del"))$("del").onclick=async e=>{if(!confirm(`「${c.name}」を消します。元に戻せません。よろしいですか？`))return;if(await act(e.target,"delete",{id:c.id},"消しました")){E=null;await loadList();shell();}};
+  touched();
+}
+const touched=()=>{if($("state"))$("state").innerHTML=dirty()?`<span class="tag warn">保存していない変更があります</span>`:"";};
+async function save(btn){
+  const keep=E.dishes.filter(d=>String(d.name).trim()||String(d.note).trim());
+  const r=await act(btn,"save",{course:E.course,dishes:keep},"保存しました");if(!r)return false;
+  ORIG=JSON.stringify(E);await loadList();await openCourse(r.id);return true;
+}
+function paneMain(){
+  const c=E.course,dis=LIST.admin?"":"disabled",s=curStore();
+  const inp=(k,label,type="text",extra="")=>`<div><label class="f" for="f-${k}">${label}</label><input id="f-${k}" data-f="${k}" type="${type}" value="${esc(c[k]??"")}" ${extra} ${dis}></div>`;
+  const area=(k,label)=>`<label class="f" for="f-${k}">${label}</label><textarea id="f-${k}" data-f="${k}" ${dis}>${esc(c[k]??"")}</textarea>`;
+  const sel=(k,label,html)=>`<div><label class="f" for="f-${k}">${label}</label><select id="f-${k}" data-f="${k}" ${dis}>${html}</select></div>`;
+  $("pane").innerHTML=`<div class="fgrid">${inp("name","コース名（例：梅コース）")}${inp("headline","目玉の料理")}${inp("prefix","季節の言葉（例：忘年会に◎）")}
+    ${inp("price_in","値段（税込・円）","number",'min="0"')}${inp("list_price_in","割引前の値段（税込・なければ空）","number",'min="0"')}
+    ${sel("drink_plan_id","飲み放題",opts(corpDrinks().filter(d=>d.is_active||d.id===c.drink_plan_id).map(d=>({id:d.id,name:`${d.name}（${d.minutes}分）`})),c.drink_plan_id,"付けない"))}
+    ${s?.brands.length?sel("brand_id","看板",opts(s.brands,c.brand_id,"指定しない")):""}
+    ${sel("status","状態",opts(Object.entries(ST_NAME).map(([id,name])=>({id,name})),c.status))}
+    ${sel("stay_minutes","滞在時間",opts([60,90,120,150,180,210].map(n=>({id:n,name:n+"分"})),Number(c.stay_minutes),"指定しない"))}
+    ${inp("min_people","人数（最少）","number",'min="1"')}${inp("max_people","人数（最多）","number",'min="1"')}
+    ${inp("starts_on","掲載の始まり","date")}${inp("ends_on","掲載の終わり","date")}
+    ${inp("match_word","予約のコース名と合わせる言葉（例：梅コース）")}${inp("sort_order","並び順（小さいほど上）","number",'min="0"')}</div>
+    <label class="ck"><input type="checkbox" data-f="net_reservation" ${c.net_reservation?"checked":""} ${dis}>ネット予約を受け付ける</label>
+    ${area("description","コースの説明")}${area("top_note","料理の前に足す文（クーポンの案内など）")}
+    <h2 style="margin-top:14px">料理（<span id="ndish"></span>品）</h2><div id="dishes"></div>${LIST.admin?`<button class="btn sec sm" id="d-add">料理の行を足す</button>`:""}
+    ${area("dishes_note","料理のあとに足す文")}${area("caution","注意事項")}${area("question","予約のときに、お客様に聞くこと")}
+    <label class="f">写真</label>${imgSrc(c.photo_url)?`<img class="photo" src="${imgSrc(c.photo_url)}" alt="コースの写真">`:`<p>まだありません。</p>`}${LIST.admin?`<div class="row"><input type="file" id="photo" accept="image/jpeg,image/png" aria-label="写真を選ぶ">${c.photo_url?`<button class="btn sec sm" id="photo-x">写真を外す</button>`:""}</div>`:""}`;
+  all("[data-f]",$("pane")).forEach(el=>el.oninput=el.onchange=()=>{const k=el.dataset.f;c[k]=el.type==="checkbox"?el.checked:(["brand_id","drink_plan_id"].includes(k)?el.value||null:el.value);touched();});
+  drawDishes();
+  if($("d-add"))$("d-add").onclick=()=>{E.dishes.push({name:"",note:"",offset_minutes:"",station:""});drawDishes();touched();all("#dishes [data-n]").pop().focus();};
+  if($("photo"))$("photo").onchange=e=>busy(e.target,async()=>{const f=e.target.files[0];if(!f)return;try{const r=await call("photo_upload",{data:await readPhoto(f)});if(!r.ok)throw new Error(r.body?.error||"写真を送れませんでした");if(E?.course!==c)return;c.photo_url=r.body.url;drawDetail();}catch(x){flash(false,x.message);}});
+  if($("photo-x"))$("photo-x").onclick=()=>{c.photo_url=null;drawDetail();};
+}
+async function readPhoto(file){
+  const img=await createImageBitmap(file).catch(()=>{throw new Error("この写真は読み込めません。JPEGかPNGを選んでください")});
+  const k=Math.min(1,2000/Math.max(img.width,img.height)),cv=document.createElement("canvas");cv.width=Math.round(img.width*k);cv.height=Math.round(img.height*k);
+  const g=cv.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,cv.width,cv.height);g.drawImage(img,0,0,cv.width,cv.height);
+  return cv.toDataURL("image/jpeg",.85);
+}
+function drawDishes(){
+  const dis=LIST.admin?"":"disabled",ds=E.dishes;$("ndish").textContent=ds.length;
+  $("dishes").innerHTML=ds.map((d,i)=>`<div class="dish"><span>${i+1}</span><input data-n="${i}" value="${esc(d.name)}" placeholder="料理の名前" aria-label="料理${i+1}の名前" maxlength="100" ${dis}><input data-m="${i}" value="${esc(d.note)}" placeholder="一言（かっこ書きになります）" aria-label="料理${i+1}の一言" maxlength="200" ${dis}>${LIST.admin?`<div class="row"><button class="btn sec sm" data-up="${i}" ${i?"":"disabled"}>上へ</button><button class="btn sec sm" data-dn="${i}" ${i<ds.length-1?"":"disabled"}>下へ</button><button class="btn bad sm" data-rm="${i}">消す</button></div>`:""}</div>`).join("");
+  all("[data-n]",$("dishes")).forEach(e=>e.oninput=()=>{ds[e.dataset.n].name=e.value;touched();});
+  all("[data-m]",$("dishes")).forEach(e=>e.oninput=()=>{ds[e.dataset.m].note=e.value;touched();});
+  const move=(i,j)=>{[ds[i],ds[j]]=[ds[j],ds[i]];drawDishes();touched();};
+  all("[data-up]",$("dishes")).forEach(e=>e.onclick=()=>move(+e.dataset.up,+e.dataset.up-1));
+  all("[data-dn]",$("dishes")).forEach(e=>e.onclick=()=>move(+e.dataset.dn,+e.dataset.dn+1));
+  all("[data-rm]",$("dishes")).forEach(e=>e.onclick=()=>{ds.splice(+e.dataset.rm,1);drawDishes();touched();});
+}
+function orderWarnings(){
+  let prev=null;const out=[];
+  E.dishes.forEach((d,i)=>{if(d.offset_minutes===""||d.offset_minutes==null)return;const n=Number(d.offset_minutes);if(prev&&n<prev.n)out.push(`${i+1}番目の「${d.name}」（${n}分後）が、前にある「${prev.name}」（${prev.n}分後）より早くなっています`);else prev={n,name:d.name};});
+  return out;
+}
+function paneTime(){
+  const dis=LIST.admin?"":"disabled";
+  $("pane").innerHTML=`<p>コースが始まってから何分後に出すかと、作る場所を入れます。決まっていないところは、空のままで大丈夫です。</p><div id="ow"></div>
+    ${E.dishes.map((d,i)=>`<div class="time"><span>${i+1}</span><b>${esc(d.name||"（名前なし）")}</b><span class="mi" style="white-space:nowrap">開始から<input type="number" min="0" max="600" data-o="${i}" value="${esc(d.offset_minutes)}" aria-label="${esc(d.name)}を何分後に出すか" ${dis}>分後</span><input data-s="${i}" value="${esc(d.station)}" placeholder="場所（焼き場など）" aria-label="${esc(d.name)}の担当の場所" maxlength="30" ${dis}></div>`).join("")||`<p>先に「内容」で料理を足してください。</p>`}`;
+  const warn=()=>{const w=orderWarnings();$("ow").innerHTML=w.length?`<div class="note">${w.map(x=>`<div>${esc(x)}</div>`).join("")}</div>`:"";};
+  all("[data-o]",$("pane")).forEach(e=>e.oninput=()=>{E.dishes[e.dataset.o].offset_minutes=e.value;warn();touched();});
+  all("[data-s]",$("pane")).forEach(e=>e.oninput=()=>{E.dishes[e.dataset.s].station=e.value;touched();});
+  warn();
+}
+async function paneMedia(){
+  const p=$("pane");
+  p.innerHTML=`<div class="seg" role="group" aria-label="媒体">${MEDIA_TABS.map(([k,n])=>`<button data-md="${k}" class="${MEDIA===k?"on":""}">${n}</button>`).join("")}</div><div id="mbody"></div>`;
+  all("[data-md]",p).forEach(b=>b.onclick=()=>{MEDIA=b.dataset.md;drawDetail();});
+  const box=$("mbody");
+  if(!E.course.id||dirty()){box.innerHTML=`<div class="note row" style="margin-top:12px"><span class="grow">媒体へ出す文は、保存した内容から作ります。先に保存してください。</span>${LIST.admin?`<button class="btn sm" id="m-save">保存する</button>`:""}</div>`;if($("m-save"))$("m-save").onclick=e=>save(e.target);return;}
+  box.innerHTML=`<p>読み込み中…</p>`;
+  const id=E.course.id,my=SEQ,media=MEDIA,r=await call("preview",{id,media});
+  if(my!==SEQ||media!==MEDIA||E?.course.id!==id||TAB!=="media"||!box.isConnected)return;
+  if(!r.ok){box.innerHTML=`<div class="note bad">${esc(r.body?.error||"読み込めませんでした")}</div>`;return;}
+  PV=r.body;drawPreview();
+}
+function itemHtml(x){
+  const size=x.max?`<span class="${x.len>x.max?"over":""}">${x.len} / ${x.max}字</span>`:"";
+  const rows=x.maxLines?`<span class="${x.lines>x.maxLines?"over":""}">${x.lines} / ${x.maxLines}行</span>`:"";
+  return `<div class="it"><div class="row"><b>${esc(x.label)}</b>${x.required?`<span class="tag ${x.value?"":"bad"}">必ず入れる</span>`:""}${size}${rows}${x.over?`<span class="over">超えています</span>`:""}${x.changed?`<span class="tag warn">前回と違う</span>`:""}${x.overridden?`<span class="tag on">この媒体だけの文</span>`:""}<span class="grow"></span>
+    ${x.key!=="photo"?`<button class="btn sm" data-cp="${x.key}" ${x.value?"":"disabled"}>コピー</button>${LIST.admin&&!x.fixed?`<button class="btn sec sm" data-ov="${x.key}">この媒体だけ変える</button>`:""}`:""}</div>
+    ${x.key==="photo"?`${imgSrc(x.value)?`<img class="photo" src="${imgSrc(x.value)}" alt="">`:""}<p>写真は、${mediaName(MEDIA)}の画面で人が選びます。</p>`:`<div class="txt">${esc(x.value||"（空）")}</div>`}
+    ${x.changed&&x.key!=="photo"?`<div class="tr"><b>前回入れた内容</b><div class="txt" style="border:0;padding:0;margin:0">${esc(x.before||"（空）")}</div></div>`:""}</div>`;
+}
+// 同じ種類の箱は1つにまとめて、初めは閉じる。変わった箱・超えた箱があれば開き、そのほかの箱はたたんでおく
+function groupHtml(name,xs){
+  const hot=xs.some(x=>x.changed||x.over),key=MEDIA+name;
+  return `<details class="it" data-g="${esc(key)}" ${hot||OPEN.has(key)?"open":""}><summary><b>${esc(name)}</b>（${xs.length}個の箱）${xs.some(x=>x.changed)?`<span class="tag warn">前回と違う</span>`:""}</summary>
+    ${xs.map(x=>hot&&!x.changed&&!x.over?`<details class="it"><summary>${esc(x.label)}（変わっていません）</summary>${itemHtml(x)}</details>`:itemHtml(x)).join("")}</details>`;
+}
+function itemsHtml(items){
+  const out=[];
+  for(let i=0;i<items.length;){
+    const g=items[i].group;if(!g){out.push(itemHtml(items[i++]));continue;}
+    const xs=[];while(i<items.length&&items[i].group===g)xs.push(items[i++]);
+    out.push(groupHtml(g,xs));
+  }
+  return out.join("");
+}
+const HELP={hotpepper:`<div class="note">コースの特徴（個室・座敷など）と受付の締切は、この画面では扱いません（ホットペッパーの画面の今の値のままにしてください）。<br>入れたあとは「下書き保存する」→「編集内容の公開」まで進まないと、お客様には見えません。</div>`};
+function editLink(no){
+  if(MEDIA==="hotpepper")return ["https://www.cms.hotpepper.jp/CLN/draft/courseInfoList/","ホットペッパーのコース一覧を開く"];
+  const n=/^\d+$/.test(no)?no:"";
+  if(MEDIA==="gnavi")return n?["https://manage.gnavi.co.jp/rest_edit/course/edit/?course_no="+n,"ぐるなびの編集画面を開く"]:["https://manage.gnavi.co.jp/rest_edit/course/list/","ぐるなびのコース一覧を開く"];
+  return n?["https://owner.tabelog.com/owner_plan/edit_plan?plan_id="+n,"食べログの編集画面を開く"]:["",""];
+}
+function drawPreview(){
+  const box=$("mbody"),id=E.course.id,admin=LIST.admin,shown=ONLY?PV.items.filter(x=>x.changed):PV.items,name=mediaName(MEDIA);
+  box.innerHTML=`<div class="row" style="margin-top:12px">${mediaTag(MEDIA,PV.state)}${PV.publishedAt?`<span>前に入れた日時: ${esc(fmtD(PV.publishedAt))}</span><label class="ck"><input type="checkbox" id="only" ${ONLY?"checked":""}>変わった項目だけ見る</label>`:""}</div>
+    ${HELP[MEDIA]?`<div style="margin-top:10px">${HELP[MEDIA]}</div>`:""}
+    ${itemsHtml(shown)||`<p style="margin-top:12px">変わった項目はありません。</p>`}
+    <div class="it">${PV.blockers.length?`<div class="note bad">直してから入れてください。${PV.blockers.map(b=>`<div>${esc(b)}</div>`).join("")}</div>`:""}
+      <div class="row"><label class="row">${name}のコースの番号<input id="mno" maxlength="40" value="${esc(PV.mediaCourseId||"")}" ${admin?"":"disabled"}></label><a id="mlink" target="_blank" rel="noopener"></a></div>
+      ${admin?`<div class="row" style="margin-top:10px"><button class="btn" id="done" ${PV.blockers.length?"disabled":""}>${name}に入れ終わった</button></div>`:""}</div>`;
+  all("[data-g]",box).forEach(d=>d.ontoggle=()=>d.open?OPEN.add(d.dataset.g):OPEN.delete(d.dataset.g));
+  const link=()=>{const [href,label]=editLink($("mno").value.trim()),a=$("mlink");a.hidden=!href;a.href=href;a.textContent=label;};
+  $("mno").oninput=link;link();
+  if($("only"))$("only").onchange=e=>{ONLY=e.target.checked;drawPreview();};
+  const item=k=>PV.items.find(x=>x.key===k);
+  all("[data-cp]",box).forEach(b=>b.onclick=()=>copyText(item(b.dataset.cp).value));
+  all("[data-ov]",box).forEach(b=>b.onclick=()=>overrideModal(item(b.dataset.ov)));
+  if($("done"))$("done").onclick=async e=>{if(!confirm(`${name}に入れ終わりましたか？ いまの内容を「入れた内容」として記録します。`))return;if(await act(e.target,"mark_published",{id,media:MEDIA,sig:PV.sig,mediaCourseId:$("mno").value.trim()},"記録しました")){await loadList();drawList();drawDetail();}};
+}
+async function reopen(){await loadList();await openCourse(E.course.id);}
+// 字数の数え方は formats.ts と同じもの（見本と本番の両方で読む）
+let FMC=(m,s)=>s.length;
+async function loadFormats(){
+  const src=await (await fetch("supabase/functions/course-api/formats.ts",{cache:"no-store"})).text();
+  const u=URL.createObjectURL(new Blob([src],{type:"text/javascript"}));try{const m=await import(u);FMC=m.countChars;return m;}finally{URL.revokeObjectURL(u);}
+}
+function overrideModal(x){
+  const id=E.course.id,{m,close}=modal(`<h2>${esc(x.label)}を、${mediaName(MEDIA)}だけ変える</h2><p>ここで直した文は、${mediaName(MEDIA)}だけに使います。コースの内容は変わりません。</p><textarea id="ov" aria-label="${esc(x.label)}" style="min-height:180px">${esc(x.value)}</textarea><div id="ov-n"></div>
+    <div class="row" style="margin-top:10px"><button class="btn" id="ov-s">保存</button>${x.overridden?`<button class="btn sec" id="ov-r">自動の文に戻す</button>`:""}<button class="btn sec" data-close>やめる</button></div>`);
+  const count=()=>{if(x.max){const n=FMC(MEDIA,$("ov").value.trim());$("ov-n").innerHTML=`<span class="${n>x.max?"over":""}">${n} / ${x.max}字</span>`;}};
+  $("ov").oninput=count;count();
+  const put=async(btn,value)=>{if(await act(btn,"override_set",{id,media:MEDIA,key:x.key,value},"保存しました")){close();reopen();}};
+  $("ov-s").onclick=e=>put(e.target,$("ov").value);
+  if($("ov-r"))$("ov-r").onclick=e=>put(e.target,null);
+}
+function copyModal(){
+  if(dirty()){flash(false,"先に保存してから写してください");return;}
+  const c=E.course,others=LIST.stores.filter(s=>s.id!==c.store_id);
+  const {m,close}=modal(`<h2>「${esc(c.name)}」をほかの店へ写す</h2><p>写した先では「下書き」になります。食べログの番号は写しません。</p><div class="checks">${others.map(s=>`<label class="ck"><input type="checkbox" value="${esc(s.id)}">${esc(s.name)}</label>`).join("")||"写せるお店がありません。"}</div><div class="row" style="margin-top:12px"><button class="btn" id="cp-s">写す</button><button class="btn sec" data-close>やめる</button></div>`);
+  $("cp-s").onclick=async e=>{const storeIds=all("input:checked",m).map(x=>x.value);if(!storeIds.length){flash(false,"お店を選んでください");return;}
+    const r=await act(e.target,"copy",{id:c.id,storeIds});if(!r)return;close();flash(true,r.drinkDropped?"写しました。別の法人のお店は、飲み放題を選び直してください":"写しました");await loadList();drawList();};
+}
+function drinkModal(){
+  const corp=curStore()?.corporationId;if(!corp){flash(false,"お店を選んでください");return;}
+  let edited=false;const admin=LIST.admin,dis=admin?"":"disabled";
+  const {m,close}=modal(`<h2>飲み放題</h2><div id="dk"></div>`,()=>!edited||confirm("保存していない変更があります。閉じてもよいですか？"));
+  const draw=()=>{
+    edited=false;const xs=[...corpDrinks(),...(admin?[{id:"",name:"",minutes:120,last_order_minutes:"",body:"",sort_order:0,is_active:true,courses:[]}]:[])];
+    $("dk").innerHTML=xs.map((d,i)=>`<div class="it" data-k="${i}">${d.id?"":`<h2>新しい飲み放題を足す</h2>`}<div class="fgrid"><div><label class="f">名前<input data-v="name" value="${esc(d.name)}" maxlength="60" ${dis}></label></div><div><label class="f">時間（分）<input data-v="minutes" type="number" min="1" value="${esc(d.minutes)}" ${dis}></label></div><div><label class="f">ラストオーダー（終わりの何分前）<input data-v="lastOrderMinutes" type="number" min="0" value="${esc(d.last_order_minutes??"")}" ${dis}></label></div></div>
+      <label class="f">中身（行の頭に【ビール】のように書くと、ホットペッパー・ぐるなびの箱が分かれます）<textarea data-v="body" maxlength="2000" ${dis}>${esc(d.body)}</textarea></label>
+      ${d.id?`<p>使っているコース: ${d.courses.map(c=>esc(`${c.storeName} ${c.name}`)).join("、")||"なし"}</p>${admin&&d.courses.length?`<p>直して保存すると、${d.courses.length}個のコースが「変更あり」になります（媒体に入れたことがあるもの）。</p>`:""}`:""}
+      ${admin?`<div class="row"><button class="btn sm" data-ds>${d.id?"保存":"足す"}</button>${d.id?`<button class="btn bad sm" data-dd>消す</button>`:""}</div>`:""}</div>`).join("")||`<p>まだありません。</p>`;
+    all("[data-v]",m).forEach(e=>e.oninput=()=>{edited=true;});
+    const after=async()=>{await loadList();draw();if(E&&!dirty()&&E.course.id)openCourse(E.course.id);else if(!dirty())drawDetail();};
+    all("[data-k]",m).forEach(row=>{const d=xs[row.dataset.k],v=k=>row.querySelector(`[data-v="${k}"]`).value;
+      const s=row.querySelector("[data-ds]"),del=row.querySelector("[data-dd]");
+      if(s)s.onclick=async()=>{if(d.id&&d.courses.length&&!confirm(`${d.courses.length}個のコースが「変更あり」になります。保存しますか？`))return;
+        if(await act(s,"drink_save",{id:d.id||undefined,corporationId:corp,name:v("name"),minutes:v("minutes"),lastOrderMinutes:v("lastOrderMinutes"),body:v("body"),sortOrder:d.sort_order,isActive:d.is_active},"保存しました"))await after();};
+      if(del)del.onclick=async()=>{if(!confirm(`「${d.name}」を消します。よろしいですか？`))return;if(await act(del,"drink_delete",{id:d.id},"消しました"))await after();};
+    });
+  };
+  draw();
+}
+
+/* ---- 見本（?demo=1）: どこへも送らず、この画面の中だけで動く。値段や文は作り物を含む ---- */
+let DM=null,FM=null;
+async function demoInit(){
+  // 整え方はサーバーと同じファイルをそのまま読む（二重に持たない）
+  FM=await loadFormats();
+  const stores=[{id:"s4",name:"鳥一代 本店",corporationId:"k2",brands:[{id:"b4",name:"鳥一代"}]},{id:"s5",name:"鳥一代 はなれ",corporationId:"k2",brands:[{id:"b5",name:"鳥一代"}]}];
+  const brands=[{id:"b4",store_id:"s4",customer_area:"田町、田町駅",review_menu:["参鶏湯","焼き鳥","鳥刺し","お酒"]},{id:"b5",store_id:"s5",customer_area:"三田",review_menu:[]}];
+  const drinks=[{id:"d1",corporation_id:"k2",name:"2時間飲み放題",minutes:120,last_order_minutes:30,body:"【ビール】\n生ビール\n【サワー】\nレモンサワー\nウーロンハイ\n◆◆◆◆スペシャル飲み放題◆◆◆◆\nハイボールも選べます♪\n【日本酒】\n冷酒\n熱燗",sort_order:0,is_active:true}];
+  const base={store_id:"s4",brand_id:"b4",dishes_note:"",top_note:"",drink_plan_id:"d1",stay_minutes:120,min_people:2,max_people:40,caution:"",question:"",net_reservation:true,photo_url:null,status:"active",starts_on:null,ends_on:null,list_price_in:null,sort_order:0,version:1};
+  const d=(...n)=>n.map(name=>({name,note:"",offset_minutes:null,station:null}));
+  const courses=[{...base,id:"c1",name:"梅コース",headline:"キジ焼き丼+大人のチキン南蛮",prefix:"忘年会に◎",price_in:5500,match_word:"梅コース",description:"当店自慢の参鶏湯を召し上がれる短時間滞在に最適なコース！田町での飲み会、宴会、接待、忘年会など各種宴会にぜひご利用ください！"},
+    {...base,id:"c2",name:"竹コース",headline:"参鶏湯",prefix:"",price_in:6600,match_word:"竹コース",description:"参鶏湯を囲んで楽しむ、見本のコースです。"},
+    {...base,id:"c3",name:"松コース",headline:"参鶏湯と鳥刺し",prefix:"",price_in:7700,match_word:"松コース",status:"draft",description:"見本のコースです。"}];
+  const dishes={c1:[...d("前菜3種盛り合わせ","鮮魚のカルパッチョ","大人のチキン南蛮","ひな鳥半身揚げ","キジ焼き丼"),{name:"本日の甘味",note:"+100円（税込）でグレードアップ",offset_minutes:null,station:null}],c2:d("前菜3種盛り合わせ","参鶏湯","焼き鳥盛り合わせ","本日の甘味"),c3:d("前菜3種盛り合わせ","鳥刺し","参鶏湯","焼き鳥盛り合わせ","本日の甘味")};
+  DM={stores,brands,drinks,courses,dishes,listings:[],n:0};
+}
+function demoCall(action,x){
+  const ok=body=>({ok:true,status:200,body:structuredClone(body)}),ng=(error,code)=>({ok:false,status:400,body:{error,code}});
+  const today=new Date(Date.now()+9*36e5).toISOString().slice(0,10);
+  const course=DM.courses.find(c=>c.id===x.id),drink=c=>DM.drinks.find(d=>d.id===c.drink_plan_id)||null;
+  const listing=(id,m)=>DM.listings.find(l=>l.course_id===id&&l.media===m);
+  const put=(id,m)=>listing(id,m)||DM.listings[DM.listings.push({course_id:id,media:m,overrides:{}})-1];
+  const warns=c=>FM.allWarnings(c,DM.dishes[c.id]||[],DM.listings.filter(l=>l.course_id===c.id),DM.brands,today);
+  const items=(c,m)=>FM.preview(m,c,DM.dishes[c.id]||[],drink(c),listing(c.id,m));
+  const sig=c=>JSON.stringify(FM.snapshotOf(items(c,x.media)));
+  switch(action){
+    case "list":return ok({admin:true,stores:DM.stores,drinks:DM.drinks.map(d=>({...d,courses:DM.courses.filter(c=>c.drink_plan_id===d.id).map(c=>({id:c.id,name:c.name,storeName:DM.stores.find(s=>s.id===c.store_id).name}))})),
+      courses:DM.courses.map(c=>({...c,dishCount:(DM.dishes[c.id]||[]).length,media:Object.fromEntries(MEDIA_TABS.map(([m])=>[m,FM.stateOf(m,c,DM.dishes[c.id]||[],drink(c),listing(c.id,m))])),warnings:warns(c).length}))});
+    case "get":return ok({course,dishes:DM.dishes[course.id]||[],warnings:warns(course),listings:DM.listings.filter(l=>l.course_id===course.id)});
+    case "save":{if(!String(x.course.name).trim())return ng("コース名を入れてください");if(x.dishes.some(d=>!String(d.name).trim()))return ng("名前が空の料理があります");
+      const num=v=>v===""||v==null?null:Number(v),c={...x.course};for(const k of ["price_in","list_price_in","stay_minutes","min_people","max_people","sort_order"])c[k]=num(c[k]);for(const k of ["starts_on","ends_on"])c[k]=c[k]||null;
+      const i=DM.courses.findIndex(k=>k.id===c.id);if(i<0){c.id="n"+(++DM.n);c.version=1;DM.courses.push(c);}else{c.version++;DM.courses[i]=c;}
+      DM.dishes[c.id]=x.dishes.map(d=>({...d,offset_minutes:num(d.offset_minutes)}));return ok({id:c.id});}
+    case "copy":{for(const s of x.storeIds){const id="n"+(++DM.n);DM.courses.push({...course,id,store_id:s,brand_id:DM.stores.find(z=>z.id===s).brands[0]?.id||null,status:"draft",version:1});DM.dishes[id]=structuredClone(DM.dishes[course.id]||[]);}return ok({ids:[]});}
+    case "delete":DM.courses=DM.courses.filter(c=>c!==course);return ok({ok:true});
+    case "drink_save":{if(!x.name||!Number(x.minutes))return ng("名前と時間（分）を入れてください");const row={corporation_id:x.corporationId,name:x.name,minutes:Number(x.minutes),last_order_minutes:x.lastOrderMinutes===""?null:Number(x.lastOrderMinutes),body:x.body,sort_order:x.sortOrder,is_active:x.isActive};
+      const d=DM.drinks.find(d=>d.id===x.id);if(d)Object.assign(d,row);else DM.drinks.push({id:"nd"+(++DM.n),...row});return ok({ok:true});}
+    case "drink_delete":if(DM.courses.some(c=>c.drink_plan_id===x.id))return ng("使っているコースがあるので、消せません");DM.drinks=DM.drinks.filter(d=>d.id!==x.id);return ok({ok:true});
+    case "preview":{const l=listing(course.id,x.media),xs=items(course,x.media);return ok({items:xs,sig:sig(course),mediaCourseId:l?.media_course_id||null,publishedAt:l?.published_at||null,state:FM.stateOf(x.media,course,DM.dishes[course.id]||[],drink(course),l),blockers:FM.blockers(xs),warnings:warns(course)});}
+    case "override_set":{const l=put(course.id,x.media);if(x.value===null)delete l.overrides[x.key];else l.overrides[x.key]=x.value;return ok({ok:true});}
+    case "mark_published":{const snap=FM.snapshotOf(items(course,x.media));Object.assign(put(course.id,x.media),{published_snapshot:snap,published_at:new Date().toISOString(),media_course_id:x.mediaCourseId||null});return ok({ok:true});}
+    case "photo_upload":return ok({url:x.data});
+  }
+  return ng("不明な操作です");
+}
+boot();
+</script>
+</body>
+</html>

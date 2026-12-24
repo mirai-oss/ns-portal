@@ -1387,6 +1387,7 @@ const GROUPS=[
     {key:"shukyaku-reviews",  sysKey:"shukyaku", ico:"💬", label:"クチコミ返信", url:"shukyaku.html?embed=1&tab=reviews"},
     {key:"shukyaku-posts",    sysKey:"shukyaku", ico:"✏️", label:"投稿",         url:"shukyaku.html?embed=1&tab=posts"},
     {key:"shukyaku-info",     sysKey:"shukyaku", ico:"🏪", label:"店舗情報",     url:"shukyaku.html?embed=1&tab=info"},
+    {key:"shukyaku-courses",  sysKey:"shukyaku", ico:"🍲", label:"コース管理",   url:"courses.html?embed=1"},
     {key:"shukyaku-report",   sysKey:"shukyaku", ico:"📈", label:"集客レポート", url:"shukyaku.html?embed=1&tab=report"},
     {key:"shukyaku-ads",      sysKey:"shukyaku", ico:"💴", label:"広告管理（集客）", url:"shukyaku.html?embed=1&tab=ads"},
     {key:"shukyaku-link",     sysKey:"shukyaku", roles:["HQ","CEO"], ico:"🔗", label:"サービス連携", url:"shukyaku.html?embed=1&tab=link"},
@@ -1902,6 +1903,8 @@ function openItem(key,u,query){
   if(it.soon){ toast("準備中です"); return; }
   if(it.sso){ openJohoSso(it.ssoTo); return; }
   if(it.type==="adminovr"){ openAdminOverrideModal(); return; } // 2026-08-31: AI開発コックピットグループ内から従来の設定モーダルを開く
+  // 2026-12-24: 開いている画面に保存していない変更があれば（コース管理）、切り替える前に確かめる
+  try{ if(CUR_IFRAME && CUR_IFRAME.isConnected && CUR_IFRAME.contentWindow.nsUnsaved?.() && !confirm("保存していない変更があります。捨てて移動してもよいですか？")) return; }catch(e){}
   if(it.externalPlain){ window.open(it.url,"_blank","noopener"); closeMobileMore(); return; } // D-5a: 独立した静的ページを新しいタブでそのまま開く（iframeにしない）
   if(grp) OPEN_GROUP=grp.cap; // クリックした項目のグループだけを開いた状態にする
   // 2026-09-03: nippo系メニューを開いたら「日報へのいいね・コメントを見た」とみなしバッジを消す

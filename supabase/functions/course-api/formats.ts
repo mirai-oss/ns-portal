@@ -1,0 +1,250 @@
+// @ts-nocheck  画面の見本（courses.html?demo=1）がこのファイルをそのまま JavaScript として読むので、型と import は書かない。
+// コースを媒体ごとの形に整える純粋な関数だけ（AIは使わない。同じ入力なら、いつも同じ結果）。
+
+// ---- 字数の数え方（媒体の画面の表示に合わせる）----
+// 半角（英数字・記号・半角カナ）の数と、改行を除いた全体の数
+const halfSum = (s) => { const t = String(s).replace(/\n/g, ""); return t.length - (t.match(/[\u0020-\u007e\uff61-\uff9f]/g)?.length ?? 0) / 2; };
+const COUNT = {
+  tabelog: (s) => s.length, // 半角も全角も、改行も1字
+  hotpepper: halfSum, // 半角は0.5字（小数のまま）
+  gnavi: (s) => Math.ceil(halfSum(s)), // 半角は0.5字で、合計を切り上げ
+};
+export const countChars = (media, s) => COUNT[media](s);
+
+const text = (v) => String(v ?? "").replace(/\r\n?/g, "\n").trim();
+export const drinkTime = (m) => m % 60 === 0 ? `${m / 60}H` : `${m}分`;
+export const taxOut = (p) => p > 0 && (p * 10) % 11 === 0 ? (p * 10) / 11 : null; // 割り切れないときは null
+
+export function courseTitle(c, dishes, drink, { prefix = true, ex = true } = {}) {
+  const head = text(c.headline) ? `【${text(c.headline)}＜${text(c.name)}＞】` : `【${text(c.name)}】`;
+  const d = drink ? `${drinkTime(drink.minutes)}飲み放題${dishes.length ? "付" : ""}` : "";
+  const n = dishes.length ? `全${dishes.length}品` : "";
+  const out = ex ? taxOut(c.price_in) : null;
+  const price = !(c.price_in > 0) ? "" : out ? `${out}円(税込${c.price_in}円)` : `税込${c.price_in}円`;
+  return (prefix ? text(c.prefix) : "") + head + d + n + price;
+}
+// 字数の少ない媒体では、入るまで短くする（①そのまま ②税抜を省く ③季節の言葉も省く）。それでも超えたら③のまま知らせる
+function fitTitle(media, max, c, ds, d) {
+  const c3 = [{}, { ex: false }, { ex: false, prefix: false }].map((o) => courseTitle(c, ds, d, o));
+  return c3.find((t) => countChars(media, t) <= max) ?? c3[2];
+}
+
+const foodLines = (c, dishes) => [
+  text(c.top_note),
+  dishes.map((x) => "◆" + text(x.name) + (!text(x.note) ? "" : /^[+＋※]/.test(text(x.note)) ? "\n" + text(x.note) : `（${text(x.note)}）`)).join("\n"),
+  text(c.dishes_note),
+].filter(Boolean).join("\n\n"); // まとまりの間は1行空ける（今の掲載と同じ形）
+export function courseContent(c, dishes, drink) { // 食べログは、飲み放題の中身もここに入れる
+  return [foodLines(c, dishes), drink && text(drink.body) ? "＜飲み放題内容＞\n" + text(drink.body) : ""].filter(Boolean).join("\n\n");
+}
+
+// 飲み放題の本文を、見出し（【…】・◆◆・◇◇・◆◇ で始まる行）で区切る
+export function drinkSections(body) {
+  const intro = [], sections = [];
+  for (const line of text(body).split("\n").map((x) => x.trim()).filter(Boolean)) {
+    const b = line.match(/^【([^】]*)】(.*)$/);
+    if (b) sections.push({ name: b[1].trim(), head: `【${b[1].trim()}】`, lines: b[2].trim() ? [b[2].trim()] : [] });
+    else if (/^(◆◆|◇◇|◆◇)/.test(line)) sections.push({ name: line, head: line, lines: [] });
+    else (sections.length ? sections[sections.length - 1].lines : intro).push(line);
+  }
+  return { intro: intro.join("\n"), sections };
+}
+// ホットペッパーは1行にまとめる（「♪」で終わる文の後は空白、ほかは「/」）
+const oneLine = (lines) => lines.reduce((a, l) => a ? a + (a.endsWith("♪") ? " " : "/") + l : l, "");
+
+const GNAVI_DRINKS = ["ノンアルコール", "ビール", "焼酎", "日本酒", "梅酒", "ワイン", "シャンパン", "ウィスキー", "カクテル", "サワー", "ラム", "ウォッカ", "テキーラ", "ジン", "ブランデー", "リキュール", "中国酒", "マッコリ", "ソフトドリンク"];
+export function gnaviDrinkKind(heading) {
+  const name = String(heading).replace(/[【】◆◇]/g, "").trim();
+  if (name.includes("お茶割")) return "その他";
+  const hit = GNAVI_DRINKS.find((k) => name.includes(k)) ?? (/ウイスキー|ハイボール/.test(name) ? "ウィスキー" : null);
+  return hit ?? (name.includes("その他") || !name ? "その他" : `その他：${name}`);
+}
+
+// ---- 媒体ごとの項目（順番は画面どおり）----
+const f = (key, label, value, max = null, required = false, extra = {}) => ({ key, label, value, max, required, ...extra });
+const no = (n) => String(n).padStart(2, "0");
+const yesNo = (v) => v ? "受け付ける" : "受け付けない";
+// 飲み放題の箱（20個まで）。入りきらないときは、止めるための項目を1つ出す
+function drinkBoxes(sections, prefix, group, make) {
+  const out = sections.slice(0, 20).flatMap((sec, i) => make(sec, prefix + no(i + 1), i + 1).map((x) => ({ ...x, group })));
+  if (sections.length > 20) out.push(f(prefix + "More", "入りきらない飲み放題", `あと${sections.length - 20}個が入りません`, null, false, { group, fixed: true, problem: "飲み放題の見出しは20個までです" }));
+  return out;
+}
+const photo = (c) => f("photo", "写真", c.photo_url);
+
+export const MEDIA = {
+  tabelog: {
+    name: "食べログ",
+    items: (c, ds, d) => [
+      f("title", "コース名", courseTitle(c, ds, d), 100, true),
+      f("real_price", "売価（税込）", c.price_in, null, true),
+      f("catalog_price", "定価（税込）", c.list_price_in),
+      f("food_count", "品数", ds.length || ""),
+      f("description", "コース説明", c.description, 300),
+      f("content", "コース内容", courseContent(c, ds, d), 2000),
+      f("precaution", "注意事項", c.caution, 200),
+      f("freedrink_flag", "飲み放題", d ? "あり" : "なし"),
+      f("over_3h_freedrink_flag", "3時間以上の飲み放題", d && d.minutes >= 180 ? "あり" : "なし"),
+      f("freedrink_only_flag", "飲み放題のみ", d && !ds.length ? "はい" : "いいえ"),
+      f("yoyaku_accept_flag", "ネット予約", yesNo(c.net_reservation), null, true),
+      f("select_display_status", "掲載", c.status === "active" ? "掲載する" : "掲載しない", null, true),
+      f("published_on", "掲載開始日", c.starts_on),
+      f("expired_on", "掲載終了日", c.ends_on),
+      f("sitting_minutes", "滞在時間（分）", c.stay_minutes),
+      f("min_member", "利用人数（最少）", c.min_people),
+      f("max_member", "利用人数（最多）", c.max_people),
+      f("owner_question1", "予約時の質問", c.question),
+      photo(c),
+    ],
+  },
+  hotpepper: {
+    name: "ホットペッパー",
+    items: (c, ds, d) => {
+      const { intro, sections } = drinkSections(d?.body);
+      return [
+        f("courseName", "コース名", fitTitle("hotpepper", 45, c, ds, d), 45, true),
+        f("courseCopy", "コース説明", c.description, 180),
+        f("coursePrice", "コース料金（税込）", c.price_in, null, true),
+        f("coursePriceNote", "料金注釈", "", 40),
+        f("courseItemQty", "品数", ds.length || ""),
+        f("courseMenuDetail", "コース内容", foodLines(c, ds), 1000, false, { maxLines: 50 }),
+        f("courseCondition", "補足事項", c.caution, 160),
+        f("freeDrinkCatch", "飲み放題の説明", oneLine(intro ? intro.split("\n") : []), 150),
+        ...drinkBoxes(sections, "freeDrink", "飲み放題の種類と内容", (sec, key, i) => [
+          f(key + "_kind", `${i}行目の種類`, sec.head, 40),
+          f(key + "_body", `${i}行目の内容`, oneLine(sec.lines), 150),
+        ]),
+        f("netReserveCheck", "ネット予約", yesNo(c.net_reservation)),
+        f("receiptStart", "受付できる期間（はじめ）", c.starts_on),
+        f("receiptEnd", "受付できる期間（おわり）", c.ends_on),
+        f("keepMinutes", "確保時間（分）", c.stay_minutes),
+        f("minNumber", "利用人数（最少）", c.min_people),
+        f("maxNumber", "利用人数（最多）", c.max_people),
+        photo(c),
+      ];
+    },
+  },
+  gnavi: {
+    name: "ぐるなび",
+    items: (c, ds, d) => {
+      const { intro, sections } = drinkSections(d?.body);
+      const listed = c.list_price_in > 0;
+      return [
+        f("COURSE_TYPE", "種類", d ? (ds.length ? "コース料理+飲み放題" : "飲み放題") : "コース料理（飲み物代別）"),
+        f("COURSE_NAME", "名称", fitTitle("gnavi", 50, c, ds, d), 50, true),
+        f("minPeople", "注文可能な人数（最小）", c.min_people, null, true),
+        f("maxPeople", "注文可能な人数（最大）", c.max_people),
+        f("COURSE_BASE_PRICE_TAX_IN", "料金（税込）", listed ? c.list_price_in : c.price_in, null, true),
+        f("COURSE_DISCOUNT_PRICE_TAX_IN", "割引後の料金（税込）", listed ? c.price_in : ""),
+        f("periodStart", "開催期間（はじめ）", c.starts_on),
+        f("periodEnd", "開催期間（おわり）", c.ends_on),
+        f("COURSE_OFFER_TIME", "滞在時間（分）", c.stay_minutes),
+        f("COURSE_EXP", "コース説明", c.description, 150),
+        f("COURSE_ALL_EAT_CONTENT", "内容", foodLines(c, ds), 650, ds.length > 0, { maxLines: 50 }),
+        f("COURSE_ITEM_COUNT", "品数", ds.length || ""),
+        f("MENUNOTE", "料理の備考", intro, 100),
+        f("COURSE_ALL_DRINK_TIME", "飲み放題の時間（分）", d?.minutes),
+        f("COURSE_ALL_DRINK_TIME_LO", "ラストオーダー（分前）", d?.last_order_minutes),
+        ...drinkBoxes(sections, "drink", "飲み物", (sec, key, i) => [
+          f(key + "_kind", `${i}つ目の分類`, gnaviDrinkKind(sec.name), 20),
+          f(key + "_body", `${i}つ目の内容`, sec.lines.join("\n"), 300, false, { maxLines: 5 }),
+        ]),
+        ...text(c.caution).split(/[※\n]/).map((x) => x.trim()).filter(Boolean).map((x, i) => f("NOTICE" + no(i + 1), `その他の注意事項 ${i + 1}`, x, 150, false, { group: "その他の注意事項" })),
+        photo(c),
+      ];
+    },
+  },
+};
+// 前回入れた箱が今は無い（飲み放題の行や注意事項を減らした）ときは、空の項目を出して「消す」ことが分かるようにする
+const BOX = /^(freeDrink(\d\d)_(kind|body)|drink(\d\d)_(kind|body)|NOTICE(\d\d))$/;
+const goneLabel = (key) => {
+  const n = Number(key.match(/\d\d/)[0]), part = key.endsWith("_kind") ? "の種類" : "の内容";
+  return key.startsWith("NOTICE") ? [`その他の注意事項 ${n}`, "その他の注意事項"] : key.startsWith("free") ? [`${n}行目${part}`, "飲み放題の種類と内容"] : [`${n}つ目${part}`, "飲み物"];
+};
+
+// 項目ごとの表。listing は反映の記録（この媒体だけの言い換え・前回入れた内容）
+export function preview(media, course, dishes, drink, listing) {
+  const def = MEDIA[media];
+  if (!def) return null;
+  const over = listing?.overrides ?? {}, snap = listing?.published_snapshot ?? null;
+  const items = def.items(course, dishes, drink);
+  for (const [key, v] of Object.entries(snap ?? {})) {
+    if (!v || !BOX.test(key) || items.some((x) => x.key === key)) continue;
+    const [label, group] = goneLabel(key);
+    items.push(f(key, label, "", null, false, { group, fixed: true }));
+  }
+  return items.map((it) => {
+    const auto = text(it.value);
+    const overridden = it.key !== "photo" && !it.fixed && typeof over[it.key] === "string";
+    const value = overridden ? text(over[it.key]) : auto;
+    const len = countChars(media, value), lines = value ? value.split("\n").length : 0;
+    const problems = [
+      it.max && len > it.max ? `${it.label}が${it.max}字を超えています（いま${len}字）` : "",
+      it.maxLines && lines > it.maxLines ? `${it.label}が${it.maxLines}行を超えています（いま${lines}行）` : "",
+      it.problem ?? "",
+    ].filter(Boolean);
+    const before = snap ? String(snap[it.key] ?? "") : null;
+    return { ...it, value, auto, overridden, len, lines, problems, over: problems.length > 0, changed: !!snap && before !== value, before };
+  });
+}
+export const snapshotOf = (items) => Object.fromEntries(items.map((x) => [x.key, x.value]));
+export function stateOf(media, course, dishes, drink, listing) {
+  if (!listing?.published_snapshot) return "未記録";
+  return preview(media, course, dishes, drink, listing).some((x) => x.changed) ? "変更あり" : "反映済み";
+}
+// 「入れ終わった」にできない理由（無ければ空）
+export function blockers(items) {
+  return [
+    ...items.flatMap((x) => x.problems),
+    ...items.filter((x) => x.required && !x.value).map((x) => `${x.label}が空です`),
+  ];
+}
+
+// ---- 点検（保存は止めない）----
+const SAME = [["参鶏湯", "サムゲタン", "サンゲタン"], ["焼き鳥", "焼鳥", "やきとり", "ヤキトリ"]];
+const DRINK_WORD = /酒|ビール|ワイン|サワー|ハイボール|焼酎|ドリンク|カクテル|飲み放題/;
+const norm = (s) => SAME.reduce((t, g) => g.slice(1).reduce((u, w) => u.split(w).join(g[0]), t), String(s ?? "").normalize("NFKC"));
+const words = (s) => String(s ?? "").split(/[、,]/).map((x) => x.trim()).filter((x) => x.length >= 2);
+
+// brands: 同じ法人の看板 [{id, store_id, customer_area, review_menu}] ／ today: 日本の今日 "YYYY-MM-DD"
+export function warnings(course, dishes, overrides, brands, today) {
+  const out = [], o = Object.values(overrides ?? {}).filter((v) => typeof v === "string");
+  const body = [course.prefix, course.headline, course.description, course.dishes_note, course.top_note, course.caution, ...o].map(text).join("\n");
+  // ① 料理の数と品数
+  if (!dishes.length && !course.drink_plan_id) out.push("料理が1つも入っていません");
+  const counts = [...body.normalize("NFKC").matchAll(/全(\d+)品/g)].map((m) => Number(m[1]));
+  if (typeof overrides?.food_count === "string") counts.push(Number(overrides.food_count));
+  for (const n of new Set(counts)) if (dishes.length && n !== dishes.length) out.push(`料理は${dishes.length}品ですが、${n}品と書いてあるところがあります`);
+  // ② ほかの店の場所の言い方
+  const mine = brands.filter((b) => b.store_id === course.store_id);
+  const own = new Set(mine.flatMap((b) => words(b.customer_area)));
+  let area = [course.description, course.caution, overrides?.description, overrides?.precaution].map(text).join("\n");
+  for (const w of [...own].sort((a, b) => b.length - a.length)) area = area.split(w).join("　");
+  const hits = [...new Set(brands.filter((b) => b.store_id !== course.store_id).flatMap((b) => words(b.customer_area)))].filter((w) => !own.has(w) && area.includes(w));
+  if (hits.length) out.push(`説明か注意事項に、ほかのお店の場所の言葉があります: ${hits.join("、")}`);
+  // ③ 説明にある料理が、料理一覧に無い
+  const menu = (mine.some((b) => b.id === course.brand_id) ? mine.filter((b) => b.id === course.brand_id) : mine).flatMap((b) => b.review_menu ?? []);
+  const desc = norm([course.description, overrides?.description].map(text).join("\n")), list = norm(dishes.map((x) => `${x.name} ${x.note ?? ""}`).join("\n"));
+  for (const w of new Set(menu.map(norm))) if (!DRINK_WORD.test(w) && desc.includes(w) && !list.includes(w)) out.push(`説明に「${w}」がありますが、料理の一覧にありません`);
+  // ④ 値段
+  if (!(course.price_in >= 100)) out.push("税込の値段が空か、100円未満です");
+  // ⑤ 本文の「税込◯円」（「+◯円」は別料金なので見ない）
+  for (const m of body.normalize("NFKC").matchAll(/(\+?)\s*税込\s*:?\s*([\d,]+)\s*円/g)) {
+    const n = Number(m[2].replace(/,/g, ""));
+    if (!m[1] && course.price_in >= 100 && n !== course.price_in && n !== course.list_price_in) out.push(`本文の「税込${n}円」が、売価の${course.price_in}円と違います`);
+  }
+  // ⑥ 終わりの日
+  if (course.ends_on && course.ends_on < today) out.push("掲載の終わりの日が過ぎています");
+  // ⑦ 季節の言葉
+  const month = Number(today.slice(5, 7));
+  if (month <= 10 && body.includes("忘年会")) out.push("いまの時期に「忘年会」が使われています");
+  if (month >= 3 && month <= 11 && body.includes("新年会")) out.push("いまの時期に「新年会」が使われています");
+  return [...new Set(out)];
+}
+
+// 媒体ごとの言い換えの中も点検する。媒体で違う項目名は、点検の項目名にそろえる
+const ALIAS = { courseCopy: "description", COURSE_EXP: "description", courseCondition: "precaution", courseItemQty: "food_count", COURSE_ITEM_COUNT: "food_count" };
+export function allWarnings(course, dishes, listings, brands, today) {
+  const sets = [{}, ...listings.map((l) => Object.fromEntries(Object.entries(l.overrides ?? {}).map(([k, v]) => [ALIAS[k] ?? (k.startsWith("NOTICE") ? "precaution" : k), v])))];
+  return [...new Set(sets.flatMap((o) => warnings(course, dishes, o, brands, today)))];
+}

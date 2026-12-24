@@ -1,0 +1,196 @@
+// deno test --allow-env supabase/functions/course-api/course_test.ts （DBは偽物。通信しない）
+// deno-lint-ignore-file no-explicit-any
+import { callerOf, GbpError } from "../_shared/gbp.ts";
+import { handle } from "./core.ts";
+import { blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, preview, taxOut, warnings } from "./formats.ts";
+
+const eq = (a: unknown, b: unknown) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} != ${JSON.stringify(b)}`); };
+const rejects = async (f: () => Promise<unknown>, status: number) => {
+  try { await f(); } catch (e) { if (e instanceof GbpError && e.status === status) return; throw e; }
+  throw new Error("断られるはずが通った");
+};
+const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const [ADMIN, TENCHO, S1, S2, B1, B2, CORP, DRINK] = [1, 2, 3, 4, 5, 6, 7, 8].map(U);
+Deno.env.set("SUPABASE_URL", "https://example.supabase.co");
+
+// ---- 偽物のDB（使う操作だけ）----
+function fakeDb(tables: Record<string, any[]>) {
+  const from = (name: string) => {
+    const rows = tables[name] ??= [];
+    const filters: ((r: any) => boolean)[] = [];
+    let op = "select", val: any, one = false;
+    const run = () => {
+      let hit = rows.filter((r) => filters.every((f) => f(r)));
+      if (op === "insert") { hit = [val].flat().map((v) => ({ id: crypto.randomUUID(), ...v })); rows.push(...hit); }
+      if (op === "update") hit.forEach((r) => Object.assign(r, val));
+      if (op === "delete") hit.forEach((r) => rows.splice(rows.indexOf(r), 1));
+      const data = structuredClone(hit);
+      return { data: one ? data[0] ?? null : data, error: null };
+    };
+    const q: any = {
+      select: () => q, order: () => q, limit: () => q, or: () => q,
+      insert: (v: any) => (op = "insert", val = v, q), update: (v: any) => (op = "update", val = v, q), delete: () => (op = "delete", q),
+      eq: (k: string, v: any) => (filters.push((r) => r[k] === v), q), in: (k: string, v: any[]) => (filters.push((r) => v.includes(r[k])), q),
+      lte: (k: string, v: string) => (filters.push((r) => r[k] <= v), q), maybeSingle: () => (one = true, q), single: () => (one = true, q),
+      then: (ok: any, ng: any) => Promise.resolve().then(run).then(ok, ng),
+    };
+    return q;
+  };
+  // crs_course_save の代わり
+  const rpc = (_: string, { p }: any) => {
+    const { dishes, ...row } = p;
+    const t = tables.crs_courses ??= [];
+    let id = row.id;
+    if (id) {
+      const k = t.find((r) => r.id === id && r.version === row.version);
+      if (!k) return Promise.resolve({ data: "conflict", error: null });
+      Object.assign(k, row, { version: k.version + 1 });
+    } else t.push({ ...row, id: id = crypto.randomUUID(), version: 1 });
+    tables.crs_dishes = [...(tables.crs_dishes ?? []).filter((d) => d.course_id !== id), ...dishes.map((d: any, i: number) => ({ ...d, course_id: id, seq: i + 1 }))];
+    return Promise.resolve({ data: id, error: null });
+  };
+  return { from, rpc } as any;
+}
+const DISHES = ["前菜3種盛り合わせ", "鮮魚のカルパッチョ", "大人のチキン南蛮", "ひな鳥半身揚げ", "キジ焼き丼", "本日の甘味"].map((name) => ({ name, note: name === "本日の甘味" ? "+100円（税込）でグレードアップ" : "" }));
+const UME = {
+  store_id: S1, brand_id: B1, name: "梅コース", headline: "キジ焼き丼+大人のチキン南蛮", prefix: "忘年会に◎", price_in: 5500, drink_plan_id: DRINK,
+  description: "当店自慢の参鶏湯を召し上がれる短時間滞在に最適なコース！田町での飲み会、宴会、接待、忘年会など各種宴会にぜひご利用ください！",
+  net_reservation: true, status: "draft", stay_minutes: 120,
+};
+const BRANDS = [{ id: B1, store_id: S1, name: "鳥一代", customer_area: "田町、田町駅", review_menu: ["参鶏湯", "焼き鳥", "お酒"] }, { id: B2, store_id: S2, name: "鶏武者", customer_area: "川崎、田町", review_menu: [] }];
+async function world() {
+  const t: Record<string, any[]> = {
+    users: [{ id: ADMIN, role: "CEO", is_active: true, is_master: true }, { id: TENCHO, role: "TENCHO", is_active: true, is_master: false }],
+    corporations: [{ id: CORP }],
+    stores: [{ id: S1, name: "一", is_active: true, corporation_id: CORP }, { id: S2, name: "二", is_active: true, corporation_id: CORP }],
+    user_stores: [{ user_id: TENCHO, store_id: S1 }],
+    shukyaku_brands: BRANDS,
+    crs_drink_plans: [{ id: DRINK, corporation_id: CORP, name: "2時間", minutes: 120, body: "生ビール・ハイボール" }],
+  };
+  const sb = fakeDb(t), admin = await callerOf(sb, ADMIN), tencho = await callerOf(sb, TENCHO);
+  const { id } = await handle(sb, admin, { action: "save", course: UME, dishes: DISHES });
+  const sheet = () => handle(sb, admin, { action: "preview", id, media: "tabelog" });
+  return { t, sb, admin, tencho, id: id as string, sheet };
+}
+
+Deno.test("権限: 他店は403、店長は変えられない", async () => {
+  const { sb, admin, tencho, id } = await world();
+  const other = (await handle(sb, admin, { action: "save", course: { ...UME, store_id: S2, brand_id: B2 }, dishes: [] })).id;
+  await rejects(() => handle(sb, tencho, { action: "get", id: other }), 403);
+  await rejects(() => handle(sb, tencho, { action: "list", storeId: S2 }), 403);
+  for (const action of ["save", "copy", "delete", "drink_save", "drink_delete", "override_set", "mark_published"]) await rejects(() => handle(sb, tencho, { action, id, course: UME, dishes: [] }), 403);
+  const l = await handle(sb, tencho, { action: "list" });
+  eq([l.stores.length, l.courses.length, l.drinks[0].courses.length], [1, 1, 1]);
+});
+Deno.test("税抜・コース名・コース内容", () => {
+  eq([taxOut(5500), taxOut(5000), taxOut(0)], [5000, null, null]);
+  const d = { minutes: 120, body: "生ビール" };
+  eq(courseTitle(UME, DISHES, d), "忘年会に◎【キジ焼き丼+大人のチキン南蛮＜梅コース＞】2H飲み放題付全6品5000円(税込5500円)");
+  eq(courseTitle({ name: "竹コース", price_in: 5000 }, [], { minutes: 90 }), "【竹コース】90分飲み放題税込5000円");
+  eq(courseTitle({ name: "松コース", price_in: 6600 }, DISHES, null), "【松コース】全6品6000円(税込6600円)");
+  eq(courseContent({ top_note: "クーポン", dishes_note: "" }, [{ name: "甘味", note: "増量可" }], d), "クーポン\n\n◆甘味（増量可）\n\n＜飲み放題内容＞\n生ビール");
+  eq(courseContent({}, [{ name: "甘味" }], null), "◆甘味");
+});
+Deno.test("字数超えは赤で出て、入れ終わりにできない", async () => {
+  const { sb, admin, id, sheet } = await world();
+  await handle(sb, admin, { action: "override_set", id, media: "tabelog", key: "title", value: "あ".repeat(101) });
+  const p = await sheet();
+  eq([p.items[0].len, p.items[0].over, p.items[0].overridden], [101, true, true]);
+  await rejects(() => handle(sb, admin, { action: "mark_published", id, media: "tabelog", sig: p.sig }), 400);
+  await handle(sb, admin, { action: "override_set", id, media: "tabelog", key: "title", value: null });
+  eq((await sheet()).items[0].over, false);
+  eq(preview("tabelog", { ...UME, caution: "1\r\n2" }, [], null, null)!.find((x: any) => x.key === "precaution")!.len, 3);
+});
+Deno.test("点検①〜⑦", () => {
+  const w = (c: any, ds: any[] = DISHES, today = "2026-12-24", o = {}) => warnings({ ...UME, ...c }, ds, o, BRANDS, today);
+  const has = (list: string[], s: string) => { if (!list.some((x) => x.includes(s))) throw new Error(`「${s}」が無い: ${JSON.stringify(list)}`); };
+  eq(w({}), ["説明に「参鶏湯」がありますが、料理の一覧にありません"]); // 梅の実データは③だけ
+  eq(w({}, [...DISHES, { name: "サムゲタン" }]), []);
+  has(w({ description: "全5品です" }), "5品"); // ①
+  has(w({ description: "川崎で人気" }), "川崎"); // ②（自分の店と同じ「田町」は出ない）
+  has(w({ price_in: null }), "100円未満"); // ④
+  has(w({ price_in: 99 }), "100円未満");
+  has(w({ top_note: "税込4,500円" }), "税込4500円"); // ⑤
+  eq(w({ description: "+税込100円で追加、税込5500円" }), []);
+  has(w({ ends_on: "2026-12-01" }), "過ぎて"); // ⑥
+  has(w({}, DISHES, "2027-01-05"), "忘年会"); // ⑦
+  has(w({ prefix: "新年会に" }, DISHES, "2027-03-01"), "新年会");
+});
+Deno.test("conflict: 古い版では上書きしない", async () => {
+  const { sb, admin, id } = await world();
+  await handle(sb, admin, { action: "save", course: { ...UME, id, version: 1, price_in: 6600 }, dishes: DISHES });
+  await rejects(() => handle(sb, admin, { action: "save", course: { ...UME, id, version: 1 }, dishes: [] }), 409);
+  eq((await handle(sb, admin, { action: "get", id })).course.price_in, 6600);
+});
+Deno.test("入れ終わりの後に直すと「変更あり」", async () => {
+  const { sb, admin, id, sheet } = await world();
+  const state = async () => (await handle(sb, admin, { action: "list" })).courses[0].media.tabelog;
+  eq(await state(), "未記録");
+  const p = await sheet();
+  await rejects(() => handle(sb, admin, { action: "mark_published", id, media: "tabelog", sig: "古い" }), 409);
+  await handle(sb, admin, { action: "mark_published", id, media: "tabelog", sig: p.sig, mediaCourseId: "123" });
+  eq(await state(), "反映済み");
+  await handle(sb, admin, { action: "drink_save", id: DRINK, name: "2時間", minutes: 120, body: "ビールだけ" });
+  eq(await state(), "変更あり");
+  const q = await sheet();
+  eq(q.items.filter((x: any) => x.changed).map((x: any) => x.key), ["content"]);
+  eq(q.mediaCourseId, "123");
+});
+Deno.test("コピーは下書きで、媒体の番号は写らない／下書き以外は消せない／使用中の飲み放題は消せない", async () => {
+  const { sb, t, admin, id, sheet } = await world();
+  await handle(sb, admin, { action: "save", course: { ...UME, id, version: 1, status: "active" }, dishes: DISHES });
+  await handle(sb, admin, { action: "mark_published", id, media: "tabelog", sig: (await sheet()).sig, mediaCourseId: "123" });
+  const { ids } = await handle(sb, admin, { action: "copy", id, storeIds: [S2] });
+  const g = await handle(sb, admin, { action: "get", id: ids[0] });
+  eq([g.course.store_id, g.course.status, g.dishes.length, g.listings.length, t.crs_media_listings.length], [S2, "draft", 6, 0, 1]);
+  await rejects(() => handle(sb, admin, { action: "delete", id }), 400);
+  await rejects(() => handle(sb, admin, { action: "drink_delete", id: DRINK }), 400);
+  await handle(sb, admin, { action: "delete", id: ids[0] });
+  eq(JSON.stringify(t.gbp_audit).includes("参鶏湯"), false);
+});
+Deno.test("写真は自分の置き場だけ", async () => {
+  const { sb, admin } = await world();
+  await rejects(() => handle(sb, admin, { action: "save", course: { ...UME, photo_url: "https://example.com/a.jpg" }, dishes: [] }), 400);
+});
+Deno.test("媒体ごとの字数の数え方", () => {
+  const a = "【きじ焼き丼+ひな鳥半身揚げ＜梅コース＞】120分飲み放題付全6品5000円(税込5500円)";
+  const b = "【きじ焼き丼+大人のチキン南蛮＜梅コース＞】120分飲み放題付全6品5000円(税込5500円)";
+  eq([countChars("hotpepper", a), countChars("gnavi", b), countChars("tabelog", b), countChars("hotpepper", "ｱ a\nあ")], [39.5, 41, 48, 2.5]);
+const name = (m: string, key: string, headline: string) => preview(m, { ...UME, headline, prefix: "忘年会に◎" }, DISHES, { minutes: 120 }, null)!.find((x: any) => x.key === key)!;
+  // 入るまで短くする: 税抜を省く → 季節の言葉も省く → それでも長ければ知らせる
+  eq([name("gnavi", "COURSE_NAME", "あ".repeat(12)).value.includes("5000円(税込"), name("gnavi", "COURSE_NAME", "あ".repeat(21)).value.startsWith("忘年会に◎"), name("gnavi", "COURSE_NAME", "あ".repeat(21)).value.includes("5000円(")], [true, true, false]);
+  eq([name("hotpepper", "courseName", "あ".repeat(20)).value.startsWith("【"), name("hotpepper", "courseName", "あ".repeat(20)).over, name("hotpepper", "courseName", "あ".repeat(40)).over], [true, false, true]);
+});
+const DRINKS = "乾杯に\n\n【ビール】\n生ビール♪\n瓶ビール\n【サワー】\nレモン\nライム\n◆◆◆◆スペシャル飲み放題◆◆◆◆\n特別\n【日本酒】冷酒";
+Deno.test("飲み放題の区切りと、ぐるなびの分類", () => {
+  const s = drinkSections(DRINKS);
+  eq([s.intro, s.sections.map((x: any) => x.name)], ["乾杯に", ["ビール", "サワー", "◆◆◆◆スペシャル飲み放題◆◆◆◆", "日本酒"]]);
+  const hp = preview("hotpepper", UME, DISHES, { minutes: 120, body: DRINKS }, null)!;
+  eq(["freeDrinkCatch", "freeDrink01_body", "freeDrink02_body", "freeDrink04_kind"].map((k) => hp.find((x: any) => x.key === k)!.value), ["乾杯に", "生ビール♪ 瓶ビール", "レモン/ライム", "【日本酒】"]);
+  eq(hp.find((x: any) => x.key === "courseMenuDetail")!.value.includes("生ビール"), false);
+  eq(["【ビール】", "ハイボール", "国産ウイスキー", "焼酎お茶割り", "ノンアルコールビール", "◆◆スペシャル◆◆"].map(gnaviDrinkKind), ["ビール", "ウィスキー", "ウィスキー", "その他", "ノンアルコール", "その他：スペシャル"]);
+  const many = preview("hotpepper", UME, DISHES, { minutes: 120, body: "【あ】\nい\n".repeat(21) }, null)!;
+  eq(blockers(many).some((x: string) => x.includes("20個まで")), true);
+});
+Deno.test("行数の上限・必須・減った箱", () => {
+  const g = preview("gnavi", { ...UME, caution: "※一つ※二つ" }, DISHES, { minutes: 120, body: "【ビール】\n1\n2\n3\n4\n5\n6" }, null)!;
+  const ng = blockers(g);
+  eq([ng.some((x: string) => x.includes("5行を超えています")), ng.some((x: string) => x.includes("注文可能な人数（最小）が空"))], [true, true]);
+  eq(g.filter((x: any) => x.key.startsWith("NOTICE")).map((x: any) => x.value), ["一つ", "二つ"]);
+  eq(blockers(preview("hotpepper", { ...UME, dishes_note: "a\n".repeat(50) + "b" }, DISHES, null, null)!).some((x: string) => x.includes("50行")), true);
+  const gone = preview("hotpepper", UME, DISHES, null, { published_snapshot: { freeDrink01_kind: "ビール" } })!.find((x: any) => x.key === "freeDrink01_kind")!;
+  eq([gone.value, gone.changed, gone.fixed], ["", true, true]);
+});
+Deno.test("媒体だけの言い換えは、ほかの媒体に影響しない", async () => {
+  const { sb, admin, id } = await world();
+  const get = (media: string) => handle(sb, admin, { action: "preview", id, media });
+  await handle(sb, admin, { action: "override_set", id, media: "hotpepper", key: "courseCopy", value: "川崎で全9品" });
+  eq((await get("tabelog")).items.find((x: any) => x.key === "description").value, UME.description);
+  eq((await get("gnavi")).items.find((x: any) => x.key === "COURSE_EXP").value, UME.description);
+  const w = (await get("tabelog")).warnings.join();
+  eq([w.includes("川崎"), w.includes("9品")], [true, true]);
+  // コースを直すと、言い換えていない媒体だけが追いかける
+  await handle(sb, admin, { action: "save", course: { ...UME, id, version: 1, description: "新しい説明" }, dishes: DISHES });
+  eq((await get("hotpepper")).items.find((x: any) => x.key === "courseCopy").value, "川崎で全9品");
+  eq((await get("gnavi")).items.find((x: any) => x.key === "COURSE_EXP").value, "新しい説明");
+});
