@@ -343,3 +343,120 @@ export function allWarnings(course, dishes, listings, brands, today, family) {
   }
   return [...new Set(out)];
 }
+
+// ---- 食べログの今の値 ----
+export const TABELOG_WRITABLE = ["title", "real_price", "catalog_price", "food_count", "description", "content", "precaution", "owner_question1"];
+const NUM_KEYS = ["real_price", "catalog_price", "food_count", "min_member", "max_member"];
+// 行末の空白と、改行の数の違いは同じとみなす
+const loose = (v) => text(v).replace(/[ \t\u3000]+$/gm, "").replace(/\n+/g, "\n").trim();
+export const sameText = (a, b) => loose(a) === loose(b);
+const numText = (v) => text(v).replace(/[,，]/g, "");
+const dateText = (v) => {
+  const m = text(v).match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);
+  return m ? `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}` : "";
+};
+// ラジオは、選ばれている値と、その横の言葉（あれば）で見る
+const radioOn = (fields, key) => {
+  const label = text(fields[key + "__label"]);
+  if (label) return !/しない|不可|なし|いいえ|非対応/.test(label);
+  return ["1", "true", "on"].includes(text(fields[key]));
+};
+// 読んだ値を、preview と同じ項目の名前と書き方にする。読めなかった項目は入れない
+export function tabelogValues(fields, listed) {
+  const out = {};
+  for (const k of TABELOG_WRITABLE) if (fields[k] !== undefined) out[k] = NUM_KEYS.includes(k) ? numText(fields[k]) : text(fields[k]);
+  if (fields.freedrink_flag !== undefined) out.freedrink_flag = radioOn(fields, "freedrink_flag") ? "あり" : "なし";
+  if (fields.yoyaku_accept_flag !== undefined) out.yoyaku_accept_flag = yesNo(radioOn(fields, "yoyaku_accept_flag"));
+  out.select_display_status = listed ? "掲載する" : "掲載しない";
+  for (const k of ["published_on", "expired_on"]) if (fields[k] !== undefined) out[k] = dateText(fields[k]);
+  const noMember = text(fields.member_set) === "0"; // 画面に見えている数字は見本
+  for (const k of ["min_member", "max_member"]) if (fields[k] !== undefined || noMember) out[k] = noMember ? "" : numText(fields[k]);
+  return out;
+}
+
+const DRINK_MARK = /[＜<]飲み放題内容[＞>]/;
+function drinkMinutes(s) {
+  const t = String(s).normalize("NFKC");
+  const hits = [...t.matchAll(/(\d+(?:\.\d+)?)\s*(時間|分|[Hh])/g)].map((m) => ({ n: Math.round(Number(m[1]) * (m[2] === "分" ? 1 : 60)), near: /^\s*(制)?\s*飲(み)?放/.test(t.slice(m.index + m[0].length)) }));
+  const hit = hits.find((x) => x.near) ?? hits[0];
+  return hit && hit.n >= 1 && hit.n <= 600 ? hit.n : null;
+}
+function splitTitle(title) {
+  const t = text(title);
+  const open = t.indexOf("【"), close = open < 0 ? -1 : t.indexOf("】", open);
+  const bracket = close > open ? t.slice(open + 1, close) : "";
+  const named = bracket.match(/[＜<]([^＞>]+)[＞>]/) ?? t.match(/[＜<]([^＞>]+)[＞>]/);
+  const after = close > open ? t.slice(close + 1) : "";
+  // 「/御田コース/5480円」「◆小紫5,980円」の形
+  const tail = named || /コース/.test(bracket) ? null : t.match(/[◆\/／]\s*([^\s◆\/／0-9０-９全]{1,10}?)(コース)?(?=\s*(?:全?[0-9０-９]|[\/／]))/);
+  const plain = (x) => x.split(/⇒|→|[〈(（]|[0-9０-９,，]+円/)[0].trim(); // 値段や（）の前まで
+  let name = named ? named[1] : tail ? `${tail[1]}コース` : bracket;
+  // 【期間限定】【2時間飲み放題】のような飾りだけのときは、その後ろの言葉
+  if (!named && !tail && !/コース|プラン/.test(bracket) && /(限定|おすすめ|オススメ|人気|^\d+(時間|分)飲み放題)$/.test(bracket)) name = plain(after) || bracket;
+  if (!name) name = (t.match(/[0-9０-９]+(?:分|時間)飲み放題/) ?? [t])[0];
+  return {
+    prefix: open > 0 ? t.slice(0, open).trim() : "",
+    name: name.trim(),
+    headline: named ? bracket.replace(/[＜<][^＞>]+[＞>]/, "").trim() : "",
+  };
+}
+function splitFood(part) {
+  const top = [], dishes = [], after = [];
+  const lines = text(part).split("\n");
+  // ◆●■ が1つでもあれば、それだけを料理とみなす（「・」は案内の文にも使われるため）
+  // 「◆食べ放題メニュー◆」のような見出しと、「◆+550円で」のような案内は、料理ではない
+  const strong = /^\s*[◆●■](?!.*[◆●■]\s*$)(?!\s*[+＋])/;
+  const mark = lines.some((l) => strong.test(l)) ? strong : /^\s*・/;
+  const last = lines.reduce((a, l, i) => mark.test(l) ? i : a, -1);
+  if (last < 0) return { top: text(part), dishes, after: "" };
+  let noteOk = false;
+  lines.forEach((line, i) => {
+    const l = line.trim();
+    if (mark.test(line)) { dishes.push({ name: l.slice(1).trim(), note: "" }); noteOk = true; return; }
+    if (noteOk && /^[+＋]/.test(l)) { dishes[dishes.length - 1].note = l; noteOk = false; return; }
+    noteOk = false;
+    if (!dishes.length) top.push(line);
+    else if (i > last || l) after.push(line);
+  });
+  return { top: text(top.join("\n")), dishes: dishes.filter((d) => d.name), after: text(after.join("\n")) };
+}
+// 食べログの値を、台帳の形にする。plans は同じ法人の飲み放題
+// drink は { id }（今ある物）か { id: null, name, minutes, body }（新しく作る案）か null
+export function parseTabelog(fields, listed = true, plans = Array(0)) {
+  const v = tabelogValues(fields, listed);
+  const [food, ...rest] = text(fields.content).split(DRINK_MARK);
+  const body = text(rest.join("＜飲み放題内容＞"));
+  const { top, dishes, after } = splitFood(food);
+  let drink = null;
+  if (body) {
+    const found = drinkMinutes(fields.title) ?? drinkMinutes(body), minutes = found ?? 120;
+    const hit = plans.find((d) => d.minutes === minutes && sameText(d.body, body));
+    drink = hit ? { id: hit.id, name: hit.name, minutes, body: hit.body }
+      : { id: null, name: found ? `${drinkTime(minutes)}飲み放題` : "飲み放題（時間を確かめてください）", minutes, body: body.slice(0, 2000) };
+  }
+  const { prefix, name, headline } = splitTitle(fields.title);
+  const int = (s, min, max) => /^\d+$/.test(s ?? "") && Number(s) >= min && Number(s) <= max ? Number(s) : null;
+  const cut = (s, n) => text(s).slice(0, n);
+  return {
+    course: {
+      name: cut(name, 60) || "名前の無いコース", headline: cut(headline, 100), prefix: cut(prefix, 60),
+      price_in: int(v.real_price, 0, 1_000_000), list_price_in: int(v.catalog_price, 0, 1_000_000),
+      description: cut(fields.description, 2000), top_note: cut(top, 1000), dishes_note: cut(after, 1000),
+      caution: cut(fields.precaution, 1000), question: cut(fields.owner_question1, 500),
+      net_reservation: v.yoyaku_accept_flag !== "受け付けない",
+      min_people: int(v.min_member, 1, 500), max_people: int(v.max_member, 1, 500),
+      starts_on: v.published_on || null, ends_on: v.expired_on || null,
+      status: listed ? "active" : "ended",
+    },
+    dishes: dishes.slice(0, 60).map((d) => ({ name: cut(d.name, 100) || "料理", note: cut(d.note, 200) })),
+    drink,
+  };
+}
+// 台帳から組み立て直して、食べログと違う欄は「食べログだけの言い換え」として元の文を残す
+export function tabelogOverrides(course, dishes, drink, fields, listed) {
+  const now = tabelogValues(fields, listed), out = {};
+  for (const it of preview("tabelog", course, dishes, drink, null)) {
+    if (it.key in now && !sameText(it.value, now[it.key])) out[it.key] = now[it.key];
+  }
+  return out;
+}

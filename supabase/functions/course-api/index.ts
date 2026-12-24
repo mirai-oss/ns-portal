@@ -1,6 +1,8 @@
 // コース管理の操作（2026-12-24）
 // POST { action, ... }。action: list / get / save / copy / delete / drink_save / drink_delete / preview / override_set / media_set /
-//   mark_published / mark_removed / terms_add / term_cancel / log_get
+//   mark_published / mark_removed / terms_add / term_cancel / log_get /
+//   read_request / push_status / current_get / push_request / push_cancel / import_preview / import_apply
+// 環境変数 TABELOG_PUSH が "on" のときだけ、食べログへの自動入力（push_request）を受ける
 // 中身は core.ts。写真の置き場は gbp-api の photo_upload を使う。
 // デプロイ: npx supabase functions deploy course-api --no-verify-jwt --project-ref uuvsxzhpxtghojoubjcc --yes
 // deno-lint-ignore-file no-explicit-any

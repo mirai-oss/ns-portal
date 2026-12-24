@@ -2,7 +2,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { callerOf, GbpError } from "../_shared/gbp.ts";
 import { handle } from "./core.ts";
-import { allWarnings, blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, phaseOf, preview, stateOf, taxOut, todosOf, warnings } from "./formats.ts";
+import { allWarnings, blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, parseTabelog, phaseOf, preview, sameText, stateOf, tabelogOverrides, taxOut, todosOf, warnings } from "./formats.ts";
 
 const eq = (a: unknown, b: unknown) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} != ${JSON.stringify(b)}`); };
 const rejects = async (f: () => Promise<unknown>, status: number) => {
@@ -18,17 +18,19 @@ function fakeDb(tables: Record<string, any[]>) {
   const from = (name: string) => {
     const rows = tables[name] ??= [];
     const filters: ((r: any) => boolean)[] = [];
-    let op = "select", val: any, one = false;
+    let op = "select", val: any, one = false, max = Infinity, sort: [string, boolean] | null = null;
     const run = () => {
       let hit = rows.filter((r) => filters.every((f) => f(r)));
       if (op === "insert") { hit = [val].flat().map((v) => ({ id: crypto.randomUUID(), ...v })); rows.push(...hit); }
       if (op === "update") hit.forEach((r) => Object.assign(r, val));
       if (op === "delete") hit.forEach((r) => rows.splice(rows.indexOf(r), 1));
-      const data = structuredClone(hit);
+      if (sort) { const [k, asc] = sort; hit = (asc ? hit : [...hit].reverse()).sort((a, b) => String(a[k] ?? "").localeCompare(String(b[k] ?? "")) * (asc ? 1 : -1)); }
+      const data = structuredClone(hit.slice(0, max));
       return { data: one ? data[0] ?? null : data, error: null };
     };
     const q: any = {
-      select: () => q, order: () => q, limit: () => q, or: () => q,
+      select: () => q, or: () => q, limit: (n: number) => (max = n, q),
+      order: (k: string, o?: any) => (k === "created_at" && o?.ascending === false ? sort = [k, false] : null, q), is: (k: string, v: any) => (filters.push((r) => (r[k] ?? null) === v), q),
       insert: (v: any) => (op = "insert", val = v, q), update: (v: any) => (op = "update", val = v, q), delete: () => (op = "delete", q),
       eq: (k: string, v: any) => (filters.push((r) => r[k] === v), q), in: (k: string, v: any[]) => (filters.push((r) => v.includes(r[k])), q),
       lte: (k: string, v: string) => (filters.push((r) => r[k] <= v), q), maybeSingle: () => (one = true, q), single: () => (one = true, q),
@@ -287,4 +289,137 @@ Deno.test("時期を作る: overlap・conflict の言葉、過去は保存を断
   eq((await handle(sb, admin, { action: "get", id: copied })).listings.map((l: any) => [l.media, l.enabled, l.published_at]), [["tabelog", false, undefined]]);
   t.crs_courses.find((k) => k.id === id).apply_to = "2000-01-01";
   await rejects(() => handle(sb, admin, { action: "save", course: { ...UME, id, version: 3 }, dishes: [] }), 400);
+});
+
+// ---- 第3段: 食べログ ----
+const ACC = U(9), NO = "555";
+const fieldsOf = (course: any, dishes: any[], drink: any) => {
+  const v = Object.fromEntries(preview("tabelog", course, dishes, drink, null)!.map((x: any) => [x.key, x.value]));
+  return {
+    title: v.title, real_price: String(course.price_in ?? ""), catalog_price: "", food_count: String(dishes.length), description: v.description, content: v.content,
+    precaution: v.precaution, owner_question1: v.owner_question1, yoyaku_accept_flag: "1", freedrink_flag: drink ? "1" : "0",
+    published_on: "", expired_on: "", member_set: "0", min_member: "2", max_member: "4",
+  };
+};
+const msgOf = async (f: () => Promise<unknown>) => { try { await f(); } catch (e) { return (e as Error).message; } return ""; };
+const DRINK_ROW = { id: DRINK, corporation_id: CORP, name: "2時間", minutes: 120, body: "生ビール・ハイボール" };
+
+Deno.test("食べログの形から台帳へ: 往復して同じなら言い換えを作らない", () => {
+  const dishes = [{ name: "前菜", note: "" }, { name: "甘味", note: "+100円（税込）でグレードアップ" }];
+  const course = { ...UME, status: "active", top_note: "クーポンあり", dishes_note: "※仕入れで変わります", min_people: null };
+  const f = fieldsOf(course, dishes, DRINK_ROW), p = parseTabelog(f, true, [DRINK_ROW]);
+  eq([p.course.name, p.course.headline, p.course.prefix, p.course.price_in, p.course.top_note, p.course.dishes_note], ["梅コース", UME.headline, "忘年会に◎", 5500, "クーポンあり", "※仕入れで変わります"]);
+  eq([p.dishes, p.drink!.id, p.course.min_people, p.course.net_reservation], [dishes, DRINK, null, true]);
+  eq(tabelogOverrides(p.course, p.dishes, DRINK_ROW, f, true), {});
+  // 行末の空白と改行の数の違いは同じ
+  eq(tabelogOverrides(p.course, p.dishes, DRINK_ROW, { ...f, content: f.content.replace(/\n/g, " \r\n\n") }, true), {});
+  eq(parseTabelog(f, true, []).drink, { id: null, name: "2H飲み放題", minutes: 120, body: DRINK_ROW.body });
+});
+Deno.test("食べログの形から台帳へ: 組み立てと違う欄は、元の文を言い換えに残す", () => {
+  const f = { ...fieldsOf(UME, DISHES, null), title: "宴会に！【竹コース】3時間飲み放題 全7品 6,000円", content: "●前菜\n●甘味", food_count: "7", freedrink_flag: "0" };
+  const p = parseTabelog(f, false, []), o: Record<string, string> = tabelogOverrides(p.course, p.dishes, null, f, false);
+  eq([p.course.name, p.course.prefix, p.course.status, p.drink], ["竹コース", "宴会に！", "ended", null]);
+  eq([o.title, o.content, o.food_count], [f.title, f.content, "7"]);
+  const items = preview("tabelog", p.course, p.dishes, null, { overrides: o })!;
+  eq(items.filter((x: any) => x.key in o).every((x: any) => sameText(x.value, o[x.key])), true);
+});
+
+async function pushWorld() {
+  const w = await world(), { sb, t, admin, id } = w;
+  t.crs_media_accounts = [{ id: ACC, store_id: S1, brand_id: B1, media: "tabelog", ext_id: "13041811", label: "x", is_active: true }];
+  await handle(sb, admin, { action: "save", course: { ...UME, id, version: 1, status: "active" }, dishes: DISHES });
+  await handle(sb, admin, { action: "mark_published", id, media: "tabelog", sig: (await w.sheet()).sig, mediaCourseId: NO });
+  const fields = { ...fieldsOf({ ...UME, status: "active" }, DISHES, DRINK_ROW), description: "食べログだけ直っている説明", precaution: "古い注意" };
+  t.crs_media_current = [{ account_id: ACC, media_course_id: NO, fields, listed: true, read_at: "2026-12-24T00:00:00Z" }];
+  const get = () => handle(sb, admin, { action: "current_get", id, media: "tabelog" });
+  const push = async (extra: any = {}) => {
+    const c = await get();
+    return handle(sb, admin, { action: "push_request", id, sig: c.sig, keys: ["description"], expected: { description: fields.description }, ...extra });
+  };
+  return { ...w, fields, get, push };
+}
+Deno.test("食べログ: 権限と、準備中の断り", async () => {
+  const { sb, admin, tencho, id, get, push, t } = await pushWorld();
+  Deno.env.delete("TABELOG_PUSH");
+  for (const action of ["read_request", "push_request", "push_cancel", "import_preview", "import_apply"]) await rejects(() => handle(sb, tencho, { action, id, accountId: ACC }), 403);
+  const c = await handle(sb, tencho, { action: "current_get", id, media: "tabelog" });
+  eq([c.pushReady, c.items.filter((x: any) => x.differs).map((x: any) => x.key)], [false, ["description", "precaution"]]);
+  eq(await msgOf(() => push()), "食べログへの自動入力は、まだ使えません（準備中）");
+  eq(t.crs_push_jobs.length, 0);
+  eq((await get()).accountId, ACC);
+  t.crs_media_accounts[0].store_id = S2;
+  await rejects(() => handle(sb, tencho, { action: "read_request", accountId: ACC }), 403);
+  eq(admin.admin, true);
+});
+Deno.test("食べログ: 本文は台帳から作る・見ていた値が違えば断る・進行中は断る・二重に記録しない", async () => {
+  const { sb, t, admin, id, fields, get, push } = await pushWorld();
+  Deno.env.set("TABELOG_PUSH", "on");
+  await rejects(() => push({ expected: { description: "別の値" } }), 409);
+  await rejects(() => push({ keys: ["published_on"] }), 400);
+  const { jobId } = await push({ changes: { description: "画面から来た本文", title: "x" } });
+  const job = t.crs_push_jobs.find((j) => j.id === jobId);
+  eq([job.changes, job.expected, job.media_course_id], [{ description: UME.description }, { description: fields.description }, NO]);
+  await rejects(() => push(), 400);
+  await rejects(() => handle(sb, admin, { action: "read_request", accountId: ACC }), 400);
+  const logs = () => t.crs_publish_log.length, before = logs();
+  Object.assign(job, { status: "done", result: { verified: false } });
+  await handle(sb, admin, { action: "push_status", jobId });
+  eq(logs(), before);
+  Object.assign(job, { result: { verified: true, fields: { ...fields, description: UME.description }, listed: true } });
+  eq((await handle(sb, admin, { action: "push_status", jobId })).verified, true);
+  await handle(sb, admin, { action: "push_status", jobId });
+  await get();
+  eq(logs(), before + 1);
+  const snap = t.crs_media_listings.find((l) => l.course_id === id).published_snapshot;
+  eq([snap.description, snap.precaution], [UME.description, "古い注意"]); // 入れていない項目は、今の食べログの値
+  eq((await handle(sb, admin, { action: "list" })).courses[0].media.tabelog, "変更あり");
+  // 順番待ちはやめられる。始まったあとはやめられない
+  const r = (await handle(sb, admin, { action: "read_request", accountId: ACC })).jobId;
+  await handle(sb, admin, { action: "push_cancel", jobId: r });
+  await rejects(() => handle(sb, admin, { action: "push_cancel", jobId }), 400);
+  // 過去の内容は断る
+  t.crs_courses.find((k) => k.id === id).apply_to = "2000-01-01";
+  eq((await msgOf(() => push())).includes("過去の内容"), true);
+  Deno.env.delete("TABELOG_PUSH");
+});
+Deno.test("取り込み: 取り込んだ直後は反映済み・掲載していない物は終了・同じ番号は作らない", async () => {
+  const { sb, t, admin } = await pushWorld();
+  const a = fieldsOf({ ...UME, name: "竹コース", status: "active" }, DISHES, DRINK_ROW);
+  const b = { ...fieldsOf({ ...UME, name: "松コース" }, DISHES, DRINK_ROW), title: "【松コース】2H飲み放題 特別", content: "●前菜\n＜飲み放題内容＞\nビールだけ" };
+  t.crs_media_current.push({ account_id: ACC, media_course_id: "1", fields: a, listed: true, read_at: "2026-12-24T01:00:00Z" },
+    { account_id: ACC, media_course_id: "2", fields: b, listed: false, read_at: "2026-12-24T01:00:00Z" });
+  const p = await handle(sb, admin, { action: "import_preview", accountId: ACC });
+  eq(p.courses.map((c: any) => [c.mediaCourseId, c.registered]).sort(), [["1", false], ["2", false], [NO, true]]);
+  await rejects(() => handle(sb, admin, { action: "import_apply", accountId: ACC, mediaCourseIds: ["1"], sig: "古い" }), 409);
+  const { ids } = await handle(sb, admin, { action: "import_apply", accountId: ACC, mediaCourseIds: ["1", "2", NO], sig: p.sig });
+  eq([ids.length, t.crs_drink_plans.length], [2, 2]);
+  const l = (await handle(sb, admin, { action: "list" })).courses;
+  eq(ids.map((id: string) => { const c = l.find((x: any) => x.id === id); return [c.status, c.media.tabelog]; }), [["active", "反映済み"], ["ended", "未記録"]]);
+  await rejects(() => handle(sb, admin, { action: "import_apply", accountId: ACC, mediaCourseIds: ["1"], sig: p.sig }), 400);
+});
+Deno.test("案内の「・」を料理と間違えない", () => {
+  const p = parseTabelog({ title: "忘年会に◎【あ＜竹コース＞】2H飲み放題付全2品5000円(税込5500円)", real_price: "5500", food_count: "2", content: "★案内★\n・全メニューが飲み放題に♪\n\n◆前菜\n◆甘味\n+110円でグレードアップ\n\n終わりの文\n\n＜飲み放題内容＞\n生ビール" }, true, []);
+  eq([p.dishes.map((d: any) => d.name + d.note), p.course.top_note, p.course.dishes_note, p.course.name], [["前菜", "甘味+110円でグレードアップ"], "★案内★\n・全メニューが飲み放題に♪", "終わりの文", "竹コース"]);
+});
+Deno.test("ネット予約の「非対応」を受け付けると読まない", () => {
+  const f = (v: string, l: string) => parseTabelog({ title: "【竹コース】", yoyaku_accept_flag: v, yoyaku_accept_flag__label: l }, true, []).course.net_reservation;
+  eq([f("0", "非対応"), f("1", "対応")], [false, true]);
+});
+Deno.test("【期間限定】は名前にしない", () => {
+  const n = (title: string) => parseTabelog({ title }, true, []).course.name;
+  eq([n("【期間限定】2H飲み放題プラン⇒2000円(税込2200円)当日利用可◎"), n("【食べログ限定コース】3000円")], ["2H飲み放題プラン", "食べログ限定コース"]);
+});
+Deno.test("いろいろな題名から、コースの名前を取り出す", () => {
+  const n = (title: string) => parseTabelog({ title }, true, []).course.name;
+  eq([
+    n("忘年会に☆明太子とろろもつ鍋+信玄どりのねぎま串☆3時間飲み放題付/全8品/御田コース/5480円"),
+    n("【忘年会に◎生ビール付3時間飲み放題】丸鶏の白炊き+雛鳥素揚げ全9品◆小紫5,980円"),
+    n("【忘年会に◎生ビール付3時間飲み放題】極み白炊き+鮮魚3種◆日和コース全8品4,980円"),
+    n("【2時間飲み放題】10都道府県日本酒プレミアム飲み放題〈全70種類〉"),
+    n("☆期間限定☆生ビール付120分飲み放題2000円→1500円（税込1650円）"),
+    n("12月も食べ飲み放題実施☆日〜木限定☆【王道の白もつ鍋+焼き鳥】2時間食べ飲み放題+全120種プラン4500円"),
+  ], ["御田コース", "小紫コース", "日和コース", "10都道府県日本酒プレミアム飲み放題", "120分飲み放題", "王道の白もつ鍋+焼き鳥"]);
+});
+Deno.test("見出しの ◆…◆ は料理にしない", () => {
+  eq(parseTabelog({ title: "x", content: "◆スタートセット◆\n・枝豆\n・唐揚げ\n\n◆食べ放題メニュー◆\n串" }, true, []).dishes.map((d: any) => d.name), ["枝豆", "唐揚げ"]);
 });

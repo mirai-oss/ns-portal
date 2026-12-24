@@ -2,7 +2,7 @@
 // 権限: 見る＝店長（自分の店）・本部・社長（自分の法人）／変える＝本部・社長だけ。判定はすべてここ（サーバー）で行う。
 // deno-lint-ignore-file no-explicit-any
 import { type Caller, GbpError, type Sb, sha256Hex, storesWithCorp, type StoreCorp } from "../_shared/gbp.ts";
-import { allWarnings, blockers, listView, MEDIA, phaseOf, preview, snapshotOf, stateOf, termsOf } from "./formats.ts";
+import { allWarnings, blockers, listView, MEDIA, parseTabelog, phaseOf, preview, sameText, snapshotOf, stateOf, tabelogOverrides, TABELOG_WRITABLE, tabelogValues, termsOf } from "./formats.ts";
 
 const isUuid = (v: unknown) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v ?? ""));
 const bad = (msg: string): never => { throw new GbpError(400, msg); };
@@ -98,6 +98,107 @@ async function saveListing(sb: Sb, courseId: string, media: string, listing: any
   else ck(await sb.from("crs_media_listings").insert({ course_id: courseId, media, overrides: {}, ...row }));
 }
 
+// 「入れた」の記録。同じコースの時期違いの全部に、同じ記録を付ける（媒体にあるのは1つだけなので）
+async function record(sb: Sb, course: any, media: string, snapshot: Record<string, unknown>, mediaNo: string | null | undefined, by: string) {
+  const f = await familyData(sb, course), ids = f.family.map((k) => k.id), at = nowIso();
+  const row = { published_snapshot: snapshot, published_at: at, published_by: by, removed_at: null, ...(mediaNo ? { media_course_id: mediaNo } : {}) };
+  const have = ck(await sb.from("crs_media_listings").select("course_id").in("course_id", ids).eq("media", media)) as any[];
+  if (have.length) ck(await sb.from("crs_media_listings").update(row).in("course_id", ids).eq("media", media));
+  const missing = ids.filter((id) => !have.some((l) => l.course_id === id));
+  if (missing.length) ck(await sb.from("crs_media_listings").insert(missing.map((course_id) => ({ course_id, media, overrides: {}, ...row }))));
+  ck(await sb.from("crs_publish_log").insert({ course_id: course.id, media, kind: "published", snapshot, at, by_user: by }));
+}
+
+// ---- 食べログ（お店のパソコンに頼む）----
+const pushReady = () => Deno.env.get("TABELOG_PUSH") === "on";
+const busyMsg = "いま、この看板の食べログを読み書きしているところです。終わってから、もう一度押してください";
+async function needAccount(sb: Sb, c: Caller, id: unknown): Promise<any> {
+  const a: any = isUuid(id) ? ck(await sb.from("crs_media_accounts").select("*").eq("id", id as string).maybeSingle()) : null;
+  if (!a || !a.is_active || a.media !== "tabelog" || !c.storeIds.includes(a.store_id)) throw new GbpError(403, "このアカウントは操作できません");
+  return a;
+}
+// コースに対応するアカウント。看板が指定されていないときは、お店に1つだけならそれ
+async function accountOf(sb: Sb, course: any): Promise<any> {
+  const all = ck(await sb.from("crs_media_accounts").select("*").eq("store_id", course.store_id).eq("media", "tabelog").eq("is_active", true)) as any[];
+  return all.find((a) => a.brand_id === course.brand_id) ?? (!course.brand_id && all.length === 1 ? all[0] : null);
+}
+const lastJob = async (sb: Sb, accountId: string, kind?: string): Promise<any> => {
+  let q = sb.from("crs_push_jobs").select("*").eq("account_id", accountId);
+  if (kind) q = q.eq("kind", kind);
+  return (ck(await q.order("created_at", { ascending: false }).limit(1)) as any[])[0] ?? null;
+};
+const currentOf = async (sb: Sb, accountId: string, no: string): Promise<any> =>
+  ck(await sb.from("crs_media_current").select("*").eq("account_id", accountId).eq("media_course_id", no).maybeSingle());
+async function addJob(sb: Sb, row: Record<string, unknown>): Promise<string> {
+  const busy = ck(await sb.from("crs_push_jobs").select("id").eq("account_id", row.account_id as string).in("status", ["queued", "running"])) as any[];
+  if (busy.length) bad(busyMsg);
+  const r = await sb.from("crs_push_jobs").insert({ ...row, status: "queued", created_at: nowIso() }).select("id").single();
+  if ((r.error as any)?.code === "23505") bad(busyMsg);
+  return (ck(r) as any).id;
+}
+// 画面に返す仕事の形（本文は返さない）
+const jobView = (j: any) => j && ({
+  id: j.id, kind: j.kind, status: j.status, courseId: j.course_id ?? null, errorKind: j.error_kind ?? null, error: j.error ?? null,
+  verified: j.kind === "update" && j.status === "done" ? j.result?.verified === true : null, createdAt: j.created_at, finishedAt: j.finished_at ?? null,
+});
+// 入れ終わって確かめられた仕事は、「入れた」の記録を1回だけ残す
+async function applyJob(sb: Sb, j: any) {
+  if (!j || j.kind !== "update" || j.status !== "done" || j.result?.verified !== true || j.applied_at) return;
+  const mine = ck(await sb.from("crs_push_jobs").update({ applied_at: nowIso() }).eq("id", j.id).is("applied_at", null).select("id")) as any[];
+  if (!mine.length) return;
+  try {
+    const course = ck(await sb.from("crs_courses").select("*").eq("id", j.course_id).maybeSingle()) as any;
+    if (!course) return;
+    const s = await sheet(sb, course, "tabelog"), cur = await currentOf(sb, j.account_id, j.media_course_id);
+    const fields = j.result?.fields ?? cur?.fields;
+    const now: Record<string, string> = fields ? tabelogValues(fields, j.result?.listed ?? cur?.listed ?? true) : {};
+    // 入れなかった項目は、今の食べログの値を記録する（違いがあれば「変更あり」のまま）
+    const snapshot = Object.fromEntries(s.items.map((i: any) => {
+      const v = Object.hasOwn(j.changes ?? {}, i.key) ? j.changes[i.key] : Object.hasOwn(now, i.key) ? now[i.key] : i.value;
+      return [i.key, sameText(v, i.value) ? i.value : v];
+    }));
+    await record(sb, course, "tabelog", snapshot, j.media_course_id, j.created_by);
+    await audit(sb, j.created_by, "crs_push_applied", { course_id: course.id, job_id: j.id, keys: Object.keys(j.changes ?? {}) });
+  } catch (e) {
+    await sb.from("crs_push_jobs").update({ applied_at: null }).eq("id", j.id); // 次に見に来たときに、やり直す
+    throw e;
+  }
+}
+// そのコースの食べログの今の値と、台帳との違い
+async function compare(sb: Sb, course: any) {
+  const s = await sheet(sb, course, "tabelog"), account = await accountOf(sb, course), no = String(s.listing?.media_course_id ?? "");
+  const base = { accountId: account?.id ?? null, mediaCourseId: no || null, pushReady: pushReady(), sig: s.sig, blockers: blockers(s.items), enabled: s.listing?.enabled !== false };
+  if (!account) return { ...base, reason: "この看板の食べログは、まだ登録されていません", items: [], readAt: null, job: null };
+  // 画面を閉じたあとに終わった分も、ここで記録する
+  const done = ck(await sb.from("crs_push_jobs").select("*").eq("account_id", account.id).eq("kind", "update").eq("status", "done").is("applied_at", null)) as any[];
+  for (const j of done) await applyJob(sb, j);
+  let job = await lastJob(sb, account.id);
+  // ほかのコースの結果は出さない（読み取りと、実行中の仕事は出す）
+  if (job && job.kind === "update" && job.course_id !== course.id && !["queued", "running"].includes(job.status)) job = null;
+  const out = { ...base, job: jobView(job) };
+  if (!no) return { ...out, reason: "食べログのコースの番号がありません。下の「食べログのコースの番号」を入れて「入れ終わった」を押すか、「食べログから取り込む」を使ってください", items: [], readAt: null };
+  const cur = await currentOf(sb, account.id, no);
+  if (!cur) return { ...out, reason: "このコースの食べログの内容は、まだ読んでいません", items: [], readAt: null };
+  const now: Record<string, string> = tabelogValues(cur.fields, cur.listed);
+  const items = s.items.filter((i: any) => Object.hasOwn(now, i.key)).map((i: any) => ({
+    key: i.key, label: i.label, ledger: i.value, differs: !sameText(i.value, now[i.key]), writable: TABELOG_WRITABLE.includes(i.key),
+    // 書ける欄は、読んだままの値（入れる前の確かめに使う）
+    current: TABELOG_WRITABLE.includes(i.key) ? String(cur.fields[i.key] ?? "").replace(/\r\n?/g, "\n") : now[i.key],
+  }));
+  return { ...out, reason: null, items, readAt: cur.read_at, listed: cur.listed };
+}
+
+// 取り込みの一覧に出す中身
+async function importData(sb: Sb, c: Caller, account: any) {
+  const rows = (ck(await sb.from("crs_media_current").select("*").eq("account_id", account.id).order("media_course_id")) as any[]);
+  const nos = rows.map((r) => r.media_course_id);
+  const have = nos.length ? ck(await sb.from("crs_media_listings").select("course_id,media_course_id").eq("media", "tabelog").in("media_course_id", nos)) as any[] : [];
+  const x = await context(sb, c), corp = corpOf(x, account.store_id);
+  const plans = corp ? ck(await sb.from("crs_drink_plans").select("*").eq("corporation_id", corp)) as any[] : [];
+  const sig = await sha256Hex(JSON.stringify(rows.map((r) => [r.media_course_id, r.listed, Object.entries(r.fields ?? {}).sort()])));
+  return { rows, registered: new Set(have.map((l) => l.media_course_id)), corp, plans, sig };
+}
+
 // ---- 保存 ----
 async function courseRow(sb: Sb, x: Ctx, storeId: string, input: any): Promise<Record<string, any>> {
   const r: Record<string, any> = {};
@@ -168,9 +269,14 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
         brandsOf: (k: any) => brandsOfCorp(x, k.store_id),
         logs,
       }, today());
+      const sids = stores.map((s) => s.id);
+      const accounts = sids.length ? ck(await sb.from("crs_media_accounts").select("*").in("store_id", sids).eq("is_active", true).order("ext_id")) as any[] : [];
       return {
         admin: c.admin,
-        stores: stores.map((s) => ({ id: s.id, name: s.name, corporationId: s.corporationId, brands: x.brands.filter((br) => br.store_id === s.id && br.is_active !== false).map((br) => ({ id: br.id, name: br.name })) })),
+        stores: stores.map((s) => ({
+          id: s.id, name: s.name, corporationId: s.corporationId, brands: x.brands.filter((br) => br.store_id === s.id && br.is_active !== false).map((br) => ({ id: br.id, name: br.name })),
+          media_accounts: accounts.filter((a) => a.store_id === s.id).map((a) => ({ id: a.id, media: a.media, brandId: a.brand_id, name: x.brands.find((br) => br.id === a.brand_id)?.name ?? a.label })),
+        })),
         // 同じコースの時期違いは、1つに数える
         drinks: drinks.map((d) => ({ ...d, courses: [...new Map(all.filter((k) => k.drink_plan_id === d.id).map((k) => [k.family_id ?? k.id, { id: k.id, name: k.name, storeName: storeName.get(k.store_id) ?? "" }])).values()] })),
         courses: view.courses, todos: view.todos,
@@ -315,15 +421,7 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       if (ng.length) bad(ng.join("／"));
       const no = String(b.mediaCourseId ?? "").trim();
       if (no && !(media === "hotpepper" ? /^[A-Za-z0-9_-]{1,40}$/ : /^\d{1,20}$/).test(no)) bad("媒体の番号は、数字で入れてください");
-      // 同じコースの時期違いの全部に、同じ記録を付ける（媒体にあるのは1つだけなので）
-      const f = await familyData(sb, course), ids = f.family.map((k) => k.id);
-      const snapshot = snapshotOf(s.items), at = nowIso(), mediaNo = no || s.listing?.media_course_id;
-      const row = { published_snapshot: snapshot, published_at: at, published_by: c.id, removed_at: null, ...(mediaNo ? { media_course_id: mediaNo } : {}) };
-      const have = ck(await sb.from("crs_media_listings").select("course_id").in("course_id", ids).eq("media", media)) as any[];
-      if (have.length) ck(await sb.from("crs_media_listings").update(row).in("course_id", ids).eq("media", media));
-      const missing = ids.filter((id) => !have.some((l) => l.course_id === id));
-      if (missing.length) ck(await sb.from("crs_media_listings").insert(missing.map((course_id) => ({ course_id, media, overrides: {}, ...row }))));
-      ck(await sb.from("crs_publish_log").insert({ course_id: course.id, media, kind: "published", snapshot, at, by_user: c.id }));
+      await record(sb, course, media, snapshotOf(s.items), no || s.listing?.media_course_id, c.id);
       await audit(sb, c.id, "crs_mark_published", { course_id: course.id, media });
       return { ok: true };
     }
@@ -375,6 +473,104 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
         at: log.at, media: log.media, kind: log.kind,
         items: Object.entries(log.snapshot ?? {}).map(([key, value]) => ({ label: names.find((i: any) => i.key === key)?.label ?? key, value })),
       };
+    }
+    case "read_request": {
+      adminOnly(c);
+      const a = await needAccount(sb, c, b.accountId);
+      const id = await addJob(sb, { account_id: a.id, kind: "read", created_by: c.id });
+      await audit(sb, c.id, "crs_read_request", { account_id: a.id, job_id: id });
+      return { jobId: id };
+    }
+    case "push_status": {
+      const j: any = isUuid(b.jobId) ? ck(await sb.from("crs_push_jobs").select("*").eq("id", b.jobId).maybeSingle()) : null;
+      if (!j) bad("この記録はありません");
+      await needAccount(sb, c, j.account_id);
+      await applyJob(sb, j);
+      return jobView(j);
+    }
+    case "current_get": {
+      const course = await needCourse(sb, c, b.id);
+      if (needMedia(b.media) !== "tabelog") bad("この媒体は準備中です");
+      return await compare(sb, course);
+    }
+    case "push_request": {
+      adminOnly(c);
+      const course = await needCourse(sb, c, b.id);
+      if (!pushReady()) bad("食べログへの自動入力は、まだ使えません（準備中）");
+      notPast(course);
+      const s = await sheet(sb, course, "tabelog"), account = await accountOf(sb, course), no = String(s.listing?.media_course_id ?? "");
+      if (b.sig !== s.sig) throw conflict();
+      if (s.listing?.enabled === false) bad("このコースは、この媒体に出さない設定です");
+      const ng = blockers(s.items);
+      if (ng.length) bad(ng.join("／"));
+      if (!account || !/^\d{1,20}$/.test(no)) bad("食べログのコースの番号がありません");
+      const cur = await currentOf(sb, account.id, no);
+      if (!cur) bad("先に「今の掲載を読む」を押してください");
+      const keys = [...new Set((Array.isArray(b.keys) ? b.keys : []).map(String))] as string[];
+      if (!keys.length || keys.some((k) => !TABELOG_WRITABLE.includes(k))) bad("入れる項目を選んでください");
+      const lf = (v: unknown) => String(v ?? "").replace(/\r\n?/g, "\n");
+      const changes: Record<string, string> = {}, expected: Record<string, string> = {};
+      for (const k of keys) {
+        if (typeof b.expected?.[k] !== "string" || lf(b.expected[k]) !== lf(cur.fields[k])) throw conflict();
+        expected[k] = lf(b.expected[k]);
+        changes[k] = String(s.items.find((i: any) => i.key === k)?.value ?? ""); // 本文は画面から受け取らない
+      }
+      const id = await addJob(sb, { account_id: account.id, kind: "update", course_id: course.id, media_course_id: no, changes, expected, created_by: c.id });
+      await audit(sb, c.id, "crs_push_request", { course_id: course.id, job_id: id, keys });
+      return { jobId: id };
+    }
+    case "push_cancel": {
+      adminOnly(c);
+      const j: any = isUuid(b.jobId) ? ck(await sb.from("crs_push_jobs").select("*").eq("id", b.jobId).maybeSingle()) : null;
+      if (!j) bad("この記録はありません");
+      await needAccount(sb, c, j.account_id);
+      const hit = ck(await sb.from("crs_push_jobs").update({ status: "cancelled", finished_at: nowIso() }).eq("id", j.id).eq("status", "queued").select("id")) as any[];
+      if (!hit.length) bad("もう始まっているので、やめられません");
+      await audit(sb, c.id, "crs_push_cancel", { job_id: j.id });
+      return { ok: true };
+    }
+    case "import_preview": {
+      adminOnly(c);
+      const a = await needAccount(sb, c, b.accountId), d = await importData(sb, c, a), job = await lastJob(sb, a.id, "read");
+      return {
+        sig: d.sig, job: jobView(job), readAt: d.rows.reduce((m: string | null, r) => !m || r.read_at > m ? r.read_at : m, null),
+        courses: d.rows.map((r) => {
+          const p = parseTabelog(r.fields, r.listed, d.plans);
+          return { mediaCourseId: r.media_course_id, name: p.course.name, title: String(r.fields.title ?? ""), price: p.course.price_in, listed: r.listed, dishCount: p.dishes.length, registered: d.registered.has(r.media_course_id) };
+        }),
+      };
+    }
+    case "import_apply": {
+      adminOnly(c);
+      const a = await needAccount(sb, c, b.accountId), d = await importData(sb, c, a);
+      if (b.sig !== d.sig) throw new GbpError(409, "読んだ内容が新しくなりました。もう一度開き直してください", "conflict");
+      const want = new Set((Array.isArray(b.mediaCourseIds) ? b.mediaCourseIds : []).map(String));
+      const rows = d.rows.filter((r) => want.has(r.media_course_id) && !d.registered.has(r.media_course_id));
+      if (!rows.length) bad("台帳に入れるコースを選んでください");
+      const ids: string[] = [];
+      for (const r of rows) {
+        const p = parseTabelog(r.fields, r.listed, d.plans);
+        let drink: any = p.drink?.id ? d.plans.find((z) => z.id === p.drink!.id) : null;
+        if (p.drink && !drink && d.corp) {
+          drink = ck(await sb.from("crs_drink_plans").insert({ corporation_id: d.corp, name: p.drink.name, minutes: p.drink.minutes, body: p.drink.body, last_order_minutes: null, sort_order: 0, is_active: true, updated_by: c.id }).select("*").single());
+          d.plans.push(drink);
+        }
+        const course = {
+          ...p.course, store_id: a.store_id, brand_id: a.brand_id, drink_plan_id: drink?.id ?? null, stay_minutes: null, photo_url: null, match_word: "", sort_order: 0, apply_from: null, apply_to: null,
+        };
+        const id = await rpcSave(sb, c, { ...course, id: null, version: null, dishes: p.dishes.map((x: any) => ({ ...x, offset_minutes: null, station: null })) });
+        const overrides = tabelogOverrides(course, p.dishes, drink, r.fields, r.listed);
+        const snapshot = snapshotOf(preview("tabelog", course, p.dishes, drink, { overrides })!);
+        // 掲載していないコースは、載っていない扱い（removed_at）。そうしないと「取り下げが必要」になる
+        const made = await sb.from("crs_media_listings").insert({
+          course_id: id, media: "tabelog", media_course_id: r.media_course_id, overrides, published_snapshot: snapshot,
+          published_at: r.read_at, published_by: c.id, removed_at: r.listed ? null : r.read_at,
+        });
+        if (made.error) { await sb.from("crs_courses").delete().eq("id", id); ck(made); } // 番号の無い台帳を残さない
+        ids.push(id);
+        await audit(sb, c.id, "crs_import", { course_id: id, account_id: a.id, media_course_id: r.media_course_id });
+      }
+      return { ids };
     }
   }
   throw new GbpError(400, "不明な操作です");

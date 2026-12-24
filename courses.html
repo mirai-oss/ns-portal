@@ -81,6 +81,8 @@ img.photo{display:block;max-width:220px;border-radius:6px;margin:6px 0}
 .bulk{display:grid;grid-template-columns:minmax(0,1fr) 120px 110px;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
 .bulk span{overflow-wrap:anywhere}.bulk input,.bulk select{width:100%}
 summary{cursor:pointer;min-height:36px}
+.cmp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.cmp>div{min-width:0}
 @media(max-width:759px){
 .content{padding:12px 12px 90px}
 .cols{grid-template-columns:minmax(0,1fr)}
@@ -94,6 +96,7 @@ input,select,textarea{font-size:16px}
 .time>.mi,.time>input{grid-column:2}
 .bulk{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .bulk>span{grid-column:1/-1}
+.cmp{grid-template-columns:minmax(0,1fr)}
 }
 </style>
 </head>
@@ -180,10 +183,12 @@ function pickStore(id){SID=id;E=null;FILTER="now";TODO_OPEN=false;try{localStora
 function shell(){
   $("app").innerHTML=`<main class="content"><div class="ph"><h1>コース管理</h1>${DEMO?`<span class="tag warn">見本（どこにも送りません）</span>`:""}
     <label class="row">お店<select id="store">${opts(visStores(),SID)}</select></label><span class="grow"></span>
+    ${LIST.admin&&tabelogAccounts().length?`<button class="btn sec" id="import">食べログから取り込む</button>`:""}
     <button class="btn sec" id="drinks">${LIST.admin?"飲み放題をまとめて直す":"飲み放題を見る"}</button>${LIST.admin?`<button class="btn" id="add">コースを足す</button>`:""}</div>
     ${LIST.stores.length?"":`<div class="card">見られるお店がありません。</div>`}<div class="cols"><div id="list"></div><div id="detail"></div></div></main>`;
   $("store").onchange=e=>{if(!guard()){e.target.value=SID;return;}pickStore(e.target.value);};
   $("drinks").onclick=drinkModal;
+  if($("import"))$("import").onclick=()=>{if(guard())importModal();};
   if($("add"))$("add").onclick=()=>{if(!SID||!guard())return;newCourse();};
   drawList();drawDetail();
 }
@@ -368,6 +373,7 @@ function drawPreview(){
       ${ed?`<div class="row" style="margin-top:6px">${[`【${name}限定】`,`【${name}予約限定】`].map(w=>`<button class="btn sec sm" data-word="${w}">${w}</button>`).join("")}</div>`:""}
       <label class="f" for="m-ex">内容の最初に足す文（${name}だけ）</label><textarea id="m-ex" maxlength="500" ${dis}>${esc(PV.extra_text)}</textarea>
       ${ed?`<button class="btn sm" id="m-set">この媒体の設定を保存</button>`:""}</div>
+    ${MEDIA==="tabelog"?`<div class="it"><button class="btn sec" id="cmp">食べログの今の内容と比べる</button><div id="cmpbox"></div></div>`:""}
     ${PV.enabled?`${HELP[MEDIA]?`<div style="margin-top:10px">${HELP[MEDIA]}</div>`:""}
     ${itemsHtml(shown)||`<p style="margin-top:12px">変わった項目はありません。</p>`}
     <div class="it">${PV.blockers.length?`<div class="note bad">直してから入れてください。${PV.blockers.map(b=>`<div>${esc(b)}</div>`).join("")}</div>`:""}
@@ -377,6 +383,7 @@ function drawPreview(){
     <details class="it"><summary>入れた記録（${LOGS.length}件）</summary>${LOGS.map(l=>`<div class="row">${esc(fmtD(l.at))}　${mediaName(l.media)}　${l.kind==="removed"?"取り下げた":"入れた"}　${esc(l.name)}${l.kind==="published"?`<button class="btn sec sm" data-log="${esc(l.id)}">内容を見る</button>`:""}</div>`).join("")||`<p>まだありません。</p>`}</details>`;
   all("[data-g]",box).forEach(d=>d.ontoggle=()=>d.open?OPEN.add(d.dataset.g):OPEN.delete(d.dataset.g));
   if($("mno")){const link=()=>{const [href,label]=editLink($("mno").value.trim()),a=$("mlink");a.hidden=!href;a.href=href;a.textContent=label;};$("mno").oninput=link;link();}
+  if($("cmp")){$("cmp").onclick=()=>{CMP=id;loadCompare();};if(CMP===id)loadCompare();}
   if($("only"))$("only").onchange=e=>{ONLY=e.target.checked;drawPreview();};
   const item=k=>PV.items.find(x=>x.key===k);
   all("[data-cp]",box).forEach(b=>b.onclick=()=>copyText(item(b.dataset.cp).value));
@@ -429,6 +436,98 @@ function bulkModal(){
   };
 }
 async function reopen(){await loadList();await openCourse(E.course.id);}
+/* ---- 食べログ: 今の内容と比べる・入れる・取り込む（お店のパソコンが読み書きする） ---- */
+let CMP="",CGEN=0; // CMP=「比べる」を開いているコース。CGEN=描き直したら、前の見張りをやめる
+const POLL=DEMO?1500:15000;
+const tabelogAccounts=()=>(curStore()?.media_accounts||[]).filter(a=>a.media==="tabelog");
+const WAIT_TEXT="お店のパソコンが3分ごとに見に行くので、少し時間がかかります。";
+const running=j=>!!j&&(j.status==="queued"||j.status==="running");
+const JOB_ERR={changed:"ほかの人が食べログを直していました。もう一度読み直してください",unknown:"入ったかどうか分かりません。食べログの画面で確かめてください",
+  auth_expired:"食べログにログインできませんでした。本部に、ログインの確認を頼んでください",screen_changed:"食べログの画面がいつもと違うため、止めました。何も入れていません。コピーで入れて、本部に知らせてください",
+  timeout:"食べログが開くのに時間がかかり、止まりました。少し待って、もう一度押してください"};
+function jobNote(j){
+  if(!j)return "";
+  if(j.status==="failed")return `<div class="note bad">${esc(JOB_ERR[j.errorKind]||"うまくいきませんでした。少し待って、もう一度押してください")}</div>`;
+  if(j.kind==="update"&&j.status==="done")return j.verified?`<p><span class="tag on">${esc(fmtD(j.finishedAt))} 食べログに入れて、確かめました</span></p>`:`<div class="note bad">入れましたが、食べログの画面が思った通りになっていません。食べログの画面で確かめてください。</div>`;
+  return "";
+}
+const waitHtml=(j,admin)=>`<div class="note row"><span class="grow">${j.kind==="read"?"食べログの今の掲載を読んでいます。":"食べログに入れています。"}${WAIT_TEXT}</span>${admin&&j.status==="queued"?`<button class="btn sec sm" data-cancel="${esc(j.id)}">やめる</button>`:""}</div>`;
+// 15秒ごとに様子を見る。画面を離れたら見るのをやめる
+function watch(jobId,alive,done){
+  setTimeout(async()=>{
+    if(!alive())return;
+    const r=await call("push_status",{jobId});
+    if(!alive())return;
+    if(!r.ok||running(r.body))watch(jobId,alive,done);else done(r.body);
+  },POLL);
+}
+async function loadCompare(){
+  const box=$("cmpbox"),id=E.course.id;if(!box)return;
+  box.innerHTML=`<p>読み込み中…</p>`;
+  const r=await call("current_get",{id,media:"tabelog"});
+  if(!box.isConnected||E?.course.id!==id)return;
+  if(!r.ok){box.innerHTML=`<div class="note bad">${esc(r.body?.error||"読み込めませんでした")}</div>`;return;}
+  drawCompare(box,r.body);
+}
+function drawCompare(box,d){
+  const my=String(++CGEN);box.dataset.gen=my;
+  const admin=LIST.admin,ed=canEdit(),busyJob=running(d.job),can=ed&&d.pushReady&&!busyJob,diff=d.items.filter(x=>x.differs),writable=diff.filter(x=>x.writable);
+  const readBtn=admin&&d.accountId&&d.mediaCourseId&&!busyJob?`<button class="btn sec sm" id="cmp-read">${d.readAt?"読み直す":"今の掲載を読む"}</button>`:"";
+  box.innerHTML=`<div style="margin-top:8px">${busyJob?waitHtml(d.job,admin):jobNote(d.job)}
+    ${d.reason?`<p>${esc(d.reason)}</p>${readBtn}`:`<div class="row"><span class="sub">食べログを読んだ日時: ${esc(fmtD(d.readAt))}</span>${readBtn}</div>
+    ${d.listed===false?`<p><span class="tag warn">食べログでは掲載していません</span></p>`:""}
+    ${diff.length?diff.map(x=>`<div class="it">${can&&x.writable?`<label class="ck"><input type="checkbox" data-k="${esc(x.key)}" checked><b>${esc(x.label)}</b></label>`:`<div><b>${esc(x.label)}</b>${x.writable?"":` <span class="tag">食べログの画面で直す項目</span>`}</div>`}
+      <div class="cmp"><div><span class="sub">今の食べログ</span><div class="txt">${esc(x.current||"（空）")}</div></div><div><span class="sub">台帳</span><div class="txt">${esc(x.ledger||"（空）")}</div></div></div></div>`).join(""):`<p>違うところはありません。</p>`}
+    ${ed&&writable.length&&!d.pushReady?`<p>食べログへの自動入力は、まだ使えません（準備中）。上の「コピー」を使って入れてください。</p>`:""}
+    ${can&&writable.length?`${d.blockers.length?`<div class="note bad">直してから入れてください。${d.blockers.map(b=>`<div>${esc(b)}</div>`).join("")}</div>`:""}<div class="row" style="margin-top:10px"><button class="btn" id="cmp-push"></button></div>`:""}`}</div>`;
+  all("[data-cancel]",box).forEach(b=>b.onclick=async()=>{if(await act(b,"push_cancel",{jobId:b.dataset.cancel},"やめました"))loadCompare();});
+  if($("cmp-read"))$("cmp-read").onclick=async e=>{if(await act(e.target,"read_request",{accountId:d.accountId}))loadCompare();};
+  const push=$("cmp-push"),picked=()=>all("[data-k]",box).filter(x=>x.checked).map(x=>x.dataset.k);
+  if(push){
+    const count=()=>{const n=picked().length;push.textContent=`選んだ${n}項目を食べログに入れる`;push.disabled=!n||!!d.blockers.length||d.enabled===false;};
+    all("[data-k]",box).forEach(x=>x.onchange=count);count();
+    push.onclick=async()=>{
+      const keys=picked(),xs=d.items.filter(x=>keys.includes(x.key));
+      if(!confirm(`お店: ${curStore()?.name}\nコース: ${E.course.name}${PHASE==="next"?"（これからの内容）":PHASE==="draft"?"（下書き）":""}\n入れる項目: ${xs.map(x=>x.label).join("、")}\n\n食べログに出ている内容が、すぐに変わります。よろしいですか？`))return;
+      if(await act(push,"push_request",{id:E.course.id,keys,expected:Object.fromEntries(xs.map(x=>[x.key,x.current])),sig:d.sig}))loadCompare();
+    };
+  }
+  if(busyJob){
+    watch(d.job.id,()=>box.isConnected&&box.dataset.gen===my,async j=>{
+      if(j.kind==="update"&&j.status==="done"&&!dirty())await reopen();else loadCompare();
+    });
+  }
+}
+function importModal(){
+  const xs=tabelogAccounts(),admin=LIST.admin;let gen=0;
+  const {m}=modal(`<h2>食べログから取り込む</h2><p>食べログの今の掲載を読んで、台帳に入れます。食べログは変わりません。</p>
+    <label class="f" for="im-acc">看板</label><select id="im-acc" class="full">${xs.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join("")}</select>
+    <div class="row" style="margin-top:10px"><button class="btn" id="im-read">今の掲載を読む</button></div><div id="im-body"></div>`);
+  const body=m.querySelector("#im-body"),sel=m.querySelector("#im-acc"),readBtn=m.querySelector("#im-read");
+  const show=async()=>{
+    const my=++gen,accountId=sel.value,alive=()=>m.isConnected&&my===gen;
+    body.innerHTML=`<p>読み込み中…</p>`;readBtn.disabled=true;
+    const r=await call("import_preview",{accountId});if(!alive())return;
+    if(!r.ok){body.innerHTML=`<div class="note bad">${esc(r.body?.error||"読み込めませんでした")}</div>`;return;}
+    const d=r.body,busyJob=running(d.job),news=d.courses.filter(c=>!c.registered);
+    readBtn.disabled=busyJob;
+    body.innerHTML=`<div style="margin-top:10px">${busyJob?waitHtml(d.job,admin):jobNote(d.job)}${d.readAt?`<p class="sub">読んだ日時: ${esc(fmtD(d.readAt))}</p>`:""}
+      ${d.courses.map(c=>`<label class="ck it">${c.registered?`<span class="tag">登録済み</span>`:`<input type="checkbox" value="${esc(c.mediaCourseId)}" ${c.listed?"checked":""}>`}<span style="min-width:0;overflow-wrap:anywhere"><b>${esc(c.name)}</b> ${esc(yen(c.price))}・${c.dishCount}品${c.listed?"":` <span class="tag">掲載していない</span>`}<br><span class="sub">${esc(c.title)}</span></span></label>`).join("")||(busyJob?"":`<p>まだ読んでいません。「今の掲載を読む」を押してください。</p>`)}
+      ${news.length&&!busyJob?`<div class="row" style="margin-top:12px"><button class="btn" id="im-go">台帳に入れる</button></div>`:""}</div>`;
+    all("[data-cancel]",body).forEach(b=>b.onclick=async()=>{if(await act(b,"push_cancel",{jobId:b.dataset.cancel},"やめました"))show();});
+    const go=body.querySelector("#im-go");
+    if(go)go.onclick=async()=>{
+      const mediaCourseIds=all("input:checked",body).map(x=>x.value);
+      if(!mediaCourseIds.length){flash(false,"台帳に入れるコースを選んでください");return;}
+      const res=await act(go,"import_apply",{accountId,mediaCourseIds,sig:d.sig});if(!res){show();return;}
+      flash(true,`${res.ids.length}個のコースを台帳に入れました`);await loadList();E=null;FILTER="now";shell();show();
+    };
+    if(busyJob)watch(d.job.id,alive,show);
+  };
+  sel.onchange=show;
+  readBtn.onclick=async()=>{if(await act(readBtn,"read_request",{accountId:sel.value}))show();};
+  show();
+}
 // 字数の数え方は formats.ts と同じもの（見本と本番の両方で読む）
 let FMC=(m,s)=>s.length,FDECO=(k,v)=>v;
 async function loadFormats(){
@@ -478,7 +577,7 @@ let DM=null,FM=null;
 async function demoInit(){
   // 整え方はサーバーと同じファイルをそのまま読む（二重に持たない）
   FM=await loadFormats();
-  const stores=[{id:"s4",name:"鳥一代 本店",corporationId:"k2",brands:[{id:"b4",name:"鳥一代"}]},{id:"s5",name:"鳥一代 はなれ",corporationId:"k2",brands:[{id:"b5",name:"鳥一代"}]}];
+  const stores=[{id:"s4",name:"鳥一代 本店",corporationId:"k2",brands:[{id:"b4",name:"鳥一代"}],media_accounts:[{id:"a4",media:"tabelog",brandId:"b4",name:"鳥一代"}]},{id:"s5",name:"鳥一代 はなれ",corporationId:"k2",brands:[{id:"b5",name:"鳥一代"}]}];
   const brands=[{id:"b4",store_id:"s4",customer_area:"田町、田町駅",review_menu:["参鶏湯","焼き鳥","鳥刺し","お酒"]},{id:"b5",store_id:"s5",customer_area:"三田",review_menu:[]}];
   const drinks=[{id:"d1",corporation_id:"k2",name:"2時間飲み放題",minutes:120,last_order_minutes:30,body:"【ビール】\n生ビール\n【サワー】\nレモンサワー\nウーロンハイ\n◆◆◆◆スペシャル飲み放題◆◆◆◆\nハイボールも選べます♪\n【日本酒】\n冷酒\n熱燗",sort_order:0,is_active:true}];
   const base={store_id:"s4",brand_id:"b4",dishes_note:"",top_note:"",drink_plan_id:"d1",stay_minutes:120,min_people:2,max_people:40,caution:"",question:"",net_reservation:true,photo_url:null,status:"active",starts_on:null,ends_on:null,list_price_in:null,sort_order:0,version:1};
@@ -495,8 +594,32 @@ async function demoInit(){
     {...ume,id:"c1p",apply_from:null,apply_to:day(-31),prefix:"",price_in:5000});
   const dishes={c1:[...d("前菜3種盛り合わせ","鮮魚のカルパッチョ","大人のチキン南蛮","ひな鳥半身揚げ","キジ焼き丼"),{name:"本日の甘味",note:"+100円（税込）でグレードアップ",offset_minutes:null,station:null}],c2:d("前菜3種盛り合わせ","参鶏湯","焼き鳥盛り合わせ","本日の甘味"),c3:d("前菜3種盛り合わせ","鳥刺し","参鶏湯","焼き鳥盛り合わせ","本日の甘味")};
   dishes.c1n=dishes.c1p=dishes.c1;dishes.c4=d("前菜3種盛り合わせ","鳥刺し","焼き鳥盛り合わせ","本日の甘味");
-  DM={stores,brands,drinks,courses,dishes,listings:["hotpepper","gnavi"].map(media=>({course_id:"c4",media,overrides:{},enabled:false})),logs:[],n:0};
-  for(const [id,media] of [["c1","tabelog"],["c1","hotpepper"],["c4","tabelog"],["c2","tabelog"]])demoCall("mark_published",{id,media});
+  DM={stores,brands,drinks,courses,dishes,listings:["hotpepper","gnavi"].map(media=>({course_id:"c4",media,overrides:{},enabled:false})),logs:[],n:0,jobs:[],current:{a4:{}}};
+  for(const [id,media] of [["c1","tabelog"],["c1","hotpepper"],["c4","tabelog"],["c2","tabelog"]])demoCall("mark_published",{id,media,mediaCourseId:id==="c1"?"1001":id==="c2"?"1002":""});
+  DM.current.a4["1001"]={fields:demoFields("c1",{description:"食べログに今出ている、古い説明の見本です。",precaution:"2名様から承ります。"}),listed:true,read_at:new Date().toISOString()};
+}
+// 台帳のコースを、食べログの編集画面の値の形にする（見本）
+function demoFields(courseId,over){
+  const c=DM.courses.find(c=>c.id===courseId),v=FM.snapshotOf(FM.preview("tabelog",c,DM.dishes[c.id],DM.drinks.find(d=>d.id===c.drink_plan_id),null));
+  return {title:v.title,real_price:String(c.price_in),catalog_price:"",food_count:String(DM.dishes[c.id].length),description:v.description,content:v.content,precaution:v.precaution,owner_question1:v.owner_question1,
+    yoyaku_accept_flag:"1",freedrink_flag:c.drink_plan_id?"1":"0",published_on:"",expired_on:"",member_set:"1",min_member:String(c.min_people??""),max_member:String(c.max_people??""),...over};
+}
+// 見本の「お店のパソコン」: 2回目の確かめで終わる
+function demoJob(j){
+  if(!["queued","running"].includes(j.status)||++j.polls<2){if(j.polls)j.status="running";return j;}
+  const at=new Date().toISOString(),cur=DM.current[j.accountId]??={};
+  if(j.kind==="read"){
+    cur["2001"]={fields:demoFields("c3",{title:"【焼き鳥と鳥刺し＜宴コース＞】2H飲み放題付全5品税込6,600円",real_price:"6600"}),listed:true,read_at:at};
+    cur["2002"]={fields:demoFields("c4",{title:"【夏の鳥コース】税込4000円",real_price:"4000"}),listed:false,read_at:at};
+    for(const x of Object.values(cur))x.read_at=at;
+  }else{
+    const row=cur[j.mediaCourseId],course=DM.courses.find(c=>c.id===j.courseId);Object.assign(row.fields,j.changes);row.read_at=at;
+    const now=FM.tabelogValues(row.fields,row.listed),xs=FM.preview("tabelog",course,DM.dishes[course.id],DM.drinks.find(d=>d.id===course.drink_plan_id),DM.listings.find(l=>l.course_id===course.id&&l.media==="tabelog"));
+    const snap=Object.fromEntries(xs.map(i=>[i.key,Object.hasOwn(now,i.key)&&!FM.sameText(now[i.key],i.value)?now[i.key]:i.value]));
+    for(const k of FM.familyOf(DM.courses,course)){const l=DM.listings.find(l=>l.course_id===k.id&&l.media==="tabelog");if(l)Object.assign(l,{published_snapshot:snap,published_at:at,removed_at:null});}
+    DM.logs.push({id:"g"+(++DM.n),course_id:course.id,media:"tabelog",kind:"published",snapshot:snap,at,name:"見本の人"});
+  }
+  Object.assign(j,{status:"done",finishedAt:at,verified:j.kind==="update"?true:null});return j;
 }
 function demoCall(action,x){
   const ok=body=>({ok:true,status:200,body:structuredClone(body)}),ng=(error,code)=>({ok:false,status:400,body:{error,code}});
@@ -558,6 +681,39 @@ function demoCall(action,x){
     case "log_get":{const l=DM.logs.find(l=>l.id===x.logId),c=DM.courses.find(c=>c.id===l.course_id),names=items(c,l.media);
       return ok({at:l.at,media:l.media,kind:l.kind,items:Object.entries(l.snapshot||{}).map(([key,value])=>({label:names.find(i=>i.key===key)?.label||key,value}))});}
     case "photo_upload":return ok({url:x.data});
+    case "read_request":case "push_request":{
+      const accountId=x.accountId||"a4";
+      if(DM.jobs.some(j=>j.accountId===accountId&&["queued","running"].includes(j.status)))return ng("いま、この看板の食べログを読み書きしているところです。終わってから、もう一度押してください");
+      const j={id:"j"+(++DM.n),accountId,kind:action==="read_request"?"read":"update",status:"queued",polls:0,createdAt:new Date().toISOString()};
+      if(j.kind==="update"){const xs=items(course,"tabelog");Object.assign(j,{courseId:course.id,mediaCourseId:listing(course.id,"tabelog").media_course_id,changes:Object.fromEntries(x.keys.map(k=>[k,String(xs.find(i=>i.key===k).value??"")]))});}
+      DM.jobs.push(j);return ok({jobId:j.id});}
+    case "push_status":return ok(demoJob(DM.jobs.find(j=>j.id===x.jobId)));
+    case "push_cancel":{const j=DM.jobs.find(j=>j.id===x.jobId);if(j.status!=="queued")return ng("もう始まっているので、やめられません");j.status="cancelled";return ok({ok:true});}
+    case "current_get":{
+      const l=listing(course.id,"tabelog"),account=DM.stores.find(s=>s.id===course.store_id)?.media_accounts?.[0],no=l?.media_course_id||null,xs=items(course,"tabelog"),row=account&&DM.current[account.id]?.[no];
+      const job=account?DM.jobs.filter(j=>j.accountId===account.id&&(j.kind==="read"||j.courseId===course.id||["queued","running"].includes(j.status))).pop()||null:null;
+      const base={accountId:account?.id||null,mediaCourseId:no,pushReady:true,sig:"demo",blockers:FM.blockers(xs),enabled:l?.enabled!==false,job,items:[],readAt:null};
+      if(!account)return ok({...base,reason:"この看板の食べログは、まだ登録されていません"});
+      if(!row)return ok({...base,reason:no?"このコースの食べログの内容は、まだ読んでいません":"食べログのコースの番号がありません。下の番号を入れて「入れ終わった」を押すか、「食べログから取り込む」を使ってください"});
+      const now=FM.tabelogValues(row.fields,row.listed);
+      return ok({...base,reason:null,readAt:row.read_at,listed:row.listed,items:xs.filter(i=>Object.hasOwn(now,i.key)).map(i=>({key:i.key,label:i.label,ledger:String(i.value??""),differs:!FM.sameText(i.value,now[i.key]),writable:FM.TABELOG_WRITABLE.includes(i.key),current:FM.TABELOG_WRITABLE.includes(i.key)?String(row.fields[i.key]??""):now[i.key]}))});}
+    case "import_preview":{
+      const rows=Object.entries(DM.current[x.accountId]||{}),have=new Set(DM.listings.filter(l=>l.media==="tabelog").map(l=>l.media_course_id));
+      return ok({sig:"demo",job:DM.jobs.filter(j=>j.accountId===x.accountId&&j.kind==="read").pop()||null,readAt:rows[0]?.[1].read_at||null,courses:rows.map(([no,r])=>{const p=FM.parseTabelog(r.fields,r.listed,DM.drinks);
+        return {mediaCourseId:no,name:p.course.name,title:r.fields.title,price:p.course.price_in,listed:r.listed,dishCount:p.dishes.length,registered:have.has(no)};})});}
+    case "import_apply":{
+      const ids=[];
+      for(const no of x.mediaCourseIds){
+        const r=DM.current[x.accountId][no],p=FM.parseTabelog(r.fields,r.listed,DM.drinks),id="n"+(++DM.n);
+        let drink=p.drink?.id?DM.drinks.find(d=>d.id===p.drink.id):null;
+        if(p.drink&&!drink){drink={id:"nd"+(++DM.n),corporation_id:"k2",name:p.drink.name,minutes:p.drink.minutes,body:p.drink.body,last_order_minutes:null,sort_order:0,is_active:true};DM.drinks.push(drink);}
+        const c={...p.course,id,family_id:id,store_id:"s4",brand_id:"b4",drink_plan_id:drink?.id||null,stay_minutes:null,photo_url:null,match_word:"",sort_order:0,apply_from:null,apply_to:null,version:1};
+        DM.courses.push(c);DM.dishes[id]=p.dishes.map(d=>({...d,offset_minutes:null,station:null}));
+        const overrides=FM.tabelogOverrides(c,p.dishes,drink,r.fields,r.listed);
+        DM.listings.push({course_id:id,media:"tabelog",media_course_id:no,overrides,published_snapshot:FM.snapshotOf(FM.preview("tabelog",c,p.dishes,drink,{overrides})),published_at:r.read_at,removed_at:r.listed?null:r.read_at});
+        ids.push(id);
+      }
+      return ok({ids});}
   }
   return ng("不明な操作です");
 }
