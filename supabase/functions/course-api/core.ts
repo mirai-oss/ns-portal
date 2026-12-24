@@ -2,7 +2,7 @@
 // 権限: 見る＝店長（自分の店）・本部・社長（自分の法人）／変える＝本部・社長だけ。判定はすべてここ（サーバー）で行う。
 // deno-lint-ignore-file no-explicit-any
 import { type Caller, GbpError, type Sb, sha256Hex, storesWithCorp, type StoreCorp } from "../_shared/gbp.ts";
-import { allWarnings, blockers, cardOf, checkCrop, cropNote, initialCrop, outSize, PHOTO, sameShape, listView, MEDIA, MEDIA_OPS, mediaOverrides, nameKey, phaseOf, photosFor, preview, sameText, snapshotOf, stateOf, termsOf } from "./formats.ts";
+import { allWarnings, blockers, cardOf, checkCrop, cropNote, initialCrop, outSize, PHOTO, sameShape, listView, MEDIA, MEDIA_OPS, mediaOverrides, nameKey, phaseOf, photosFor, preview, sameText, snapshotOf, stateOf, termsOf, LOGIN_MEDIA } from "./formats.ts";
 
 const isUuid = (v: unknown) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v ?? ""));
 const bad = (msg: string): never => { throw new GbpError(400, msg); };
@@ -392,11 +392,11 @@ async function needLogin(sb: Sb, c: Caller, id: unknown): Promise<any> {
 }
 const loginFailed = "ID かパスワードが違います。「媒体のログイン」の「直す」か、社内情報管理で直してください";
 // 社内情報管理の関数が返す、そのまま見せてよい文だけを画面に出す
-const INFO_SAY = ["この ID は、もう社内情報管理にあります", "社内情報管理の ID・パスワードを直す権限がありません", "社内情報管理に、この法人がありません", "この登録は使えません", "ID かパスワードが空です"];
+const INFO_SAY = ["この ID は、もう社内情報管理にあります", "社内情報管理の ID・パスワードを直す権限がありません", "社内情報管理に、この法人がありません", "この登録は使えません", "ID かパスワードが空です", "このお店は、社内情報管理にありません", "この登録は、もうお店が決まっています", "このお店は、この登録の法人にありません"];
 async function infoRpc(sb: Sb, name: string, args: any) {
   const x: any = await sb.rpc(name, args);
   const say = x.error && INFO_SAY.find((m) => String(x.error.message ?? "").includes(m));
-  if (say) bad(say === INFO_SAY[0] ? "この ID は、もう社内情報管理にあります。上の「社内情報管理にある登録」から選んでください" : say);
+  if (say) bad(say === INFO_SAY[0] ? "この ID は、もう社内情報管理にあります。お店が決まっていない登録にないか、見てください" : say);
   return ck(x);
 }
 // お店の名前から、結ぶ相手の案を1つ（同じ点の物が2つ以上あれば、出さない）
@@ -415,6 +415,27 @@ function suggestFor(name: string, stores: { id: string; name: string; brands: { 
     return { storeId: s.id, brandId: b.id, score };
   })).filter((x) => x.score >= 2 && !taken.has(`${x.storeId}/${x.brandId ?? ""}`)).sort((a, b) => b.score - a.score);
   return all.length && all[0].score !== all[1]?.score ? { storeId: all[0].storeId, brandId: all[0].brandId } : null;
+}
+// 社内情報管理の登録を使う印を付けて、ログインできるか確かめる
+async function useCredential(sb: Sb, c: Caller, credId: string, loginType?: string) {
+  const loginId = await infoRpc(sb, "crs_login_link", { p_cred: credId, p_user: c.id }) as string;
+  if (loginType) ck(await sb.from("crs_media_logins").update({ login_type: loginType }).eq("id", loginId).eq("media", "gnavi"));
+  await audit(sb, c.id, "crs_login_link", { login_id: loginId, credential_id: credId });
+  const busy = ck(await sb.from("crs_push_jobs").select("id").eq("login_id", loginId).eq("kind", "discover").in("status", ["queued", "running"])) as any[];
+  if (!busy.length) await addJob(sb, { account_id: null, login_id: loginId, kind: "discover", created_by: c.id });
+}
+// お店と看板の組み合わせを確かめる。返すのは、看板が2つ以上あるときだけの看板の名前
+async function needUnit(sb: Sb, c: Caller, b: any) {
+  const storeId = String(b.storeId ?? ""), brandId = b.brandId ? String(b.brandId) : null;
+  if (!c.storeIds.includes(storeId)) throw new GbpError(403, "このお店は操作できません");
+  const mine = (await context(sb, c)).brands.filter((z) => z.store_id === storeId && z.is_active !== false);
+  if (brandId ? !mine.some((z) => z.id === brandId) : mine.length) bad("看板を選んでください");
+  return { storeId, brandId, brandName: mine.length > 1 ? mine.find((z) => z.id === brandId)!.name : "" };
+}
+async function setUnused(sb: Sb, c: Caller, u: { storeId: string; brandId: string | null }, media: string, on: boolean) {
+  const q = sb.from("crs_media_unused").delete().eq("store_id", u.storeId).eq("media", media);
+  ck(await (u.brandId ? q.eq("brand_id", u.brandId) : q.is("brand_id", null)));
+  if (on) ck(await sb.from("crs_media_unused").insert({ store_id: u.storeId, brand_id: u.brandId, media, created_by: c.id }));
 }
 async function loginList(sb: Sb, c: Caller) {
   const x = await context(sb, c);
@@ -443,28 +464,30 @@ async function loginList(sb: Sb, c: Caller) {
     const job = (ck(await sb.from("crs_push_jobs").select("*").eq("login_id", l.id).eq("kind", "discover").order("created_at", { ascending: false }).limit(1)) as any[])[0];
     const seen = found.filter((f) => f.login_id === l.id);
     // つないであるお店は、一覧を読む前でも出す
+    const cred = items.find((k) => k.id === l.info_credential_id);
     for (const a of accounts.filter((a) => a.login_id === l.id && !seen.some((f) => f.ext_id === a.ext_id))) seen.push({ ext_id: a.ext_id, name: c.storeIds.includes(a.store_id) ? a.label : "" });
     const taken = new Set(accounts.filter((a) => a.media === l.media).map((a) => `${a.store_id}/${a.brand_id ?? ""}`));
     out.push({
-      id: l.id, corporationId: l.corporation_id, media: l.media, label: l.label, loginType: l.login_type, source: l.source, idHint: l.id_hint, credentialId: l.info_credential_id ?? null, gone: l.source === "info" && !l.info_credential_id,
+      id: l.id, corporationId: l.corporation_id, media: l.media, label: l.label, loginType: l.login_type, source: l.source, idHint: l.id_hint, credentialId: l.info_credential_id ?? null, service: cred?.service ?? "", storeIds: cred?.storeIds ?? [], gone: l.source === "info" && !l.info_credential_id,
       status: l.status, errorKind: l.last_error_kind ?? null, checkedAt: l.checked_at ?? null, job: jobView(job ?? null),
       shops: seen.map((f) => {
         const a = accounts.find((a) => a.media === l.media && a.ext_id === f.ext_id);
         return {
           extId: f.ext_id, name: f.name, account: a ? linked(a) : null, elsewhere: !!a && !c.storeIds.includes(a.store_id),
-          suggest: a ? null : suggestFor(f.name, stores, taken, items.find((k) => k.id === l.info_credential_id)?.storeIds),
+          suggest: a ? null : suggestFor(f.name, stores, taken, cred?.storeIds),
         };
       }),
     });
   }
   const has = (media: string, storeId: string) => accounts.some((a) => a.media === media && a.store_id === storeId);
+  const unused = c.storeIds.length ? ck(await sb.from("crs_media_unused").select("store_id,brand_id,media").in("store_id", c.storeIds)) as any[] : [];
   return {
-    logins: out, stores, corporations: corps,
+    logins: out, stores, corporations: corps, unused: unused.map((u) => ({ storeId: u.store_id, brandId: u.brand_id ?? null, media: u.media })),
     info: {
       canView: info.canView, canEdit: info.canEdit,
       // まだ使っていない登録。covered = そのお店は、もう別のログインでつないである
       items: items.filter((k) => !logins.some((l) => l.info_credential_id === k.id)).map((k) => ({
-        id: k.id, media: k.media, service: k.service, corporationId: k.corporationId, storeNames: k.storeNames, idHint: k.idHint, ready: k.ready,
+        id: k.id, media: k.media, service: k.service, corporationId: k.corporationId, storeIds: k.storeIds, storeNames: k.storeNames, idHint: k.idHint, ready: k.ready,
         usable: isLoginMedia(k.media), covered: k.storeIds.length > 0 && k.storeIds.every((s: string) => has(k.media, s)),
       })),
     },
@@ -963,13 +986,45 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       const mine = ids.map((id) => (info.items as any[]).find((k) => k.id === id && c.corpIds.includes(k.corporationId)));
       if (mine.some((k) => !k || !isLoginMedia(k.media))) bad("この登録は使えません");
       if (mine.some((k) => !k.ready)) bad("ID かパスワードが空の登録があります。社内情報管理で入れてください");
-      for (const id of ids) {
-        const loginId = await infoRpc(sb, "crs_login_link", { p_cred: id, p_user: c.id }) as string;
-        await audit(sb, c.id, "crs_login_link", { login_id: loginId, credential_id: id });
-        const busy = ck(await sb.from("crs_push_jobs").select("id").eq("login_id", loginId).eq("kind", "discover").in("status", ["queued", "running"])) as any[];
-        if (!busy.length) await addJob(sb, { account_id: null, login_id: loginId, kind: "discover", created_by: c.id });
-      }
+      for (const id of ids) await useCredential(sb, c, id);
       return { linked: ids.length };
+    }
+    case "info_put": { // 社内情報管理に、媒体の ID・パスワードを足す・直す（空の方は変えない）。ID とパスワードは返事・監査・エラーに入れない
+      adminOnly(c);
+      const login = String(b.login ?? "").trim(), password = String(b.password ?? ""), credId = b.credentialId ? String(b.credentialId) : null;
+      if (login.length > 200 || password.length > 200) bad("ID とパスワードは200字までです");
+      let media = String(b.media ?? ""), unit: any = null;
+      if (credId) {
+        const info: any = ck(await sb.rpc("crs_info_list", { p_user: c.id })), k = (info.items as any[]).find((k) => k.id === credId && c.corpIds.includes(k.corporationId));
+        if (!k) bad("この登録は使えません");
+        media = k.media;
+        if (!login && !password) bad("変えるほうを入れてください");
+        if (!k.ready && (!login || !password)) bad("ID とパスワードを両方入れてください");
+      } else {
+        if (!LOGIN_MEDIA.some((m) => m.key === media)) bad("この媒体は登録できません");
+        unit = await needUnit(sb, c, b);
+        if (!login || !password) bad("ID とパスワードを入れてください");
+      }
+      const id = await infoRpc(sb, "crs_info_put", { p_cred: credId, p_store: unit?.storeId ?? null, p_brand: unit?.brandName ?? "", p_media: media, p_login: login, p_password: password, p_user: c.id }) as string;
+      await audit(sb, c.id, "crs_info_put", { credential_id: id, media, new: !credId });
+      if (unit) await setUnused(sb, c, unit, media, false);
+      if (isLoginMedia(media)) await useCredential(sb, c, id, media === "gnavi" ? (b.loginType === "group" ? "group" : "merchant") : undefined);
+      return { id, checking: isLoginMedia(media) };
+    }
+    case "info_tie": { // お店が決まっていない登録に、お店を決める
+      adminOnly(c);
+      const credId = String(b.credentialId ?? ""), unit = await needUnit(sb, c, b);
+      if (!isUuid(credId)) bad("この登録は使えません");
+      await infoRpc(sb, "crs_info_tie", { p_cred: credId, p_store: unit.storeId, p_brand: unit.brandName, p_user: c.id });
+      await audit(sb, c.id, "crs_info_tie", { credential_id: credId, store_id: unit.storeId });
+      return { ok: true };
+    }
+    case "media_unused": { // この看板は、この媒体を使っていない（画面の数え方だけに使う）
+      adminOnly(c);
+      const media = String(b.media ?? ""), unit = await needUnit(sb, c, b);
+      if (!LOGIN_MEDIA.some((m) => m.key === media)) bad("媒体を選んでください");
+      await setUnused(sb, c, unit, media, b.unused === true);
+      return { ok: true };
     }
     case "login_delete": {
       adminOnly(c);
@@ -1016,6 +1071,11 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       } else accountId = (ck(await sb.from("crs_media_accounts").insert(row).select("id").single()) as any).id;
       const jobId = await addJob(sb, { account_id: accountId, kind: "read", created_by: c.id });
       await audit(sb, c.id, "crs_account_link", { account_id: accountId, login_id: l.id, store_id: storeId });
+      // 社内情報管理でお店が決まっていない登録なら、そちらにもこのお店を入れる（直す権限が無い人のときは、入れずに進む）
+      if (l.info_credential_id) {
+        const info: any = ck(await sb.rpc("crs_info_list", { p_user: c.id })), k = (info.items as any[]).find((k) => k.id === l.info_credential_id);
+        if (info.canEdit && k && !k.storeIds.length) await sb.rpc("crs_info_tie", { p_cred: k.id, p_store: storeId, p_brand: mine.length > 1 ? mine.find((z) => z.id === brandId)!.name : "", p_user: c.id });
+      }
       return { accountId, jobId };
     }
     case "account_unlink": {

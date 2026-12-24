@@ -2,7 +2,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { callerOf, GbpError } from "../_shared/gbp.ts";
 import { handle } from "./core.ts";
-import { cardOf, checkCrop, cropNote, initialCrop, outSize, PHOTO, photosFor, allWarnings, blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, gnaviValues, mediaOverrides, parseGnavi, parseTabelog, phaseOf, preview, sameText, stateOf, tabelogOverrides, taxOut, todosOf, warnings } from "./formats.ts";
+import { cardOf, loginBoard, checkCrop, cropNote, initialCrop, outSize, PHOTO, photosFor, allWarnings, blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, gnaviValues, mediaOverrides, parseGnavi, parseTabelog, phaseOf, preview, sameText, stateOf, tabelogOverrides, taxOut, todosOf, warnings } from "./formats.ts";
 
 const eq = (a: unknown, b: unknown) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} != ${JSON.stringify(b)}`); };
 const rejects = async (f: () => Promise<unknown>, status: number) => {
@@ -30,9 +30,9 @@ function fakeDb(tables: Record<string, any[]>) {
     };
     const q: any = {
       select: () => q, or: () => q, limit: (n: number) => (max = n, q),
-      order: (k: string, o?: any) => (k === "created_at" && o?.ascending === false ? sort = [k, false] : null, q), is: (k: string, v: any) => (filters.push((r) => (r[k] ?? null) === v), q),
+      order: (k: string, o?: any) => (k === "created_at" && o?.ascending === false ? sort = [k, false] : null, q),
       insert: (v: any) => (op = "insert", val = v, q), update: (v: any) => (op = "update", val = v, q), delete: () => (op = "delete", q),
-      eq: (k: string, v: any) => (filters.push((r) => r[k] === v), q), in: (k: string, v: any[]) => (filters.push((r) => v.includes(r[k])), q),
+      eq: (k: string, v: any) => (filters.push((r) => r[k] === v), q), is: (k: string, v: any) => (filters.push((r) => (r[k] ?? null) === v), q), in: (k: string, v: any[]) => (filters.push((r) => v.includes(r[k])), q),
       lte: (k: string, v: string) => (filters.push((r) => r[k] <= v), q), maybeSingle: () => (one = true, q), single: () => (one = true, q),
       then: (ok: any, ng: any) => Promise.resolve().then(run).then(ok, ng),
     };
@@ -47,7 +47,16 @@ function fakeDb(tables: Record<string, any[]>) {
     // 本物は社内情報管理（info.credentials）。ここでは info_ にだけ ID・パスワードを置く
     const fail = (message: string) => Promise.resolve({ data: null, error: { message } });
     const info = tables.info_ ??= [], hint = (k: any) => k.login.slice(0, 2) + "…";
-    if (name === "crs_info_list") return done({ canView: true, canEdit: true, items: info.map((k) => ({ id: k.id, media: k.media, service: k.media, corporationId: k.corp, storeIds: k.stores, storeNames: "", idHint: hint(k), ready: !!k.password })) });
+    if (name === "crs_info_list") return done({ canView: true, canEdit: true, items: info.map((k) => ({ id: k.id, media: k.media, service: k.service ?? k.media, corporationId: k.corp, storeIds: k.stores, storeNames: "", idHint: hint(k), ready: !!k.password })) });
+    if (name === "crs_info_tie") { const k = info.find((k) => k.id === args.p_cred); k.stores = [args.p_store]; if (args.p_brand) k.service = `${k.service ?? k.media}（${args.p_brand}）`; return done(null); }
+    if (name === "crs_info_put") {
+      let k = info.find((k) => k.id === args.p_cred);
+      if (!k && info.some((k) => k.media === args.p_media && k.login === args.p_login)) return fail("この ID は、もう社内情報管理にあります");
+      if (!k) info.push(k = { id: crypto.randomUUID(), corp: CORP, media: args.p_media, service: args.p_media + args.p_brand, login: "", password: "", stores: [args.p_store] });
+      if (args.p_login) k.login = args.p_login;
+      if (args.p_password) k.password = args.p_password;
+      return done(k.id);
+    }
     if (name === "crs_login_link" || name === "crs_login_put") {
       const rows = tables.crs_media_logins ??= [], put = name === "crs_login_put", old = rows.find((r) => put ? r.id === args.p_id : r.info_credential_id === args.p_cred);
       if (put && old) {
@@ -499,6 +508,46 @@ Deno.test("社内情報管理: ある登録を選んで使う。二重に作ら�
   await rejects(() => handle(sb, tencho, { action: "login_save", id: login.id, password: "zz" }), 403);
   login.info_credential_id = null; // 社内情報管理で消された
   eq((await handle(sb, admin, { action: "login_list" })).logins[0].gone, true);
+});
+Deno.test("登録: Retty・ヒトサラは社内情報管理に入るだけ。ぐるなびは入れたら確かめる。使っていない印は登録で消える", async () => {
+  const { sb, t, admin, tencho } = await world();
+  const put = { action: "info_put", storeId: S1, brandId: B1, media: "retty", login: "retty-login", password: SECRET };
+  await rejects(() => handle(sb, tencho, put), 403);
+  for (const x of [{ media: "uber" }, { password: "" }, { brandId: B2 }, { brandId: null }]) await rejects(() => handle(sb, admin, { ...put, ...x }), 400);
+  await handle(sb, admin, { action: "media_unused", storeId: S1, brandId: B1, media: "retty", unused: true });
+  const list = () => handle(sb, admin, { action: "login_list" }), cell = (d: any, m: string) => loginBoard(d).units.find((u: any) => u.storeId === S1).cells.find((x: any) => x.media === m);
+  eq(cell(await list(), "retty").state, "unused");
+  const saved = await handle(sb, admin, put), d = await list();
+  eq([cell(d, "retty").state, saved.checking, (t.crs_push_jobs ?? []).length, t.crs_media_unused.length], ["saved", false, 0, 0]);
+  const out = JSON.stringify([saved, d, t.gbp_audit]);
+  eq([out.includes(SECRET), out.includes("retty-login")], [false, false]);
+  await handle(sb, admin, { action: "info_put", credentialId: saved.id, password: "zzz" });
+  eq([t.info_[0].login, t.info_[0].password], ["retty-login", "zzz"]);
+  await rejects(() => handle(sb, admin, { action: "info_put", credentialId: crypto.randomUUID(), password: "zzz" }), 400);
+  eq(cell(d, "gnavi").state, "none");
+  await handle(sb, admin, { ...put, media: "gnavi", loginType: "group" });
+  eq([cell(await list(), "gnavi").state, t.crs_media_logins[0].login_type, t.crs_push_jobs[0].kind], ["checking", "group", "discover"]);
+});
+Deno.test("登録の表: 看板の見分け・全店共通の ID・お店が決まっていない物・決めたら表に入る", async () => {
+  const stores = [{ id: "s", name: "鶏武者 川崎店", corporationId: "c", brands: [{ id: "t", name: "匠味" }, { id: "m", name: "鶏武者" }] }];
+  const k = (id: string, media: string, service: string, storeIds: string[], ready = true) => ({ id, media, service, storeIds, ready, idHint: "", covered: false });
+  const d: any = { stores, unused: [], logins: [{ id: "l", media: "tabelog", credentialId: null, status: "ok", job: null, shops: [{ extId: "1", name: "匠味 川崎店", account: { storeId: "s", brandId: "t" } }, { extId: "2", name: "鶏武者 川崎店", account: null, suggest: { storeId: "s", brandId: "m" } }, { extId: "3", name: "？", account: null, suggest: null }] }],
+    info: { items: [k("a", "gnavi", "ぐるなび", ["s"]), k("b", "gnavi", "ぐるなび（匠味）", ["s"], false), k("e", "hotpepper", "ホットペッパー", [])] } };
+  const states = () => loginBoard(d).units.map((u: any) => u.cells.map((x: any) => x.state).join(" "));
+  eq(states(), ["connected empty none none none", "found ready none none none"]);
+  eq([loginBoard(d).loose.map((x: any) => x.id), loginBoard(d).shops.map((x: any) => x.shop.extId)], [["e"], ["3"]]);
+  d.logins[0].status = "failed"; d.info.items[2].storeIds = ["s"];
+  eq([states(), loginBoard(d).loose.length], [["failed empty none none none", "found ready saved none none"], 0]);
+  // 主な看板の ID と思った物が、入ってみたら別の看板のお店だった（黒霧屋 新横浜のぐるなび＝うお蔵）
+  const u = { stores: [{ id: "k", name: "黒霧屋 新横浜", brands: [{ id: "u", name: "うお蔵" }, { id: "kk", name: "黒霧屋" }] }], info: { items: [] },
+    logins: [{ id: "g", media: "gnavi", credentialId: "x", service: "ぐるなび", storeIds: ["k"], status: "ok", job: null, shops: [{ extId: "9", name: "うお蔵 新横浜店", account: null, suggest: { storeId: "k", brandId: "u" } }] }] };
+  eq(loginBoard(u).units.map((x: any) => x.cells[1].state), ["found", "none"]);
+  const { sb, t, admin } = await world(), K = crypto.randomUUID();
+  t.info_ = [{ id: K, corp: CORP, media: "gnavi", login: "idididid", password: SECRET, stores: [] }];
+  await handle(sb, admin, { action: "login_link", credentialIds: [K] });
+  t.crs_media_found = [{ login_id: t.crs_media_logins[0].id, ext_id: "ga1", name: "鳥一代 一" }];
+  await handle(sb, admin, { action: "account_link", loginId: t.crs_media_logins[0].id, extId: "ga1", storeId: S1, brandId: B1 });
+  eq(t.info_[0].stores, [S1]); // つないだら、社内情報管理にもお店が入る
 });
 Deno.test("つなぐ: 一覧にある番号とその店の看板だけ。つないだら読む。外しても台帳は残る", async () => {
   const { sb, t, admin, id } = await world();

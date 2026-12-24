@@ -586,3 +586,54 @@ export function photosFor(media, photos) {
     return { photo: p, saved: saved ?? null, crop };
   }).filter((v) => v.saved?.enabled !== false && cropNote(media, v.photo.width, v.photo.height, v.crop).level !== "bad").slice(0, PHOTO[media].count);
 }
+
+// ---- 媒体のログインの表（お店・看板 × 媒体） ----
+// auto = 自動でログインして読み書きできる媒体。ほかは、ID・パスワードの登録だけ
+export const LOGIN_MEDIA = [
+  { key: "tabelog", name: "食べログ", auto: true }, { key: "gnavi", name: "ぐるなび", auto: true }, { key: "hotpepper", name: "ホットペッパー", auto: false },
+  { key: "retty", name: "Retty", auto: false }, { key: "hitosara", name: "ヒトサラ", auto: false },
+];
+// 社内情報管理の登録はお店まで。看板は、サービス名に入っていればそれ、無ければお店の名前と同じ看板（主な看板）
+export function brandOfCred(service, store) {
+  if (!store.brands.length) return null;
+  const named = store.brands.filter((b) => String(service ?? "").includes(b.name)).sort((a, b) => b.name.length - a.name.length)[0];
+  return (named ?? store.brands.find((b) => store.name.startsWith(b.name)) ?? store.brands[0]).id;
+}
+// data = login_list の返事。state: connected / failed / checking / found / pick / ready / empty / saved / none / unused
+export function loginBoard(data) {
+  const creds = [...data.info.items, ...data.logins.filter((l) => l.credentialId).map((l) => ({ id: l.credentialId, media: l.media, service: l.service, storeIds: l.storeIds, idHint: l.idHint, ready: true, login: l }))];
+  const busy = (l) => ["queued", "running"].includes(l.job?.status);
+  const cell = (store, brandId, m) => {
+    const here = (x) => x && x.storeId === store.id && (x.brandId ?? null) === brandId;
+    const unused = () => (data.unused ?? []).some((u) => here(u) && u.media === m.key) ? "unused" : "none";
+    for (const l of data.logins) for (const shop of l.media === m.key ? l.shops : []) {
+      if (here(shop.account)) return { state: busy(l) ? "checking" : l.status === "failed" ? "failed" : "connected", login: l, shop };
+    }
+    const mine = creds.filter((k) => k.media === m.key && k.storeIds.includes(store.id) && brandOfCred(k.service, store) === brandId);
+    const cred = mine.find((k) => k.login) ?? mine.find((k) => k.ready) ?? mine[0], more = mine.length > 1;
+    for (const l of data.logins) for (const shop of l.media === m.key ? l.shops : []) {
+      if (!shop.account && !shop.elsewhere && here(shop.suggest)) return { state: busy(l) ? "checking" : "found", login: l, shop, cred, more };
+    }
+    if (cred?.login) {
+      const l = cred.login;
+      // 見えたお店が全部、同じお店のほかの看板の物なら、この看板の ID ではない
+      const other = (f) => { const x = f.account ?? f.suggest; return x && x.storeId === store.id && (x.brandId ?? null) !== brandId; };
+      if (l.status === "ok" && l.shops.length && l.shops.every(other)) return { state: unused() };
+      return { state: busy(l) ? "checking" : l.status === "failed" ? "failed" : "pick", login: l, cred, more };
+    }
+    if (cred) return { state: !cred.ready ? "empty" : m.auto ? "ready" : "saved", cred, more };
+    return { state: unused() };
+  };
+  const units = data.stores.flatMap((s) => (s.brands.length ? s.brands : [{ id: null, name: "" }]).map((b) => ({
+    storeId: s.id, brandId: b.id, storeName: s.name, brandName: b.name, several: s.brands.length > 1, off: !s.brands.length, corporationId: s.corporationId,
+    cells: LOGIN_MEDIA.map((m) => ({ media: m.key, name: m.name, auto: m.auto, ...cell(s, b.id, m) })),
+  })));
+  const used = new Set(units.flatMap((u) => u.cells.map((c) => c.cred?.id)).filter(Boolean));
+  const shown = (l, f) => units.some((u) => u.cells.some((c) => c.login?.id === l.id && c.shop?.extId === f.extId));
+  return {
+    units,
+    // どのお店の物か決まっていない登録と、案が出せなかったお店
+    loose: data.info.items.filter((k) => !k.storeIds.length || (!used.has(k.id) && !k.covered && !k.storeIds.some((id) => data.stores.some((s) => s.id === id)))),
+    shops: data.logins.flatMap((l) => l.shops.filter((f) => !f.account && !f.elsewhere && !shown(l, f)).map((f) => ({ login: l, shop: f }))),
+  };
+}

@@ -8,6 +8,14 @@
 
 ---
 
+## 2026-12-24 集客: コース管理 第9段（媒体のログイン画面をお店×媒体の表に・Retty とヒトサラ）（社長要望・採用Slack担当スレッド）
+- 画面: お店・看板ごとに5媒体のマス。絞り込み（お店・媒体・やること／未登録／登録済み／使っていない）、まとめて使う・まとめてつなぐ、マスから登録・直す・外す。表の組み立ては formats.ts の loginBoard（テストあり）。
+- SQL `2026-12-24n_login_board.sql`: crs_info_media に retty・hitosara、crs_info_put（社内情報管理に足す・直す）、crs_info_tie（お店が決まっていない登録にお店を決める）、表 crs_media_unused（使っていない印）。**この後に 24m を流し直さない**。
+- EF: info_put・info_tie・media_unused。つなぐと、社内情報管理でお店が空の登録にもお店が入る。login_save は前の画面のために残してある（新しい画面は使わない）。
+- 看板は社内情報管理に欄が無いので、サービス名に「ぐるなび（匠味）」のように入れて見分ける。
+- Retty・ヒトサラ・ホットペッパーは登録だけ（自動の反映は準備中）。社内情報管理の「レジ・決済」にある Retty は請求の画面の物なので、数えない。
+- ぐるなびは8店、食べログの黒霧屋も、社内情報管理の ID で本物のログインに成功。
+
 ## 2026-12-24 集客: コース管理 第8段（ID・パスワードの正本を社内情報管理の1か所に）（社長要望・採用Slack担当スレッド）
 - 正本 = `info.credentials` / `info.credential_secrets`。コース管理（crs_media_logins）は「どの登録を使うか」（info_credential_id）だけを持ち、仕事のたびにその場で読む。写しは持たない。
 - SQL `2026-12-24m_login_from_info.sql`: crs_info_list（一覧。ID は先頭2文字・パスワードは出さない）、crs_login_link（選んで使う）、crs_login_put（足す・直す＝社内情報管理に入る。履歴と監査も向こうに残る）、crs_login_secret（source=info はその場で読む）、info 側に変更の合図（トリガー crs_info_changed。ID かパスワードが変わったら「違います」の印を外す）。権限は info.has_perm / has_edit_perm / can_access_corp のまま。**この後に 24i を流し直さない**。
