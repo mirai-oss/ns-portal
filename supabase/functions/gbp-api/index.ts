@@ -5,7 +5,7 @@
 // action=tick は cron 専用（x-notify-secret）。
 // デプロイ: npx supabase functions deploy gbp-api --no-verify-jwt --project-ref uuvsxzhpxtghojoubjcc --yes
 // deno-lint-ignore-file no-explicit-any
-import { corsHeaders, decryptGbp, type Caller, GbpError, gbpCaller, Google, jsonRes, oauthReady, revokeToken, type Sb, sha256Hex, startOauth, storesWithCorp, svc } from "../_shared/gbp.ts";
+import { corsHeaders, decryptGbp, type Caller, GbpError, gbpCaller, Google, jsonRes, oauthReady, revokeToken, type Sb, sha256Hex, startOauth, storesWithCorp, svc, sharedAccount, monthGate } from "../_shared/gbp.ts";
 import { safeEqual } from "../_shared/auth-verify.ts";
 import { assignCredits, WINDOW_MS } from "./credit.ts";
 
@@ -26,11 +26,18 @@ const audit = (sb: Sb, user: string | null, action: string, loc: string | null, 
 const adminOnly = (c: Caller) => { if (!c.admin) throw new GbpError(403, "この設定は、社長・本部だけが変えられます"); };
 const v4path = (l: any) => `${V4}/${l.account_name}/${l.location_name}`;
 
+// 接続の会社と、お店の今日の会社が同じときだけ使う（別の会社の Google アカウントで、ほかの会社の店の掲載を操作しないように）
+const CORP_MISMATCH = "この店は別の会社の Google 接続にはつなげません";
+const corpByStore = async (sb: Sb) => new Map((await storesWithCorp(sb)).map((s) => [s.id, s.corporationId]));
+const sameCorp = (connCorp: string | null | undefined, storeCorp: string | null | undefined) => !!connCorp && connCorp === storeCorp;
+
 // 使ってよいお店（つないだお店だけ。店長は自分の所属店だけ）
 async function locationsOf(sb: Sb, c: Caller): Promise<any[]> {
   if (!c.storeIds.length) return [];
-  const q = sb.from("gbp_locations").select(LOC_COLS).eq("enabled", true).in("store_id", c.storeIds);
-  return (ck(await q) as any[]).sort((a, b) => (a.stores?.sort_order ?? 999) - (b.stores?.sort_order ?? 999) || a.title.localeCompare(b.title));
+  const q = sb.from("gbp_locations").select(LOC_COLS + ",gbp_connections(corporation_id)").eq("enabled", true).in("store_id", c.storeIds);
+  const [rows, corp] = await Promise.all([q.then(ck) as Promise<any[]>, corpByStore(sb)]);
+  return rows.filter((l) => sameCorp(l.gbp_connections?.corporation_id, corp.get(l.store_id)))
+    .sort((a, b) => (a.stores?.sort_order ?? 999) - (b.stores?.sort_order ?? 999) || a.title.localeCompare(b.title));
 }
 async function needLoc(sb: Sb, c: Caller, id: unknown): Promise<any> {
   const l = isUuid(id) ? (await locationsOf(sb, c)).find((x) => x.id === id) : null;
@@ -52,7 +59,7 @@ function needStore(c: Caller, id: unknown): string {
 // Googleの接続は、自分の法人のものだけ（法人が決まっていない接続はマスターだけ）
 async function needConn(sb: Sb, c: Caller, id: unknown): Promise<any> {
   if (!isUuid(id)) bad("見つかりません");
-  const x: any = ck(await sb.from("gbp_connections").select("id,corporation_id,token_cipher").eq("id", id as string).maybeSingle());
+  const x: any = ck(await sb.from("gbp_connections").select("id,corporation_id,token_cipher,account_sub").eq("id", id as string).maybeSingle());
   if (!x || !canCorp(c, x.corporation_id)) throw new GbpError(403, "この接続は操作できません");
   return x;
 }
@@ -122,7 +129,8 @@ async function mapLimit<T, R>(xs: T[], n: number, f: (x: T) => Promise<R>): Prom
 }
 
 // ---- お店の一覧を取り直す（新しく見つかったお店は「つながない」で入る）----
-async function refreshLocations(sb: Sb, g: Google, c: Caller, connectionId: string): Promise<number> {
+async function refreshLocations(sb: Sb, g: Google, c: Caller, conn: { id: string; corporation_id: string | null }): Promise<number> {
+  const connectionId = conn.id;
   const accounts: any[] = [];
   let pt = "";
   do {
@@ -140,9 +148,11 @@ async function refreshLocations(sb: Sb, g: Google, c: Caller, connectionId: stri
     } while (pt);
   }
   const { data: listings } = await sb.from("google_place_listings").select("place_id,store_id");
-  // 自動で結び付けるのは、操作した人が扱えるお店だけ（ほかの法人の看板に、場所IDで取り込まれないように）
-  const storeByPlace = new Map((listings ?? []).filter((x: any) => c.storeIds.includes(x.store_id)).map((x: any) => [x.place_id, x.store_id]));
-  const brands = (await brandsOf(sb, c.storeIds)).filter((x) => x.is_active && x.place_id);
+  // 自動で結び付けるのは、操作した人が扱えて、接続と同じ会社のお店だけ（ほかの法人の看板に、場所IDで取り込まれないように）
+  const corp = await corpByStore(sb);
+  const storeIds = c.storeIds.filter((id) => sameCorp(conn.corporation_id, corp.get(id)));
+  const storeByPlace = new Map((listings ?? []).filter((x: any) => storeIds.includes(x.store_id)).map((x: any) => [x.place_id, x.store_id]));
+  const brands = (await brandsOf(sb, storeIds)).filter((x) => x.is_active && x.place_id);
   const cur = ck(await sb.from("gbp_locations").select("location_name,store_id,brand_id").eq("connection_id", connectionId)) as any[];
   const curBy = new Map(cur.map((x) => [x.location_name, x]));
   for (const { a, l } of found.values()) {
@@ -341,7 +351,9 @@ async function tick(sb: Sb): Promise<any> {
   // 送信の途中で止まった投稿は「失敗」にして人に知らせる（自動で送り直さない＝二重投稿を防ぐ）
   await sb.from("gbp_posts").update({ status: "failed", error: "送信の途中で止まりました。もう一度送る前に、Google側に投稿が出ていないか確かめてください" }).eq("status", "sending").lt("updated_at", new Date(Date.now() - 10 * 60e3).toISOString());
   const due = ck(await sb.from("gbp_posts").select("*").eq("status", "scheduled").lte("scheduled_at", nowIso()).order("scheduled_at").limit(20)) as any[];
-  const locs = ck(await sb.from("gbp_locations").select(LOC_COLS + ",gbp_connections!inner(status)").eq("enabled", true).eq("gbp_connections.status", "active")) as any[];
+  const corp = await corpByStore(sb);
+  const locs = (ck(await sb.from("gbp_locations").select(LOC_COLS + ",gbp_connections!inner(status,corporation_id)").eq("enabled", true).eq("gbp_connections.status", "active")) as any[])
+    .filter((l) => sameCorp(l.gbp_connections?.corporation_id, corp.get(l.store_id)));
   for (const p of due) {
     if (left() < 40_000) break;
     const l = locs.find((x) => x.id === p.location_id); if (!l) continue;
@@ -415,22 +427,24 @@ async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       adminOnly(c); const x = await needConn(sb, c, b.id);
       const corp = isUuid(b.corporationId) ? String(b.corporationId) : null;
       if (!canCorp(c, corp)) throw new GbpError(403, "この法人は選べません");
-      ck(await sb.from("gbp_connections").update({ corporation_id: corp }).eq("id", x.id));
+      const r = await sb.from("gbp_connections").update({ corporation_id: corp }).eq("id", x.id);
+      if (r.error?.code === "23505") throw new GbpError(409, "この会社には、同じ Google アカウントの接続がすでにあります（解除したものを含みます）。その会社を選んで、アカウントを足し直してください", "dup_conn");
+      ck(r);
       await audit(sb, c.id, "connection_set", null, { connection_id: x.id, corporation_id: corp }); return { ok: true };
     }
     case "disconnect": {
       adminOnly(c); const x = await needConn(sb, c, b.id);
-      if (x.token_cipher) try { await revokeToken(await decryptGbp(x.token_cipher)); } catch (_) { /* 失効に失敗しても、こちらの情報は消す */ }
+      if (x.token_cipher && !(await sharedAccount(sb, x.account_sub, x.id))) try { await revokeToken(await decryptGbp(x.token_cipher)); } catch (_) { /* 失効に失敗しても、こちらの情報は消す */ }
       ck(await sb.from("gbp_locations").update({ enabled: false }).eq("connection_id", x.id));
       ck(await sb.from("gbp_connections").update({ status: "disconnected", token_cipher: null }).eq("id", x.id));
       await audit(sb, c.id, "disconnect", null, { connection_id: x.id }); return { ok: true };
     }
-    case "locations_refresh": { adminOnly(c); const x = await needConn(sb, c, b.id); return { found: await refreshLocations(sb, g, c, x.id) }; }
+    case "locations_refresh": { adminOnly(c); const x = await needConn(sb, c, b.id); return { found: await refreshLocations(sb, g, c, x) }; }
     case "location_set": {
       adminOnly(c); if (!isUuid(b.id)) bad("見つかりません");
       const cur: any = ck(await sb.from("gbp_locations").select("id,connection_id,store_id,brand_id,place_id").eq("id", b.id).maybeSingle());
       if (!cur) throw new GbpError(403, "このお店は操作できません");
-      await needConn(sb, c, cur.connection_id);
+      const conn = await needConn(sb, c, cur.connection_id);
       if (cur.store_id && !c.master) needStore(c, cur.store_id); // ほかの法人のお店に結び付いた掲載は動かせない
       const up: any = {};
       if (b.storeId !== undefined) up.store_id = isUuid(b.storeId) ? needStore(c, b.storeId) : null;
@@ -444,6 +458,9 @@ async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       } else if (up.store_id !== undefined && up.store_id !== cur.store_id) {
         up.brand_id = storeId ? (await brandsOf(sb, [storeId])).find((x) => x.is_active && x.place_id === cur.place_id)?.id ?? null : null;
       }
+      // 店を付け替える・使えるようにする・看板を選ぶときは、接続の会社と店の今日の会社が同じこと（外す・切る・決まりごとだけの変更は通す）
+      const linking = (up.store_id !== undefined && up.store_id !== cur.store_id) || (b.enabled !== false && (b.enabled === true || isUuid(b.brandId)));
+      if (storeId && linking && !sameCorp(conn.corporation_id, (await corpByStore(sb)).get(storeId))) throw new GbpError(409, CORP_MISMATCH, "corp_mismatch");
       const r = await sb.from("gbp_locations").update(up).eq("id", b.id).select("id");
       if (r.error?.code === "23514") bad("先に、管理システムのお店を選んでください");
       if (r.error?.code === "23505") bad("このお店は、別のGoogleアカウントからすでにつながっています");
@@ -504,6 +521,9 @@ async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
         all((a, z) => sb.from("review_link_clicks").select("id,link_id,clicked_at,review_links!inner(brand_id)").in("review_links.brand_id", brandIds).eq("counted", true).gte("clicked_at", from).lt("clicked_at", to).order("id").range(a, z)),
         all((a, z) => sb.from("review_credits").select("review_key,brand_id,link_id,status,reviewed_at").in("brand_id", brandIds).gte("reviewed_at", from).lt("reviewed_at", to).order("review_key").range(a, z)),
       ]) : [[], [], []];
+      // 過去の月は、その月の会社で絞る（開いた回数・担当者の推定）
+      const gate = await monthGate(sb, c), linkBrand = new Map(links.map((l) => [l.id, l.brand_id]));
+      const inMonth = (brandId: string | undefined, at: string) => { const br = brandBy.get(brandId); return !!br && gate(br.store_id, jstDay(at).slice(0, 7)); };
       // 在籍者（範囲のお店だけ）
       const us = storeIds.length ? await all((a, z) => sb.from("user_stores").select("user_id,store_id").in("store_id", storeIds).order("user_id").order("store_id").range(a, z)) : [];
       const userIds = [...new Set([...us.map((x) => x.user_id), ...links.map((x) => x.user_id).filter(Boolean)])];
@@ -513,8 +533,9 @@ async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       for (let i = 0; i < n; i++) { const d = ymdAdd(b.from, i); days.set(d, { date: d, opens: 0, estimated: 0 }); }
       const opens = new Map<string, number>(), est = new Map<string, number>(), unknown = new Map<string, number>();
       const inc = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
-      for (const k of clicks) { inc(opens, k.link_id); const d = days.get(jstDay(k.clicked_at)); if (d) d.opens++; }
+      for (const k of clicks) { if (!inMonth(linkBrand.get(k.link_id), k.clicked_at)) continue; inc(opens, k.link_id); const d = days.get(jstDay(k.clicked_at)); if (d) d.opens++; }
       for (const x of credits) {
+        if (!inMonth(x.brand_id, x.reviewed_at)) continue;
         if (x.status !== "estimated") { inc(unknown, x.brand_id); continue; }
         if (x.link_id) inc(est, x.link_id);
         const d = days.get(jstDay(x.reviewed_at)); if (d) d.estimated++;

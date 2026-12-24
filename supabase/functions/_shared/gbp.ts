@@ -42,6 +42,30 @@ export async function storesWithCorp(sb: Sb): Promise<StoreCorp[]> {
   for (const p of rows(pr)) if (!now.has(p.store_id)) now.set(p.store_id, p.corporation_id);
   return rows(st).map((s) => ({ id: s.id, name: s.name, corporationId: now.get(s.id) ?? s.corporation_id ?? null, active: s.is_active, sortOrder: s.sort_order }));
 }
+// 過去の月の記録（広告費・予約の効果・口コミURLの記録）は、PL の鍵と同じ決め方で見せる:
+// その月の 1 日の時点の会社が自分の会社か、自分の担当の店（所属・チーム）。マスターは全部。
+export async function monthGate(sb: Sb, c: Caller): Promise<(storeId: string, ym: string) => boolean> {
+  if (c.master) return () => true;
+  const [st, pr, us, me] = await Promise.all([
+    sb.from("stores").select("id,corporation_id"),
+    sb.from("store_corporation_periods").select("store_id,corporation_id,valid_from,valid_to").order("valid_from", { ascending: false }),
+    sb.from("user_stores").select("store_id").eq("user_id", c.id),
+    sb.from("users").select("team_id").eq("id", c.id).maybeSingle(),
+  ]);
+  const teamId = (me.data as { team_id?: string } | null)?.team_id;
+  const team = teamId ? rows(await sb.from("team_stores").select("store_id").eq("team_id", teamId)) : [];
+  const assigned = new Set([...rows(us), ...team].map((x) => x.store_id as string));
+  const base = new Map(rows(st).map((s) => [s.id as string, s.corporation_id as string | null]));
+  const periods = rows(pr);
+  return (storeId, ym) => {
+    if (assigned.has(storeId)) return true;
+    const day = ym + "-01";
+    const p = periods.find((x) => x.store_id === storeId && x.valid_from <= day && (!x.valid_to || x.valid_to >= day));
+    const corp = (p?.corporation_id ?? base.get(storeId)) as string | null | undefined;
+    return !!corp && c.corpIds.includes(corp);
+  };
+}
+
 export async function callerOf(sb: Sb, uid: string): Promise<Caller> {
   const { data: u } = await sb.from("users").select("id,role,is_active,is_master").eq("id", uid).maybeSingle();
   if (!u || !u.is_active) throw new GbpError(403, "この機能は使えません");
@@ -82,6 +106,15 @@ export async function encryptGbp(plain: string): Promise<string> {
 export async function decryptGbp(cipher: string): Promise<string> {
   const all = unb64(cipher);
   return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: all.slice(0, 12) }, await key(), all.slice(12)));
+}
+
+// 同じ Google アカウントを、会社ごとに 1 回ずつつなげる。Google 側の取り消しは、ほかの会社の接続のトークンまで止まることがあるので、
+// そのアカウントの接続がほかに残っていないときだけにする（exceptId: いま切る接続）。
+export async function sharedAccount(sb: Sb, accountSub: string, exceptId?: string): Promise<boolean> {
+  let q = sb.from("gbp_connections").select("id").eq("provider", "google").eq("account_sub", accountSub).not("token_cipher", "is", null);
+  if (exceptId) q = q.neq("id", exceptId);
+  const { data, error } = await q;
+  return !!error || (data ?? []).length > 0; // 読めないときは、取り消さない側にする
 }
 
 export function oauthReady(): boolean {

@@ -144,3 +144,25 @@ Deno.test("保存は本人のログインで経営ダッシュボードの関数
   assertEquals([fee.body.p_store_name, fee.body.p_plan, fee.body.p_cost, fee.auth], ["副 テスト", "松", 1234, "Bearer test"]);
   assertEquals([sales.body.p_store_name, sales.body.p_values.access, sales.body.p_values.netGrp, sales.body.p_values.totSales], ["テスト店", "12", "4", "99"]);
 });
+
+// ---- 過去の月は、その月の会社で絞る ----
+// テスト店は 2026-10-01 から C2（それより前は C1）。今日の会社は C2。
+const moved = { store_corporation_periods: [{ store_id: S1, corporation_id: C2, valid_from: "2026-10-01", valid_to: null }] };
+const months = (out: any) => [...new Set(out.rows.map((r: any) => r.ym))].sort();
+
+Deno.test("会社が変わる前の月は、今の会社の本部には出ない。保存もできない", async () => {
+  assertEquals(months(await run("HQ", ads, moved)), ["2026-10"]);
+  await assertRejects(() => run("HQ", { action: "ads_save_cost", storeId: S1, ym: "2026-09", mediaId: M1, brandId: B1, cost: 1 }, moved), Error, "ほかの会社だった");
+  await assertRejects(() => run("HQ", { action: "ads_save_effect", storeId: S1, ym: "2026-09", mediaId: M1, brandId: B1, access: "1" }, moved), Error, "ほかの会社だった");
+  await assertRejects(() => run("HQ", { action: "cost_brand_set", plEntryId: S1, brandId: B1 }, { ...moved, pl_entries: [{ id: S1, store_id: S1, year_month: "2026-09", item: "広告宣伝費", deleted_at: null, source: "自動｜請求書" }] }), Error, "ほかの会社だった");
+});
+Deno.test("その店の担当（所属・チーム）とマスターは、前の月も見られる", async () => {
+  assertEquals(months(await run("TENCHO", ads, moved)), ["2026-09", "2026-10"]);
+  const team = { ...moved, users: [{ id: "HQ", role: "HQ", is_active: true, is_master: false, team_id: "T" }], team_stores: [{ team_id: "T", store_id: S1 }] };
+  assertEquals(months(await run("HQ", ads, team)), ["2026-09", "2026-10"]);
+  assertEquals(months(await run("M", ads, { ...moved, users: [{ id: "M", role: "CEO", is_active: true, is_master: true }] })), ["2026-09", "2026-10"]);
+});
+Deno.test("月の途中で変わった店は、その月の 1 日の会社（PL と同じ）", async () => {
+  const mid = { store_corporation_periods: [{ store_id: S1, corporation_id: C2, valid_from: "2026-10-15", valid_to: null }, { store_id: S1, corporation_id: C1, valid_from: "2020-01-01", valid_to: "2026-10-14" }] };
+  await assertRejects(() => run("HQ", { action: "ads_save_effect", storeId: S1, ym: "2026-10", mediaId: M1, brandId: B1, access: "1" }, mid), Error, "ほかの会社だった");
+});

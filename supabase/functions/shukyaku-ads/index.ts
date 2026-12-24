@@ -5,7 +5,7 @@
 // デプロイ: npx supabase functions deploy shukyaku-ads --no-verify-jwt --project-ref uuvsxzhpxtghojoubjcc --yes
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { type Caller, corsHeaders, GbpError, gbpCaller, jsonRes, type Sb, storesWithCorp, svc } from "../_shared/gbp.ts";
+import { type Caller, corsHeaders, GbpError, gbpCaller, jsonRes, type Sb, storesWithCorp, svc, monthGate } from "../_shared/gbp.ts";
 import { type Alias, brandOfBook, type Brand, buildAds, coversMonth, effectValues, type Media, monthsBetween, plName, resolver, SKIP_BOOKS, writeName } from "./logic.ts";
 
 const isUuid = (v: unknown) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v ?? ""));
@@ -15,6 +15,7 @@ const ck = <T>(r: { data: T; error: any }): T => { if (r.error) { console.error(
 const audit = (sb: Sb, user: string, action: string, detail: Record<string, unknown>) => sb.from("gbp_audit").insert({ user_id: user, action, location_id: null, detail });
 const adminOnly = (c: Caller) => { if (!c.admin) throw new GbpError(403, "この操作は、社長・本部だけができます"); };
 const thisMonth = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 7);
+const OLD_MONTH = "この月は、このお店がほかの会社だったときの分なので、操作できません";
 
 function needStore(c: Caller, id: unknown): string {
   if (!isUuid(id) || !c.storeIds.includes(String(id))) throw new GbpError(403, "このお店は操作できません");
@@ -44,10 +45,13 @@ async function ads(sb: Sb, c: Caller, b: any) {
     if (!br) throw new GbpError(403, "この看板は操作できません");
     brandId = br.id; ids = [br.store_id];
   }
-  const [raw, medias, aliases] = await Promise.all([
+  const [raw, medias, aliases, gate] = await Promise.all([
     sb.rpc("shukyaku_ads_month", { p_store_ids: ids, p_from: from, p_to: to }).then(ck),
-    mediasAll(sb), aliasesAll(sb),
+    mediasAll(sb), aliasesAll(sb), monthGate(sb, c),
   ]);
+  // 月ごとの会社で絞る（books は「いつから予約帳があるか」の情報だけで、行は作らないので残す）
+  const data = raw as any;
+  for (const k of ["pl", "ad", "effects", "rsv", "excluded"]) data[k] = (data[k] ?? []).filter((x: any) => gate(x.store_id, x.ym));
   const out = buildAds({
     raw: raw as any, stores: all.filter((s) => ids.includes(s.id)), brands: brands.filter((x) => ids.includes(x.store_id)),
     medias, aliases, thisMonth: thisMonth(), from, to, showCost: c.admin,
@@ -82,6 +86,7 @@ function refreshKd() {
 async function target(sb: Sb, c: Caller, b: any) {
   const storeId = needStore(c, b.storeId), ym = String(b.ym ?? "");
   if (monthsBetween(ym, ym) !== 1) bad("月を選んでください");
+  if (!(await monthGate(sb, c))(storeId, ym)) throw new GbpError(403, OLD_MONTH);
   const store = (await storesWithCorp(sb)).find((s) => s.id === storeId)!;
   const brands = (await brandsOf(sb, [storeId])).filter((x) => x.is_active);
   let brand: Brand | null = null;
@@ -160,10 +165,11 @@ async function saveEffect(req: Request, sb: Sb, c: Caller, b: any) {
 async function costBrandSet(sb: Sb, c: Caller, b: any) {
   adminOnly(c);
   if (!isUuid(b.plEntryId)) bad("費用が見つかりません");
-  const p: any = ck(await sb.from("pl_entries").select("id,store_id,item,deleted_at,source").eq("id", b.plEntryId).maybeSingle());
+  const p: any = ck(await sb.from("pl_entries").select("id,store_id,year_month,item,deleted_at,source").eq("id", b.plEntryId).maybeSingle());
   if (!p || p.item !== "広告宣伝費" || p.deleted_at || !String(p.source ?? "").startsWith("自動｜") || !c.storeIds.includes(p.store_id)) {
     throw new GbpError(403, "この費用は操作できません");
   }
+  if (!(await monthGate(sb, c))(p.store_id, p.year_month)) throw new GbpError(403, OLD_MONTH);
   if (!b.brandId) ck(await sb.from("shukyaku_pl_brand").delete().eq("pl_entry_id", p.id));
   else {
     if (!(await brandsOf(sb, [p.store_id])).some((x) => x.id === b.brandId)) throw new GbpError(403, "この看板は操作できません");
