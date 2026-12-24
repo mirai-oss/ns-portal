@@ -692,3 +692,41 @@ Deno.test("まとめて反映: 違う物だけを返し、1件の失敗で止ま
   await rejects(() => handle(sb, admin, { action: "bulk_push", storeId: S1, media: "tabelog", items: Array(31).fill(item(id)) }), 400);
   Deno.env.delete("TABELOG_PUSH");
 });
+
+// ---- 第7段: コースの写真を食べログに入れる ----
+Deno.test("写真を入れる: 1枚目の切り抜きだけ。上げた番号があれば使い、入ったら sent", async () => {
+  const { sb, t, admin, tencho, id, fields } = await pushWorld();
+  const url = (h: string) => `https://tblg.k-img.com/restaurant/images/Rvw/1/320x320_square_${h.repeat(32)}.jpg`;
+  t.crs_media_current[0].fields = { ...fields, __photo: url("a") };
+  const photoId = (await handle(sb, admin, { action: "photo_add", courseId: id, data: jpeg(1600, 1200), width: 1600, height: 1200 })).id;
+  const push = (x: any = {}) => handle(sb, admin, { action: "photo_push", courseId: id, media: "tabelog", photoId, expected: url("a"), ...x });
+  const state = async () => (await handle(sb, admin, { action: "photo_list", courseId: id })).push;
+  eq(await state(), {}); // スイッチが無ければ、画面にも出さない
+  await rejects(() => push(), 400);
+  Deno.env.set("TABELOG_PUSH", "on");
+  eq(await state(), { tabelog: { can: true, sent: false, seen: url("a") } });
+  await rejects(() => push(), 400); // 切り抜きがまだ
+  await handle(sb, admin, { action: "photo_crop_save", photoId, media: "tabelog", ...initialCrop("tabelog", 1600, 1200), data: jpeg(1000, 1000) });
+  await rejects(() => push({ expected: url("c") }), 409);
+  await rejects(() => push({ photoId: crypto.randomUUID() }), 409);
+  await rejects(() => push({ media: "gnavi" }), 400);
+  await rejects(() => handle(sb, tencho, { action: "photo_push", courseId: id, media: "tabelog", photoId, expected: url("a") }), 403);
+  const crop = t.crs_photo_crops[0], { jobId } = await push(), job = t.crs_push_jobs.find((j) => j.id === jobId);
+  eq([job.kind, job.course_id, job.media_course_id, job.changes, job.expected], ["photo", id, NO, { photo: { id: photoId, path: crop.out_path, url: crop.out_url } }, { photo: url("a") }]);
+  await rejects(() => push(), 400); // 同じコースは1つずつ
+  // 途中で失敗 → 番号が残る → 次は上げ直さない
+  Object.assign(job, { status: "failed", finished_at: new Date().toISOString(), error_kind: "unknown" });
+  t.crs_media_photos = [{ account_id: ACC, path: crop.out_path, photo_id: photoId, image_id: "99", url: null }];
+  eq((await state()).tabelog.sent, false);
+  const second = (await push()).jobId, job2 = t.crs_push_jobs.find((j) => j.id === second);
+  eq(job2.changes.image_id, "99");
+  // 入った
+  Object.assign(job2, { status: "done", finished_at: new Date().toISOString(), result: { verified: true, image_id: "99", photo: url("b") } });
+  t.crs_media_photos[0].url = url("b"); t.crs_media_current[0].fields.__photo = url("b");
+  eq((await state()).tabelog, { can: true, sent: true, seen: url("b") });
+  await rejects(() => push({ expected: url("b") }), 400);
+  const g = await handle(sb, admin, { action: "jobs_get", storeId: S1 });
+  eq(g.jobs.filter((j: any) => j.id === second).map((j: any) => [j.kind, j.verified]), [["photo", true]]);
+  eq(t.crs_media_listings.filter((l: any) => l.course_id === id).length, 1); // 文の「入れた」記録は変えない
+  Deno.env.delete("TABELOG_PUSH");
+});

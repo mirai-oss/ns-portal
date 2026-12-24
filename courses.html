@@ -284,21 +284,21 @@ const sorting=media=>jobsHere().some(j=>j.kind==="sort"&&j.media===media&&runnin
 const spent=j=>Math.max(0,Math.floor((Date.now()-Date.parse(j.createdAt))/1000));
 function jobsHtml(){
   const js=jobsHere(),out=[];
-  for(const [media,n] of MEDIA_TABS)for(const kind of ["sort","update","read"]){
+  for(const [media,n] of MEDIA_TABS)for(const kind of ["sort","update","photo","read"]){
     const xs=js.filter(j=>j.media===media&&j.kind===kind),go=xs.filter(running);
     if(go.length){
       const old=go.reduce((a,b)=>a.createdAt<b.createdAt?a:b),now=go.some(j=>j.status==="running"),wait=go.length===1&&!now?go[0].id:"";
-      const title={sort:`${n}の並び順を変更中です`,update:`${n}に入れています（あと${go.length}コース）`,read:`${n}を読んでいます`}[kind];
+      const title={sort:`${n}の並び順を変更中です`,update:`${n}に入れています（あと${go.length}コース）`,photo:`${n}に写真を入れています${go.length>1?`（あと${go.length}コース）`:""}`,read:`${n}を読んでいます`}[kind];
       const more=kind==="sort"?`管理システムの順番は、もう変わっています。${n}のページは、終わると変わります。`:"";
       out.push(`<div class="jb" role="status"><b><span class="spin"></span>${title}</b><div class="bar"><i data-bar="${esc(old.createdAt)}" data-n="${go.length}"></i></div>
         <div class="row"><span class="grow">${more}${now?"いま作業しています":"順番を待っています"}（<span data-spent="${esc(old.createdAt)}"></span>・ふつう3分ほど）</span>${LIST.admin&&wait?`<button class="btn sec sm" data-jcancel="${esc(wait)}">やめる</button>`:""}</div></div>`);
       continue;
     }
     // 終わった知らせ: 並べ替えと読み取りは最後の1件、入れた物はまとめて
-    const end=xs.filter(j=>!SEEN.has(j.id)&&(kind==="update"||j===xs[0])),ng=end.filter(j=>j.status==="failed"||(kind!=="read"&&!j.verified)),good=end.filter(j=>!ng.includes(j));
-    if(kind!=="read"&&good.length)out.push(`<div class="jb ok" role="status"><div class="row"><b class="grow">✓ 完了：${kind==="sort"?`${n}の並び順が変わりました`:`${n}に${good.length}コース入れました`}</b><button class="btn sec sm" data-jx="${good.map(j=>esc(j.id)).join(" ")}">閉じる</button></div>${esc(fmtD(good[0].finishedAt))} に、${n}の画面を開き直して確かめました</div>`);
-    if(ng.length)out.push(`<div class="jb ng" role="alert"><div class="row"><b class="grow">${{sort:`${n}の並び順は、変えられませんでした`,update:`${n}に入れられなかったコースが${ng.length}つあります`,read:`${n}を読めませんでした`}[kind]}</b><button class="btn sec sm" data-jx="${ng.map(j=>esc(j.id)).join(" ")}">閉じる</button></div>
-      ${kind==="update"?ng.map(j=>`<div>${esc(LIST.courses.find(c=>c.id===j.courseId)?.name||"コース")}：${esc(j.status==="failed"?jobErr(j.errorKind,n):`${n}の画面が思った通りになっていません。${n}の画面で確かめてください`)}</div>`).join("")
+    const end=xs.filter(j=>!SEEN.has(j.id)&&(kind==="update"||kind==="photo"||j===xs[0])),ng=end.filter(j=>j.status==="failed"||(kind!=="read"&&!j.verified)),good=end.filter(j=>!ng.includes(j));
+    if(kind!=="read"&&good.length)out.push(`<div class="jb ok" role="status"><div class="row"><b class="grow">✓ 完了：${kind==="sort"?`${n}の並び順が変わりました`:kind==="photo"?`${n}に${good.length}コースの写真を入れました`:`${n}に${good.length}コース入れました`}</b><button class="btn sec sm" data-jx="${good.map(j=>esc(j.id)).join(" ")}">閉じる</button></div>${esc(fmtD(good[0].finishedAt))} に、${n}の画面を開き直して確かめました</div>`);
+    if(ng.length)out.push(`<div class="jb ng" role="alert"><div class="row"><b class="grow">${{sort:`${n}の並び順は、変えられませんでした`,update:`${n}に入れられなかったコースが${ng.length}つあります`,photo:`${n}に写真を入れられなかったコースが${ng.length}つあります`,read:`${n}を読めませんでした`}[kind]}</b><button class="btn sec sm" data-jx="${ng.map(j=>esc(j.id)).join(" ")}">閉じる</button></div>
+      ${kind==="update"||kind==="photo"?ng.map(j=>`<div>${esc(LIST.courses.find(c=>c.id===j.courseId)?.name||"コース")}：${esc(j.status==="failed"?jobErr(j.errorKind,n):`${n}の画面が思った通りになっていません。${n}の画面で確かめてください`)}</div>`).join("")
         :esc(ng[0].status==="failed"?jobErr(ng[0].errorKind,n):`${n}の画面が思った通りになっていません。${n}の画面で確かめてください`)}${kind==="sort"?`<div>左の一覧は、最後に読んだ${n}の順番に戻しました</div>`:""}</div>`);
   }
   return out.join("");
@@ -326,7 +326,7 @@ function watchJobs(){
     if(ended.length){
       const n=mediaName(ended[0].media),bad=ended.some(j=>j.status==="failed"||(j.kind!=="read"&&!j.verified));
       if(bad)flash(false,`${n}で、うまくいかなかったものがあります。左の一覧の上を見てください`);
-      else flash(true,ended.some(j=>j.kind==="sort")?`完了：${n}の並び順が変わりました`:ended.some(j=>j.kind==="update")?`完了：${n}に入れて、確かめました`:`${n}を読み終わりました`);
+      else flash(true,ended.some(j=>j.kind==="sort")?`完了：${n}の並び順が変わりました`:ended.some(j=>j.kind==="photo")?`完了：${n}に写真を入れて、確かめました`:ended.some(j=>j.kind==="update")?`完了：${n}に入れて、確かめました`:`${n}を読み終わりました`);
       return refreshAll();
     }
     drawJobs();watchJobs();
@@ -402,6 +402,8 @@ function drawDetail(){
   touched();
 }
 let LISTINGS=[],PHOTOS=[];
+let PHOTO_PUSH={}; // 媒体ごとの、写真が入っているか
+
 const touched=()=>{drawLook();if($("state"))$("state").innerHTML=dirty()?`<span class="tag warn">保存していない変更があります</span>`:"";};
 async function save(btn){
   const keep=E.dishes.filter(d=>String(d.name).trim()||String(d.note).trim());
@@ -445,8 +447,31 @@ function drawLook(){
   box.innerHTML=`${lookSeg()}<div class="look">${thumb(url,name+"に出る写真").replace('class="th"',`class="th" style="aspect-ratio:${p.rw}/${p.rh}"`)}<div>
     <h3>${esc(title||"（コース名がまだありません）")}</h3><div class="yen">${c.price_in?esc(yen(c.price_in)):"—"}<span style="font-size:12px;font-weight:400">（税込）</span></div>
     <p>${[dishes.length?dishes.length+"品":"",people,drink?`飲み放題 ${drink.minutes}分`:""].filter(Boolean).map(esc).join("　/　")}</p>${about?`<p class="txt">${esc(about)}</p>`:""}</div></div>
-    <p class="sub">${own?`写真は、台帳に入れたものです。${name}のページには、まだ自動では入りません。`:url?`写真は、${name}に今出ているものです。下から新しい写真を入れると、ここで見え方を確かめられます。`:`${name}に出す写真は、まだありません。下から入れてください。`}</p>`;
+    <p class="sub">${own?photoSay(own,name):url?`写真は、${name}に今出ているものです。下から新しい写真を入れると、ここで見え方を確かめられます。`:`${name}に出す写真は、まだありません。下から入れてください。`}</p>`;
   all("[data-look]",box).forEach(b=>b.onclick=()=>setLook(b.dataset.look));
+  if($("ph-push"))$("ph-push").onclick=e=>pushPhoto(e.target,own);
+}
+// 写真が媒体に入っているか。入っていなければ、入れるボタン
+const photoGoing=()=>jobsHere().some(j=>j.kind==="photo"&&j.courseId===E?.course.id&&j.media===LOOK&&running(j));
+function photoSay(own,name){
+  const p=PHOTO_PUSH[LOOK];
+  if(photoGoing())return `この写真を、${name}に入れています。`;
+  if(p?.sent)return `この写真は、${name}に入っています。`;
+  if(!p)return `写真は、台帳に入れたものです。${name}のページには、まだ自動では入りません。`;
+  if(!p.can||!own.photo.id)return `写真は、台帳に入れたものです。${name}のページには、まだ入っていません。`;
+  return `写真は、台帳に入れたものです。${name}のページには、まだ入っていません。</p>${canEdit()?`<p><button class="btn" id="ph-push">この写真を${name}に入れる</button>`:""}`;
+}
+async function pushPhoto(btn,own){
+  const c=E.course,media=LOOK,name=mediaName(media),seen=PHOTO_PUSH[media].seen;
+  if(!confirm(`お店: ${curStore().name}\nコース: ${c.name}\n\n${name}の「料理写真」に1枚足して公開し、このコースの写真にします。お客様に見えるページが変わります。\n今のコースの写真は消えません（${name}の「料理写真」に残ります）。\n\nお店のもので、使ってよい写真ですか？`))return;
+  await busy(btn,async()=>{
+    if(!own.saved?.outUrl){ // 切り抜きをまだ直していないときは、今見えている形で保存してから
+      let data;try{data=cropData(await loadImg(own.photo.url),media,own.crop);}catch(e){flash(false,e.message||"写真を読めませんでした");return;}
+      if(!await act(null,"photo_crop_save",{photoId:own.photo.id,media,...own.crop,data}))return;
+    }
+    if(!await act(null,"photo_push",{courseId:c.id,media,photoId:own.photo.id,expected:seen}))return;
+    await photosChanged();scrollTo(0,0);
+  });
 }
 /* ---- コースの写真（入れたり直したりは、その場で保存。下の「保存」とは別） ---- */
 const BAD_PHOTO="この写真は開けません。JPEG か PNG にしてください";
@@ -492,7 +517,7 @@ const fileName=(media,n)=>`${E.course.name}_${mediaName(media)}_${n}.jpg`;
 async function photosOf(c){
   await needFM();
   const r=await call("photo_list",{courseId:c.id});if(!r.ok)throw new Error(r.body?.error||"写真を読み込めませんでした");
-  const xs=r.body.photos;
+  const xs=r.body.photos;PHOTO_PUSH=r.body.push||{};
   if(imgSrc(c.photo_url)){
     const img=await loadImg(c.photo_url).catch(()=>null);
     xs.unshift({old:true,url:c.photo_url,width:img?.naturalWidth||0,height:img?.naturalHeight||0,caption:"",crops:{}});
@@ -766,6 +791,8 @@ const running=j=>!!j&&(j.status==="queued"||j.status==="running");
 const jobErr=(kind,n)=>({changed:`ほかの人が${n}を直していました。もう一度読み直してください`,unknown:`入ったかどうか分かりません。${n}の画面で確かめてください`,
   auth_expired:`${n}にログインできませんでした。「媒体のログイン」で、ID とパスワードを確かめてください`,human_check:`${n}のログインの画面で、人の確認が必要です。本部に知らせてください`,
   screen_changed:`${n}の画面がいつもと違うため、止めました。何も入れていません。本部に知らせてください`,
+  photo_held:`${n}に、保留中の（まだ公開していない）写真が残っています。${n}の「料理写真」で、公開するか消してから、もう一度押してください`,
+  photo_full:`${n}の料理写真が、上限の枚数まで入っています。${n}の「料理写真」で、使わない写真を消してから、もう一度押してください`,
   timeout:`${n}が開くのに時間がかかり、止まりました。少し待って、もう一度押してください`})[kind]||"うまくいきませんでした。少し待って、もう一度押してください";
 function jobNote(j,n){
   if(!j)return "";
@@ -857,7 +884,8 @@ function importModal(accountId){
 }
 /* ---- 並べ替え ---- */
 // 台帳の並び順などが変わったあと: 一覧と、開いているコースを出し直す
-async function refreshAll(){await loadList();drawList();if(E?.course.id&&!dirty())openCourse(E.course.id);}
+async function refreshAll(){await loadList();drawList();if(E?.course.id&&dirty())drawPhotos(); // 直している途中でも、写真の様子だけは出し直す
+  if(E?.course.id&&!dirty())openCourse(E.course.id);}
 function sortModal(){
   const sid=SID,store=curStore(),media=LOOK,n=mediaName(media);
   // 自動で入れられる媒体だけ、媒体の今の並びを読んで入れる。ほかは台帳の並び順だけ
@@ -1167,7 +1195,9 @@ function demoPicture(color,w,h){
 }
 function demoPhotos(x,action,ok){
   const find=()=>DM.photos.find(p=>p.id===x.photoId),mine=()=>{const c=DM.courses.find(c=>c.id===x.courseId);return DM.photos.filter(p=>p.family_id===c.family_id);};
-  if(action==="photo_list")return ok({photos:mine()});
+  if(action==="photo_list"){const c=DM.courses.find(c=>c.id===x.courseId),l=DM.listings.find(l=>l.course_id===c.id&&l.media==="tabelog"),r=l&&DM.current.a4[l.media_course_id];
+    return ok({photos:mine(),push:{tabelog:{can:!!r,sent:!!r?.sentPhoto&&r.sentPhoto===mine()[0]?.crops.tabelog?.outUrl,seen:""}}});}
+  if(action==="photo_push"){const l=DM.listings.find(l=>l.course_id===x.courseId&&l.media==="tabelog"),j={id:"j"+(++DM.n),accountId:"a4",kind:"photo",courseId:x.courseId,mediaCourseId:l.media_course_id,status:"queued",polls:0,photo:find().crops.tabelog.outUrl,createdAt:new Date().toISOString()};DM.jobs.push(j);return ok({jobId:j.id});}
   if(action==="photo_add"){const c=DM.courses.find(c=>c.id===x.courseId);DM.photos.push({id:"p"+(++DM.n)+"n",family_id:c.family_id,url:x.data,width:x.width,height:x.height,caption:"",crops:{}});return ok({ok:true});}
   if(action==="photo_sort"){const rows=x.ids.map(id=>DM.photos.find(p=>p.id===id));DM.photos=[...DM.photos.filter(p=>!x.ids.includes(p.id)),...rows];return ok({ok:true});}
   if(action==="photo_caption")find().caption=x.caption.trim();
@@ -1224,6 +1254,7 @@ function demoJob(j){
     Object.assign(j,{status:"done",finishedAt:at});return j;
   }
   const cur=DM.current[j.accountId]??={},media=DM.stores.flatMap(s=>s.media_accounts||[]).find(a=>a.id===j.accountId)?.media||"tabelog";
+  if(j.kind==="photo"){Object.assign(cur[j.mediaCourseId],{sentPhoto:j.photo});cur[j.mediaCourseId].fields.__photo=j.photo;Object.assign(j,{status:"done",finishedAt:at,verified:true});return j;}
   if(j.kind==="sort"){j.order.forEach((no,i)=>{cur[no].fields.__order=String(i);});Object.assign(j,{status:"done",finishedAt:at,verified:true});return j;}
   if(j.kind==="read"&&media==="gnavi"){
     cur["3"]={fields:demoGnaviFields("c2"),listed:true,read_at:at};

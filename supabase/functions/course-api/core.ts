@@ -2,7 +2,7 @@
 // 権限: 見る＝店長（自分の店）・本部・社長（自分の法人）／変える＝本部・社長だけ。判定はすべてここ（サーバー）で行う。
 // deno-lint-ignore-file no-explicit-any
 import { type Caller, GbpError, type Sb, sha256Hex, storesWithCorp, type StoreCorp } from "../_shared/gbp.ts";
-import { allWarnings, blockers, cardOf, checkCrop, cropNote, initialCrop, outSize, PHOTO, sameShape, listView, MEDIA, MEDIA_OPS, mediaOverrides, nameKey, phaseOf, preview, sameText, snapshotOf, stateOf, termsOf } from "./formats.ts";
+import { allWarnings, blockers, cardOf, checkCrop, cropNote, initialCrop, outSize, PHOTO, sameShape, listView, MEDIA, MEDIA_OPS, mediaOverrides, nameKey, phaseOf, photosFor, preview, sameText, snapshotOf, stateOf, termsOf } from "./formats.ts";
 
 const isUuid = (v: unknown) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v ?? ""));
 const bad = (msg: string): never => { throw new GbpError(400, msg); };
@@ -140,7 +140,7 @@ async function addJob(sb: Sb, row: Record<string, unknown>): Promise<string> {
   // 順番待ち・実行中は、読み取りと並べ替えはアカウントごとに1つ、入れる仕事はコースの番号ごとに1つ（ログインの確かめはログインごと）
   let q = sb.from("crs_push_jobs").select("id").in("status", ["queued", "running"]);
   q = row.account_id ? q.eq("account_id", row.account_id as string).eq("kind", row.kind as string) : q.eq("login_id", row.login_id as string).eq("kind", "discover");
-  if (row.kind === "update") q = q.eq("media_course_id", row.media_course_id as string);
+  if (row.kind === "update" || row.kind === "photo") q = q.eq("media_course_id", row.media_course_id as string);
   const busy = ck(await q) as any[];
   if (busy.length) bad(busyMsg);
   const r = await sb.from("crs_push_jobs").insert({ ...row, status: "queued", created_at: nowIso() }).select("id").single();
@@ -150,7 +150,7 @@ async function addJob(sb: Sb, row: Record<string, unknown>): Promise<string> {
 // 画面に返す仕事の形（本文は返さない）
 const jobView = (j: any) => j && ({
   id: j.id, kind: j.kind, status: j.status, courseId: j.course_id ?? null, errorKind: j.error_kind ?? null, error: j.error ?? null,
-  verified: (j.kind === "update" || j.kind === "sort") && j.status === "done" ? j.result?.verified === true : null, createdAt: j.created_at, finishedAt: j.finished_at ?? null,
+  verified: ["update", "sort", "photo"].includes(j.kind) && j.status === "done" ? j.result?.verified === true : null, createdAt: j.created_at, finishedAt: j.finished_at ?? null,
 });
 // 入れ終わって確かめられた仕事は、「入れた」の記録を1回だけ残す
 async function applyJob(sb: Sb, j: any) {
@@ -494,11 +494,48 @@ const photoView = (p: any, crops: any[]) => ({
   id: p.id, url: p.url, width: p.width, height: p.height, caption: p.caption ?? "",
   crops: Object.fromEntries(crops.filter((z) => z.photo_id === p.id).map((z) => [z.media, { x: z.x, y: z.y, w: z.w, h: z.h, enabled: z.enabled !== false, outUrl: z.out_url ?? null }])),
 });
+// ---- 写真を媒体に入れる ----
+const PHOTO_PUSH = ["tabelog"]; // 写真を自動で入れられる媒体
+const photoHash = (url: unknown) => (/_([0-9a-f]{32})\.jpe?g/i.exec(String(url ?? "")) ?? [])[1] ?? "";
+// その媒体に出す写真（1枚目）と、媒体に今出ている写真。sent = もう入っている
+async function photoState(sb: Sb, course: any, media: string) {
+  const listing = (ck(await sb.from("crs_media_listings").select("*").eq("course_id", course.id).eq("media", media)) as any[])[0] ?? null;
+  const account = await accountOf(sb, course, media), no = String(listing?.media_course_id ?? "");
+  const cur = account && no ? await currentOf(sb, account.id, no) : null, seen = String(cur?.fields?.__photo ?? "");
+  const photos = await familyPhotos(sb, course);
+  const crops = photos.length ? ck(await sb.from("crs_photo_crops").select("*").in("photo_id", photos.map((p) => p.id))) as any[] : [];
+  const top = photosFor(media, photos.map((p) => photoView(p, crops)))[0] ?? null;
+  const crop = top ? crops.find((z) => z.photo_id === top.photo.id && z.media === media && z.out_path) ?? null : null;
+  const up = crop && account ? (ck(await sb.from("crs_media_photos").select("*").eq("account_id", account.id).eq("path", crop.out_path)) as any[])[0] ?? null : null;
+  return { listing, account, no, cur, seen, top, crop, up, sent: !!up?.url && photoHash(up.url) !== "" && photoHash(up.url) === photoHash(seen) };
+}
+async function requestPhoto(sb: Sb, c: Caller, course: any, media: string, b: any): Promise<string> {
+  if (!PHOTO_PUSH.includes(media) || !pushReady(media)) bad(`${mediaName(media)}に写真を自動で入れるのは、まだ使えません（準備中）`);
+  notPast(course);
+  const s = await photoState(sb, course, media);
+  if (s.listing?.enabled === false) bad("このコースは、この媒体に出さない設定です");
+  if (!s.account || !/^\d{1,20}$/.test(s.no)) bad(`${mediaName(media)}のコースの番号がありません`);
+  if (!s.cur) bad("先に「今の掲載を読む」を押してください");
+  if (!s.top || s.top.photo.id !== b.photoId || String(b.expected ?? "") !== s.seen) throw conflict();
+  if (!s.crop) bad("写真の切り抜きが、まだ保存されていません。もう一度押してください");
+  if (s.sent) bad("この写真は、もう入っています");
+  const login: any = s.account.login_id ? ck(await sb.from("crs_media_logins").select("status").eq("id", s.account.login_id).maybeSingle()) : null;
+  if (login?.status === "failed") bad(loginFailed);
+  const changes: Record<string, unknown> = { photo: { id: s.top.photo.id, path: s.crop.out_path, url: s.crop.out_url } };
+  if (s.up) changes.image_id = s.up.image_id; // 前に上げてあれば、上げ直さない
+  const id = await addJob(sb, { account_id: s.account.id, kind: "photo", course_id: course.id, media_course_id: s.no, changes, expected: { photo: s.seen }, created_by: c.id });
+  await audit(sb, c.id, "crs_photo_push", { course_id: course.id, job_id: id, photo_id: s.top.photo.id, media });
+  return id;
+}
 async function photoList(sb: Sb, course: any) {
   const photos = await familyPhotos(sb, course);
   const crops = photos.length ? ck(await sb.from("crs_photo_crops").select("*").in("photo_id", photos.map((p) => p.id))) as any[] : [];
   return {
     photos: photos.map((p) => photoView(p, crops)),
+    push: Object.fromEntries(await Promise.all(PHOTO_PUSH.filter(pushReady).map(async (m) => {
+      const s = await photoState(sb, course, m);
+      return [m, { can: !!(s.account && s.no && s.cur) && s.listing?.enabled !== false, sent: s.sent, seen: s.seen }];
+    }))),
   };
 }
 async function cropSave(sb: Sb, c: Caller, b: any) {
@@ -855,6 +892,10 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       ck(await sb.from("crs_photos").update({ is_active: false }).eq("id", p.id)); // 置き場の物は消さない
       await audit(sb, c.id, "crs_photo_delete", { photo_id: p.id });
       return { ok: true };
+    }
+    case "photo_push": {
+      adminOnly(c);
+      return { jobId: await requestPhoto(sb, c, await needCourse(sb, c, b.courseId), needPushMedia(b.media), b) };
     }
     case "photo_crop_save": {
       adminOnly(c);
