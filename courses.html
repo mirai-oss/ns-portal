@@ -36,6 +36,7 @@ label.ck{display:flex;gap:8px;align-items:center;min-height:36px;cursor:pointer}
 .seg{display:inline-flex;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:2px;gap:2px}
 .seg button{border:0;background:none;color:var(--ink);font:inherit;font-size:13px;min-height:32px;padding:0 12px;border-radius:4px;cursor:pointer}
 .seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.seg button:disabled{opacity:.45;cursor:default}
 .tag{display:inline-block;font-size:11.5px;line-height:20px;border-radius:4px;padding:0 7px;border:1px solid var(--line);color:var(--muted);background:var(--soft);white-space:nowrap}
 .tag.on{color:var(--accent);background:var(--accent-soft);border-color:transparent}
 .tag.warn{color:var(--warn);background:var(--warn-soft);border-color:transparent}
@@ -118,6 +119,17 @@ summary{cursor:pointer;min-height:36px}
 .pick{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:6px;margin-top:6px}
 .pick select{width:100%}
 .ck.it select{width:100%}
+.so-list{list-style:none;margin:8px 0}
+.so{display:grid;grid-template-columns:44px 56px minmax(0,1fr) auto;gap:8px;align-items:center;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:6px;margin-bottom:6px}
+.so.moved{border-left:3px solid var(--warn-fill)}
+.so.drag{border-color:var(--accent);background:var(--accent-soft)}
+.so .th,.pa .th{width:56px;height:56px;flex:none}
+.so>span{min-width:0;overflow-wrap:anywhere}.so b{display:block}
+.so-grip{width:44px;height:56px;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:var(--muted);font-size:20px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.so-grip:disabled{opacity:.3;cursor:default}
+.pa{border-top:1px solid var(--line);padding:10px 0}
+.pa>label>span:last-child{min-width:0;overflow-wrap:anywhere}
+.pa summary,.pa-more summary{min-height:44px;line-height:44px;cursor:pointer}
 @media(max-width:759px){
 .content{padding:12px 12px 90px}
 .cols{grid-template-columns:minmax(0,1fr)}
@@ -135,6 +147,8 @@ input,select,textarea{font-size:16px}
 .bulk>span{grid-column:1/-1}
 .cmp{grid-template-columns:minmax(0,1fr)}
 .pick{grid-template-columns:minmax(0,1fr)}
+.so{grid-template-columns:44px 56px minmax(0,1fr)}
+.so>.so-b{grid-column:3}
 }
 </style>
 </head>
@@ -222,12 +236,13 @@ function shell(){
   $("app").innerHTML=`<main class="content"><div class="ph"><h1>コース管理</h1>${DEMO?`<span class="tag warn">見本（どこにも送りません）</span>`:""}
     <label class="row">お店<select id="store">${opts(visStores(),SID)}</select></label><span class="grow"></span>
     ${LIST.admin?`<button class="btn sec" id="logins">媒体のログイン</button>`:""}${LIST.admin&&pushAccounts().length?`<button class="btn sec" id="import">媒体から取り込む</button>`:""}
-    <button class="btn sec" id="drinks">${LIST.admin?"飲み放題をまとめて直す":"飲み放題を見る"}</button>${LIST.admin?`<button class="btn" id="add">コースを足す</button>`:""}</div>
+    <button class="btn sec" id="drinks">${LIST.admin?"飲み放題をまとめて直す":"飲み放題を見る"}</button>${LIST.admin?`<button class="btn sec" id="push-all">まとめて反映</button><button class="btn" id="add">コースを足す</button>`:""}</div>
     ${LIST.stores.length?"":`<div class="card">見られるお店がありません。</div>`}<div class="cols"><div id="list"></div><div id="detail"></div></div></main>`;
   $("store").onchange=e=>{if(!guard()){e.target.value=SID;return;}pickStore(e.target.value);};
   $("drinks").onclick=drinkModal;
   if($("import"))$("import").onclick=()=>{if(guard())importModal();};
   if($("logins"))$("logins").onclick=()=>{if(guard())loginModal();};
+  if($("push-all"))$("push-all").onclick=()=>{if(guard())pushAllModal();};
   if($("add"))$("add").onclick=()=>{if(!SID||!guard())return;newCourse();};
   drawList();drawDetail();
 }
@@ -267,12 +282,13 @@ function drawList(){
   $("list").innerHTML=`${LIST.admin?`<div class="row" style="justify-content:flex-end;margin-bottom:8px"><button class="btn sec sm" id="bulk">時期の切り替えをまとめて作る</button></div>`:""}
     ${todos.length?`<div class="card todo"><button class="lnk" id="todo-t" aria-expanded="${TODO_OPEN}"><b>媒体に入れる作業 ${todos.length}件</b>（${TODO_OPEN?"閉じる":"開く"}）</button>${TODO_OPEN?todos.map((t,i)=>`<button class="lnk" data-todo="${i}">${esc(t.name)}・${mediaName(t.media)}・${TODO_KIND[t.kind]}${t.due?`（${md(t.due)}から）`:""}</button>`).join(""):""}</div>`:""}
     <div class="seg tight" role="group" aria-label="時期">${Object.entries(PHASE_NAME).map(([k,n])=>{const num=mine.filter(c=>c.phase===k).length;return `<button data-ph="${k}" class="${FILTER===k?"on":""} ${num?"":"zero"}">${n} ${num}</button>`;}).join("")}</div>
-    ${lookSeg()}${xs.length?listHtml(xs):`<div class="card">${mine.length?`「${PHASE_NAME[FILTER]}」のコースはありません。`:"このお店のコースは、まだありません。"}</div>`}`;
+    <div class="row" style="align-items:flex-start">${lookSeg()}<span class="grow"></span>${LIST.admin&&FILTER==="now"&&xs.length?`<button class="btn sec sm" id="sort-open">並べ替える</button>`:""}</div>${xs.length?listHtml(xs):`<div class="card">${mine.length?`「${PHASE_NAME[FILTER]}」のコースはありません。`:"このお店のコースは、まだありません。"}</div>`}`;
   all("[data-look]",$("list")).forEach(b=>b.onclick=()=>setLook(b.dataset.look));
   all("[data-ph]",$("list")).forEach(b=>b.onclick=()=>{FILTER=b.dataset.ph;drawList();});
   all("[data-id]",$("list")).forEach(b=>b.onclick=()=>{if(guard())openCourse(b.dataset.id);});
   all("[data-todo]",$("list")).forEach(b=>b.onclick=()=>{const t=todos[b.dataset.todo];if(!guard())return;TAB="media";MEDIA=t.media;openCourse(t.courseId);});
   if($("todo-t"))$("todo-t").onclick=()=>{TODO_OPEN=!TODO_OPEN;drawList();};
+  if($("sort-open"))$("sort-open").onclick=sortModal;
   if($("bulk"))$("bulk").onclick=()=>{if(guard())bulkModal();};
 }
 function setEdit(course,dishes){E={course,dishes};ORIG=JSON.stringify(E);PV=null;}
@@ -689,10 +705,11 @@ const jobErr=(kind,n)=>({changed:`ほかの人が${n}を直していました。
 function jobNote(j,n){
   if(!j)return "";
   if(j.status==="failed")return `<div class="note bad">${esc(jobErr(j.errorKind,n))}</div>`;
+  if(j.kind==="sort"&&j.status==="done")return j.verified?`<p><span class="tag on">${esc(fmtD(j.finishedAt))} ${n}の並び順を変えて、確かめました</span></p>`:`<div class="note bad">並べ替えましたが、${n}の順番が思った通りになっていません。${n}の画面で確かめてください。</div>`;
   if(j.kind==="update"&&j.status==="done")return j.verified?`<p><span class="tag on">${esc(fmtD(j.finishedAt))} ${n}に入れて、確かめました</span></p>`:`<div class="note bad">入れましたが、${n}の画面が思った通りになっていません。${n}の画面で確かめてください。</div>`;
   return "";
 }
-const waitHtml=(j,admin,n)=>`<div class="note row"><span class="grow">${j.kind==="read"?`${n}のコースを読んでいます。`:`${n}に入れています。`}${WAIT_TEXT}</span>${admin&&j.status==="queued"?`<button class="btn sec sm" data-cancel="${esc(j.id)}">やめる</button>`:""}</div>`;
+const waitHtml=(j,admin,n)=>`<div class="note row"><span class="grow">${j.kind==="read"?`${n}のコースを読んでいます。`:j.kind==="sort"?`${n}の並び順を入れています。`:`${n}に入れています。`}${WAIT_TEXT}</span>${admin&&j.status==="queued"?`<button class="btn sec sm" data-cancel="${esc(j.id)}">やめる</button>`:""}</div>`;
 // 15秒ごとに様子を見る。画面を離れたら見るのをやめる
 function watch(jobId,alive,done){
   setTimeout(async()=>{
@@ -710,6 +727,9 @@ async function loadCompare(){
   if(!r.ok){box.innerHTML=`<div class="note bad">${esc(r.body?.error||"読み込めませんでした")}</div>`;return;}
   drawCompare(box,r.body);
 }
+// 「今の媒体」と「台帳」を左右に並べる1項目（比べる画面と、まとめて反映で使う）
+const diffHtml=(x,n,pick,on=true)=>`<div class="it">${pick?`<label class="ck"><input type="checkbox" data-k="${esc(x.key)}" ${on?"checked":""}><b>${esc(x.label)}</b></label>`:`<div><b>${esc(x.label)}</b>${x.writable?"":` <span class="tag">${n}の画面で直す項目</span>`}</div>`}
+  <div class="cmp"><div><span class="sub">今の${n}</span><div class="txt">${esc(x.current||"（空）")}</div></div><div><span class="sub">台帳</span><div class="txt">${esc(x.ledger||"（空）")}</div></div></div></div>`;
 function drawCompare(box,d){
   const my=String(++CGEN);box.dataset.gen=my;const media=MEDIA,n=mediaName(media);
   const admin=LIST.admin,ed=canEdit(),busyJob=running(d.job),can=ed&&d.pushReady&&!busyJob,diff=d.items.filter(x=>x.differs),writable=diff.filter(x=>x.writable);
@@ -717,8 +737,7 @@ function drawCompare(box,d){
   box.innerHTML=`<div style="margin-top:8px">${busyJob?waitHtml(d.job,admin,n):jobNote(d.job,n)}
     ${d.reason?`<p>${esc(d.reason)}</p>${readBtn}`:`<div class="row"><span class="sub">${n}を読んだ日時: ${esc(fmtD(d.readAt))}</span>${readBtn}</div>
     ${d.listed===false?`<p><span class="tag warn">${n}では掲載していません</span></p>`:""}
-    ${diff.length?diff.map(x=>`<div class="it">${can&&x.writable?`<label class="ck"><input type="checkbox" data-k="${esc(x.key)}" checked><b>${esc(x.label)}</b></label>`:`<div><b>${esc(x.label)}</b>${x.writable?"":` <span class="tag">${n}の画面で直す項目</span>`}</div>`}
-      <div class="cmp"><div><span class="sub">今の${n}</span><div class="txt">${esc(x.current||"（空）")}</div></div><div><span class="sub">台帳</span><div class="txt">${esc(x.ledger||"（空）")}</div></div></div></div>`).join(""):`<p>違うところはありません。</p>`}
+    ${diff.length?diff.map(x=>diffHtml(x,n,can&&x.writable)).join(""):`<p>違うところはありません。</p>`}
     ${ed&&writable.length&&!d.pushReady?`<p>${n}への自動入力は、まだ使えません（準備中）。上の「コピー」を使って入れてください。</p>`:""}
     ${can&&writable.length?`${d.blockers.length?`<div class="note bad">直してから入れてください。${d.blockers.map(b=>`<div>${esc(b)}</div>`).join("")}</div>`:""}<div class="row" style="margin-top:10px"><button class="btn" id="cmp-push"></button></div>`:""}`}</div>`;
   all("[data-cancel]",box).forEach(b=>b.onclick=async()=>{if(await act(b,"push_cancel",{jobId:b.dataset.cancel},"やめました"))loadCompare();});
@@ -770,6 +789,156 @@ function importModal(accountId){
   sel.onchange=show;
   readBtn.onclick=async()=>{if(await act(readBtn,"read_request",{accountId:sel.value}))show();};
   show();
+}
+/* ---- 並べ替え ---- */
+// 台帳の並び順などが変わったあと: 一覧と、開いているコースを出し直す
+async function refreshAll(){await loadList();drawList();if(E?.course.id&&!dirty())openCourse(E.course.id);}
+function sortModal(){
+  const sid=SID,store=curStore(),media=LOOK,n=mediaName(media);
+  // 自動で入れられる媒体だけ、媒体の今の並びを読んで入れる。ほかは台帳の並び順だけ
+  const accounts=media==="tabelog"&&LIST.pushReady?.tabelog?pushAccounts().filter(a=>a.media===media):[],auto=accounts.length>0;
+  let rows=[],first=[],d={},same=true,gen=0;
+  const changed=()=>rows.some((r,i)=>r.key!==first[i]);
+  const {m,close}=modal(`<h2>コースを並べ替える（${n}）</h2><p class="sub">左の「≡」をつまんで動かすか、「上へ」「下へ」を押します。</p>
+    ${accounts.length>1?`<label class="f" for="so-acc">看板</label><select id="so-acc" class="full">${opts(accounts,accounts[0].id)}</select>`:""}<div id="so-body"></div>`,
+    ()=>!changed()||confirm("並べ替えた順番は、まだ入れていません。閉じてもよいですか？"));
+  const body=m.querySelector("#so-body"),sel=m.querySelector("#so-acc"),accountId=()=>sel?sel.value:accounts[0]?.id;
+  const ledgerRows=()=>LIST.courses.filter(c=>c.store_id===sid&&c.phase==="now"&&c.enabled[media]).sort((a,b)=>a.sort_order-b.sort_order)
+    .map(c=>{const x=c.cards[media];return {key:c.id,title:x.title||c.name,price:c.price_in,photo:x.photo||x.nowPhoto,courseId:c.id};});
+  const load=async()=>{
+    const my=++gen,alive=()=>m.isConnected&&my===gen;
+    if(auto){
+      body.innerHTML=`<p>読み込み中…</p>`;
+      const r=await call("sort_get",{accountId:accountId()});if(!alive())return;
+      if(!r.ok){body.innerHTML=`<div class="note bad">${esc(r.body?.error||"読み込めませんでした")}</div>`;return;}
+      d=r.body;rows=d.rows.map(x=>({...x,key:x.no}));
+    }else rows=ledgerRows();
+    first=rows.map(r=>r.key);draw();
+    if(running(d.job))watch(d.job.id,alive,async()=>{await refreshAll();load();});
+  };
+  const move=(i,j)=>{[rows[i],rows[j]]=[rows[j],rows[i]];draw();};
+  const draw=()=>{
+    const lock=running(d.job),off=x=>x||lock?"disabled":"";
+    body.innerHTML=`${auto?`${lock?waitHtml(d.job,LIST.admin,n):jobNote(d.job,n)}<div class="row"><span class="sub">${d.readAt?`${n}を読んだ日時: ${esc(fmtD(d.readAt))}`:""}</span>${lock?"":`<button class="btn sec sm" id="so-read">読み直す</button>`}</div>`:""}
+      ${d.reason?`<p>${esc(d.reason)}</p>`:rows.length?`<ol class="so-list">${rows.map((r,i)=>`<li class="so ${r.key!==first[i]?"moved":""}" data-key="${esc(r.key)}">
+        <button class="so-grip" aria-label="${esc(r.title)}をつまんで動かす" ${off()}>≡</button>${thumb(r.photo,"")}
+        <span><b>${i+1}. ${esc(r.title)}</b><span class="sub">${esc(yen(r.price))}${r.courseId?"":"・台帳に無いコース"}</span> ${r.key!==first[i]?`<span class="tag warn">順番が変わりました</span>`:""}</span>
+        <span class="so-b row"><button class="btn sec sm" data-up="${i}" ${off(!i)}>上へ</button><button class="btn sec sm" data-dn="${i}" ${off(i===rows.length-1)}>下へ</button></span></li>`).join("")}</ol>`:`<p>並べ替えるコースがありません。</p>`}
+      ${d.reason||!rows.length?"":auto?`<label class="ck"><input type="checkbox" id="so-same" ${same?"checked":""} ${off()}>ほかの媒体も、この順番にそろえる</label><p class="sub">ホットペッパーとぐるなびは、自動で入れられるようになったときに、この順番を使います</p>
+        <div class="row" style="margin-top:8px"><button class="btn" id="so-go" ${off(!changed())}>この順番を${n}に入れる</button></div>`
+        :`<p class="sub">この順番は、台帳に保存します。${n}のページは、まだ変わりません。</p><div class="row" style="margin-top:8px"><button class="btn" id="so-save" ${off(!changed())}>この順番を保存する</button></div>`}`;
+    all("[data-up]",body).forEach(b=>b.onclick=()=>move(+b.dataset.up,+b.dataset.up-1));
+    all("[data-dn]",body).forEach(b=>b.onclick=()=>move(+b.dataset.dn,+b.dataset.dn+1));
+    all("[data-cancel]",body).forEach(b=>b.onclick=async()=>{if(await act(b,"push_cancel",{jobId:b.dataset.cancel},"やめました"))load();});
+    const q=s=>body.querySelector(s),list=q(".so-list");
+    all(".so-grip",body).forEach(g=>g.onpointerdown=e=>{
+      e.preventDefault();const li=g.closest("li");list.setPointerCapture(e.pointerId);li.classList.add("drag");
+      list.onpointermove=v=>{
+        if(v.clientY>innerHeight-60)m.scrollTop+=12;else if(v.clientY<60)m.scrollTop-=12;
+        const next=all("li",list).filter(x=>x!==li).find(x=>{const r=x.getBoundingClientRect();return v.clientY<r.top+r.height/2;});
+        if(!next){if(list.lastElementChild!==li)list.appendChild(li);}else if(li.nextElementSibling!==next)list.insertBefore(li,next);
+      };
+      list.onpointerup=list.onpointercancel=()=>{list.onpointermove=list.onpointerup=list.onpointercancel=null;rows=all("li",list).map(x=>rows.find(r=>r.key===x.dataset.key));draw();};
+    });
+    if(q("#so-same"))q("#so-same").onchange=e=>{same=e.target.checked;};
+    if(q("#so-read"))q("#so-read").onclick=async e=>{
+      const r=await act(e.target,"read_request",{accountId:accountId()});if(!r)return;
+      d={...d,job:{id:r.jobId,kind:"read",status:"queued"}};const my=++gen;draw();watch(r.jobId,()=>m.isConnected&&my===gen,async j=>{if(j?.status==="failed")flash(false,jobErr(j.errorKind,n));await refreshAll();load();});
+    };
+    if(q("#so-go"))q("#so-go").onclick=async e=>{
+      const brand=sel?`\n看板: ${accounts.find(a=>a.id===sel.value).name}`:"";
+      if(!confirm(`お店: ${store.name}${brand}\n\n${n}のコースの順番が、すぐに変わります。よろしいですか？`))return;
+      if(!await act(e.target,"sort_request",{accountId:accountId(),ids:rows.map(r=>r.key),expected:first,same}))return;
+      await refreshAll();load();
+    };
+    if(q("#so-save"))q("#so-save").onclick=async e=>{
+      if(!await act(e.target,"sort_save",{storeId:sid,ids:rows.map(r=>r.key)},`保存しました。${n}のページは、まだ変わりません`))return;
+      close();refreshAll();
+    };
+  };
+  if(sel)sel.onchange=()=>{d={};load();};
+  load();
+}
+/* ---- まとめて反映 ---- */
+function pushAllModal(){
+  const sid=SID,store=curStore();if(!sid){flash(false,"お店を選んでください");return;}
+  const ready=k=>!!LIST.pushReady?.[k];
+  let media=MEDIA_TABS.map(x=>x[0]).find(ready)||"",data=null,gen=0,timer;
+  const PROG=new Map(),OFF=new Set(); // PROG=コースごとの進み具合。OFF=チェックを外した物
+  const {m}=modal(`<h2>まとめて反映</h2><p>台帳と違うところを、まとめて媒体に入れます。</p>
+    <div class="seg tight" role="group" aria-label="媒体">${MEDIA_TABS.map(([k,n])=>`<button data-pm="${k}" class="${media===k?"on":""}" ${ready(k)?"":"disabled"}>${n}${ready(k)?"":"（準備中）"}</button>`).join("")}</div><div id="pa-body"></div>`);
+  const body=m.querySelector("#pa-body"),alive=my=>m.isConnected&&my===gen;
+  const accounts=()=>(store.media_accounts||[]).filter(a=>a.media===media);
+  const progHtml=p=>{
+    if(!p)return "";
+    const n=mediaName(media),ng=t=>`<div class="note bad">うまくいかなかった: ${esc(t)}</div>`;
+    if(p.error)return ng(p.error);
+    if(p.status==="queued")return `<p><span class="tag">待っている</span></p>`;
+    if(p.status==="running")return `<p><span class="tag warn">入れている</span></p>`;
+    if(p.status==="done")return p.verified?`<p><span class="tag on">入れて確かめた</span></p>`:ng(`${n}の画面が思った通りになっていません。${n}の画面で確かめてください`);
+    return p.status==="failed"?ng(jobErr(p.errorKind,n)):`<p><span class="tag">やめました</span></p>`;
+  };
+  const poll=()=>{
+    clearTimeout(timer);const my=gen;
+    if(![...PROG.values()].some(running))return;
+    timer=setTimeout(async()=>{
+      for(const [id,p] of PROG){
+        if(!alive(my))return;if(!running(p))continue;
+        const r=await call("push_status",{jobId:p.id});if(!alive(my))return;
+        if(!r.ok)continue;
+        PROG.set(id,r.body);const box=body.querySelector(`[data-row="${CSS.escape(id)}"] [data-prog]`);if(box)box.innerHTML=progHtml(r.body);
+      }
+      if([...PROG.values()].some(running))poll();else refreshAll();
+    },POLL);
+  };
+  const load=async()=>{
+    const my=++gen;clearTimeout(timer);
+    if(!media){body.innerHTML=`<p>自動で入れる機能は、まだ使えません（準備中）。</p>`;return;}
+    body.innerHTML=`<p>読み込み中…</p>`;
+    const r=await call("bulk_get",{storeId:sid,media});if(!alive(my))return;
+    if(!r.ok){body.innerHTML=`<div class="note bad">${esc(r.body?.error||"読み込めませんでした")}</div>`;return;}
+    data=r.body;PROG.clear();for(const row of data.rows)if(row.job)PROG.set(row.courseId,row.job);
+    draw();poll();
+  };
+  const draw=()=>{
+    const n=mediaName(media);
+    body.innerHTML=`<div class="row"><span class="sub">${data.readAt?`${n}を読んだ日時: ${esc(fmtD(data.readAt))}`:`${n}は、まだ読んでいません`}</span>${accounts().length?`<button class="btn sec sm" id="pa-read">読み直す</button>`:""}</div>
+      ${data.rows.map(row=>{
+        const p=PROG.get(row.courseId),why=row.blockers.length?row.blockers.join("／"):row.diffs.some(x=>x.writable)?"":`${n}の画面で直す項目だけです`,can=data.pushReady&&!why&&!p;
+        return `<div class="pa" data-row="${esc(row.courseId)}"><label class="ck">${can?`<input type="checkbox" data-course="${esc(row.courseId)}" ${OFF.has(row.courseId)?"":"checked"}>`:""}${thumb(row.photo,"")}<span><b>${esc(row.name)}</b><br><span class="sub">違う項目: ${row.diffs.map(x=>esc(x.label)).join("、")}</span></span></label>
+          ${row.listed===false?`<p><span class="tag warn">${n}では掲載していません</span></p>`:""}${why&&!p?`<div class="note bad">選べません。${esc(why)}</div>`:""}<div data-prog>${progHtml(p)}</div>
+          <details><summary>今の${n}と台帳を比べる</summary>${row.diffs.map(x=>diffHtml(x,n,can&&x.writable,!OFF.has(`${row.courseId}/${x.key}`))).join("")}</details></div>`;
+      }).join("")||`<p style="margin-top:10px">${data.same?"違うところのあるコースはありません。":"比べられるコースがありません。"}</p>`}
+      ${data.same?`<p class="sub">違いの無いコース: ${data.same}個</p>`:""}
+      ${data.skipped.length?`<div class="pa-more"><details><summary>比べていないコース ${data.skipped.length}個</summary>${data.skipped.map(x=>`<p>${esc(x.name)}<br><span class="sub">${esc(x.reason)}</span></p>`).join("")}</details></div>`:""}
+      ${data.rows.length?`<div class="row" style="margin-top:10px"><button class="btn" id="pa-go"></button></div><p class="sub">入れ始めたあとは、この窓を閉じても続きます。${WAIT_TEXT}</p>`:""}`;
+    const go=body.querySelector("#pa-go"),els=all("[data-row]",body);
+    const picked=()=>els.flatMap(el=>{
+      const c=el.querySelector("[data-course]");if(!c?.checked)return [];
+      const row=data.rows.find(r=>r.courseId===el.dataset.row),keys=all("[data-k]",el).filter(x=>x.checked).map(x=>x.dataset.k);
+      return keys.length?[{courseId:row.courseId,keys,sig:row.sig,expected:Object.fromEntries(row.diffs.filter(x=>keys.includes(x.key)).map(x=>[x.key,x.current]))}]:[];
+    });
+    const count=()=>{if(!go)return;const num=picked().length;go.textContent=`選んだ${num}コースを${n}に入れる`;go.disabled=!num||num>30;};
+    els.forEach(el=>all("input",el).forEach(x=>x.onchange=()=>{const key=x.dataset.course||`${el.dataset.row}/${x.dataset.k}`;x.checked?OFF.delete(key):OFF.add(key);count();}));
+    count();
+    if(go)go.onclick=async()=>{
+      const items=picked(),names=items.map(i=>data.rows.find(r=>r.courseId===i.courseId).name);
+      if(!confirm(`お店: ${store.name}\nコース: ${names.join("、")}\n\n${n}に出ている内容が、すぐに変わります。よろしいですか？`))return;
+      const res=await act(go,"bulk_push",{storeId:sid,media,items});if(!res)return;
+      for(const x of res.results)PROG.set(x.courseId,x.jobId?{id:x.jobId,status:"queued"}:{error:x.error});
+      if(m.isConnected){draw();poll();}
+    };
+    const read=body.querySelector("#pa-read");
+    if(read)read.onclick=async()=>{
+      const ids=[];for(const a of accounts()){const r=await act(read,"read_request",{accountId:a.id});if(r)ids.push(r.jobId);}
+      if(!ids.length||!m.isConnected)return;
+      const my=++gen;clearTimeout(timer);body.innerHTML=`<div class="note">${n}のコースを読んでいます。${WAIT_TEXT}</div>`;
+      let left=ids.length;
+      ids.forEach(id=>watch(id,()=>alive(my),j=>{if(j?.status==="failed")flash(false,jobErr(j.errorKind,n));if(!--left)load();}));
+    };
+  };
+  all("[data-pm]",m).forEach(b=>b.onclick=()=>{media=b.dataset.pm;OFF.clear();all("[data-pm]",m).forEach(x=>x.classList.toggle("on",x===b));load();});
+  load();
 }
 /* ---- 媒体のログイン（ID とパスワードは送るだけ。画面の変数に残さない） ---- */
 const LOGIN_ST={ok:["つながっています","on"],failed:["ID かパスワードが違います","bad"]};
@@ -917,7 +1086,8 @@ async function demoInit(){
     logins:[{id:"l1",corporationId:"k2",media:"tabelog",label:"今の食べログ",loginType:"merchant",source:"env",idHint:"",status:"ok",shops:[{extId:"10000001",name:"鳥一代 本店"},{extId:"10000002",name:"鳥一代 はなれ"}]}]};
   stores[0].media_accounts[0].ext_id="10000001";stores[0].media_accounts[0].loginId="l1";
   DM.photos=[["#8a5a3b","焼き鳥の盛り合わせ",1600,1200],["#3f6b57","参鶏湯",900,1200]].map(([color,caption,w,h],i)=>({id:"p"+i,family_id:"c1",url:demoPicture(color,w,h),width:w,height:h,caption,crops:{}}));
-  for(const [id,media] of [["c1","tabelog"],["c1","hotpepper"],["c4","tabelog"],["c2","tabelog"]])demoCall("mark_published",{id,media,mediaCourseId:id==="c1"?"1001":id==="c2"?"1002":""});
+  for(const [id,media] of [["c1","tabelog"],["c1","hotpepper"],["c4","tabelog"],["c2","tabelog"]])demoCall("mark_published",{id,media,mediaCourseId:media!=="tabelog"?"":{c1:"1001",c2:"1002",c4:"1003"}[id]});
+  DM.current.a4["1003"]={fields:demoFields("c4",{description:"食べログに今出ている、古い説明の見本です。",__order:"2",__photo:"",__badges:"",__tags:"掲載中|コース料理"}),listed:true,read_at:new Date().toISOString()};
   DM.current.a4["1001"]={fields:demoFields("c1",{description:"食べログに今出ている、古い説明の見本です。",precaution:"2名様から承ります。",__order:"1",__photo:"",__badges:"",__tags:"掲載中|コース料理|ネット予約"}),listed:true,read_at:new Date().toISOString()};
   DM.current.a4["1002"]={fields:demoFields("c2",{__order:"0",__photo:"",__badges:"おすすめ|人気No.1",__tags:"掲載中|コース料理|ネット予約"}),listed:true,read_at:new Date().toISOString()};
 }
@@ -988,11 +1158,12 @@ function demoJob(j){
     Object.assign(j,{status:"done",finishedAt:at});return j;
   }
   const cur=DM.current[j.accountId]??={},media=DM.stores.flatMap(s=>s.media_accounts||[]).find(a=>a.id===j.accountId)?.media||"tabelog";
+  if(j.kind==="sort"){j.order.forEach((no,i)=>{cur[no].fields.__order=String(i);});Object.assign(j,{status:"done",finishedAt:at,verified:true});return j;}
   if(j.kind==="read"&&media==="gnavi"){
     cur["3"]={fields:demoGnaviFields("c2"),listed:true,read_at:at};
     cur["4"]={fields:demoGnaviFields("c2",{COURSE_NAME:"【ぐるなび限定コース】",COURSE_EXP:"ぐるなびに今出ている説明の見本です。"}),listed:true,read_at:at};
   }else if(j.kind==="read"){
-    cur["2001"]={fields:demoFields("c3",{title:"【焼き鳥と鳥刺し＜宴コース＞】2H飲み放題付全5品税込6,600円",real_price:"6600"}),listed:true,read_at:at};
+    cur["2001"]={fields:demoFields("c3",{title:"【焼き鳥と鳥刺し＜宴コース＞】2H飲み放題付全5品税込6,600円",real_price:"6600",__order:"3"}),listed:true,read_at:at};
     cur["2002"]={fields:demoFields("c4",{title:"【夏の鳥コース】税込4000円",real_price:"4000"}),listed:false,read_at:at};
     for(const x of Object.values(cur))x.read_at=at;
   }else{
@@ -1003,6 +1174,12 @@ function demoJob(j){
     DM.logs.push({id:"g"+(++DM.n),course_id:course.id,media,kind:"published",snapshot:snap,at,name:"見本の人"});
   }
   Object.assign(j,{status:"done",finishedAt:at,verified:j.kind==="update"?true:null});return j;
+}
+// 台帳の並び順を、ids を先頭にして付け直す（見本）
+function demoReorder(storeId,ids){
+  const mine=DM.courses.filter(c=>c.store_id===storeId).sort((a,b)=>a.sort_order-b.sort_order);
+  const fams=[...new Set([...ids.map(id=>mine.find(c=>c.id===id)?.family_id),...mine.map(c=>c.family_id)].filter(Boolean))];
+  for(const c of mine)c.sort_order=fams.indexOf(c.family_id)+1;
 }
 function demoCall(action,x){
   const ok=body=>({ok:true,status:200,body:structuredClone(body)}),ng=(error,code)=>({ok:false,status:400,body:{error,code}});
@@ -1022,7 +1199,7 @@ function demoCall(action,x){
   if(action.startsWith("photo_"))return demoPhotos(x,action,ok);
   const accountFor=(c,m)=>DM.stores.find(s=>s.id===c.store_id)?.media_accounts?.find(a=>a.media===m&&(!c.brand_id||a.brandId===c.brand_id));
   switch(action){
-    case "list":return ok({admin:true,stores:DM.stores,drinks:DM.drinks.map(d=>({...d,courses:[...new Map(DM.courses.filter(c=>c.drink_plan_id===d.id).map(c=>[c.family_id,{id:c.id,name:c.name,storeName:DM.stores.find(s=>s.id===c.store_id).name}])).values()]})),
+    case "list":return ok({admin:true,pushReady:{tabelog:true,gnavi:false},stores:DM.stores,drinks:DM.drinks.map(d=>({...d,courses:[...new Map(DM.courses.filter(c=>c.drink_plan_id===d.id).map(c=>[c.family_id,{id:c.id,name:c.name,storeName:DM.stores.find(s=>s.id===c.store_id).name}])).values()]})),
       ...FM.listView(DM.courses,{dishesOf:id=>DM.dishes[id]||[],drinkOf:drink,listingsOf:listings,brandsOf:()=>DM.brands,logs:DM.logs,
         nowOf:(m,c,l)=>m==="tabelog"&&l?.media_course_id?DM.current.a4[l.media_course_id]||null:null,photosOf:c=>DM.photos.filter(p=>p.family_id===c.family_id)},t)});
     case "get":return ok({course,phase:FM.phaseOf(course,t),dishes:DM.dishes[course.id]||[],warnings:warns(course),listings:listings(course.id),terms:FM.termsOf(family(course),t),
@@ -1069,20 +1246,49 @@ function demoCall(action,x){
       return ok({at:l.at,media:l.media,kind:l.kind,items:Object.entries(l.snapshot||{}).map(([key,value])=>({label:names.find(i=>i.key===key)?.label||key,value}))});}
     case "read_request":case "push_request":{
       const media=x.media||"tabelog",accountId=x.accountId||accountFor(course,media)?.id;
-      if(DM.jobs.some(j=>j.accountId===accountId&&["queued","running"].includes(j.status)))return ng("いま、この看板の媒体を読み書きしているところです。終わってから、もう一度押してください");
-      const j={id:"j"+(++DM.n),accountId,kind:action==="read_request"?"read":"update",status:"queued",polls:0,createdAt:new Date().toISOString()};
+      const kind=action==="read_request"?"read":"update",no=kind==="update"?listing(course.id,media).media_course_id:undefined;
+      if(DM.jobs.some(j=>j.accountId===accountId&&j.kind===kind&&j.mediaCourseId===no&&["queued","running"].includes(j.status)))return ng("いま、この看板の媒体を読み書きしているところです。終わってから、もう一度押してください");
+      const j={id:"j"+(++DM.n),accountId,kind,status:"queued",polls:0,createdAt:new Date().toISOString()};
       if(j.kind==="update"){const xs=items(course,media);Object.assign(j,{courseId:course.id,mediaCourseId:listing(course.id,media).media_course_id,changes:Object.fromEntries(x.keys.map(k=>[k,String(xs.find(i=>i.key===k).value??"")]))});}
       DM.jobs.push(j);return ok({jobId:j.id});}
     case "push_status":return ok(demoJob(DM.jobs.find(j=>j.id===x.jobId)));
     case "push_cancel":{const j=DM.jobs.find(j=>j.id===x.jobId);if(j.status!=="queued")return ng("もう始まっているので、やめられません");j.status="cancelled";return ok({ok:true});}
     case "current_get":{
       const media=x.media,n=media==="gnavi"?"ぐるなび":"食べログ",ops=FM.MEDIA_OPS[media],l=listing(course.id,media),account=accountFor(course,media),no=l?.media_course_id||null,xs=items(course,media),row=account&&DM.current[account.id]?.[no];
-      const job=account?DM.jobs.filter(j=>j.accountId===account.id&&(j.kind==="read"||j.courseId===course.id||["queued","running"].includes(j.status))).pop()||null:null;
+      const job=account?DM.jobs.filter(j=>j.accountId===account.id&&(j.kind==="read"||(j.kind==="sort"&&running(j))||j.courseId===course.id)).pop()||null:null;
       const base={accountId:account?.id||null,mediaCourseId:no,pushReady:true,sig:"demo",blockers:FM.blockers(xs),enabled:l?.enabled!==false,job,items:[],readAt:null};
       if(!account)return ok({...base,reason:`この看板の${n}は、まだ登録されていません`});
       if(!row)return ok({...base,reason:no?`このコースの${n}の内容は、まだ読んでいません`:`${n}のコースの番号がありません。下の番号を入れて「入れ終わった」を押すか、「媒体から取り込む」を使ってください`});
       const now=ops.values(row.fields,row.listed);
       return ok({...base,reason:null,readAt:row.read_at,listed:row.listed,items:xs.filter(i=>Object.hasOwn(now,i.key)).map(i=>({key:i.key,label:i.label,ledger:String(i.value??""),differs:!FM.sameText(i.value,now[i.key]),writable:ops.writable(i.key),current:ops.writable(i.key)?String(row.fields[i.key]??""):now[i.key]}))});}
+    case "bulk_get":{
+      const rows=[],skipped=[];let same=0,readAt=null;
+      for(const c of DM.courses.filter(c=>c.store_id===x.storeId&&FM.phaseOf(c,t)==="now")){
+        const skip=reason=>skipped.push({courseId:c.id,name:c.name,reason});
+        if(listing(c.id,x.media)?.enabled===false){skip("この媒体に出さない設定です");continue;}
+        const d=demoCall("current_get",{id:c.id,media:x.media}).body;
+        if(d.reason){skip(d.accountId&&!d.mediaCourseId?`${mediaName(x.media)}のコースの番号がありません`:d.reason);continue;}
+        if(!readAt||d.readAt<readAt)readAt=d.readAt;
+        const diffs=d.items.filter(i=>i.differs),working=d.job?.kind==="update"&&running(d.job);
+        if(!diffs.length&&!working){same++;continue;}
+        const own=FM.photosFor(x.media,DM.photos.filter(p=>p.family_id===c.family_id))[0];
+        rows.push({courseId:c.id,name:c.name,photo:own?own.saved?.outUrl||own.photo.url:null,listed:d.listed,sig:d.sig,blockers:d.blockers,diffs,job:working?d.job:null});
+      }
+      return ok({pushReady:x.media==="tabelog",readAt,rows,skipped,same});}
+    case "bulk_push":return ok({results:x.items.map(it=>{const r=demoCall("push_request",{id:it.courseId,media:x.media,keys:it.keys,expected:it.expected,sig:it.sig});
+      return r.ok?{courseId:it.courseId,jobId:r.body.jobId}:{courseId:it.courseId,error:r.body.error};})});
+    case "sort_get":{
+      const store=DM.stores.find(s=>s.media_accounts?.some(a=>a.id===x.accountId)),xs=Object.entries(DM.current[x.accountId]||{}).filter(([,r])=>r.listed).sort((a,b)=>Number(a[1].fields.__order)-Number(b[1].fields.__order));
+      const courseOf=no=>DM.courses.find(c=>c.store_id===store.id&&listing(c.id,"tabelog")?.media_course_id===no);
+      return ok({pushReady:true,reason:xs.length?null:"先に読み直してください",readAt:xs[0]?.[1].read_at||null,job:DM.jobs.filter(j=>j.accountId===x.accountId&&j.kind==="sort").pop()||null,
+        rows:xs.map(([no,r])=>({no,title:r.fields.title,price:Number(r.fields.real_price),photo:null,badges:[],tags:[],courseId:courseOf(no)?.id||null}))});}
+    case "sort_request":{
+      if(DM.jobs.some(j=>j.accountId===x.accountId&&j.kind==="sort"&&running(j)))return ng("いま、この看板の媒体を読み書きしているところです。終わってから、もう一度押してください");
+      const j={id:"j"+(++DM.n),accountId:x.accountId,kind:"sort",order:x.ids,status:"queued",polls:0};DM.jobs.push(j);
+      if(x.same){const store=DM.stores.find(s=>s.media_accounts?.some(a=>a.id===x.accountId));
+        demoReorder(store.id,x.ids.flatMap(no=>DM.courses.find(c=>c.store_id===store.id&&listing(c.id,"tabelog")?.media_course_id===no)?.id||[]));}
+      return ok({jobId:j.id});}
+    case "sort_save":demoReorder(x.storeId,x.ids);return ok({ok:true});
     case "import_preview":case "import_apply":{
       const store=DM.stores.find(s=>s.media_accounts?.some(a=>a.id===x.accountId)),account=store.media_accounts.find(a=>a.id===x.accountId),media=account.media,ops=FM.MEDIA_OPS[media];
       const rows=Object.entries(DM.current[x.accountId]||{}),mine=DM.courses.filter(c=>c.store_id===store.id);

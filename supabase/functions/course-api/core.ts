@@ -2,7 +2,7 @@
 // 権限: 見る＝店長（自分の店）・本部・社長（自分の法人）／変える＝本部・社長だけ。判定はすべてここ（サーバー）で行う。
 // deno-lint-ignore-file no-explicit-any
 import { type Caller, GbpError, type Sb, sha256Hex, storesWithCorp, type StoreCorp } from "../_shared/gbp.ts";
-import { allWarnings, blockers, checkCrop, cropNote, initialCrop, outSize, PHOTO, sameShape, listView, MEDIA, MEDIA_OPS, mediaOverrides, nameKey, phaseOf, preview, sameText, snapshotOf, stateOf, termsOf } from "./formats.ts";
+import { allWarnings, blockers, cardOf, checkCrop, cropNote, initialCrop, outSize, PHOTO, sameShape, listView, MEDIA, MEDIA_OPS, mediaOverrides, nameKey, phaseOf, preview, sameText, snapshotOf, stateOf, termsOf } from "./formats.ts";
 
 const isUuid = (v: unknown) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v ?? ""));
 const bad = (msg: string): never => { throw new GbpError(400, msg); };
@@ -137,9 +137,11 @@ const lastJob = async (sb: Sb, accountId: string, kind?: string): Promise<any> =
 const currentOf = async (sb: Sb, accountId: string, no: string): Promise<any> =>
   ck(await sb.from("crs_media_current").select("*").eq("account_id", accountId).eq("media_course_id", no).maybeSingle());
 async function addJob(sb: Sb, row: Record<string, unknown>): Promise<string> {
-  // 順番待ち・実行中は、アカウント（ログインの確かめはログイン）ごとに1つ
-  const q = sb.from("crs_push_jobs").select("id").in("status", ["queued", "running"]);
-  const busy = ck(await (row.account_id ? q.eq("account_id", row.account_id as string) : q.eq("login_id", row.login_id as string).eq("kind", "discover"))) as any[];
+  // 順番待ち・実行中は、読み取りと並べ替えはアカウントごとに1つ、入れる仕事はコースの番号ごとに1つ（ログインの確かめはログインごと）
+  let q = sb.from("crs_push_jobs").select("id").in("status", ["queued", "running"]);
+  q = row.account_id ? q.eq("account_id", row.account_id as string).eq("kind", row.kind as string) : q.eq("login_id", row.login_id as string).eq("kind", "discover");
+  if (row.kind === "update") q = q.eq("media_course_id", row.media_course_id as string);
+  const busy = ck(await q) as any[];
   if (busy.length) bad(busyMsg);
   const r = await sb.from("crs_push_jobs").insert({ ...row, status: "queued", created_at: nowIso() }).select("id").single();
   if ((r.error as any)?.code === "23505") bad(busyMsg);
@@ -148,7 +150,7 @@ async function addJob(sb: Sb, row: Record<string, unknown>): Promise<string> {
 // 画面に返す仕事の形（本文は返さない）
 const jobView = (j: any) => j && ({
   id: j.id, kind: j.kind, status: j.status, courseId: j.course_id ?? null, errorKind: j.error_kind ?? null, error: j.error ?? null,
-  verified: j.kind === "update" && j.status === "done" ? j.result?.verified === true : null, createdAt: j.created_at, finishedAt: j.finished_at ?? null,
+  verified: (j.kind === "update" || j.kind === "sort") && j.status === "done" ? j.result?.verified === true : null, createdAt: j.created_at, finishedAt: j.finished_at ?? null,
 });
 // 入れ終わって確かめられた仕事は、「入れた」の記録を1回だけ残す
 async function applyJob(sb: Sb, j: any) {
@@ -183,9 +185,11 @@ async function compare(sb: Sb, course: any, media: string) {
   // 画面を閉じたあとに終わった分も、ここで記録する
   const done = ck(await sb.from("crs_push_jobs").select("*").eq("account_id", account.id).eq("kind", "update").eq("status", "done").is("applied_at", null)) as any[];
   for (const j of done) await applyJob(sb, j);
-  let job = await lastJob(sb, account.id);
-  // ほかのコースの結果は出さない（読み取りと、実行中の仕事は出す）
-  if (job && job.kind === "update" && job.course_id !== course.id && !["queued", "running"].includes(job.status)) job = null;
+  // ほかのコースの仕事には引きずられない。このコースの入れる仕事と、読み取り、順番待ち・実行中の並べ替えだけを見る
+  const active = (j: any) => j.status === "queued" || j.status === "running";
+  const recent = (ck(await sb.from("crs_push_jobs").select("*").eq("account_id", account.id).order("created_at", { ascending: false }).limit(200)) as any[])
+    .filter((j) => j.kind === "read" || (j.kind === "sort" && active(j)) || (j.kind === "update" && j.course_id === course.id));
+  const job = recent.find(active) ?? recent[0] ?? null;
   const out = { ...base, job: jobView(job) };
   if (!no) return { ...out, reason: `${name}のコースの番号がありません。下の「${name}のコースの番号」を入れて「入れ終わった」を押すか、「媒体から取り込む」を使ってください`, items: [], readAt: null };
   const cur = await currentOf(sb, account.id, no);
@@ -197,6 +201,125 @@ async function compare(sb: Sb, course: any, media: string) {
     current: ops.writable(i.key) ? String(cur.fields[i.key] ?? "").replace(/\r\n?/g, "\n") : now[i.key],
   }));
   return { ...out, reason: null, items, readAt: cur.read_at, listed: cur.listed };
+}
+
+// 「食べログに入れる」仕事を1件作る（1つのコースでも、まとめてでも、同じ点検）
+async function requestPush(sb: Sb, c: Caller, course: any, media: string, b: any): Promise<string> {
+  const ops = MEDIA_OPS[media as "tabelog"];
+  if (!pushReady(media)) bad(`${mediaName(media)}への自動入力は、まだ使えません（準備中）`);
+  notPast(course);
+  const s = await sheet(sb, course, media), account = await accountOf(sb, course, media), no = String(s.listing?.media_course_id ?? "");
+  if (b.sig !== s.sig) throw conflict();
+  if (s.listing?.enabled === false) bad("このコースは、この媒体に出さない設定です");
+  const ng = blockers(s.items);
+  if (ng.length) bad(ng.join("／"));
+  if (!account || !/^\d{1,20}$/.test(no)) bad(`${mediaName(media)}のコースの番号がありません`);
+  const cur = await currentOf(sb, account.id, no);
+  if (!cur) bad("先に「今の掲載を読む」を押してください");
+  const keys = [...new Set((Array.isArray(b.keys) ? b.keys : []).map(String))] as string[];
+  if (!keys.length || keys.some((k) => !ops.writable(k) || !s.items.some((i: any) => i.key === k))) bad("入れる項目を選んでください");
+  const lf = (v: unknown) => String(v ?? "").replace(/\r\n?/g, "\n");
+  const changes: Record<string, string> = {}, expected: Record<string, string> = {};
+  for (const k of keys) {
+    if (typeof b.expected?.[k] !== "string" || lf(b.expected[k]) !== lf(cur.fields[k])) throw conflict();
+    expected[k] = lf(b.expected[k]);
+    changes[k] = String(s.items.find((i: any) => i.key === k)?.value ?? ""); // 本文は画面から受け取らない
+  }
+  const id = await addJob(sb, { account_id: account.id, kind: "update", course_id: course.id, media_course_id: no, changes, expected, created_by: c.id });
+  await audit(sb, c.id, "crs_push_request", { course_id: course.id, job_id: id, keys });
+  return id;
+}
+
+// ---- まとめて反映: いま載せているコースのうち、媒体と違う物 ----
+const needStore = (c: Caller, id: unknown): string => {
+  const s = String(id ?? "");
+  if (!c.storeIds.includes(s)) throw new GbpError(403, "このお店は操作できません");
+  return s;
+};
+async function bulkList(sb: Sb, c: Caller, storeId: string, media: string) {
+  const courses = (ck(await sb.from("crs_courses").select("*").eq("store_id", storeId).order("sort_order").order("created_at")) as any[])
+    .filter((k) => phaseOf(k, today()) === "now");
+  const photos = courses.length ? ck(await sb.from("crs_photos").select("*").eq("store_id", storeId).eq("is_active", true).order("sort_order")) as any[] : [];
+  const crops = photos.length ? ck(await sb.from("crs_photo_crops").select("*").in("photo_id", photos.map((p) => p.id))) as any[] : [];
+  const rows: any[] = [], skipped: any[] = [];
+  let same = 0, readAt: string | null = null;
+  for (const course of courses) {
+    const skip = (reason: string) => skipped.push({ courseId: course.id, name: course.name, reason });
+    const listing = (ck(await sb.from("crs_media_listings").select("*").eq("course_id", course.id).eq("media", media)) as any[])[0] ?? null;
+    if (listing?.enabled === false) { skip("この媒体に出さない設定です"); continue; }
+    const d: any = await compare(sb, course, media);
+    if (d.reason) { skip(d.accountId && !d.mediaCourseId ? `${mediaName(media)}のコースの番号がありません` : d.reason); continue; }
+    if (!readAt || d.readAt < readAt) readAt = d.readAt;
+    const diffs = d.items.filter((x: any) => x.differs).map((x: any) => ({ key: x.key, label: x.label, current: x.current, ledger: x.ledger, writable: x.writable }));
+    const working = d.job?.kind === "update" && ["queued", "running"].includes(d.job.status);
+    if (!diffs.length && !working) { same++; continue; }
+    const card = cardOf(media, course, [], null, listing, await currentOf(sb, d.accountId, d.mediaCourseId),
+      photos.filter((p) => p.course_family_id === (course.family_id ?? course.id)).map((p) => photoView(p, crops)));
+    rows.push({ courseId: course.id, name: course.name, photo: card.photo || card.nowPhoto, listed: d.listed, sig: d.sig, blockers: d.blockers, diffs, job: working ? d.job : null });
+  }
+  await audit(sb, c.id, "crs_bulk_get", { store_id: storeId, media });
+  return { pushReady: pushReady(media), readAt, rows, skipped, same };
+}
+
+// ---- 並べ替え ----
+const SORTABLE = ["tabelog"]; // 並べ替えを自動で入れられる媒体
+const needIds = (v: unknown): string[] => {
+  const ids = (Array.isArray(v) ? v : []).map(String);
+  if (!ids.length || ids.length > 200 || new Set(ids).size !== ids.length) bad("並べ替えるコースが合いません。もう一度開き直してください");
+  return ids;
+};
+const orderOf = (r: any): number | null => /^\d+$/.test(r.fields?.__order ?? "") ? Number(r.fields.__order) : null;
+// 媒体で掲載中・掲載予定のコースを、今並んでいる順で
+async function listedRows(sb: Sb, accountId: string) {
+  const rows = (ck(await sb.from("crs_media_current").select("*").eq("account_id", accountId).order("media_course_id")) as any[]).filter((r) => r.listed);
+  rows.sort((a, b) => (orderOf(a) ?? 1e9) - (orderOf(b) ?? 1e9));
+  return { rows, reason: !rows.length || rows.some((r) => orderOf(r) === null) ? "先に読み直してください" : null };
+}
+// そのアカウントの看板の、台帳のコース（accountOf と同じ決め方）
+async function coursesOfAccount(sb: Sb, a: any): Promise<any[]> {
+  const all = ck(await sb.from("crs_media_accounts").select("*").eq("store_id", a.store_id).eq("media", a.media).eq("is_active", true)) as any[];
+  const courses = ck(await sb.from("crs_courses").select("*").eq("store_id", a.store_id)) as any[];
+  return courses.filter((k) => (k.brand_id ?? null) === (a.brand_id ?? null) || (!k.brand_id && all.length === 1));
+}
+// 媒体の番号 → 台帳のコース（時期違いがあれば、いま載せている内容）
+async function coursesByNo(sb: Sb, media: string, nos: string[], mine: any[]) {
+  const links = nos.length ? ck(await sb.from("crs_media_listings").select("course_id,media_course_id").eq("media", media).in("media_course_id", nos)) as any[] : [];
+  const out = new Map<string, any>();
+  for (const l of links) {
+    const k = mine.find((z) => z.id === l.course_id);
+    if (k && (!out.has(l.media_course_id) || phaseOf(k, today()) === "now")) out.set(l.media_course_id, k);
+  }
+  return out;
+}
+async function sortList(sb: Sb, c: Caller, a: any) {
+  const ops = MEDIA_OPS[a.media as "tabelog"], { rows, reason } = await listedRows(sb, a.id);
+  const byNo = await coursesByNo(sb, a.media, rows.map((r) => r.media_course_id), await coursesOfAccount(sb, a));
+  const job = (ck(await sb.from("crs_push_jobs").select("*").eq("account_id", a.id).eq("kind", "sort").order("created_at", { ascending: false }).limit(1)) as any[])[0] ?? null;
+  await audit(sb, c.id, "crs_sort_get", { account_id: a.id });
+  return {
+    reason, pushReady: SORTABLE.includes(a.media) && pushReady(a.media), job: jobView(job),
+    readAt: rows.reduce((m: string | null, r) => !m || r.read_at < m ? r.read_at : m, null),
+    rows: rows.map((r) => {
+      const course = byNo.get(r.media_course_id) ?? null;
+      const card = cardOf(a.media, course ?? {}, [], null, { media_course_id: r.media_course_id }, r, []);
+      return {
+        no: r.media_course_id, title: String(r.fields?.[ops.titleKey] ?? ""), price: ops.parse(r.fields, r.listed, []).course.price_in ?? null,
+        photo: card.nowPhoto, badges: card.badges, tags: card.tags, courseId: course?.id ?? null,
+      };
+    }),
+  };
+}
+// 台帳の並び順を、ids のコースを先頭にして 1 から付け直す（同じコースの時期違いは同じ番号。残りは今の順のまま後ろ）。version は変えない
+async function reorderLedger(sb: Sb, courses: any[], ids: string[]) {
+  const families = new Map<string, string[]>(), familyOf = new Map<string, string>();
+  for (const k of [...courses].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")))) {
+    const f = k.family_id ?? k.id;
+    familyOf.set(k.id, f);
+    families.set(f, [...(families.get(f) ?? []), k.id]);
+  }
+  const order = new Set([...ids.map((id) => familyOf.get(id)!), ...families.keys()]);
+  let n = 0;
+  for (const f of order) ck(await sb.from("crs_courses").update({ sort_order: ++n }).in("id", families.get(f)!));
 }
 
 // 取り込みの一覧に出す中身
@@ -471,6 +594,7 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       }, today());
       return {
         admin: c.admin,
+        pushReady: Object.fromEntries(Object.keys(PUSH_ENV).map((m) => [m, pushReady(m)])),
         stores: stores.map((s) => ({
           id: s.id, name: s.name, corporationId: s.corporationId, brands: x.brands.filter((br) => br.store_id === s.id && br.is_active !== false).map((br) => ({ id: br.id, name: br.name })),
           media_accounts: accounts.filter((a) => a.store_id === s.id).map((a) => ({ id: a.id, media: a.media, brandId: a.brand_id, name: x.brands.find((br) => br.id === a.brand_id)?.name ?? a.label })),
@@ -814,29 +938,68 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
     }
     case "push_request": {
       adminOnly(c);
-      const course = await needCourse(sb, c, b.id), media = needPushMedia(b.media), ops = MEDIA_OPS[media as "tabelog"];
+      const course = await needCourse(sb, c, b.id);
+      return { jobId: await requestPush(sb, c, course, needPushMedia(b.media), b) };
+    }
+    case "bulk_get": {
+      adminOnly(c);
+      return await bulkList(sb, c, needStore(c, b.storeId), needPushMedia(b.media));
+    }
+    case "bulk_push": { // 1件ずつ push_request と同じ点検。1件の失敗で、ほかは止めない
+      adminOnly(c);
+      const storeId = needStore(c, b.storeId), media = needPushMedia(b.media);
       if (!pushReady(media)) bad(`${mediaName(media)}への自動入力は、まだ使えません（準備中）`);
-      notPast(course);
-      const s = await sheet(sb, course, media), account = await accountOf(sb, course, media), no = String(s.listing?.media_course_id ?? "");
-      if (b.sig !== s.sig) throw conflict();
-      if (s.listing?.enabled === false) bad("このコースは、この媒体に出さない設定です");
-      const ng = blockers(s.items);
-      if (ng.length) bad(ng.join("／"));
-      if (!account || !/^\d{1,20}$/.test(no)) bad(`${mediaName(media)}のコースの番号がありません`);
-      const cur = await currentOf(sb, account.id, no);
-      if (!cur) bad("先に「今の掲載を読む」を押してください");
-      const keys = [...new Set((Array.isArray(b.keys) ? b.keys : []).map(String))] as string[];
-      if (!keys.length || keys.some((k) => !ops.writable(k) || !s.items.some((i: any) => i.key === k))) bad("入れる項目を選んでください");
-      const lf = (v: unknown) => String(v ?? "").replace(/\r\n?/g, "\n");
-      const changes: Record<string, string> = {}, expected: Record<string, string> = {};
-      for (const k of keys) {
-        if (typeof b.expected?.[k] !== "string" || lf(b.expected[k]) !== lf(cur.fields[k])) throw conflict();
-        expected[k] = lf(b.expected[k]);
-        changes[k] = String(s.items.find((i: any) => i.key === k)?.value ?? ""); // 本文は画面から受け取らない
+      const items: any[] = Array.isArray(b.items) ? b.items : [];
+      if (!items.length) bad("入れるコースを選んでください");
+      if (items.length > 30) bad("一度に入れられるのは、30コースまでです");
+      const results: { courseId: string; jobId?: string; error?: string }[] = [];
+      for (const it of items) {
+        const courseId = String(it?.courseId ?? "");
+        try {
+          const course = await needCourse(sb, c, courseId);
+          if (course.store_id !== storeId) throw new GbpError(403, "このコースは操作できません");
+          results.push({ courseId, jobId: await requestPush(sb, c, course, media, it) });
+        } catch (e) {
+          results.push({ courseId, error: e instanceof GbpError ? e.message : "うまくいきませんでした。少し待ってやり直してください" });
+        }
       }
-      const id = await addJob(sb, { account_id: account.id, kind: "update", course_id: course.id, media_course_id: no, changes, expected, created_by: c.id });
-      await audit(sb, c.id, "crs_push_request", { course_id: course.id, job_id: id, keys });
-      return { jobId: id };
+      await audit(sb, c.id, "crs_bulk_push", { store_id: storeId, media, count: results.filter((r) => r.jobId).length, failed: results.filter((r) => r.error).length });
+      return { results };
+    }
+    case "sort_get": {
+      adminOnly(c);
+      return await sortList(sb, c, await needAccount(sb, c, b.accountId));
+    }
+    case "sort_request": {
+      adminOnly(c);
+      const a = await needAccount(sb, c, b.accountId);
+      if (!SORTABLE.includes(a.media)) bad("この媒体は、まだ並べ替えできません");
+      if (!pushReady(a.media)) bad(`${mediaName(a.media)}への自動入力は、まだ使えません（準備中）`);
+      const login: any = a.login_id ? ck(await sb.from("crs_media_logins").select("status").eq("id", a.login_id).maybeSingle()) : null;
+      if (login?.status === "failed") bad(loginFailed);
+      const { rows, reason } = await listedRows(sb, a.id);
+      if (reason) bad(reason);
+      const now: string[] = rows.map((r) => r.media_course_id);
+      if (JSON.stringify(b.expected) !== JSON.stringify(now)) throw conflict();
+      const ids = needIds(b.ids);
+      if (ids.length !== now.length || ids.some((x) => !now.includes(x))) bad("並べ替えるコースが合いません。もう一度開き直してください");
+      if (ids.every((x, i) => x === now[i])) bad("順番が変わっていません");
+      const jobId = await addJob(sb, { account_id: a.id, kind: "sort", changes: { order: ids }, expected: { order: now }, created_by: c.id });
+      if (b.same === true) { // ほかの媒体にも使えるように、台帳の並び順もそろえる
+        const mine = await coursesOfAccount(sb, a), byNo = await coursesByNo(sb, a.media, ids, mine);
+        await reorderLedger(sb, mine, ids.flatMap((no) => byNo.get(no)?.id ?? []));
+      }
+      await audit(sb, c.id, "crs_sort_request", { account_id: a.id, job_id: jobId, same: b.same === true });
+      return { jobId };
+    }
+    case "sort_save": { // 台帳の並び順だけ（媒体には何も入れない）
+      adminOnly(c);
+      const storeId = needStore(c, b.storeId), brandId = b.brandId ? String(b.brandId) : null, ids = needIds(b.ids);
+      const mine = (ck(await sb.from("crs_courses").select("*").eq("store_id", storeId)) as any[]).filter((k) => !brandId || k.brand_id === brandId);
+      if (ids.some((id) => !mine.some((k) => k.id === id))) throw new GbpError(403, "このコースは操作できません");
+      await reorderLedger(sb, mine, ids);
+      await audit(sb, c.id, "crs_sort_save", { store_id: storeId, count: ids.length });
+      return { ok: true };
     }
     case "push_cancel": {
       adminOnly(c);

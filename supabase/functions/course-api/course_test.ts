@@ -372,8 +372,10 @@ Deno.test("食べログ: 本文は台帳から作る・見ていた値が違え�
   const { jobId } = await push({ changes: { description: "画面から来た本文", title: "x" } });
   const job = t.crs_push_jobs.find((j) => j.id === jobId);
   eq([job.changes, job.expected, job.media_course_id], [{ description: UME.description }, { description: fields.description }, NO]);
-  await rejects(() => push(), 400);
+  await rejects(() => push(), 400); // 同じコースの番号を入れている間は断る
+  const early = (await handle(sb, admin, { action: "read_request", accountId: ACC })).jobId; // 読み取りは、種類が違うので頼める
   await rejects(() => handle(sb, admin, { action: "read_request", accountId: ACC }), 400);
+  await handle(sb, admin, { action: "push_cancel", jobId: early });
   const logs = () => t.crs_publish_log.length, before = logs();
   Object.assign(job, { status: "done", result: { verified: false } });
   await handle(sb, admin, { action: "push_status", jobId });
@@ -599,4 +601,74 @@ Deno.test("媒体と同じ見え方: 写真は台帳が先、無ければ媒体�
   eq([cardOf("tabelog", c, [], null, l, now, [p]).photo, cardOf("gnavi", c, [], null, null, null, [p]).photo], ["https://x.example/cut.jpg", "https://x.example/own.jpg"]);
   const b = cardOf("tabelog", c, [], null, l, { listed: true, fields: { __photo: "javascript:1", __order: "x" } }, []);
   eq([b.nowPhoto, b.order, b.title.includes("梅コース")], [null, null, true]);
+});
+
+// ---- 第6段: 並べ替え・まとめて反映 ----
+async function sortWorld() {
+  const w = await pushWorld(), { sb, t, admin, fields } = w;
+  const TAKE = (await handle(sb, admin, { action: "save", course: { ...UME, name: "竹コース", status: "active", sort_order: 5 }, dishes: DISHES })).id as string;
+  await handle(sb, admin, { action: "mark_published", id: TAKE, media: "tabelog", sig: (await handle(sb, admin, { action: "preview", id: TAKE, media: "tabelog" })).sig, mediaCourseId: "777" });
+  const LOCAL = (await handle(sb, admin, { action: "save", course: { ...UME, name: "台帳だけ", sort_order: 0 }, dishes: DISHES })).id as string;
+  Object.assign(fields, { __order: "0" });
+  t.crs_media_current[0].fields = fields;
+  t.crs_media_current.push({ account_id: ACC, media_course_id: "777", fields: { ...fields, title: "竹", __order: "1" }, listed: true, read_at: "2026-12-24T00:00:00Z" },
+    { account_id: ACC, media_course_id: "888", fields: { ...fields, title: "掲載していない", __order: "2" }, listed: false, read_at: "2026-12-24T00:00:00Z" });
+  const orderNo = (id: string) => t.crs_courses.find((k) => k.id === id).sort_order;
+  return { ...w, TAKE, LOCAL, orderNo };
+}
+Deno.test("並べ替え: 今の順で返す。違う順・足りない番号は断る。台帳の順もそろえる", async () => {
+  const { sb, t, admin, tencho, id, TAKE, LOCAL, orderNo } = await sortWorld();
+  Deno.env.set("TABELOG_PUSH", "on");
+  const g = await handle(sb, admin, { action: "sort_get", accountId: ACC });
+  eq([g.reason, g.pushReady, g.rows.map((r: any) => [r.no, r.courseId])], [null, true, [[NO, id], ["777", TAKE]]]);
+  const req = (x: any) => handle(sb, admin, { action: "sort_request", accountId: ACC, ids: ["777", NO], expected: [NO, "777"], same: true, ...x });
+  await rejects(() => handle(sb, tencho, { action: "sort_request", accountId: ACC }), 403);
+  await rejects(() => req({ expected: ["777", NO] }), 409);
+  await rejects(() => req({ ids: ["777"] }), 400);
+  await rejects(() => req({ ids: ["777", "888"] }), 400);
+  await rejects(() => req({ ids: [NO, "777"] }), 400);
+  const version = t.crs_courses.find((k) => k.id === TAKE).version;
+  const { jobId } = await req({});
+  const job = t.crs_push_jobs.find((j) => j.id === jobId);
+  eq([job.kind, job.changes, job.expected, job.course_id ?? null], ["sort", { order: ["777", NO] }, { order: [NO, "777"] }, null]);
+  eq([orderNo(TAKE), orderNo(id), orderNo(LOCAL), t.crs_courses.find((k) => k.id === TAKE).version], [1, 2, 3, version]);
+  await rejects(() => req({}), 400); // 並べ替えは1つずつ
+  delete t.crs_media_current[0].fields.__order;
+  eq((await handle(sb, admin, { action: "sort_get", accountId: ACC })).reason, "先に読み直してください");
+  Deno.env.delete("TABELOG_PUSH");
+  eq((await msgOf(() => req({}))).includes("準備中"), true);
+});
+Deno.test("台帳の並び順だけを保存: 時期違いは同じ番号。ほかの店のコースは断る", async () => {
+  const { sb, t, admin, tencho, id, TAKE, LOCAL, orderNo } = await sortWorld();
+  const other = (await handle(sb, admin, { action: "save", course: { ...UME, store_id: S2, brand_id: B2 }, dishes: [] })).id;
+  t.crs_courses.push({ ...t.crs_courses.find((k) => k.id === TAKE), id: U(50), apply_from: "2099-01-01" });
+  await rejects(() => handle(sb, tencho, { action: "sort_save", storeId: S1, ids: [TAKE] }), 403);
+  await rejects(() => handle(sb, admin, { action: "sort_save", storeId: S1, ids: [TAKE, other] }), 403);
+  await handle(sb, admin, { action: "sort_save", storeId: S1, ids: [LOCAL, TAKE, id] });
+  eq([orderNo(LOCAL), orderNo(TAKE), orderNo(U(50)), orderNo(id)], [1, 2, 2, 3]);
+  eq(t.crs_push_jobs ?? [], []);
+});
+Deno.test("まとめて反映: 違う物だけを返し、1件の失敗で止まらない。違う sig・ほかの店・店長は断る", async () => {
+  const { sb, t, admin, tencho, id, TAKE, LOCAL } = await sortWorld();
+  Deno.env.set("TABELOG_PUSH", "on");
+  t.crs_media_current[1].fields = { ...t.crs_media_current[1].fields, description: "古い" };
+  const g = await handle(sb, admin, { action: "bulk_get", storeId: S1, media: "tabelog" });
+  eq(g.rows.map((r: any) => r.courseId).sort(), [id, TAKE].sort());
+  eq(g.skipped.map((r: any) => r.courseId), []); // 下書きは対象外
+  for (const action of ["bulk_get", "bulk_push"]) await rejects(() => handle(sb, tencho, { action, storeId: S1, media: "tabelog", items: [] }), 403);
+  await rejects(() => handle(sb, admin, { action: "bulk_get", storeId: U(99), media: "tabelog" }), 403);
+  const other = (await handle(sb, admin, { action: "save", course: { ...UME, store_id: S2, brand_id: B2 }, dishes: [] })).id;
+  const item = (courseId: string, extra: any = {}) => {
+    const r = g.rows.find((x: any) => x.courseId === courseId) ?? g.rows[0], d = r.diffs.filter((x: any) => x.writable);
+    return { courseId, keys: d.map((x: any) => x.key), expected: Object.fromEntries(d.map((x: any) => [x.key, x.current])), sig: r.sig, ...extra };
+  };
+  const r = await handle(sb, admin, { action: "bulk_push", storeId: S1, media: "tabelog", items: [item(id, { sig: "古い" }), item(other), item(LOCAL), item(TAKE)] });
+  eq(r.results.map((x: any) => !!x.jobId), [false, false, false, true]);
+  eq(t.crs_push_jobs.map((j) => [j.kind, j.course_id]), [["update", TAKE]]);
+  eq((await handle(sb, admin, { action: "bulk_push", storeId: S1, media: "tabelog", items: [item(id)] })).results.map((x: any) => !!x.jobId), [true]); // 別のコースは同時に順番待ちできる
+  // このコースの比べる画面は、ほかのコースの仕事に引きずられない
+  eq((await handle(sb, admin, { action: "current_get", id, media: "tabelog" })).job.courseId, id);
+  eq((await handle(sb, admin, { action: "current_get", id: TAKE, media: "tabelog" })).job.courseId, TAKE);
+  await rejects(() => handle(sb, admin, { action: "bulk_push", storeId: S1, media: "tabelog", items: Array(31).fill(item(id)) }), 400);
+  Deno.env.delete("TABELOG_PUSH");
 });
