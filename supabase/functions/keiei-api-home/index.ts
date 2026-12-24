@@ -52,10 +52,18 @@ function div(num: number, den: number): number | null {
 }
 
 async function resolveScope(sb: ReturnType<typeof createClient>, uid: string) {
-  const { data: u } = await sb.from("users").select("id,role,is_master,is_active").eq("id", uid).maybeSingle();
+  const { data: u } = await sb.from("users").select("id,role,is_master,is_active,team_id").eq("id", uid).maybeSingle();
   if (!u || !u.is_active) return { allowed: false as const, error: "ログインが必要です（アカウントが無効です）" };
-  if (u.is_master || ["CEO", "HQ", "TEAM"].includes(u.role)) {
+  if (u.is_master || ["CEO", "HQ"].includes(u.role)) {
     return { allowed: true as const, role: u.role, isMaster: !!u.is_master, restrictedStoreIds: null as string[] | null };
+  }
+  // 2026-12-24: チーム長は担当店だけ（DB の my_assigned_store_ids と同じ＝user_stores と team_stores の和）。読めないときは例外＝何も返さない
+  if (u.role === "TEAM") {
+    const own = await sb.from("user_stores").select("store_id").eq("user_id", uid);
+    const team = u.team_id ? await sb.from("team_stores").select("store_id").eq("team_id", u.team_id) : { data: [], error: null };
+    if (own.error || team.error) throw new Error("担当店舗を読めませんでした");
+    const ids = [...new Set([...(own.data ?? []), ...(team.data ?? [])].map((r: any) => String(r.store_id)))];
+    return { allowed: true as const, role: u.role, isMaster: false, restrictedStoreIds: ids };
   }
   if (u.role === "TENCHO") {
     const { data: us } = await sb.from("user_stores").select("store_id").eq("user_id", uid);
