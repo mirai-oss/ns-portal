@@ -2,7 +2,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { callerOf, GbpError } from "../_shared/gbp.ts";
 import { handle } from "./core.ts";
-import { allWarnings, blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, gnaviValues, mediaOverrides, parseGnavi, parseTabelog, phaseOf, preview, sameText, stateOf, tabelogOverrides, taxOut, todosOf, warnings } from "./formats.ts";
+import { checkCrop, cropNote, initialCrop, outSize, PHOTO, photosFor, allWarnings, blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, gnaviValues, mediaOverrides, parseGnavi, parseTabelog, phaseOf, preview, sameText, stateOf, tabelogOverrides, taxOut, todosOf, warnings } from "./formats.ts";
 
 const eq = (a: unknown, b: unknown) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} != ${JSON.stringify(b)}`); };
 const rejects = async (f: () => Promise<unknown>, status: number) => {
@@ -93,7 +93,8 @@ function fakeDb(tables: Record<string, any[]>) {
     tables.crs_dishes = [...(tables.crs_dishes ?? []).filter((d) => d.course_id !== id), ...dishes.map((d: any, i: number) => ({ ...d, course_id: id, seq: i + 1 }))];
     return done(id);
   };
-  return { from, rpc } as any;
+  const storage = { from: (bucket: string) => ({ upload: (path: string, bytes: Uint8Array) => ((tables._files ??= []).push({ bucket, path, size: bytes.length }), Promise.resolve({ error: null })) }) };
+  return { from, rpc, storage } as any;
 }
 const DISHES = ["前菜3種盛り合わせ", "鮮魚のカルパッチョ", "大人のチキン南蛮", "ひな鳥半身揚げ", "キジ焼き丼", "本日の甘味"].map((name) => ({ name, note: name === "本日の甘味" ? "+100円（税込）でグレードアップ" : "" }));
 const UME = {
@@ -510,4 +511,81 @@ Deno.test("ぐるなび: 取り込みは同じ名前の今の内容に結ぶ。�
   const { jobId } = await handle(sb, admin, push);
   eq(t.crs_push_jobs.find((j) => j.id === jobId).changes, { COURSE_EXP: "新しい説明" });
   Deno.env.delete("GNAVI_PUSH"); Deno.env.delete("TABELOG_PUSH");
+});
+
+// ---- 写真 ----
+// 幅と高さだけが正しい、小さな JPEG
+const jpeg = (w: number, h: number, pad = 0) => "data:image/jpeg;base64," + btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, h >> 8, h & 255, w >> 8, w & 255, 1, 1, 0x11, 0, 0xff, 0xd9) + "0".repeat(pad));
+
+Deno.test("写真: 初めの切り抜きは真ん中・いっぱい。枠の外と違う比は断る。引き伸ばさない", () => {
+  eq(initialCrop("tabelog", 1600, 1200), { x: 0.125, y: 0, w: 0.75, h: 1 });
+  eq(initialCrop("gnavi", 900, 1200), { x: 0, y: 0.21875, w: 1, h: 0.5625 });
+  eq(checkCrop("tabelog", 1600, 1200, initialCrop("tabelog", 1600, 1200)), "");
+  eq(checkCrop("tabelog", 1600, 1200, { x: 0.5, y: 0, w: 0.75, h: 1 }).includes("外"), true);
+  eq(checkCrop("tabelog", 1600, 1200, { x: 0, y: 0, w: 1, h: 1 }).includes("形"), true);
+  eq(checkCrop("tabelog", 1600, 1200, { x: "0", y: 0, w: 1, h: 1 }) !== "", true);
+  eq(outSize("tabelog", 1600, 1200, initialCrop("tabelog", 1600, 1200)), { w: 1000, h: 1000 });
+  eq(outSize("gnavi", 800, 600, initialCrop("gnavi", 800, 600)), { w: 800, h: 600 });
+  eq(["tabelog", "gnavi"].map((m) => cropNote(m, 700, 525, initialCrop(m, 700, 525)).level), ["warn", "warn"]); // 出す大きさの6割より小さい
+  eq(["tabelog", "gnavi"].map((m) => cropNote(m, 800, 600, initialCrop(m, 800, 600)).level), ["", ""]);
+  eq(cropNote("tabelog", 500, 300, initialCrop("tabelog", 500, 300)).level, "bad");
+  eq(cropNote("gnavi", 1600, 1200, initialCrop("gnavi", 1600, 1200)).level, "");
+  const p = (n: number, width = 1600) => ({ id: n, width, height: 1200, crops: n === 1 ? { tabelog: { x: 0, y: 0, w: 0.75, h: 1, enabled: false } } : {} });
+  const xs = [p(1), p(2, 300), ...Array.from({ length: 12 }, (_, i) => p(i + 3))];
+  eq([photosFor("tabelog", xs).map((v: any) => v.photo.id), photosFor("gnavi", xs).length, PHOTO.tabelog.confirmed], [[3], 10, false]);
+});
+Deno.test("写真: 入れる・並べる・説明・消す。JPEG でない・大きすぎる data は断る", async () => {
+  const { sb, t, admin, id } = await world();
+  const add = (data: string, width: number, height: number) => handle(sb, admin, { action: "photo_add", courseId: id, data, width, height });
+  const list = async () => (await handle(sb, admin, { action: "photo_list", courseId: id })).photos;
+  await rejects(() => add("data:image/png;base64,iVBORw0KGgo=", 1, 1), 400);
+  await rejects(() => add("data:image/jpeg;base64," + btoa("not a jpeg at all"), 1, 1), 400);
+  await rejects(() => add(jpeg(3000, 2000), 3000, 2000), 400);
+  await rejects(() => add(jpeg(1600, 1200), 100, 100), 400);
+  await rejects(() => add(jpeg(1600, 1200, 5 * 1024 * 1024), 1600, 1200), 400);
+  eq(t._files ?? [], []);
+  const a = (await add(jpeg(1600, 1200), 1600, 1200)).id, b = (await add(jpeg(800, 600), 800, 600)).id;
+  eq([t._files[0].bucket, /^\d{4}-\d{2}\/[0-9a-f-]{36}\.jpg$/.test(t._files[0].path), t.crs_photos[0].course_family_id], ["gbp-media", true, id]);
+  await handle(sb, admin, { action: "photo_sort", courseId: id, ids: [b, a] });
+  await rejects(() => handle(sb, admin, { action: "photo_sort", courseId: id, ids: [b, b] }), 409);
+  await handle(sb, admin, { action: "photo_caption", photoId: a, caption: "焼き鳥" });
+  await rejects(() => handle(sb, admin, { action: "photo_caption", photoId: a, caption: "あ".repeat(31) }), 400);
+  eq((await list()).map((p: any) => [p.id, p.caption]), [[b, ""], [a, "焼き鳥"]]);
+  await handle(sb, admin, { action: "photo_delete", photoId: b });
+  eq([(await list()).map((p: any) => p.id), t.crs_photos.length, t._files.length], [[a], 2, 2]);
+  await rejects(() => handle(sb, admin, { action: "photo_caption", photoId: b, caption: "x" }), 403);
+});
+Deno.test("写真: 切り抜きの保存は、比・大きさ・容量が合うときだけ。使わないの切り替え", async () => {
+  const { sb, t, admin, id } = await world();
+  const photoId = (await handle(sb, admin, { action: "photo_add", courseId: id, data: jpeg(1600, 1200), width: 1600, height: 1200 })).id;
+  const crop = initialCrop("tabelog", 1600, 1200);
+  const save = (over: Record<string, unknown>) => handle(sb, admin, { action: "photo_crop_save", photoId, media: "tabelog", ...crop, data: jpeg(1000, 1000), ...over });
+  await rejects(() => save({ data: jpeg(1000, 750) }), 400); // 比が違う
+  await rejects(() => save({ data: jpeg(1200, 1200) }), 400); // 大きさが違う
+  await rejects(() => save({ data: "data:image/jpeg;base64," + btoa("GIF89a......") }), 400);
+  await rejects(() => save({ data: jpeg(1000, 1000, 600 * 1024) }), 400); // 食べログは500KBまで
+  await rejects(() => save({ x: 0.5 }), 400); // 枠の外
+  await rejects(() => save({ x: 0, y: 0, w: 0.15, h: 0.2, data: jpeg(240, 240) }), 400); // 小さすぎる
+  await rejects(() => save({ media: "other" }), 400);
+  await save({});
+  await handle(sb, admin, { action: "photo_crop_save", photoId, media: "tabelog", enabled: false });
+  await handle(sb, admin, { action: "photo_crop_save", photoId, media: "gnavi", enabled: false });
+  eq(t.crs_photo_crops.map((r: any) => [r.media, r.enabled, r.out_width ?? null]), [["tabelog", false, 1000], ["gnavi", false, null]]);
+  const p = (await handle(sb, admin, { action: "photo_list", courseId: id })).photos[0];
+  eq([p.crops.tabelog.outUrl.startsWith("https://example.supabase.co/storage/v1/object/public/gbp-media/"), p.crops.gnavi.outUrl], [true, null]);
+});
+Deno.test("写真: 店長は見るだけ。ほかの店の写真には触れない", async () => {
+  const { sb, t, admin, tencho, id } = await world();
+  const other = (await handle(sb, admin, { action: "save", course: { ...UME, store_id: S2, brand_id: B2 }, dishes: [] })).id;
+  const add = (courseId: string) => handle(sb, admin, { action: "photo_add", courseId, data: jpeg(800, 600), width: 800, height: 600 });
+  const mine = (await add(id)).id, theirs = (await add(other)).id;
+  eq((await handle(sb, tencho, { action: "photo_list", courseId: id })).photos.map((p: any) => p.id), [mine]);
+  await rejects(() => handle(sb, tencho, { action: "photo_list", courseId: other }), 403);
+  for (const action of ["photo_add", "photo_sort", "photo_caption", "photo_delete", "photo_crop_save"]) await rejects(() => handle(sb, tencho, { action, courseId: id, photoId: mine }), 403);
+  // 自分の法人でない店しか見られない人
+  const outsider = { ...admin, storeIds: [S1] };
+  for (const action of ["photo_caption", "photo_delete", "photo_crop_save"]) await rejects(() => handle(sb, outsider, { action, photoId: theirs, media: "gnavi", enabled: false }), 403);
+  await rejects(() => handle(sb, outsider, { action: "photo_add", courseId: other, data: jpeg(8, 6), width: 8, height: 6 }), 403);
+  await rejects(() => handle(sb, admin, { action: "photo_sort", courseId: id, ids: [theirs] }), 409);
+  eq(t.crs_photos.map((p: any) => p.is_active), [true, true]);
 });

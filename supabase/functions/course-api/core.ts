@@ -2,7 +2,7 @@
 // 権限: 見る＝店長（自分の店）・本部・社長（自分の法人）／変える＝本部・社長だけ。判定はすべてここ（サーバー）で行う。
 // deno-lint-ignore-file no-explicit-any
 import { type Caller, GbpError, type Sb, sha256Hex, storesWithCorp, type StoreCorp } from "../_shared/gbp.ts";
-import { allWarnings, blockers, listView, MEDIA, MEDIA_OPS, mediaOverrides, nameKey, phaseOf, preview, sameText, snapshotOf, stateOf, termsOf } from "./formats.ts";
+import { allWarnings, blockers, checkCrop, cropNote, initialCrop, outSize, PHOTO, sameShape, listView, MEDIA, MEDIA_OPS, mediaOverrides, nameKey, phaseOf, preview, sameText, snapshotOf, stateOf, termsOf } from "./formats.ts";
 
 const isUuid = (v: unknown) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v ?? ""));
 const bad = (msg: string): never => { throw new GbpError(400, msg); };
@@ -303,6 +303,90 @@ async function loginList(sb: Sb, c: Caller) {
   return { logins: out, stores, corporations: corps };
 }
 
+// ---- コースの写真（置き場は gbp-api の photo_upload と同じ gbp-media。名前は推測できない乱数）----
+const FILE_MAX = 5 * 1024 * 1024; // 置き場の1枚の上限
+const ORIGINAL_SIDE = 2400; // 元の写真の長い辺（画面で直してから送る）
+// JPEG の中の幅と高さ。JPEG でなければ null
+function jpegSize(b: Uint8Array): { w: number; h: number } | null {
+  if (b[0] !== 0xff || b[1] !== 0xd8) return null;
+  for (let i = 2; i + 8 < b.length;) {
+    if (b[i] !== 0xff) return null;
+    const m = b[i + 1];
+    if (m === 0xff) { i++; continue; }
+    if (m === 0x01 || (m >= 0xd0 && m <= 0xd8)) { i += 2; continue; }
+    if (m === 0xd9 || m === 0xda) return null;
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
+      const h = (b[i + 5] << 8) | b[i + 6], w = (b[i + 7] << 8) | b[i + 8];
+      return w && h ? { w, h } : null;
+    }
+    i += 2 + ((b[i + 2] << 8) | b[i + 3]);
+  }
+  return null;
+}
+function readJpeg(data: unknown, maxBytes: number) {
+  const m = String(data ?? "").match(/^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/);
+  if (!m) bad("写真は JPEG にしてください");
+  const tooBig = `写真が大きすぎます（${Math.round(maxBytes / 1024)}KBまで）`;
+  if (m![1].length > maxBytes * 4 / 3 + 4) bad(tooBig);
+  let bytes = new Uint8Array();
+  try { bytes = Uint8Array.from(atob(m![1]), (x) => x.charCodeAt(0)); } catch (_) { bad("写真は JPEG にしてください"); }
+  if (bytes.length > maxBytes) bad(tooBig);
+  const size = jpegSize(bytes);
+  if (!size) bad("写真は JPEG にしてください");
+  return { bytes, ...size! };
+}
+async function putPhoto(sb: Sb, bytes: Uint8Array) {
+  const path = `${new Date().toISOString().slice(0, 7)}/${crypto.randomUUID()}.jpg`;
+  const { error } = await sb.storage.from("gbp-media").upload(path, bytes, { contentType: "image/jpeg" });
+  if (error) { console.error("crs photo upload"); throw new GbpError(500, "写真を保存できませんでした"); }
+  return { path, url: mediaBase() + path };
+}
+const familyPhotos = async (sb: Sb, course: any): Promise<any[]> =>
+  (ck(await sb.from("crs_photos").select("*").eq("store_id", course.store_id).eq("course_family_id", course.family_id ?? course.id).eq("is_active", true)) as any[])
+    .sort((a, b) => a.sort_order - b.sort_order || String(a.created_at).localeCompare(String(b.created_at)));
+async function needPhoto(sb: Sb, c: Caller, id: unknown): Promise<any> {
+  const p: any = isUuid(id) ? ck(await sb.from("crs_photos").select("*").eq("id", id as string).maybeSingle()) : null;
+  if (!p || !p.is_active || !c.storeIds.includes(p.store_id)) throw new GbpError(403, "この写真は操作できません");
+  return p;
+}
+async function photoList(sb: Sb, course: any) {
+  const photos = await familyPhotos(sb, course);
+  const crops = photos.length ? ck(await sb.from("crs_photo_crops").select("*").in("photo_id", photos.map((p) => p.id))) as any[] : [];
+  return {
+    photos: photos.map((p) => ({
+      id: p.id, url: p.url, width: p.width, height: p.height, caption: p.caption ?? "",
+      crops: Object.fromEntries(crops.filter((z) => z.photo_id === p.id).map((z) => [z.media, { x: z.x, y: z.y, w: z.w, h: z.h, enabled: z.enabled !== false, outUrl: z.out_url ?? null }])),
+    })),
+  };
+}
+async function cropSave(sb: Sb, c: Caller, b: any) {
+  const photo = await needPhoto(sb, c, b.photoId), media = String(b.media ?? "");
+  if (!Object.hasOwn(PHOTO, media)) bad("この媒体は準備中です");
+  const m = media as keyof typeof PHOTO, def = PHOTO[m];
+  const old = (ck(await sb.from("crs_photo_crops").select("*").eq("photo_id", photo.id).eq("media", media)) as any[])[0];
+  let row: Record<string, unknown>;
+  if (b.data === undefined) { // 「この媒体では使わない」の切り替えだけ
+    if (typeof b.enabled !== "boolean") bad("変えるところがありません");
+    row = { enabled: b.enabled };
+  } else {
+    const crop = { x: b.x, y: b.y, w: b.w, h: b.h };
+    const ng = checkCrop(media, photo.width, photo.height, crop);
+    if (ng) bad(ng);
+    const note = cropNote(media, photo.width, photo.height, crop);
+    if (note.level === "bad") bad(note.text);
+    const img = readJpeg(b.data, Math.min(def.maxBytes, FILE_MAX)), want = outSize(media, photo.width, photo.height, crop);
+    if (!sameShape(media, img.w, img.h)) bad("写真の形が、この媒体の形と違います");
+    if (img.w < def.minW || img.h < def.minH || Math.abs(img.w - want.w) > 2 || Math.abs(img.h - want.h) > 2) bad("写真の大きさが合いません。もう一度、保存してください");
+    const put = await putPhoto(sb, img.bytes);
+    row = { ...crop, enabled: true, out_url: put.url, out_path: put.path, out_width: img.w, out_height: img.h };
+  }
+  row.updated_at = nowIso();
+  if (old) ck(await sb.from("crs_photo_crops").update(row).eq("photo_id", photo.id).eq("media", media));
+  else ck(await sb.from("crs_photo_crops").insert({ photo_id: photo.id, media, ...initialCrop(media, photo.width, photo.height), enabled: true, ...row }));
+  await audit(sb, c.id, "crs_photo_crop_save", { photo_id: photo.id, media });
+  return { ok: true };
+}
+
 // ---- 保存 ----
 async function courseRow(sb: Sb, x: Ctx, storeId: string, input: any): Promise<Record<string, any>> {
   const r: Record<string, any> = {};
@@ -577,6 +661,47 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
         at: log.at, media: log.media, kind: log.kind,
         items: Object.entries(log.snapshot ?? {}).map(([key, value]) => ({ label: names.find((i: any) => i.key === key)?.label ?? key, value })),
       };
+    }
+    case "photo_list": return await photoList(sb, await needCourse(sb, c, b.courseId));
+    case "photo_add": {
+      adminOnly(c);
+      const course = await needCourse(sb, c, b.courseId), img = readJpeg(b.data, FILE_MAX);
+      if (Math.max(img.w, img.h) > ORIGINAL_SIDE) bad(`写真の長い辺は${ORIGINAL_SIDE}までです`);
+      if (Number(b.width) !== img.w || Number(b.height) !== img.h) bad("写真の大きさが合いません。もう一度選んでください");
+      const have = await familyPhotos(sb, course), put = await putPhoto(sb, img.bytes);
+      const saved = ck(await sb.from("crs_photos").insert({
+        store_id: course.store_id, course_family_id: course.family_id ?? course.id, url: put.url, path: put.path, width: img.w, height: img.h, bytes: img.bytes.length,
+        caption: "", sort_order: have.reduce((n, p) => Math.max(n, p.sort_order + 1), 0), is_active: true, created_by: c.id, created_at: nowIso(),
+      }).select("id").single()) as any;
+      await audit(sb, c.id, "crs_photo_add", { course_id: course.id, photo_id: saved.id });
+      return { id: saved.id };
+    }
+    case "photo_sort": {
+      adminOnly(c);
+      const course = await needCourse(sb, c, b.courseId), have = await familyPhotos(sb, course);
+      const ids: string[] = Array.isArray(b.ids) ? b.ids.map(String) : [];
+      if (ids.length !== have.length || new Set(ids).size !== ids.length || ids.some((id) => !have.some((p) => p.id === id))) throw conflict();
+      for (let i = 0; i < ids.length; i++) ck(await sb.from("crs_photos").update({ sort_order: i }).eq("id", ids[i]));
+      await audit(sb, c.id, "crs_photo_sort", { course_id: course.id });
+      return { ok: true };
+    }
+    case "photo_caption": {
+      adminOnly(c);
+      const p = await needPhoto(sb, c, b.photoId);
+      ck(await sb.from("crs_photos").update({ caption: str(b.caption, "写真の説明", PHOTO.gnavi.caption).replace(/\n/g, " ") }).eq("id", p.id));
+      await audit(sb, c.id, "crs_photo_caption", { photo_id: p.id });
+      return { ok: true };
+    }
+    case "photo_delete": {
+      adminOnly(c);
+      const p = await needPhoto(sb, c, b.photoId);
+      ck(await sb.from("crs_photos").update({ is_active: false }).eq("id", p.id)); // 置き場の物は消さない
+      await audit(sb, c.id, "crs_photo_delete", { photo_id: p.id });
+      return { ok: true };
+    }
+    case "photo_crop_save": {
+      adminOnly(c);
+      return await cropSave(sb, c, b);
     }
     case "login_list": {
       adminOnly(c);

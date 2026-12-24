@@ -74,6 +74,25 @@ input,select,textarea{font-size:16px}
 .it .txt{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:6px 0}
 .over{color:var(--bad);font-weight:700}
 img.photo{display:block;max-width:220px;border-radius:6px;margin:6px 0}
+.drop{display:block;border:2px dashed var(--line);border-radius:8px;padding:12px;text-align:center;cursor:pointer}
+.drop.over{border-color:var(--accent);background:var(--accent-soft);color:var(--ink);font-weight:400}
+.drop input{display:block;width:100%;margin-top:8px}
+.photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:8px 0}
+.ph1{border:1px solid var(--line);border-radius:8px;padding:8px;min-width:0;display:flex;flex-direction:column;gap:6px}
+.ph1>.pic{display:block;width:100%;padding:0;border:0;background:var(--soft);border-radius:6px;cursor:pointer;aspect-ratio:4/3;overflow:hidden}
+.ph1 img,.ph1 .pic img{display:block;width:100%;height:100%;object-fit:contain}
+.ph1>img{height:auto;border-radius:6px}
+.ph1 input{width:100%}
+.shapes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0}
+.shapes button{font:inherit;font-size:12px;color:var(--ink);background:var(--card);border:2px solid var(--line);border-radius:8px;padding:6px;cursor:pointer;min-width:0}
+.shapes button.on{border-color:var(--accent);background:var(--accent-soft)}
+.shapes canvas{display:block;width:100%;height:auto;border-radius:4px;margin-bottom:4px}
+.shapes button.off canvas{opacity:.25}
+.stage{position:relative;overflow:hidden;margin:0 auto;user-select:none;-webkit-user-select:none}
+.stage img{display:block;width:100%;pointer-events:none}
+.cut{position:absolute;border:2px solid #fff;outline:1px solid #000;box-shadow:0 0 0 4000px rgba(0,0,0,.55);cursor:move;touch-action:none}
+.cut:focus-visible{outline:3px solid var(--accent)}
+.grip{position:absolute;right:0;bottom:0;width:44px;height:44px;cursor:nwse-resize;touch-action:none;background:linear-gradient(135deg,transparent 50%,#fff 50%);filter:drop-shadow(0 0 2px #000)}
 .seg.tight{display:flex;margin-bottom:8px}
 .seg button.zero{opacity:.45}
 .todo{padding:6px 12px;border-left:3px solid var(--warn-fill)}
@@ -126,7 +145,7 @@ async function api(path,opt={},token){
 }
 async function refresh(){const s=sess.get();if(!s?.rt)return false;const r=await api("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:s.rt})});if(!r.ok){if(r.status)sess.clear();return false}sess.set({at:r.body.access_token,rt:r.body.refresh_token,uid:r.body.user.id});return true;}
 async function authed(path,opt){const s=sess.get();if(!s)return {ok:false,status:401,body:null};let r=await api(path,opt,s.at);if(r.status===401&&await refresh())r=await api(path,opt,sess.get().at);return r;}
-const call=async(action,x={})=>DEMO?demoCall(action,x):authed("/functions/v1/"+(action==="photo_upload"?"gbp-api":"course-api"),{method:"POST",body:JSON.stringify({action,...x})});
+const call=async(action,x={})=>DEMO?demoCall(action,x):authed("/functions/v1/course-api",{method:"POST",body:JSON.stringify({action,...x})});
 
 /* ---- 小さな部品 ---- */
 let toastTimer;
@@ -289,18 +308,176 @@ function paneMain(){
     ${area("description","コースの説明")}${area("top_note","料理の前に足す文（クーポンの案内など）")}
     <h2 style="margin-top:14px">料理（<span id="ndish"></span>品）</h2><div id="dishes"></div>${canEdit()?`<button class="btn sec sm" id="d-add">料理の行を足す</button>`:""}
     ${area("dishes_note","料理のあとに足す文")}${area("caution","注意事項")}${area("question","予約のときに、お客様に聞くこと")}
-    <label class="f">写真</label>${imgSrc(c.photo_url)?`<img class="photo" src="${imgSrc(c.photo_url)}" alt="コースの写真">`:`<p>まだありません。</p>`}${canEdit()?`<div class="row"><input type="file" id="photo" accept="image/jpeg,image/png" aria-label="写真を選ぶ">${c.photo_url?`<button class="btn sec sm" id="photo-x">写真を外す</button>`:""}</div>`:""}`;
+    <h2 style="margin-top:14px">写真</h2><div id="photos"></div>`;
   all("[data-f]",$("pane")).forEach(el=>el.oninput=el.onchange=()=>{const k=el.dataset.f;c[k]=el.type==="checkbox"?el.checked:(["brand_id","drink_plan_id"].includes(k)?el.value||null:el.value);touched();});
   drawDishes();
   if($("d-add"))$("d-add").onclick=()=>{E.dishes.push({name:"",note:"",offset_minutes:"",station:""});drawDishes();touched();all("#dishes [data-n]").pop().focus();};
-  if($("photo"))$("photo").onchange=e=>busy(e.target,async()=>{const f=e.target.files[0];if(!f)return;try{const r=await call("photo_upload",{data:await readPhoto(f)});if(!r.ok)throw new Error(r.body?.error||"写真を送れませんでした");if(E?.course!==c)return;c.photo_url=r.body.url;drawDetail();}catch(x){flash(false,x.message);}});
-  if($("photo-x"))$("photo-x").onclick=()=>{c.photo_url=null;drawDetail();};
+  drawPhotos();
 }
+/* ---- コースの写真（入れたり直したりは、その場で保存。下の「保存」とは別） ---- */
+const BAD_PHOTO="この写真は開けません。JPEG か PNG にしてください";
+const IMGS=new Map(); // 読んだ写真（同じ物は読み直さない）
+function loadImg(url){
+  if(!IMGS.has(url)){
+    const p=(async()=>{
+      // 前に出した表示の控えを使うと、切り抜けないことがあるので、読み直す
+      const blob=await (await fetch(url,{cache:"reload"})).blob(),u=URL.createObjectURL(blob),img=new Image();
+      img.src=u;try{await img.decode();}finally{setTimeout(()=>URL.revokeObjectURL(u),60000);}
+      return img;
+    })();
+    p.catch(()=>IMGS.delete(url));IMGS.set(url,p);
+  }
+  return IMGS.get(url);
+}
+const needFM=async()=>FM||await loadFormats();
+function canvasOf(img,sx,sy,sw,sh,w,h){
+  const cv=document.createElement("canvas");cv.width=w;cv.height=h;const g=cv.getContext("2d");
+  g.fillStyle="#fff";g.fillRect(0,0,w,h);g.drawImage(img,sx,sy,sw,sh,0,0,w,h);return cv;
+}
+function jpegUnder(cv,maxBytes){
+  for(let q=.9;q>=.2;q-=.1){const d=cv.toDataURL("image/jpeg",q);if((d.length-d.indexOf(",")-1)*.75<=maxBytes)return d;}
+  throw new Error("写真の容量を小さくできませんでした。別の写真にしてください");
+}
+// 切り抜いて、媒体に出す大きさの JPEG にする
+function cropData(img,media,crop){
+  const W=img.naturalWidth,H=img.naturalHeight,o=FM.outSize(media,W,H,crop);
+  return jpegUnder(canvasOf(img,crop.x*W,crop.y*H,crop.w*W,crop.h*H,o.w,o.h),Math.min(FM.PHOTO[media].maxBytes,4.8*1024*1024));
+}
+// 選んだ写真を、長い辺2400までの JPEG にする（向きを直し、撮った場所などの情報は残らない）
 async function readPhoto(file){
-  const img=await createImageBitmap(file).catch(()=>{throw new Error("この写真は読み込めません。JPEGかPNGを選んでください")});
-  const k=Math.min(1,2000/Math.max(img.width,img.height)),cv=document.createElement("canvas");cv.width=Math.round(img.width*k);cv.height=Math.round(img.height*k);
-  const g=cv.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,cv.width,cv.height);g.drawImage(img,0,0,cv.width,cv.height);
-  return cv.toDataURL("image/jpeg",.85);
+  const img=await createImageBitmap(file,{imageOrientation:"from-image"}).catch(()=>{throw new Error(BAD_PHOTO)});
+  const k=Math.min(1,2400/Math.max(img.width,img.height)),width=Math.max(1,Math.round(img.width*k)),height=Math.max(1,Math.round(img.height*k));
+  return {data:jpegUnder(canvasOf(img,0,0,img.width,img.height,width,height),4.8*1024*1024),width,height};
+}
+async function saveFile(data,name){
+  const u=URL.createObjectURL(await (await fetch(data)).blob()),a=document.createElement("a");
+  a.href=u;a.download=name.replace(/[\\/:*?"<>|]/g,"_");document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);
+}
+const fileName=(media,n)=>`${E.course.name}_${mediaName(media)}_${n}.jpg`;
+// 一覧。前に1枚だけ入れた写真（photo_url）があれば、1枚目として見せる（勝手に消さない・移さない）
+async function photosOf(c){
+  await needFM();
+  const r=await call("photo_list",{courseId:c.id});if(!r.ok)throw new Error(r.body?.error||"写真を読み込めませんでした");
+  const xs=r.body.photos;
+  if(imgSrc(c.photo_url)){
+    const img=await loadImg(c.photo_url).catch(()=>null);
+    xs.unshift({old:true,url:c.photo_url,width:img?.naturalWidth||0,height:img?.naturalHeight||0,caption:"",crops:{}});
+  }
+  return xs;
+}
+async function drawPhotos(){
+  const box=$("photos"),c=E.course;if(!box)return;
+  if(!c.id){box.innerHTML=`<p>コースを保存すると、写真を入れられます。</p>`;return;}
+  if(!box.innerHTML)box.innerHTML=`<p>読み込み中…</p>`;
+  let xs;try{xs=await photosOf(c);}catch(e){if(box.isConnected)box.innerHTML=`<div class="note bad">${esc(e.message)}</div>`;return;}
+  if(!box.isConnected||E?.course!==c)return;
+  const ed=canEdit(),mine=xs.filter(p=>!p.old);
+  box.innerHTML=`${ed?`<label class="drop" id="ph-drop">写真を選ぶ（何枚かまとめて選べます。ここへ引っぱって入れることもできます）<input type="file" id="ph-file" accept="image/*" multiple></label><div id="ph-doing" class="sub" role="status"></div>`:""}
+    ${xs.length?`<p class="sub">写真を押すと、媒体ごとの切り取られ方を見て直せます。1枚目がメインです。</p>`:`<p>まだありません。</p>`}
+    <div class="photos">${xs.map((p,i)=>{const n=mine.indexOf(p);return `<div class="ph1">
+      <button class="pic" data-open="${i}" aria-label="${i+1}枚目の切り取り方を見る"><img src="${imgSrc(p.url)}" alt="コースの写真 ${i+1}枚目"></button>
+      <div class="row">${i?`<span class="sub">${i+1}枚目</span>`:`<span class="tag on">メイン</span>`}${p.old?`<span class="tag">前に入れた写真</span>`:""}</div>
+      ${p.old?(ed?`<button class="btn sec sm" id="ph-old-x">写真を外す</button><span class="sub">外したあと、下の「保存」を押してください</span>`:""):
+      `<input data-cap="${n}" maxlength="30" value="${esc(p.caption)}" placeholder="説明（30字まで）" aria-label="${i+1}枚目の説明（30字まで）" ${ed?"":"disabled"}>
+      ${ed?`<div class="row"><button class="btn sec sm" data-pup="${n}" ${n?"":"disabled"}>上へ</button><button class="btn sec sm" data-pdn="${n}" ${n<mine.length-1?"":"disabled"}>下へ</button><button class="btn bad sm" data-pdel="${n}">消す</button></div>`:""}`}</div>`;}).join("")}</div>`;
+  all("[data-open]",box).forEach(b=>b.onclick=()=>photoModal(xs,+b.dataset.open));
+  if($("ph-old-x"))$("ph-old-x").onclick=()=>{c.photo_url=null;box.innerHTML="";drawPhotos();touched();};
+  all("[data-cap]",box).forEach(el=>el.onchange=()=>act(null,"photo_caption",{photoId:mine[el.dataset.cap].id,caption:el.value},"説明を保存しました"));
+  const move=async(btn,i,j)=>{const ids=mine.map(p=>p.id);[ids[i],ids[j]]=[ids[j],ids[i]];await act(btn,"photo_sort",{courseId:c.id,ids});drawPhotos();};
+  all("[data-pup]",box).forEach(b=>b.onclick=()=>move(b,+b.dataset.pup,+b.dataset.pup-1));
+  all("[data-pdn]",box).forEach(b=>b.onclick=()=>move(b,+b.dataset.pdn,+b.dataset.pdn+1));
+  all("[data-pdel]",box).forEach(b=>b.onclick=async()=>{if(!confirm("この写真を消します。よろしいですか？"))return;if(await act(b,"photo_delete",{photoId:mine[b.dataset.pdel].id},"消しました"))drawPhotos();});
+  if(!ed)return;
+  const drop=$("ph-drop"),input=$("ph-file");
+  const add=async files=>{
+    if(!files.length||input.disabled)return;input.disabled=true;
+    let ok=0;const ng=[];
+    for(const [i,f] of files.entries()){
+      if($("ph-doing"))$("ph-doing").textContent=`送っています（${i+1} / ${files.length}枚）`;
+      try{const r=await call("photo_add",{courseId:c.id,...await readPhoto(f)});if(!r.ok)throw new Error(r.body?.error||"写真を送れませんでした");ok++;}
+      catch(e){ng.push(`${f.name}: ${e.message}`);}
+    }
+    if(ng.length)flash(false,ng.join("／"));else flash(true,`${ok}枚の写真を入れました`);
+    if(box.isConnected)drawPhotos();
+  };
+  input.onchange=()=>add([...input.files]);
+  drop.ondragover=e=>{e.preventDefault();drop.classList.add("over");};
+  drop.ondragleave=()=>drop.classList.remove("over");
+  drop.ondrop=e=>{e.preventDefault();drop.classList.remove("over");add([...e.dataTransfer.files]);};
+}
+// 1枚の写真を、媒体ごとの枠で見て直す
+async function photoModal(xs,index){
+  const p=xs[index],c=E.course,ed=canEdit(),keys=MEDIA_TABS.map(m=>m[0]);
+  let img;try{img=await loadImg(p.url);}catch(e){flash(false,"写真を読み込めませんでした");return;}
+  const W=img.naturalWidth,H=img.naturalHeight,st={};
+  for(const k of keys){const s=p.crops[k];st[k]={crop:s?{x:s.x,y:s.y,w:s.w,h:s.h}:FM.initialCrop(k,W,H),on:s?s.enabled:true,edited:false};}
+  let cur=keys.includes(MEDIA)?MEDIA:keys[0],changed=false;
+  const {m}=modal(`<h2>${index+1}枚目の切り取り方</h2><p class="sub">媒体を選んで、明るいところを指やマウスで動かします。右下の角を引っぱると大きさが変わります。キーボードは矢印で移動、＋と−で大きさです。直していない媒体は、真ん中で切り抜きます。</p>
+    <div class="shapes" id="pm-shapes"></div><div class="stage" id="pm-stage" style="width:min(100%,calc(50vh * ${W/H}))"><img src="${imgSrc(p.url)}" alt="元の写真"><div class="cut" tabindex="0" role="group" aria-label="切り抜くところ"><div class="grip"></div></div></div>
+    <div id="pm-note" role="status"></div>${p.old&&ed?`<p class="sub">前に入れた写真は、位置を直しても残せません。残したいときは、同じ写真をもう一度入れてください。</p>`:""}
+    <div ${ed&&!p.old?"":"hidden"}><label class="ck"><input type="checkbox" id="pm-off">この媒体では使わない</label></div>
+    <div class="row">${ed&&!p.old?`<button class="btn" id="pm-save">この形で保存</button>`:""}<button class="btn sec" id="pm-mid">真ん中に戻す</button><button class="btn sec" id="pm-dl">保存（ダウンロード）</button></div>`,
+    ()=>!changed||confirm("保存していない直しがあります。閉じてもよいですか？"));
+  const q=s=>m.querySelector(s),stage=q("#pm-stage"),cut=q(".cut");
+  const paint=()=>{
+    const s=st[cur],r=s.crop,note=FM.cropNote(cur,W,H,r),o=FM.outSize(cur,W,H,r);
+    Object.assign(cut.style,{left:r.x*100+"%",top:r.y*100+"%",width:r.w*100+"%",height:r.h*100+"%"});
+    q("#pm-note").innerHTML=`<p><b>${mediaName(cur)}</b> 出る大きさ 横${o.w}×縦${o.h} ${FM.PHOTO[cur].confirmed?"":`<span class="sub">（大きさは仮）</span>`}</p>${note.level?`<div class="note ${note.level==="bad"?"bad":""}">${esc(note.text)}</div>`:""}`;
+    q("#pm-off").checked=!s.on;
+    if(q("#pm-save"))q("#pm-save").disabled=!s.on||note.level==="bad";
+    q("#pm-dl").disabled=note.level==="bad";
+    const b=q(`[data-shape="${cur}"]`),cv=b.querySelector("canvas");b.classList.toggle("off",!s.on);
+    cv.width=240;cv.height=Math.round(240*FM.PHOTO[cur].rh/FM.PHOTO[cur].rw);cv.getContext("2d").drawImage(img,r.x*W,r.y*H,r.w*W,r.h*H,0,0,cv.width,cv.height);
+    b.querySelector("span").textContent=mediaName(cur)+(s.on?(note.level==="bad"?"（使えません）":""):"（使わない）");
+  };
+  const select=k=>{cur=k;all("[data-shape]",m).forEach(b=>b.classList.toggle("on",b.dataset.shape===k));paint();};
+  q("#pm-shapes").innerHTML=keys.map(k=>`<button data-shape="${k}"><canvas></canvas><span></span></button>`).join("");
+  for(const k of keys){cur=k;select(k);}
+  select(keys.includes(MEDIA)?MEDIA:keys[0]);
+  all("[data-shape]",m).forEach(b=>b.onclick=()=>select(b.dataset.shape));
+  const set=crop=>{st[cur].crop=crop;st[cur].edited=true;changed=ed&&!p.old;paint();};
+  const move=(r,dx,dy)=>set(FM.clampCrop(cur,W,H,r.x+dx,r.y+dy,r.w));
+  // 大きさは、左上を動かさずに変える
+  const size=(r,dw)=>set(FM.clampCrop(cur,W,H,r.x,r.y,Math.min(r.w+dw,1-r.x,(1-r.y)*r.w/r.h)));
+  cut.onpointerdown=e=>{
+    e.preventDefault();cut.focus();cut.setPointerCapture(e.pointerId);
+    const from={...st[cur].crop},box=stage.getBoundingClientRect(),grip=e.target.classList.contains("grip");
+    cut.onpointermove=v=>{const dx=(v.clientX-e.clientX)/box.width,dy=(v.clientY-e.clientY)/box.height;if(grip)size(from,Math.abs(dx)>Math.abs(dy*from.w/from.h)?dx:dy*from.w/from.h);else move(from,dx,dy);};
+    cut.onpointerup=cut.onpointercancel=()=>{cut.onpointermove=null;};
+  };
+  cut.onkeydown=e=>{
+    const d={ArrowLeft:[-.01,0],ArrowRight:[.01,0],ArrowUp:[0,-.01],ArrowDown:[0,.01]}[e.key],z={"+":.02,";":.02,"=":.02,"-":-.02}[e.key];
+    if(d){e.preventDefault();move(st[cur].crop,...d);}else if(z){e.preventDefault();size(st[cur].crop,z);}
+  };
+  q("#pm-mid").onclick=()=>set(FM.initialCrop(cur,W,H));
+  q("#pm-off").onchange=async e=>{
+    const k=cur,on=!e.target.checked;
+    if(!await act(e.target,"photo_crop_save",{photoId:p.id,media:k,enabled:on},on?"使うようにしました":"この媒体では使いません")){paint();return;}
+    st[k].on=on;select(k);
+  };
+  if(q("#pm-save"))q("#pm-save").onclick=async e=>{
+    const k=cur,crop=st[k].crop;let data;try{data=cropData(img,k,crop);}catch(x){flash(false,x.message);return;}
+    if(!await act(e.target,"photo_crop_save",{photoId:p.id,media:k,...crop,data},`${mediaName(k)}の形を保存しました`))return;
+    p.crops[k]={...crop,enabled:true};st[k].edited=false;changed=keys.some(z=>st[z].edited);
+  };
+  q("#pm-dl").onclick=async()=>{try{await saveFile(cropData(img,cur,st[cur].crop),fileName(cur,index+1));}catch(x){flash(false,x.message);}};
+}
+// 「媒体へ」の写真の欄: その媒体の形に切り抜いた写真を出す
+async function mediaPhotos(box,media){
+  const c=E.course;
+  try{
+    const xs=(await photosOf(c)).filter(p=>p.width),list=FM.photosFor(media,xs),out=[];
+    for(const v of list){
+      const src=v.saved?.outUrl||cropData(await loadImg(v.photo.url),media,v.crop);
+      out.push({src,caption:FM.PHOTO[media].caption?v.photo.caption:"",n:xs.indexOf(v.photo)+1});
+    }
+    if(!box.isConnected||MEDIA!==media||E?.course!==c)return;
+    box.innerHTML=out.length?`<p class="sub">「保存」で写真を保存して、${mediaName(media)}の画面で入れてください。${FM.PHOTO[media].count}枚まで。${FM.PHOTO[media].confirmed?"":"（大きさは仮）"}</p>
+      <div class="photos">${out.map((o,i)=>`<div class="ph1"><img src="${o.src.startsWith("data:image/jpeg;")?esc(o.src):imgSrc(o.src)}" alt="${mediaName(media)}に出す写真 ${i+1}枚目">${o.caption?`<div class="txt">${esc(o.caption)}</div><button class="btn sec sm" data-pcp="${i}">説明をコピー</button>`:""}<button class="btn sec sm" data-pdl="${i}">保存</button></div>`).join("")}</div>`
+      :`<p>${mediaName(media)}に出す写真はありません。「内容」の「写真」から入れてください。</p>`;
+    all("[data-pcp]",box).forEach(b=>b.onclick=()=>copyText(out[b.dataset.pcp].caption));
+    all("[data-pdl]",box).forEach(b=>b.onclick=()=>busy(b,async()=>{try{await saveFile(out[b.dataset.pdl].src,fileName(media,+b.dataset.pdl+1));}catch(x){flash(false,"写真を保存できませんでした");}}));
+  }catch(e){if(box.isConnected)box.innerHTML=`<div class="note bad">${esc(e.message||"写真を読み込めませんでした")}</div>`;}
 }
 function drawDishes(){
   const dis=canEdit()?"":"disabled",ds=E.dishes;$("ndish").textContent=ds.length;
@@ -343,7 +520,7 @@ function itemHtml(x){
   const rows=x.maxLines?`<span class="${x.lines>x.maxLines?"over":""}">${x.lines} / ${x.maxLines}行</span>`:"";
   return `<div class="it"><div class="row"><b>${esc(x.label)}</b>${x.required?`<span class="tag ${x.value?"":"bad"}">必ず入れる</span>`:""}${size}${rows}${x.over?`<span class="over">超えています</span>`:""}${x.changed?`<span class="tag warn">前回と違う</span>`:""}${x.overridden?`<span class="tag on">この媒体だけの文</span>`:""}<span class="grow"></span>
     ${x.key!=="photo"?`<button class="btn sm" data-cp="${x.key}" ${x.value?"":"disabled"}>コピー</button>${canEdit()&&!x.fixed?`<button class="btn sec sm" data-ov="${x.key}">この媒体だけ変える</button>`:""}`:""}</div>
-    ${x.key==="photo"?`${imgSrc(x.value)?`<img class="photo" src="${imgSrc(x.value)}" alt="">`:""}<p>写真は、${mediaName(MEDIA)}の画面で人が選びます。</p>`:`<div class="txt">${esc(x.value||"（空）")}</div>`}
+    ${x.key==="photo"?`<div data-mphotos><p class="sub">読み込み中…</p></div>`:`<div class="txt">${esc(x.value||"（空）")}</div>`}
     ${x.changed&&x.key!=="photo"?`<div class="tr"><b>前回入れた内容</b><div class="txt" style="border:0;padding:0;margin:0">${esc(x.before||"（空）")}</div></div>`:""}</div>`;
 }
 // 同じ種類の箱は1つにまとめて、初めは閉じる。変わった箱・超えた箱があれば開き、そのほかの箱はたたんでおく
@@ -387,6 +564,7 @@ function drawPreview(){
     :`<p>このコースは、${name}には出しません。</p>`}
     <details class="it"><summary>入れた記録（${LOGS.length}件）</summary>${LOGS.map(l=>`<div class="row">${esc(fmtD(l.at))}　${mediaName(l.media)}　${l.kind==="removed"?"取り下げた":"入れた"}　${esc(l.name)}${l.kind==="published"?`<button class="btn sec sm" data-log="${esc(l.id)}">内容を見る</button>`:""}</div>`).join("")||`<p>まだありません。</p>`}</details>`;
   all("[data-g]",box).forEach(d=>d.ontoggle=()=>d.open?OPEN.add(d.dataset.g):OPEN.delete(d.dataset.g));
+  all("[data-mphotos]",box).forEach(d=>mediaPhotos(d,MEDIA));
   if($("mno")){const link=()=>{const [href,label]=editLink($("mno").value.trim()),a=$("mlink");a.hidden=!href;a.href=href;a.textContent=label;};$("mno").oninput=link;link();}
   if($("cmp")){const k=id+MEDIA;$("cmp").onclick=()=>{CMP=k;loadCompare();};if(CMP===k)loadCompare();}
   if($("only"))$("only").onchange=e=>{ONLY=e.target.checked;drawPreview();};
@@ -617,7 +795,7 @@ function loginModal(){
 let FMC=(m,s)=>s.length,FDECO=(k,v)=>v;
 async function loadFormats(){
   const src=await (await fetch("supabase/functions/course-api/formats.ts",{cache:"no-store"})).text();
-  const u=URL.createObjectURL(new Blob([src],{type:"text/javascript"}));try{const m=await import(u);FMC=m.countChars;FDECO=m.decorate;return m;}finally{URL.revokeObjectURL(u);}
+  const u=URL.createObjectURL(new Blob([src],{type:"text/javascript"}));try{const m=await import(u);FM=m;FMC=m.countChars;FDECO=m.decorate;return m;}finally{URL.revokeObjectURL(u);}
 }
 function overrideModal(x){
   const id=E.course.id,{m,close}=modal(`<h2>${esc(x.label)}を、${mediaName(MEDIA)}だけ変える</h2><p>ここで直した文は、${mediaName(MEDIA)}だけに使います。コースの内容は変わりません。</p><textarea id="ov" aria-label="${esc(x.label)}" style="min-height:180px">${esc(x.base)}</textarea><div id="ov-n"></div>
@@ -682,8 +860,28 @@ async function demoInit(){
   DM={stores,brands,drinks,courses,dishes,listings:["hotpepper","gnavi"].map(media=>({course_id:"c4",media,overrides:{},enabled:false})),logs:[],n:0,jobs:[],current:{a4:{}},
     logins:[{id:"l1",corporationId:"k2",media:"tabelog",label:"今の食べログ",loginType:"merchant",source:"env",idHint:"",status:"ok",shops:[{extId:"10000001",name:"鳥一代 本店"},{extId:"10000002",name:"鳥一代 はなれ"}]}]};
   stores[0].media_accounts[0].ext_id="10000001";stores[0].media_accounts[0].loginId="l1";
+  DM.photos=[["#8a5a3b","焼き鳥の盛り合わせ",1600,1200],["#3f6b57","参鶏湯",900,1200]].map(([color,caption,w,h],i)=>({id:"p"+i,family_id:"c1",url:demoPicture(color,w,h),width:w,height:h,caption,crops:{}}));
   for(const [id,media] of [["c1","tabelog"],["c1","hotpepper"],["c4","tabelog"],["c2","tabelog"]])demoCall("mark_published",{id,media,mediaCourseId:id==="c1"?"1001":id==="c2"?"1002":""});
   DM.current.a4["1001"]={fields:demoFields("c1",{description:"食べログに今出ている、古い説明の見本です。",precaution:"2名様から承ります。"}),listed:true,read_at:new Date().toISOString()};
+}
+// 作り物の料理の絵（見本）
+function demoPicture(color,w,h){
+  const cv=document.createElement("canvas");cv.width=w;cv.height=h;const g=cv.getContext("2d"),r=Math.min(w,h);
+  const dot=(x,y,size,fill)=>{g.fillStyle=fill;g.beginPath();g.arc(x,y,size,0,Math.PI*2);g.fill();};
+  g.fillStyle=color;g.fillRect(0,0,w,h);dot(w/2,h/2,r*.42,"#f4efe6");dot(w/2,h/2,r*.34,"#e6dccb");
+  [["#b5541f",-.14,-.08],["#d98b2b",.1,-.12],["#8c3b17",.02,.1],["#5e8c3a",-.16,.14],["#c9402f",.17,.08]].forEach(([c,x,y])=>dot(w/2+r*x,h/2+r*y,r*.09,c));
+  return cv.toDataURL("image/jpeg",.85);
+}
+function demoPhotos(x,action,ok){
+  const find=()=>DM.photos.find(p=>p.id===x.photoId),mine=()=>{const c=DM.courses.find(c=>c.id===x.courseId);return DM.photos.filter(p=>p.family_id===c.family_id);};
+  if(action==="photo_list")return ok({photos:mine()});
+  if(action==="photo_add"){const c=DM.courses.find(c=>c.id===x.courseId);DM.photos.push({id:"p"+(++DM.n)+"n",family_id:c.family_id,url:x.data,width:x.width,height:x.height,caption:"",crops:{}});return ok({ok:true});}
+  if(action==="photo_sort"){const rows=x.ids.map(id=>DM.photos.find(p=>p.id===id));DM.photos=[...DM.photos.filter(p=>!x.ids.includes(p.id)),...rows];return ok({ok:true});}
+  if(action==="photo_caption")find().caption=x.caption.trim();
+  if(action==="photo_delete")DM.photos=DM.photos.filter(p=>p.id!==x.photoId);
+  if(action==="photo_crop_save"){const p=find(),old=p.crops[x.media]||{...FM.initialCrop(x.media,p.width,p.height),enabled:true,outUrl:null};
+    p.crops[x.media]=x.data?{x:x.x,y:x.y,w:x.w,h:x.h,enabled:true,outUrl:x.data}:{...old,enabled:x.enabled};}
+  return ok({ok:true});
 }
 // 台帳のコースを、食べログの編集画面の値の形にする（見本）
 function demoFields(courseId,over){
@@ -764,6 +962,7 @@ function demoCall(action,x){
   const num=v=>v===""||v==null?null:Number(v);
   if(["save","override_set","media_set","mark_published"].includes(action)){const k=DM.courses.find(c=>c.id===(x.id||x.course?.id));if(k&&FM.phaseOf(k,t)==="past")return ng(PAST);}
   if(action.startsWith("login_")||action.startsWith("account_"))return demoLogins(x,action,ok,ng);
+  if(action.startsWith("photo_"))return demoPhotos(x,action,ok);
   const accountFor=(c,m)=>DM.stores.find(s=>s.id===c.store_id)?.media_accounts?.find(a=>a.media===m&&(!c.brand_id||a.brandId===c.brand_id));
   switch(action){
     case "list":return ok({admin:true,stores:DM.stores,drinks:DM.drinks.map(d=>({...d,courses:[...new Map(DM.courses.filter(c=>c.drink_plan_id===d.id).map(c=>[c.family_id,{id:c.id,name:c.name,storeName:DM.stores.find(s=>s.id===c.store_id).name}])).values()]})),
@@ -810,7 +1009,6 @@ function demoCall(action,x){
       DM.courses=DM.courses.filter(c=>c!==course);const prev=family(course).find(c=>c.apply_to===dayBefore(course.apply_from));if(prev){prev.apply_to=course.apply_to;prev.version++;}return ok({ok:true});}
     case "log_get":{const l=DM.logs.find(l=>l.id===x.logId),c=DM.courses.find(c=>c.id===l.course_id),names=items(c,l.media);
       return ok({at:l.at,media:l.media,kind:l.kind,items:Object.entries(l.snapshot||{}).map(([key,value])=>({label:names.find(i=>i.key===key)?.label||key,value}))});}
-    case "photo_upload":return ok({url:x.data});
     case "read_request":case "push_request":{
       const media=x.media||"tabelog",accountId=x.accountId||accountFor(course,media)?.id;
       if(DM.jobs.some(j=>j.accountId===accountId&&["queued","running"].includes(j.status)))return ng("いま、この看板の媒体を読み書きしているところです。終わってから、もう一度押してください");

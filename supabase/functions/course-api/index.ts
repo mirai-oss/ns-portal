@@ -2,9 +2,10 @@
 // POST { action, ... }。action: list / get / save / copy / delete / drink_save / drink_delete / preview / override_set / media_set /
 //   mark_published / mark_removed / terms_add / term_cancel / log_get /
 //   read_request / push_status / current_get / push_request / push_cancel / import_preview / import_apply /
-//   login_list / login_save / login_delete / login_check / account_link / account_unlink
+//   login_list / login_save / login_delete / login_check / account_link / account_unlink /
+//   photo_list / photo_add / photo_sort / photo_caption / photo_delete / photo_crop_save
 // 環境変数 TABELOG_PUSH / GNAVI_PUSH が "on" のときだけ、その媒体への自動入力（push_request）を受ける
-// 中身は core.ts。写真の置き場は gbp-api の photo_upload を使う。
+// 中身は core.ts。写真の置き場は gbp-api と同じ bucket gbp-media。
 // デプロイ: npx supabase functions deploy course-api --no-verify-jwt --project-ref uuvsxzhpxtghojoubjcc --yes
 // deno-lint-ignore-file no-explicit-any
 import { corsHeaders, GbpError, gbpCaller, jsonRes, svc } from "../_shared/gbp.ts";

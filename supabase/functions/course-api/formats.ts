@@ -524,3 +524,49 @@ export const MEDIA_OPS = {
 };
 // コース名を比べるとき（空白と全角半角の違いは無視）
 export const nameKey = (s) => String(s ?? "").normalize("NFKC").replace(/\s+/g, "");
+
+// ---- 写真の決まり（媒体ごと。ここだけで持つ）----
+// rw:rh = 形、w×h = 出す大きさ、minW×minH = これより小さいと使えない（0 は決まりなし）、maxBytes = 容量、count = コースに何枚、caption = 説明の字数（0 は無し）
+// confirmed: false = 形と出す大きさは仮の値。確かめてあるのは、食べログの最小370・500KB・JPEG と、ぐるなびの10枚・10MB・30字だけ
+export const PHOTO = {
+  tabelog: { rw: 1, rh: 1, w: 1000, h: 1000, minW: 370, minH: 370, maxBytes: 500 * 1024, count: 1, caption: 0, confirmed: false },
+  hotpepper: { rw: 4, rh: 3, w: 1280, h: 960, minW: 0, minH: 0, maxBytes: 5 * 1024 * 1024, count: 1, caption: 0, confirmed: false },
+  gnavi: { rw: 4, rh: 3, w: 1280, h: 960, minW: 0, minH: 0, maxBytes: 10 * 1024 * 1024, count: 10, caption: 30, confirmed: false },
+};
+// 切り抜き {x, y, w, h} は、元の写真（W×H）に対する割合（0〜1）
+// 左上を (x, y)、横幅を w にして、媒体の形のまま写真の中に収める
+export function clampCrop(media, W, H, x, y, w) {
+  const { rw, rh } = PHOTO[media], hPerW = (W * rh) / (rw * H), max = Math.min(1, 1 / hPerW);
+  const cw = Math.min(Math.max(w, Math.min(0.05, max)), max), ch = Math.min(1, cw * hPerW);
+  return { x: Math.min(Math.max(x, 0), 1 - cw), y: Math.min(Math.max(y, 0), 1 - ch), w: cw, h: ch };
+}
+// 初めの切り抜き（真ん中・いっぱい）
+export function initialCrop(media, W, H) {
+  const c = clampCrop(media, W, H, 0, 0, 1);
+  return { ...c, x: (1 - c.w) / 2, y: (1 - c.h) / 2 };
+}
+export const sameShape = (media, w, h) => Math.abs((w * PHOTO[media].rh) / (h * PHOTO[media].rw) - 1) <= 0.01;
+// 切り抜きの点検（おかしいときは、その理由）
+export function checkCrop(media, W, H, c) {
+  if (![c?.x, c?.y, c?.w, c?.h].every((v) => typeof v === "number" && Number.isFinite(v))) return "切り抜く場所が正しくありません";
+  if (c.x < 0 || c.y < 0 || c.w <= 0 || c.h <= 0 || c.x + c.w > 1.000001 || c.y + c.h > 1.000001) return "切り抜く場所が、写真の外に出ています";
+  return sameShape(media, c.w * W, c.h * H) ? "" : "切り抜きの形が、この媒体の形と違います";
+}
+// 出す大きさ。元が小さいときは引き伸ばさず、小さいまま出す
+export function outSize(media, W, H, c) {
+  const d = PHOTO[media], w = Math.max(1, Math.min(d.w, Math.round(c.w * W)));
+  return { w, h: Math.max(1, Math.round((w * d.rh) / d.rw)) };
+}
+export function cropNote(media, W, H, c) {
+  const d = PHOTO[media], out = outSize(media, W, H, c);
+  if (out.w < d.minW || out.h < d.minH) return { level: "bad", text: `小さすぎて使えません（横${d.minW}・縦${d.minH}より大きく切り抜いてください）` };
+  return out.w < d.w * 0.6 ? { level: "warn", text: "元の写真が小さいので、ぼやけることがあります" } : { level: "", text: "" };
+}
+// その媒体に出す写真（順番のまま、使う設定で、小さすぎない物を、決まりの枚数まで）
+export function photosFor(media, photos) {
+  return photos.map((p) => {
+    const saved = p.crops?.[media];
+    const crop = saved ? { x: saved.x, y: saved.y, w: saved.w, h: saved.h } : initialCrop(media, p.width, p.height);
+    return { photo: p, saved: saved ?? null, crop };
+  }).filter((v) => v.saved?.enabled !== false && cropNote(media, v.photo.width, v.photo.height, v.crop).level !== "bad").slice(0, PHOTO[media].count);
+}
