@@ -8,6 +8,10 @@
 
 ---
 
+## 2026-12-24 精算書メール: 送り方を新しいしくみ（Resend）に切り替え（担当C記録・指示役が社長OKで実行）
+- 精算書・振込完了メールの送り方を、GAS経由から新しい送信サービス（Resend）経由に切り替えた（法人の差出人＝精算書を発行する会社・本物には社長への控えつき）。試し送り3通は到達（PDF付き）。本物の送信はまだ0件で、最初の送信のあとに記録を確認する。
+- 戻し方: Edge の設定 SEISAN_MAIL_ENGINE を外すだけ。アカウント関連のメールは今までどおり。アドレスの値はここに書かない。
+
 ## 2026-12-24 集客: コース管理 第3段（食べログの今の掲載を読む・選んだ項目を入れる）（採用Slack担当スレッド）
 - SQL `2026-12-24h_course_push.sql`（crs_media_accounts・crs_push_jobs・crs_media_current と crs_push_claim/heartbeat/finish）本番適用済み。EF course-api 配置済み。操作するのは ns-daily-import の `lib/tabelog-course-jobs.js`（この Mac の dispatch・3分ごと）。
 - **読む仕事は本番で実際に動かして確認（9看板・118コース、食べログは変えていない）。食べログに書くスイッチは2つとも切ったまま**（EF の `TABELOG_PUSH`、Mac の `TABELOG_COURSE_WRITE`）。入れるには社長の承認が要る。書く動きは偽の画面のテストだけで、本物の画面では未確認。
