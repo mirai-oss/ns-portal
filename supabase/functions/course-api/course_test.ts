@@ -2,7 +2,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { callerOf, GbpError } from "../_shared/gbp.ts";
 import { handle } from "./core.ts";
-import { blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, preview, taxOut, warnings } from "./formats.ts";
+import { allWarnings, blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, phaseOf, preview, stateOf, taxOut, todosOf, warnings } from "./formats.ts";
 
 const eq = (a: unknown, b: unknown) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} != ${JSON.stringify(b)}`); };
 const rejects = async (f: () => Promise<unknown>, status: number) => {
@@ -36,18 +36,48 @@ function fakeDb(tables: Record<string, any[]>) {
     };
     return q;
   };
-  // crs_course_save の代わり
-  const rpc = (_: string, { p }: any) => {
+  // DB の関数の代わり（期間の重なりと version だけ。本物は SQL）
+  const span = (k: any) => [k.apply_from ?? "0000", k.apply_to ?? "9999"];
+  const overlaps = () => (tables.crs_courses ?? []).some((a) => tables.crs_courses.some((b) => a !== b && a.family_id === b.family_id && a.status === "active" && b.status === "active" && span(a)[0] <= span(b)[1] && span(b)[0] <= span(a)[1]));
+  const dayBefore = (d: string) => new Date(Date.parse(d) - 864e5).toISOString().slice(0, 10);
+  const rpc = (name: string, args: any) => {
+    const done = (data: any) => Promise.resolve({ data, error: null });
+    if (name === "crs_terms_add") {
+      const { start, items } = args.p, backup = structuredClone(tables.crs_courses), ids: string[] = [];
+      const undo = (error: string) => { tables.crs_courses.splice(0, Infinity, ...backup); return done({ error }); };
+      for (const it of items) {
+        const k = tables.crs_courses.find((r) => r.id === it.course_id);
+        if (k.version !== it.version) return undo("conflict");
+        if (start <= (k.apply_from ?? "") || start > (k.apply_to ?? "9999")) return undo("overlap");
+        const n = { ...k, id: crypto.randomUUID(), apply_from: start, version: 1, ...(it.price_in !== undefined ? { price_in: it.price_in } : {}) };
+        Object.assign(k, { apply_to: dayBefore(start), version: k.version + 1 });
+        if (it.mode !== "next") continue;
+        tables.crs_courses.push(n);
+        for (const t of ["crs_dishes", "crs_media_listings"]) tables[t]?.push(...tables[t].filter((r) => r.course_id === k.id).map((r) => ({ ...r, id: crypto.randomUUID(), course_id: n.id })));
+        ids.push(n.id);
+      }
+      return overlaps() ? undo("overlap") : done({ ids });
+    }
+    if (name === "crs_term_cancel") {
+      const k = tables.crs_courses.find((r) => r.id === args.p_id);
+      if (!(k.apply_from > new Date().toISOString().slice(0, 10)) || (tables.crs_publish_log ?? []).some((l) => l.course_id === k.id)) return done("ng");
+      tables.crs_courses.splice(tables.crs_courses.indexOf(k), 1);
+      for (const o of tables.crs_courses) if (o.family_id === k.family_id && o.apply_to === dayBefore(k.apply_from)) o.apply_to = k.apply_to;
+      return done("ok");
+    }
+    const { p } = args;
     const { dishes, ...row } = p;
     const t = tables.crs_courses ??= [];
     let id = row.id;
     if (id) {
       const k = t.find((r) => r.id === id && r.version === row.version);
-      if (!k) return Promise.resolve({ data: "conflict", error: null });
+      if (!k) return done("conflict");
+      const before = { ...k };
       Object.assign(k, row, { version: k.version + 1 });
-    } else t.push({ ...row, id: id = crypto.randomUUID(), version: 1 });
+      if (overlaps()) { Object.assign(k, before); return done("overlap"); }
+    } else { id = crypto.randomUUID(); t.push({ ...row, id, family_id: id, version: 1 }); }
     tables.crs_dishes = [...(tables.crs_dishes ?? []).filter((d) => d.course_id !== id), ...dishes.map((d: any, i: number) => ({ ...d, course_id: id, seq: i + 1 }))];
-    return Promise.resolve({ data: id, error: null });
+    return done(id);
   };
   return { from, rpc } as any;
 }
@@ -78,7 +108,7 @@ Deno.test("権限: 他店は403、店長は変えられない", async () => {
   const other = (await handle(sb, admin, { action: "save", course: { ...UME, store_id: S2, brand_id: B2 }, dishes: [] })).id;
   await rejects(() => handle(sb, tencho, { action: "get", id: other }), 403);
   await rejects(() => handle(sb, tencho, { action: "list", storeId: S2 }), 403);
-  for (const action of ["save", "copy", "delete", "drink_save", "drink_delete", "override_set", "mark_published"]) await rejects(() => handle(sb, tencho, { action, id, course: UME, dishes: [] }), 403);
+  for (const action of ["save", "copy", "delete", "drink_save", "drink_delete", "override_set", "mark_published", "media_set", "mark_removed", "terms_add", "term_cancel"]) await rejects(() => handle(sb, tencho, { action, id, course: UME, dishes: [] }), 403);
   const l = await handle(sb, tencho, { action: "list" });
   eq([l.stores.length, l.courses.length, l.drinks[0].courses.length], [1, 1, 1]);
 });
@@ -193,4 +223,68 @@ Deno.test("媒体だけの言い換えは、ほかの媒体に影響しない", 
   await handle(sb, admin, { action: "save", course: { ...UME, id, version: 1, description: "新しい説明" }, dishes: DISHES });
   eq((await get("hotpepper")).items.find((x: any) => x.key === "courseCopy").value, "川崎で全9品");
   eq((await get("gnavi")).items.find((x: any) => x.key === "COURSE_EXP").value, "新しい説明");
+});
+
+const T = "2026-12-24";
+Deno.test("時期の区分と、媒体だけの言葉（字数に入り、短くしても省かない）", () => {
+  eq([{ status: "draft" }, { status: "ended" }, { apply_to: "2026-12-23" }, { apply_from: "2027-01-01" }, { apply_from: T, apply_to: T }].map((c) => phaseOf(c, T)), ["draft", "past", "past", "next", "now"]);
+  const listing = { title_prefix: "【食べログ限定】", extra_text: "限定の特典あり" };
+  const get = (items: any[], key: string) => items.find((x) => x.key === key);
+  const plain = preview("tabelog", UME, DISHES, null, null)!, deco = preview("tabelog", UME, DISHES, null, listing)!;
+  eq([get(deco, "title").value, get(deco, "title").len], ["【食べログ限定】" + get(plain, "title").value, get(plain, "title").len + 8]);
+  eq([get(deco, "content").value, get(deco, "content").len], ["限定の特典あり\n\n" + get(plain, "content").value, get(plain, "content").len + 9]);
+  const g = get(preview("gnavi", { ...UME, headline: "あ".repeat(12), prefix: "忘年会に◎" }, DISHES, { minutes: 120 }, listing)!, "COURSE_NAME");
+  eq([g.value.startsWith("【食べログ限定】"), g.value.includes("5000円(")], [true, false]);
+  eq(get(preview("tabelog", UME, DISHES, null, { ...listing, overrides: { title: "言い換え" } })!, "title").value, "【食べログ限定】言い換え");
+});
+Deno.test("状態の6種類", () => {
+  const snap = (c: any) => ({ published_snapshot: Object.fromEntries(preview("tabelog", c, DISHES, null, null)!.map((x: any) => [x.key, x.value])) });
+  const a = { ...UME, id: "a", family_id: "a", status: "active", apply_to: "2026-12-31" }, n = { ...a, id: "n", apply_from: "2027-01-01", apply_to: null, price_in: 6000 };
+  const s = (c: any, l: any, o: any = {}) => stateOf("tabelog", c, DISHES, null, l, { today: T, family: [a, n], ...o });
+  eq([s(a, { enabled: false }), s(a, { ...snap(a), enabled: false }), s(a, null), s(n, snap(a)), s(a, snap(a))], ["出さない", "取り下げが必要", "未記録", "変更あり", "反映済み"]);
+  eq(s(a, snap(n), { logs: [{ course_id: "n", media: "tabelog", kind: "published", at: "1" }] }), "次の内容を反映済み");
+  eq(s(a, snap(a), { today: "2027-01-05", family: [a] }), "取り下げが必要");
+});
+Deno.test("作業: 使っていない媒体は出ない・14日以内・取り下げ", () => {
+  const c = (id: string, o: any) => ({ id, family_id: id, name: id, status: "active", media: { tabelog: "未記録", hotpepper: "変更あり" }, ...o });
+  const names = (list: any[], rec: string[] = []) => todosOf(list, rec, T).map((x: any) => `${x.courseId} ${x.media} ${x.kind} ${x.due}`);
+  eq(names([c("a", {})]), ["a hotpepper change null"]);
+  eq(names([c("a", {})], ["tabelog"]), ["a tabelog new null", "a hotpepper change null"]);
+  eq(names([c("near", { apply_from: "2027-01-07" }), c("far", { apply_from: "2027-01-08" }), c("same", { apply_from: "2027-01-01", media: { tabelog: "反映済み" } })]), ["near hotpepper change 2027-01-07"]);
+  const gone = { tabelog: "取り下げが必要" };
+  eq(names([c("old", { family_id: "f", apply_to: "2026-11-30", media: gone }), c("last", { family_id: "f", apply_to: "2026-12-01", media: gone })]), ["last tabelog remove null"]);
+});
+Deno.test("点検⑧と、これからの内容の季節・ほかの媒体の名前", () => {
+  const c = { ...UME, id: "a", family_id: "a" }, end = "年明けの内容が、まだ作られていません";
+  const has = (course: any, today: string, family: any[], s: string, ls: any[] = []) => allWarnings(course, DISHES, ls, BRANDS, today, family).some((x: string) => x.includes(s));
+  eq([has(c, T, [c], end), has(c, "2026-12-14", [c], end), has(c, T, [c, { ...c, id: "n", apply_from: "2027-01-01" }], end)], [true, false, false]);
+  eq(has({ ...c, apply_from: "2027-01-01" }, T, [c], "忘年会"), true);
+  eq(has(c, T, [c], "ホットペッパー」の名前", [{ media: "tabelog", extra_text: "ホットペッパー限定" }]), true);
+});
+Deno.test("時期を作る: overlap・conflict の言葉、過去は保存を断る、記録は全部の内容に付く", async () => {
+  const { sb, t, admin, id, sheet } = await world();
+  const add = (start: string, version: number, cid = id) => handle(sb, admin, { action: "terms_add", start, items: [{ course_id: cid, version, mode: "next", price_in: 6000 }] });
+  const msg = async (f: () => Promise<unknown>) => { try { await f(); } catch (e) { return (e as Error).message; } return ""; };
+  await handle(sb, admin, { action: "save", course: { ...UME, id, version: 1, status: "active" }, dishes: DISHES });
+  eq((await msg(() => add("2999-01-01", 1))).includes("ほかの人が先に"), true);
+  const next = (await add("2999-01-01", 2)).ids[0];
+  eq(await msg(() => handle(sb, admin, { action: "save", course: { ...UME, id, version: 3, status: "active", apply_to: null }, dishes: DISHES })), "同じコースの別の内容と、期間が重なっています");
+  eq(await msg(() => add("3000-01-01", 3)), "同じコースの別の内容と、期間が重なっています");
+  await handle(sb, admin, { action: "media_set", id: next, media: "gnavi", enabled: false, title_prefix: "【限定】" });
+  await handle(sb, admin, { action: "mark_published", id, media: "tabelog", sig: (await sheet()).sig, mediaCourseId: "123" });
+  eq(t.crs_media_listings.filter((l) => l.media === "tabelog").map((l) => [l.media_course_id, !!l.published_snapshot]), [["123", true], ["123", true]]);
+  const g = await handle(sb, admin, { action: "get", id: next });
+  eq([g.terms.map((x: any) => x.phase), g.logs.length], [["now", "next"], 1]);
+  eq((await handle(sb, admin, { action: "log_get", logId: g.logs[0].id })).items[0].label, "コース名");
+  await rejects(() => handle(sb, admin, { action: "term_cancel", id }), 400);
+  await handle(sb, admin, { action: "term_cancel", id: next });
+  eq((await handle(sb, admin, { action: "get", id })).terms.length, 1);
+  // 媒体に出さない → 取り下げ終わった
+  await handle(sb, admin, { action: "media_set", id, media: "tabelog", enabled: false });
+  await handle(sb, admin, { action: "mark_removed", id, media: "tabelog" });
+  eq((await handle(sb, admin, { action: "list" })).courses[0].media.tabelog, "出さない");
+  const copied = (await handle(sb, admin, { action: "copy", id, storeIds: [S2] })).ids[0];
+  eq((await handle(sb, admin, { action: "get", id: copied })).listings.map((l: any) => [l.media, l.enabled, l.published_at]), [["tabelog", false, undefined]]);
+  t.crs_courses.find((k) => k.id === id).apply_to = "2000-01-01";
+  await rejects(() => handle(sb, admin, { action: "save", course: { ...UME, id, version: 3 }, dishes: [] }), 400);
 });

@@ -24,9 +24,10 @@ export function courseTitle(c, dishes, drink, { prefix = true, ex = true } = {})
   return (prefix ? text(c.prefix) : "") + head + d + n + price;
 }
 // 字数の少ない媒体では、入るまで短くする（①そのまま ②税抜を省く ③季節の言葉も省く）。それでも超えたら③のまま知らせる
-function fitTitle(media, max, c, ds, d) {
+// head（その媒体だけの、頭に付ける言葉）は省かない。字数には入れる（付けるのは preview）
+function fitTitle(media, max, c, ds, d, head) {
   const c3 = [{}, { ex: false }, { ex: false, prefix: false }].map((o) => courseTitle(c, ds, d, o));
-  return c3.find((t) => countChars(media, t) <= max) ?? c3[2];
+  return c3.find((t) => countChars(media, head + t) <= max) ?? c3[2];
 }
 
 const foodLines = (c, dishes) => [
@@ -99,10 +100,10 @@ export const MEDIA = {
   },
   hotpepper: {
     name: "ホットペッパー",
-    items: (c, ds, d) => {
+    items: (c, ds, d, head) => {
       const { intro, sections } = drinkSections(d?.body);
       return [
-        f("courseName", "コース名", fitTitle("hotpepper", 45, c, ds, d), 45, true),
+        f("courseName", "コース名", fitTitle("hotpepper", 45, c, ds, d, head), 45, true),
         f("courseCopy", "コース説明", c.description, 180),
         f("coursePrice", "コース料金（税込）", c.price_in, null, true),
         f("coursePriceNote", "料金注釈", "", 40),
@@ -126,12 +127,12 @@ export const MEDIA = {
   },
   gnavi: {
     name: "ぐるなび",
-    items: (c, ds, d) => {
+    items: (c, ds, d, head) => {
       const { intro, sections } = drinkSections(d?.body);
       const listed = c.list_price_in > 0;
       return [
         f("COURSE_TYPE", "種類", d ? (ds.length ? "コース料理+飲み放題" : "飲み放題") : "コース料理（飲み物代別）"),
-        f("COURSE_NAME", "名称", fitTitle("gnavi", 50, c, ds, d), 50, true),
+        f("COURSE_NAME", "名称", fitTitle("gnavi", 50, c, ds, d, head), 50, true),
         f("minPeople", "注文可能な人数（最小）", c.min_people, null, true),
         f("maxPeople", "注文可能な人数（最大）", c.max_people),
         f("COURSE_BASE_PRICE_TAX_IN", "料金（税込）", listed ? c.list_price_in : c.price_in, null, true),
@@ -162,12 +163,20 @@ const goneLabel = (key) => {
   return key.startsWith("NOTICE") ? [`その他の注意事項 ${n}`, "その他の注意事項"] : key.startsWith("free") ? [`${n}行目${part}`, "飲み放題の種類と内容"] : [`${n}つ目${part}`, "飲み物"];
 };
 
+// この媒体だけの言葉を付ける。コース名は一番前、内容は一番最初（1行空ける）。もう付いているときは足さない
+const TITLE_KEYS = ["title", "courseName", "COURSE_NAME"], BODY_KEYS = ["content", "courseMenuDetail", "COURSE_ALL_EAT_CONTENT"];
+export function decorate(key, value, listing) {
+  const v = text(value), head = text(listing?.title_prefix), extra = text(listing?.extra_text);
+  if (TITLE_KEYS.includes(key)) return head && !v.startsWith(head) ? head + v : v;
+  if (BODY_KEYS.includes(key)) return extra && !v.startsWith(extra) ? [extra, v].filter(Boolean).join("\n\n") : v;
+  return v;
+}
 // 項目ごとの表。listing は反映の記録（この媒体だけの言い換え・前回入れた内容）
 export function preview(media, course, dishes, drink, listing) {
   const def = MEDIA[media];
   if (!def) return null;
   const over = listing?.overrides ?? {}, snap = listing?.published_snapshot ?? null;
-  const items = def.items(course, dishes, drink);
+  const items = def.items(course, dishes, drink, text(listing?.title_prefix));
   for (const [key, v] of Object.entries(snap ?? {})) {
     if (!v || !BOX.test(key) || items.some((x) => x.key === key)) continue;
     const [label, group] = goneLabel(key);
@@ -176,7 +185,8 @@ export function preview(media, course, dishes, drink, listing) {
   return items.map((it) => {
     const auto = text(it.value);
     const overridden = it.key !== "photo" && !it.fixed && typeof over[it.key] === "string";
-    const value = overridden ? text(over[it.key]) : auto;
+    const base = overridden ? text(over[it.key]) : auto; // この媒体だけの言葉を付ける前
+    const value = it.fixed ? base : decorate(it.key, base, listing);
     const len = countChars(media, value), lines = value ? value.split("\n").length : 0;
     const problems = [
       it.max && len > it.max ? `${it.label}が${it.max}字を超えています（いま${len}字）` : "",
@@ -184,14 +194,83 @@ export function preview(media, course, dishes, drink, listing) {
       it.problem ?? "",
     ].filter(Boolean);
     const before = snap ? String(snap[it.key] ?? "") : null;
-    return { ...it, value, auto, overridden, len, lines, problems, over: problems.length > 0, changed: !!snap && before !== value, before };
+    return { ...it, value, base, auto, overridden, len, lines, problems, over: problems.length > 0, changed: !!snap && before !== value, before };
   });
 }
 export const snapshotOf = (items) => Object.fromEntries(items.map((x) => [x.key, x.value]));
-export function stateOf(media, course, dishes, drink, listing) {
-  if (!listing?.published_snapshot) return "未記録";
+// ---- 時期ごとの内容（同じコース family の中の1つ1つ）----
+// today: 日本の今日 "YYYY-MM-DD"
+export function phaseOf(course, today) {
+  if (course.status === "draft") return "draft";
+  if (course.status === "ended" || (course.apply_to && course.apply_to < today)) return "past";
+  return course.apply_from && course.apply_from > today ? "next" : "now";
+}
+export const familyId = (c) => c.family_id ?? c.id;
+export const familyOf = (courses, c) => courses.filter((k) => familyId(k) === familyId(c));
+const isLive = (family, today) => family.some((k) => ["now", "next"].includes(phaseOf(k, today)));
+const since = (c) => c.apply_from ?? "";
+
+// opt: { today, family: 同じコースの内容の全部, logs: 入れた記録 [{course_id, media, kind, at}] }
+export function stateOf(media, course, dishes, drink, listing, { today = "", family = Array(0), logs = Array(0) } = {}) {
+  const has = !!listing?.published_snapshot && !listing.removed_at; // いま媒体に載っている記録がある
+  if (listing?.enabled === false) return has ? "取り下げが必要" : "出さない";
+  if (today && has && phaseOf(course, today) === "past" && !isLive(family, today)) return "取り下げが必要";
+  if (!has) return "未記録";
+  const ids = family.map((k) => k.id);
+  const last = logs.filter((l) => l.media === media && ids.includes(l.course_id)).reduce((a, l) => !a || l.at >= a.at ? l : a, null);
+  const later = last?.kind === "published" && family.find((k) => k.id === last.course_id);
+  if (later && later.id !== course.id && since(later) > since(course)) return "次の内容を反映済み";
   return preview(media, course, dishes, drink, listing).some((x) => x.changed) ? "変更あり" : "反映済み";
 }
+
+const addDays = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
+// その店の「媒体に入れる作業」。courses は { id, name, family_id, status, apply_from, apply_to, media: {媒体: 状態} }
+// recorded: その店で、1度でも記録がある媒体（使い始めていない媒体の「未記録」は作業に出さない）
+export function todosOf(courses, recorded, today) {
+  const out = [], soon = addDays(today, 14), end = (c) => (c.apply_to ?? "9999") + since(c);
+  for (const c of courses) {
+    const phase = phaseOf(c, today);
+    if (phase === "draft" || (phase === "next" && c.apply_from > soon)) continue;
+    if (phase === "past") { // 後の内容が無いコースは、一番新しい内容で「取り下げる」だけを出す
+      const family = familyOf(courses, c).filter((k) => k.status !== "draft");
+      if (isLive(family, today) || family.reduce((a, k) => end(k) > end(a) ? k : a) !== c) continue;
+    }
+    for (const [media, s] of Object.entries(c.media)) {
+      const kind = s === "取り下げが必要" ? "remove" : phase === "past" ? null : s === "変更あり" ? "change" : s === "未記録" && recorded.includes(media) ? "new" : null;
+      if (kind) out.push({ courseId: c.id, name: c.name, media, kind, due: phase === "next" ? c.apply_from : null });
+    }
+  }
+  return out;
+}
+
+// 一覧の中身（サーバーと見本で同じものを使う）。courses は、見える店の内容の全部
+export function listView(courses, { dishesOf, drinkOf, listingsOf, brandsOf, logs }, today) {
+  const recorded = {};
+  for (const c of courses) {
+    const r = recorded[c.store_id] ??= [];
+    for (const l of listingsOf(c.id)) if ((l.published_at || l.published_snapshot) && !r.includes(l.media)) r.push(l.media);
+  }
+  const views = courses.map((c) => {
+    const dishes = dishesOf(c.id), ls = listingsOf(c.id), drink = drinkOf(c), family = familyOf(courses, c);
+    const state = Object.fromEntries(Object.keys(MEDIA).map((m) => [m, stateOf(m, c, dishes, drink, ls.find((l) => l.media === m), { today, family, logs })]));
+    return {
+      id: c.id, store_id: c.store_id, family_id: familyId(c), name: c.name, headline: c.headline, prefix: c.prefix, price_in: c.price_in,
+      status: c.status, version: c.version, apply_from: c.apply_from ?? null, apply_to: c.apply_to ?? null, phase: phaseOf(c, today),
+      dishCount: dishes.length, media: state,
+      enabled: Object.fromEntries(Object.keys(MEDIA).map((m) => [m, ls.find((l) => l.media === m)?.enabled !== false])),
+      need: Object.keys(MEDIA).filter((m) => ["変更あり", "取り下げが必要"].includes(state[m]) || (state[m] === "未記録" && recorded[c.store_id].includes(m))),
+      warnings: allWarnings(c, dishes, ls, brandsOf(c), today, family).length,
+    };
+  });
+  const todos = {};
+  for (const storeId of new Set(views.map((v) => v.store_id))) todos[storeId] = todosOf(views.filter((v) => v.store_id === storeId), recorded[storeId], today);
+  return { courses: views, todos };
+}
+// 同じコースの内容の一覧（古い順）
+export const termsOf = (family, today) => [...family].sort((a, b) => since(a).localeCompare(since(b))).map((c) => ({
+  id: c.id, apply_from: c.apply_from ?? null, apply_to: c.apply_to ?? null, price_in: c.price_in, prefix: c.prefix,
+  status: c.status, version: c.version, phase: phaseOf(c, today),
+}));
 // 「入れ終わった」にできない理由（無ければ空）
 export function blockers(items) {
   return [
@@ -207,7 +286,8 @@ const norm = (s) => SAME.reduce((t, g) => g.slice(1).reduce((u, w) => u.split(w)
 const words = (s) => String(s ?? "").split(/[、,]/).map((x) => x.trim()).filter((x) => x.length >= 2);
 
 // brands: 同じ法人の看板 [{id, store_id, customer_area, review_menu}] ／ today: 日本の今日 "YYYY-MM-DD"
-export function warnings(course, dishes, overrides, brands, today) {
+// hasNext: これから始まる内容があるか（分からないときは undefined）
+export function warnings(course, dishes, overrides, brands, today, { hasNext } = {}) {
   const out = [], o = Object.values(overrides ?? {}).filter((v) => typeof v === "string");
   const body = [course.prefix, course.headline, course.description, course.dishes_note, course.top_note, course.caution, ...o].map(text).join("\n");
   // ① 料理の数と品数
@@ -236,15 +316,30 @@ export function warnings(course, dishes, overrides, brands, today) {
   // ⑥ 終わりの日
   if (course.ends_on && course.ends_on < today) out.push("掲載の終わりの日が過ぎています");
   // ⑦ 季節の言葉
-  const month = Number(today.slice(5, 7));
+  const month = Number((course.apply_from > today ? course.apply_from : today).slice(5, 7)); // これからの内容は、始まる日で見る
   if (month <= 10 && body.includes("忘年会")) out.push("いまの時期に「忘年会」が使われています");
   if (month >= 3 && month <= 11 && body.includes("新年会")) out.push("いまの時期に「新年会」が使われています");
+  // ⑧ 年末に、年明けの内容が無い
+  const ended = course.status === "ended" || (course.apply_to && course.apply_to < today);
+  if (hasNext === false && !ended && !(course.apply_from > today) && today.slice(5) >= "12-15" && body.includes("忘年会")) out.push("年明けの内容が、まだ作られていません");
   return [...new Set(out)];
 }
 
 // 媒体ごとの言い換えの中も点検する。媒体で違う項目名は、点検の項目名にそろえる
 const ALIAS = { courseCopy: "description", COURSE_EXP: "description", courseCondition: "precaution", courseItemQty: "food_count", COURSE_ITEM_COUNT: "food_count" };
-export function allWarnings(course, dishes, listings, brands, today) {
-  const sets = [{}, ...listings.map((l) => Object.fromEntries(Object.entries(l.overrides ?? {}).map(([k, v]) => [ALIAS[k] ?? (k.startsWith("NOTICE") ? "precaution" : k), v])))];
-  return [...new Set(sets.flatMap((o) => warnings(course, dishes, o, brands, today)))];
+const MEDIA_WORDS = { tabelog: "食べログ", hotpepper: "ホットペッパー", gnavi: "ぐるなび" };
+export function allWarnings(course, dishes, listings, brands, today, family) {
+  const hasNext = family && family.some((k) => k.id !== course.id && k.status !== "ended" && k.apply_from > today);
+  const sets = [{}, ...listings.map((l) => ({
+    ...Object.fromEntries(Object.entries(l.overrides ?? {}).map(([k, v]) => [ALIAS[k] ?? (k.startsWith("NOTICE") ? "precaution" : k), v])),
+    title_prefix: l.title_prefix ?? "", extra_text: l.extra_text ?? "",
+  }))];
+  const out = sets.flatMap((o) => warnings(course, dishes, o, brands, today, { hasNext }));
+  // その媒体だけの文に、別の媒体の名前
+  for (const l of listings) {
+    if (l.enabled === false) continue;
+    const own = [l.title_prefix, l.extra_text, ...Object.values(l.overrides ?? {})].map(text).join("\n");
+    for (const [media, word] of Object.entries(MEDIA_WORDS)) if (media !== l.media && own.includes(word)) out.push(`${MEDIA_WORDS[l.media]}の欄に「${word}」の名前が入っています`);
+  }
+  return [...new Set(out)];
 }

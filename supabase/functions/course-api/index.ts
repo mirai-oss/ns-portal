@@ -1,5 +1,6 @@
 // コース管理の操作（2026-12-24）
-// POST { action, ... }。action: list / get / save / copy / delete / drink_save / drink_delete / preview / override_set / mark_published
+// POST { action, ... }。action: list / get / save / copy / delete / drink_save / drink_delete / preview / override_set / media_set /
+//   mark_published / mark_removed / terms_add / term_cancel / log_get
 // 中身は core.ts。写真の置き場は gbp-api の photo_upload を使う。
 // デプロイ: npx supabase functions deploy course-api --no-verify-jwt --project-ref uuvsxzhpxtghojoubjcc --yes
 // deno-lint-ignore-file no-explicit-any

@@ -2,7 +2,7 @@
 // 権限: 見る＝店長（自分の店）・本部・社長（自分の法人）／変える＝本部・社長だけ。判定はすべてここ（サーバー）で行う。
 // deno-lint-ignore-file no-explicit-any
 import { type Caller, GbpError, type Sb, sha256Hex, storesWithCorp, type StoreCorp } from "../_shared/gbp.ts";
-import { blockers, MEDIA, preview, snapshotOf, stateOf, allWarnings } from "./formats.ts";
+import { allWarnings, blockers, listView, MEDIA, phaseOf, preview, snapshotOf, stateOf, termsOf } from "./formats.ts";
 
 const isUuid = (v: unknown) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v ?? ""));
 const bad = (msg: string): never => { throw new GbpError(400, msg); };
@@ -13,6 +13,8 @@ const adminOnly = (c: Caller) => { if (!c.admin) throw new GbpError(403, "コー
 const nowIso = () => new Date().toISOString();
 const today = () => new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10); // 日本の今日
 const conflict = () => new GbpError(409, "ほかの人が先に直しました。読み直してから、もう一度直してください", "conflict");
+const overlap = () => new GbpError(400, "同じコースの別の内容と、期間が重なっています", "overlap");
+const notPast = (course: any) => { if (phaseOf(course, today()) === "past") bad("過去の内容は変えられません。『この内容でもう一度出す』を使ってください"); };
 
 const TEXT: [string, string, number][] = [["name", "コース名", 60], ["headline", "目玉", 100], ["prefix", "季節の言葉", 60], ["description", "説明", 2000],
   ["dishes_note", "料理のあとの文", 1000], ["top_note", "料理の前の文", 1000], ["caution", "注意事項", 1000], ["question", "予約時の質問", 500], ["match_word", "予約と合わせる言葉", 60]];
@@ -65,8 +67,21 @@ async function partsOf(sb: Sb, course: any) {
   ]);
   return { dishes: ck(ds) as any[], listings: ck(ls) as any[], drink: ck(dr) as any };
 }
-const warnsOf = (x: Ctx, course: any, dishes: any[], listings: any[]) =>
-  allWarnings(course, dishes, listings, brandsOfCorp(x, course.store_id), today());
+const warnsOf = (x: Ctx, course: any, dishes: any[], listings: any[], family: any[]) =>
+  allWarnings(course, dishes, listings, brandsOfCorp(x, course.store_id), today(), family);
+
+// 多くの行を読むときは、コースを分けて読む（1回で返る行数に上限があるため）
+async function byCourse(sb: Sb, table: string, cols: string, ids: string[], order: string, ascending = true): Promise<any[]> {
+  const out: any[] = [];
+  for (let i = 0; i < ids.length; i += 40) out.push(...ck(await sb.from(table).select(cols).in("course_id", ids.slice(i, i + 40)).order(order, { ascending })) as any[]);
+  return out;
+}
+// 同じコースの内容の全部と、その入れた記録（新しい順。本文は読まない）
+async function familyData(sb: Sb, course: any) {
+  const family = course.family_id ? ck(await sb.from("crs_courses").select("*").eq("family_id", course.family_id)) as any[] : [course];
+  const logs = await byCourse(sb, "crs_publish_log", "id,course_id,media,kind,at,by_user", family.map((k) => k.id), "at", false);
+  return { family, logs: logs.sort((a, b) => String(b.at).localeCompare(String(a.at))) };
+}
 
 function needMedia(m: unknown): string {
   const k = String(m ?? "");
@@ -125,6 +140,7 @@ function dishRows(list: unknown): any[] {
 async function rpcSave(sb: Sb, c: Caller, p: Record<string, unknown>): Promise<string> {
   const id = ck(await sb.rpc("crs_course_save", { p, p_user: c.id })) as string;
   if (id === "conflict") throw conflict();
+  if (id === "overlap") throw overlap();
   return id;
 }
 
@@ -138,33 +154,37 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       const all = c.storeIds.length ? ck(await sb.from("crs_courses").select("*").in("store_id", c.storeIds).order("sort_order").order("created_at")) as any[] : [];
       const courses = all.filter((k) => ids.includes(k.store_id));
       const cids = courses.map((k) => k.id);
-      const [ds, ls] = cids.length ? await Promise.all([
-        sb.from("crs_dishes").select("course_id,seq,name,note").in("course_id", cids).order("seq").limit(10000),
-        sb.from("crs_media_listings").select("*").in("course_id", cids),
-      ]) : [{ data: [], error: null }, { data: [], error: null }];
-      const dishes = ck(ds) as any[], listings = ck(ls) as any[];
+      const [dishes, listings, logs] = await Promise.all([
+        byCourse(sb, "crs_dishes", "course_id,seq,name,note", cids, "seq"),
+        byCourse(sb, "crs_media_listings", "*", cids, "media"),
+        byCourse(sb, "crs_publish_log", "course_id,media,kind,at", cids, "at", false),
+      ]);
       const drinks = c.corpIds.length ? ck(await sb.from("crs_drink_plans").select("*").in("corporation_id", c.corpIds).order("sort_order").order("name")) as any[] : [];
       const storeName = new Map(x.stores.map((s) => [s.id, s.name]));
+      const view = listView(courses, {
+        dishesOf: (id: string) => dishes.filter((z) => z.course_id === id),
+        listingsOf: (id: string) => listings.filter((z) => z.course_id === id),
+        drinkOf: (k: any) => drinks.find((z) => z.id === k.drink_plan_id) ?? null,
+        brandsOf: (k: any) => brandsOfCorp(x, k.store_id),
+        logs,
+      }, today());
       return {
         admin: c.admin,
         stores: stores.map((s) => ({ id: s.id, name: s.name, corporationId: s.corporationId, brands: x.brands.filter((br) => br.store_id === s.id && br.is_active !== false).map((br) => ({ id: br.id, name: br.name })) })),
-        drinks: drinks.map((d) => ({ ...d, courses: all.filter((k) => k.drink_plan_id === d.id).map((k) => ({ id: k.id, name: k.name, storeName: storeName.get(k.store_id) ?? "" })) })),
-        courses: courses.map((k) => {
-          const d = dishes.filter((z) => z.course_id === k.id), l = listings.filter((z) => z.course_id === k.id);
-          const drink = drinks.find((z) => z.id === k.drink_plan_id) ?? null;
-          return {
-            id: k.id, store_id: k.store_id, name: k.name, headline: k.headline, price_in: k.price_in, status: k.status, dishCount: d.length,
-            media: Object.fromEntries(Object.keys(MEDIA).map((m) => [m, stateOf(m, k, d, drink, l.find((z) => z.media === m))])),
-            warnings: warnsOf(x, k, d, l).length,
-          };
-        }),
+        // 同じコースの時期違いは、1つに数える
+        drinks: drinks.map((d) => ({ ...d, courses: [...new Map(all.filter((k) => k.drink_plan_id === d.id).map((k) => [k.family_id ?? k.id, { id: k.id, name: k.name, storeName: storeName.get(k.store_id) ?? "" }])).values()] })),
+        courses: view.courses, todos: view.todos,
       };
     }
     case "get": {
-      const course = await needCourse(sb, c, b.id), x = await context(sb, c), p = await partsOf(sb, course);
+      const course = await needCourse(sb, c, b.id), x = await context(sb, c), p = await partsOf(sb, course), f = await familyData(sb, course);
+      const logs = f.logs.slice(0, 20), uids = [...new Set(logs.map((l) => l.by_user).filter(Boolean))];
+      const users = uids.length ? ck(await sb.from("users").select("id,name").in("id", uids)) as any[] : [];
       return {
-        course, dishes: p.dishes, warnings: warnsOf(x, course, p.dishes, p.listings),
-        listings: p.listings.map((l) => ({ media: l.media, media_course_id: l.media_course_id, published_at: l.published_at })),
+        course, phase: phaseOf(course, today()), dishes: p.dishes, warnings: warnsOf(x, course, p.dishes, p.listings, f.family),
+        listings: p.listings.map((l) => ({ media: l.media, media_course_id: l.media_course_id, published_at: l.published_at, enabled: l.enabled !== false, title_prefix: l.title_prefix ?? "", extra_text: l.extra_text ?? "" })),
+        terms: termsOf(f.family, today()),
+        logs: logs.map((l) => ({ id: l.id, at: l.at, media: l.media, kind: l.kind, name: users.find((u) => u.id === l.by_user)?.name ?? "" })),
       };
     }
     case "save": {
@@ -173,7 +193,10 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       const old = input.id ? await needCourse(sb, c, input.id) : null;
       const storeId = old ? old.store_id : String(input.store_id ?? "");
       if (!c.storeIds.includes(storeId)) throw new GbpError(403, "このお店は操作できません");
+      if (old) notPast(old);
       const row = await courseRow(sb, x, storeId, input);
+      for (const [k, label] of [["apply_from", "この内容を使う最初の日"], ["apply_to", "この内容を使う最後の日"]]) row[k] = k in input ? day(input[k], label) : old?.[k] ?? null;
+      if (row.apply_from && row.apply_to && row.apply_from > row.apply_to) bad("この内容を使う最後の日が、最初の日より前になっています");
       const id = await rpcSave(sb, c, { ...row, id: old?.id ?? null, version: old ? Number(input.version) : null, store_id: storeId, dishes: dishRows(b.dishes) });
       await audit(sb, c.id, "crs_save", { course_id: id, store_id: storeId, new: !old });
       return { id };
@@ -196,6 +219,10 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
           brand_id: x.brands.find((z) => z.store_id === storeId && z.name === srcBrand)?.id ?? null,
           drink_plan_id: sameCorp ? src.drink_plan_id : null,
         });
+        // この媒体に出すか・媒体だけの言葉は写す（記録は写さない）
+        const settings = p.listings.filter((l) => l.enabled === false || l.title_prefix || l.extra_text)
+          .map((l) => ({ course_id: id, media: l.media, overrides: {}, enabled: l.enabled !== false, title_prefix: l.title_prefix ?? "", extra_text: l.extra_text ?? "" }));
+        if (settings.length) ck(await sb.from("crs_media_listings").insert(settings));
         ids.push(id);
         await audit(sb, c.id, "crs_copy", { course_id: id, from: src.id, store_id: storeId });
       }
@@ -240,15 +267,19 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       return { ok: true };
     }
     case "preview": {
-      const course = await needCourse(sb, c, b.id), media = needMedia(b.media), x = await context(sb, c), s = await sheet(sb, course, media);
+      const course = await needCourse(sb, c, b.id), media = needMedia(b.media), x = await context(sb, c), s = await sheet(sb, course, media), f = await familyData(sb, course);
       return {
         items: s.items, sig: s.sig, mediaCourseId: s.listing?.media_course_id ?? null, publishedAt: s.listing?.published_at ?? null,
-        state: stateOf(media, course, s.dishes, s.drink, s.listing), blockers: blockers(s.items), warnings: warnsOf(x, course, s.dishes, s.listings),
+        enabled: s.listing?.enabled !== false, title_prefix: s.listing?.title_prefix ?? "", extra_text: s.listing?.extra_text ?? "",
+        state: stateOf(media, course, s.dishes, s.drink, s.listing, { today: today(), family: f.family, logs: f.logs }),
+        blockers: blockers(s.items), warnings: warnsOf(x, course, s.dishes, s.listings, f.family),
       };
     }
     case "override_set": {
       adminOnly(c);
-      const course = await needCourse(sb, c, b.id), media = needMedia(b.media), s = await sheet(sb, course, media);
+      const course = await needCourse(sb, c, b.id), media = needMedia(b.media);
+      notPast(course);
+      const s = await sheet(sb, course, media);
       const key = String(b.key ?? "");
       if (key === "photo" || !s.items.some((i: any) => i.key === key && !i.fixed)) bad("この項目は変えられません");
       const overrides = { ...(s.listing?.overrides ?? {}) };
@@ -258,18 +289,92 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       await audit(sb, c.id, "crs_override_set", { course_id: course.id, media, key });
       return { ok: true };
     }
+    case "media_set": {
+      adminOnly(c);
+      const course = await needCourse(sb, c, b.id), media = needMedia(b.media);
+      notPast(course);
+      const row: Record<string, unknown> = {};
+      if (b.enabled !== undefined) row.enabled = !!b.enabled;
+      if (b.title_prefix !== undefined) row.title_prefix = str(b.title_prefix, "コース名の頭に付ける言葉", 60).replace(/\n/g, "");
+      if (b.extra_text !== undefined) row.extra_text = str(b.extra_text, "内容の最初に足す文", 500);
+      if (!Object.keys(row).length) bad("変えるところがありません");
+      const p = await partsOf(sb, course);
+      await saveListing(sb, course.id, media, p.listings.find((l) => l.media === media), row);
+      await audit(sb, c.id, "crs_media_set", { course_id: course.id, media, keys: Object.keys(row) });
+      return { ok: true };
+    }
     case "mark_published": {
       adminOnly(c);
-      const course = await needCourse(sb, c, b.id), media = needMedia(b.media), s = await sheet(sb, course, media);
+      const course = await needCourse(sb, c, b.id), media = needMedia(b.media);
+      notPast(course);
+      const s = await sheet(sb, course, media);
       // 画面で見ていた内容と、いまの内容が同じときだけ記録する
       if (b.sig !== s.sig) throw conflict();
+      if (s.listing?.enabled === false) bad("このコースは、この媒体に出さない設定です");
       const ng = blockers(s.items);
       if (ng.length) bad(ng.join("／"));
       const no = String(b.mediaCourseId ?? "").trim();
       if (no && !(media === "hotpepper" ? /^[A-Za-z0-9_-]{1,40}$/ : /^\d{1,20}$/).test(no)) bad("媒体の番号は、数字で入れてください");
-      await saveListing(sb, course.id, media, s.listing, { published_snapshot: snapshotOf(s.items), published_at: nowIso(), published_by: c.id, ...(no ? { media_course_id: no } : {}) });
+      // 同じコースの時期違いの全部に、同じ記録を付ける（媒体にあるのは1つだけなので）
+      const f = await familyData(sb, course), ids = f.family.map((k) => k.id);
+      const snapshot = snapshotOf(s.items), at = nowIso(), mediaNo = no || s.listing?.media_course_id;
+      const row = { published_snapshot: snapshot, published_at: at, published_by: c.id, removed_at: null, ...(mediaNo ? { media_course_id: mediaNo } : {}) };
+      const have = ck(await sb.from("crs_media_listings").select("course_id").in("course_id", ids).eq("media", media)) as any[];
+      if (have.length) ck(await sb.from("crs_media_listings").update(row).in("course_id", ids).eq("media", media));
+      const missing = ids.filter((id) => !have.some((l) => l.course_id === id));
+      if (missing.length) ck(await sb.from("crs_media_listings").insert(missing.map((course_id) => ({ course_id, media, overrides: {}, ...row }))));
+      ck(await sb.from("crs_publish_log").insert({ course_id: course.id, media, kind: "published", snapshot, at, by_user: c.id }));
       await audit(sb, c.id, "crs_mark_published", { course_id: course.id, media });
       return { ok: true };
+    }
+    case "mark_removed": {
+      adminOnly(c);
+      const course = await needCourse(sb, c, b.id), media = needMedia(b.media), s = await sheet(sb, course, media), f = await familyData(sb, course);
+      if (stateOf(media, course, s.dishes, s.drink, s.listing, { today: today(), family: f.family, logs: f.logs }) !== "取り下げが必要") bad("取り下げる記録がありません。読み直してください");
+      const at = nowIso();
+      ck(await sb.from("crs_media_listings").update({ published_snapshot: null, removed_at: at }).in("course_id", f.family.map((k) => k.id)).eq("media", media));
+      ck(await sb.from("crs_publish_log").insert({ course_id: course.id, media, kind: "removed", snapshot: null, at, by_user: c.id }));
+      await audit(sb, c.id, "crs_mark_removed", { course_id: course.id, media });
+      return { ok: true };
+    }
+    case "terms_add": {
+      adminOnly(c);
+      const start = day(b.start, "始まる") ?? bad("始まる日を入れてください");
+      const list: any[] = Array.isArray(b.items) ? b.items : [];
+      if (!list.length || list.length > 100) bad("コースを選んでください");
+      const items: Record<string, unknown>[] = [];
+      for (const it of list) { // 1つでもだめなら、どれも作らない
+        const course = await needCourse(sb, c, it?.course_id);
+        const mode = it.mode === "rest" ? "rest" : "next";
+        if (mode === "rest" && phaseOf(course, today()) === "past") bad("過去の内容は、お休みにできません");
+        items.push({
+          course_id: course.id, version: Number(it.version), mode,
+          ...(it.price_in !== undefined ? { price_in: int(it.price_in, "値段", 0, 1_000_000) } : {}),
+          ...(it.prefix !== undefined ? { prefix: str(it.prefix, "季節の言葉", 60) } : {}),
+        });
+      }
+      const r = ck(await sb.rpc("crs_terms_add", { p: { start, items }, p_user: c.id })) as any;
+      if (r?.error === "conflict") throw conflict();
+      if (r?.error) throw overlap();
+      await audit(sb, c.id, "crs_terms_add", { start, course_ids: items.map((i) => i.course_id), new_ids: r.ids });
+      return { ids: r.ids };
+    }
+    case "term_cancel": {
+      adminOnly(c);
+      const course = await needCourse(sb, c, b.id);
+      if (ck(await sb.rpc("crs_term_cancel", { p_id: course.id, p_user: c.id })) !== "ok") bad("この予定はやめられません（もう始まっているか、媒体に入れた記録があります）");
+      await audit(sb, c.id, "crs_term_cancel", { course_id: course.id, store_id: course.store_id });
+      return { ok: true };
+    }
+    case "log_get": {
+      const log: any = isUuid(b.logId) ? ck(await sb.from("crs_publish_log").select("*").eq("id", b.logId).maybeSingle()) : null;
+      if (!log) bad("この記録はありません");
+      const course = await needCourse(sb, c, log.course_id), p = await partsOf(sb, course);
+      const names = preview(log.media, course, p.dishes, p.drink, p.listings.find((l) => l.media === log.media))!;
+      return {
+        at: log.at, media: log.media, kind: log.kind,
+        items: Object.entries(log.snapshot ?? {}).map(([key, value]) => ({ label: names.find((i: any) => i.key === key)?.label ?? key, value })),
+      };
     }
   }
   throw new GbpError(400, "不明な操作です");
