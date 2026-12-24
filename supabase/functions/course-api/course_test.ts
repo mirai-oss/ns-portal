@@ -638,6 +638,26 @@ Deno.test("並べ替え: 今の順で返す。違う順・足りない番号は�
   Deno.env.delete("TABELOG_PUSH");
   eq((await msgOf(() => req({}))).includes("準備中"), true);
 });
+
+Deno.test("進み具合: 並べ替えを頼んだ直後から新しい順で見せ、失敗したら元の順に戻す", async () => {
+  const { sb, t, admin, id, TAKE } = await sortWorld();
+  Deno.env.set("TABELOG_PUSH", "on");
+  const order = async () => {
+    const l = await handle(sb, admin, { action: "list" });
+    return [id, TAKE].map((k) => l.courses.find((c: any) => c.id === k).cards.tabelog.order);
+  };
+  const before = await order();
+  const { jobId } = await handle(sb, admin, { action: "sort_request", accountId: ACC, ids: ["777", NO], expected: [NO, "777"], same: false });
+  eq(await order(), [before[1], before[0]]);
+  eq((await handle(sb, admin, { action: "sort_get", accountId: ACC })).rows.map((r: any) => r.no), ["777", NO]);
+  const storeId = t.crs_media_accounts.find((a) => a.id === ACC).store_id;
+  const g = await handle(sb, admin, { action: "jobs_get", storeId });
+  eq(g.jobs.map((j: any) => [j.id, j.kind, j.status, j.storeId, j.media]), [[jobId, "sort", "queued", storeId, "tabelog"]]);
+  Object.assign(t.crs_push_jobs.find((j) => j.id === jobId), { status: "failed", finished_at: new Date().toISOString(), error_kind: "other" });
+  eq(await order(), before);
+  await rejects(() => handle(sb, admin, { action: "jobs_get", storeId: "よその店" }), 403);
+  Deno.env.delete("TABELOG_PUSH");
+});
 Deno.test("台帳の並び順だけを保存: 時期違いは同じ番号。ほかの店のコースは断る", async () => {
   const { sb, t, admin, tencho, id, TAKE, LOCAL, orderNo } = await sortWorld();
   const other = (await handle(sb, admin, { action: "save", course: { ...UME, store_id: S2, brand_id: B2 }, dishes: [] })).id;

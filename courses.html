@@ -107,6 +107,13 @@ img.photo{display:block;max-width:220px;border-radius:6px;margin:6px 0}
 .cut{position:absolute;border:2px solid #fff;outline:1px solid #000;box-shadow:0 0 0 4000px rgba(0,0,0,.55);cursor:move;touch-action:none}
 .cut:focus-visible{outline:3px solid var(--accent)}
 .grip{position:absolute;right:0;bottom:0;width:44px;height:44px;cursor:nwse-resize;touch-action:none;background:linear-gradient(135deg,transparent 50%,#fff 50%);filter:drop-shadow(0 0 2px #000)}
+.jb{border:1px solid var(--line);border-left:4px solid var(--accent);background:var(--card);border-radius:8px;padding:10px 12px;margin-bottom:8px;font-size:13px}
+.jb.ok{border-left-color:#3c9a4b}.jb.ng{border-left-color:var(--bad)}
+.jb b{display:flex;gap:8px;align-items:center;font-size:14px}
+.spin{flex:none;width:16px;height:16px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.bar{height:6px;border-radius:3px;background:var(--soft);overflow:hidden;margin:8px 0 4px}.bar i{display:block;height:100%;background:var(--accent);transition:width 1s linear}
+@media(prefers-reduced-motion:reduce){.spin{animation-duration:4s}.bar i{transition:none}}
 .seg.tight{display:flex;margin-bottom:8px}
 .seg button.zero{opacity:.45}
 .todo{padding:6px 12px;border-left:3px solid var(--warn-fill)}
@@ -220,7 +227,7 @@ if(EMBED&&window.parent!==window)addEventListener("message",e=>{
   if(LIST&&visStores().length&&!visStores().some(s=>s.id===SID)){if(!guard())return;pickStore(visStores()[0].id);}else if(LIST&&!dirty())shell();
 });
 
-async function loadList(){const r=await call("list");if(!r.ok){flash(false,r.body?.error||"読み込めませんでした");return r;}LIST=r.body;return r;}
+async function loadList(){const r=await call("list");if(!r.ok){flash(false,r.body?.error||"読み込めませんでした");return r;}LIST=r.body;watchJobs();return r;}
 async function boot(){
   if(DEMO){try{await demoInit();}catch(e){$("app").innerHTML=`<div class="content"><div class="card">見本を読み込めませんでした。</div></div>`;return;}}
   const r=await loadList();
@@ -231,7 +238,7 @@ async function boot(){
   if(!DEMO)loadFormats().catch(()=>{}); // 読めなくても、超えたかどうかはサーバーが判定する
   if(EMBED&&window.parent!==window)window.parent.postMessage({type:"ns-active-corp-request"},location.origin);
 }
-function pickStore(id){SID=id;E=null;FILTER="now";TODO_OPEN=false;try{localStorage.setItem("crs_store",id)}catch(e){}shell();}
+function pickStore(id){SID=id;E=null;FILTER="now";TODO_OPEN=false;try{localStorage.setItem("crs_store",id)}catch(e){}shell();watchJobs();}
 function shell(){
   $("app").innerHTML=`<main class="content"><div class="ph"><h1>コース管理</h1>${DEMO?`<span class="tag warn">見本（どこにも送りません）</span>`:""}
     <label class="row">お店<select id="store">${opts(visStores(),SID)}</select></label><span class="grow"></span>
@@ -266,23 +273,81 @@ function cardHtml(c){
   const x=c.cards[LOOK];
   return `<button class="item shop ${E?.course.id===c.id?"on":""}" data-id="${esc(c.id)}">${thumb(x.photo||x.nowPhoto,"")}<span>
     <span class="row" style="gap:4px">${marks(c,LOOK)}</span><b>${esc(x.title||c.name)}</b><span>${esc(yen(c.price_in))}（税込） / ${c.dishCount}品</span>${x.no?`<span class="sub">　番号 ${esc(x.no)}</span>`:""}
-    <span class="row">${period.map(x=>`<span class="tag">${x}</span>`).join("")}${only.length===1?`<span class="tag on">${only[0][1]}だけ</span>`:""}${need.length?need.map(k=>mediaTag(k,c.media[k])).join(""):calm?`<span class="sub">${calm}</span>`:""}${c.warnings&&c.phase!=="past"?`<span class="tag warn">注意 ${c.warnings}</span>`:""}</span></span></button>`;
+    <span class="row">${period.map(x=>`<span class="tag">${x}</span>`).join("")}${only.length===1?`<span class="tag on">${only[0][1]}だけ</span>`:""}${need.length?need.map(k=>workingOn(c.id,k)?`<span class="tag on">${mediaName(k)} 変更中</span>`:mediaTag(k,c.media[k])).join(""):calm?`<span class="sub">${calm}</span>`:""}${c.warnings&&c.phase!=="past"?`<span class="tag warn">注意 ${c.warnings}</span>`:""}</span></span></button>`;
+}
+/* ---- 進み具合（並べ替え・入れる・読む）: 一覧の上に出す。窓を閉じても、画面を開き直しても続きが見える ---- */
+const SEEN=new Set(); // 「×」で消した知らせ
+let jobTimer,tickTimer;
+const jobsHere=()=>(LIST.jobs||[]).filter(j=>j.storeId===SID);
+const workingOn=(courseId,media)=>jobsHere().some(j=>j.kind==="update"&&j.courseId===courseId&&j.media===media&&running(j));
+const sorting=media=>jobsHere().some(j=>j.kind==="sort"&&j.media===media&&running(j));
+const spent=j=>Math.max(0,Math.floor((Date.now()-Date.parse(j.createdAt))/1000));
+function jobsHtml(){
+  const js=jobsHere(),out=[];
+  for(const [media,n] of MEDIA_TABS)for(const kind of ["sort","update","read"]){
+    const xs=js.filter(j=>j.media===media&&j.kind===kind),go=xs.filter(running);
+    if(go.length){
+      const old=go.reduce((a,b)=>a.createdAt<b.createdAt?a:b),now=go.some(j=>j.status==="running"),wait=go.length===1&&!now?go[0].id:"";
+      const title={sort:`${n}の並び順を変更中です`,update:`${n}に入れています（あと${go.length}コース）`,read:`${n}を読んでいます`}[kind];
+      const more=kind==="sort"?`管理システムの順番は、もう変わっています。${n}のページは、終わると変わります。`:"";
+      out.push(`<div class="jb" role="status"><b><span class="spin"></span>${title}</b><div class="bar"><i data-bar="${esc(old.createdAt)}" data-n="${go.length}"></i></div>
+        <div class="row"><span class="grow">${more}${now?"いま作業しています":"順番を待っています"}（<span data-spent="${esc(old.createdAt)}"></span>・ふつう3分ほど）</span>${LIST.admin&&wait?`<button class="btn sec sm" data-jcancel="${esc(wait)}">やめる</button>`:""}</div></div>`);
+      continue;
+    }
+    // 終わった知らせ: 並べ替えと読み取りは最後の1件、入れた物はまとめて
+    const end=xs.filter(j=>!SEEN.has(j.id)&&(kind==="update"||j===xs[0])),ng=end.filter(j=>j.status==="failed"||(kind!=="read"&&!j.verified)),good=end.filter(j=>!ng.includes(j));
+    if(kind!=="read"&&good.length)out.push(`<div class="jb ok" role="status"><div class="row"><b class="grow">✓ 完了：${kind==="sort"?`${n}の並び順が変わりました`:`${n}に${good.length}コース入れました`}</b><button class="btn sec sm" data-jx="${good.map(j=>esc(j.id)).join(" ")}">閉じる</button></div>${esc(fmtD(good[0].finishedAt))} に、${n}の画面を開き直して確かめました</div>`);
+    if(ng.length)out.push(`<div class="jb ng" role="alert"><div class="row"><b class="grow">${{sort:`${n}の並び順は、変えられませんでした`,update:`${n}に入れられなかったコースが${ng.length}つあります`,read:`${n}を読めませんでした`}[kind]}</b><button class="btn sec sm" data-jx="${ng.map(j=>esc(j.id)).join(" ")}">閉じる</button></div>
+      ${kind==="update"?ng.map(j=>`<div>${esc(LIST.courses.find(c=>c.id===j.courseId)?.name||"コース")}：${esc(j.status==="failed"?jobErr(j.errorKind,n):`${n}の画面が思った通りになっていません。${n}の画面で確かめてください`)}</div>`).join("")
+        :esc(ng[0].status==="failed"?jobErr(ng[0].errorKind,n):`${n}の画面が思った通りになっていません。${n}の画面で確かめてください`)}${kind==="sort"?`<div>左の一覧は、最後に読んだ${n}の順番に戻しました</div>`:""}</div>`);
+  }
+  return out.join("");
+}
+function drawJobs(){
+  const box=$("jobs");if(!box)return;
+  box.innerHTML=jobsHtml();
+  all("[data-jx]",box).forEach(b=>b.onclick=()=>{b.dataset.jx.split(" ").forEach(id=>SEEN.add(id));drawJobs();});
+  all("[data-jcancel]",box).forEach(b=>b.onclick=async()=>{if(await act(b,"push_cancel",{jobId:b.dataset.jcancel},"やめました"))refreshAll();});
+  const tick=()=>{
+    all("[data-spent]",box).forEach(e=>{const s=spent({createdAt:e.dataset.spent});e.textContent=`${Math.floor(s/60)}分${String(s%60).padStart(2,"0")}秒たちました`;});
+    all("[data-bar]",box).forEach(e=>{e.style.width=Math.min(95,spent({createdAt:e.dataset.bar})/1.8)+"%";});
+  };
+  clearInterval(tickTimer);tick();if(box.querySelector("[data-spent]"))tickTimer=setInterval(()=>box.isConnected?tick():clearInterval(tickTimer),1000);
+}
+// 動いている間だけ、5秒ごとに見る
+function watchJobs(){
+  clearTimeout(jobTimer);const sid=SID;
+  if(!jobsHere().some(running))return;
+  jobTimer=setTimeout(async()=>{
+    const r=await call("jobs_get",{storeId:sid});if(SID!==sid)return watchJobs();
+    if(!r.ok)return watchJobs();
+    const was=jobsHere(),ended=r.body.jobs.filter(j=>!running(j)&&was.some(k=>k.id===j.id&&running(k)));
+    LIST.jobs=[...LIST.jobs.filter(j=>j.storeId!==sid),...r.body.jobs];
+    if(ended.length){
+      const n=mediaName(ended[0].media),bad=ended.some(j=>j.status==="failed"||(j.kind!=="read"&&!j.verified));
+      if(bad)flash(false,`${n}で、うまくいかなかったものがあります。左の一覧の上を見てください`);
+      else flash(true,ended.some(j=>j.kind==="sort")?`完了：${n}の並び順が変わりました`:ended.some(j=>j.kind==="update")?`完了：${n}に入れて、確かめました`:`${n}を読み終わりました`);
+      return refreshAll();
+    }
+    drawJobs();watchJobs();
+  },DEMO?1500:5000);
 }
 // 媒体に今並んでいる順（読めていないコースは、台帳の並び順であとに続ける）
 const byMedia=(a,b)=>{const p=a.cards[LOOK].order??1e6,q=b.cards[LOOK].order??1e6;return p-q||a.sort_order-b.sort_order;};
 function listHtml(xs){
   const name=mediaName(LOOK),on=xs.filter(c=>c.enabled[LOOK]),off=xs.filter(c=>!c.enabled[LOOK]),read=on.map(c=>c.cards[LOOK]).filter(x=>x.order!==null).map(x=>x.readAt).sort()[0];
-  return `<p class="sub" style="margin:0 0 6px">${read?`${name}に今並んでいる順です（${esc(fmtD(read))}に読みました）`:`${name}の今の写真と並び順は、まだ読めていません。台帳の内容と順番で出しています`}</p>
+  return `<p class="sub" style="margin:0 0 6px">${sorting(LOOK)?`これから${name}に並ぶ順です`:read?`${name}に今並んでいる順です（${esc(fmtD(read))}に読みました）`:`${name}の今の写真と並び順は、まだ読めていません。台帳の内容と順番で出しています`}</p>
     ${on.map(cardHtml).join("")}${off.length?`<p class="sub" style="margin:10px 0 6px">${name}には出さないコース</p>${off.map(cardHtml).join("")}`:""}`;
 }
 const TODO_KIND={new:"新しく入れる",change:"直す",remove:"取り下げる"};
 function drawList(){
   const mine=LIST.courses.filter(c=>c.store_id===SID),xs=mine.filter(c=>c.phase===FILTER),todos=LIST.todos?.[SID]||[];
   if(FILTER==="past")xs.sort((a,b)=>String(b.apply_to||"").localeCompare(String(a.apply_to||"")));else xs.sort(byMedia);
-  $("list").innerHTML=`${LIST.admin?`<div class="row" style="justify-content:flex-end;margin-bottom:8px"><button class="btn sec sm" id="bulk">時期の切り替えをまとめて作る</button></div>`:""}
+  $("list").innerHTML=`<div id="jobs"></div>${LIST.admin?`<div class="row" style="justify-content:flex-end;margin-bottom:8px"><button class="btn sec sm" id="bulk">時期の切り替えをまとめて作る</button></div>`:""}
     ${todos.length?`<div class="card todo"><button class="lnk" id="todo-t" aria-expanded="${TODO_OPEN}"><b>媒体に入れる作業 ${todos.length}件</b>（${TODO_OPEN?"閉じる":"開く"}）</button>${TODO_OPEN?todos.map((t,i)=>`<button class="lnk" data-todo="${i}">${esc(t.name)}・${mediaName(t.media)}・${TODO_KIND[t.kind]}${t.due?`（${md(t.due)}から）`:""}</button>`).join(""):""}</div>`:""}
     <div class="seg tight" role="group" aria-label="時期">${Object.entries(PHASE_NAME).map(([k,n])=>{const num=mine.filter(c=>c.phase===k).length;return `<button data-ph="${k}" class="${FILTER===k?"on":""} ${num?"":"zero"}">${n} ${num}</button>`;}).join("")}</div>
     <div class="row" style="align-items:flex-start">${lookSeg()}<span class="grow"></span>${LIST.admin&&FILTER==="now"&&xs.length?`<button class="btn sec sm" id="sort-open">並べ替える</button>`:""}</div>${xs.length?listHtml(xs):`<div class="card">${mine.length?`「${PHASE_NAME[FILTER]}」のコースはありません。`:"このお店のコースは、まだありません。"}</div>`}`;
+  drawJobs();
   all("[data-look]",$("list")).forEach(b=>b.onclick=()=>setLook(b.dataset.look));
   all("[data-ph]",$("list")).forEach(b=>b.onclick=()=>{FILTER=b.dataset.ph;drawList();});
   all("[data-id]",$("list")).forEach(b=>b.onclick=()=>{if(guard())openCourse(b.dataset.id);});
@@ -749,7 +814,7 @@ function drawCompare(box,d){
     push.onclick=async()=>{
       const keys=picked(),xs=d.items.filter(x=>keys.includes(x.key));
       if(!confirm(`お店: ${curStore()?.name}\nコース: ${E.course.name}${PHASE==="next"?"（これからの内容）":PHASE==="draft"?"（下書き）":""}\n入れる項目: ${xs.map(x=>x.label).join("、")}\n\n${n}に出ている内容が、すぐに変わります。よろしいですか？`))return;
-      if(await act(push,"push_request",{id:E.course.id,media,keys,expected:Object.fromEntries(xs.map(x=>[x.key,x.current])),sig:d.sig}))loadCompare();
+      if(await act(push,"push_request",{id:E.course.id,media,keys,expected:Object.fromEntries(xs.map(x=>[x.key,x.current])),sig:d.sig})){loadCompare();loadList().then(drawList);}
     };
   }
   if(busyJob){
@@ -849,7 +914,7 @@ function sortModal(){
       const brand=sel?`\n看板: ${accounts.find(a=>a.id===sel.value).name}`:"";
       if(!confirm(`お店: ${store.name}${brand}\n\n${n}のコースの順番が、すぐに変わります。よろしいですか？`))return;
       if(!await act(e.target,"sort_request",{accountId:accountId(),ids:rows.map(r=>r.key),expected:first,same}))return;
-      await refreshAll();load();
+      close();await refreshAll();scrollTo(0,0); // 続きは、一覧の上の「変更中」で見せる
     };
     if(q("#so-save"))q("#so-save").onclick=async e=>{
       if(!await act(e.target,"sort_save",{storeId:sid,ids:rows.map(r=>r.key)},`保存しました。${n}のページは、まだ変わりません`))return;
@@ -926,6 +991,7 @@ function pushAllModal(){
       if(!confirm(`お店: ${store.name}\nコース: ${names.join("、")}\n\n${n}に出ている内容が、すぐに変わります。よろしいですか？`))return;
       const res=await act(go,"bulk_push",{storeId:sid,media,items});if(!res)return;
       for(const x of res.results)PROG.set(x.courseId,x.jobId?{id:x.jobId,status:"queued"}:{error:x.error});
+      loadList().then(drawList);
       if(m.isConnected){draw();poll();}
     };
     const read=body.querySelector("#pa-read");
@@ -1181,6 +1247,13 @@ function demoReorder(storeId,ids){
   const fams=[...new Set([...ids.map(id=>mine.find(c=>c.id===id)?.family_id),...mine.map(c=>c.family_id)].filter(Boolean))];
   for(const c of mine)c.sort_order=fams.indexOf(c.family_id)+1;
 }
+// 進み具合（見本）
+function demoJobs(){
+  return DM.jobs.filter(j=>j.accountId&&j.status!=="cancelled").map(j=>{
+    const s=DM.stores.find(s=>s.media_accounts?.some(a=>a.id===j.accountId)),a=s.media_accounts.find(a=>a.id===j.accountId);
+    j.createdAt??=new Date().toISOString();return {...j,storeId:s.id,media:a.media};
+  }).reverse();
+}
 function demoCall(action,x){
   const ok=body=>({ok:true,status:200,body:structuredClone(body)}),ng=(error,code)=>({ok:false,status:400,body:{error,code}});
   const t=today(),course=DM.courses.find(c=>c.id===x.id),drink=c=>DM.drinks.find(d=>d.id===c.drink_plan_id)||null;
@@ -1199,9 +1272,11 @@ function demoCall(action,x){
   if(action.startsWith("photo_"))return demoPhotos(x,action,ok);
   const accountFor=(c,m)=>DM.stores.find(s=>s.id===c.store_id)?.media_accounts?.find(a=>a.media===m&&(!c.brand_id||a.brandId===c.brand_id));
   switch(action){
-    case "list":return ok({admin:true,pushReady:{tabelog:true,gnavi:false},stores:DM.stores,drinks:DM.drinks.map(d=>({...d,courses:[...new Map(DM.courses.filter(c=>c.drink_plan_id===d.id).map(c=>[c.family_id,{id:c.id,name:c.name,storeName:DM.stores.find(s=>s.id===c.store_id).name}])).values()]})),
+    case "list":return ok({jobs:demoJobs(),admin:true,pushReady:{tabelog:true,gnavi:false},stores:DM.stores,drinks:DM.drinks.map(d=>({...d,courses:[...new Map(DM.courses.filter(c=>c.drink_plan_id===d.id).map(c=>[c.family_id,{id:c.id,name:c.name,storeName:DM.stores.find(s=>s.id===c.store_id).name}])).values()]})),
       ...FM.listView(DM.courses,{dishesOf:id=>DM.dishes[id]||[],drinkOf:drink,listingsOf:listings,brandsOf:()=>DM.brands,logs:DM.logs,
-        nowOf:(m,c,l)=>m==="tabelog"&&l?.media_course_id?DM.current.a4[l.media_course_id]||null:null,photosOf:c=>DM.photos.filter(p=>p.family_id===c.family_id)},t)});
+        nowOf:(m,c,l)=>{const r=m==="tabelog"&&l?.media_course_id?DM.current.a4[l.media_course_id]:null,j=DM.jobs.find(j=>j.kind==="sort"&&running(j)),i=j?j.order.indexOf(l?.media_course_id):-1;
+          return r?(i<0?r:{...r,fields:{...r.fields,__order:String(i)}}):null;},photosOf:c=>DM.photos.filter(p=>p.family_id===c.family_id)},t)});
+    case "jobs_get":DM.jobs.filter(j=>j.accountId).forEach(demoJob);return ok({jobs:demoJobs()});
     case "get":return ok({course,phase:FM.phaseOf(course,t),dishes:DM.dishes[course.id]||[],warnings:warns(course),listings:listings(course.id),terms:FM.termsOf(family(course),t),
       logs:DM.logs.filter(l=>family(course).some(k=>k.id===l.course_id)).slice().reverse().slice(0,20)});
     case "save":{if(!String(x.course.name).trim())return ng("コース名を入れてください");if(x.dishes.some(d=>!String(d.name).trim()))return ng("名前が空の料理があります");

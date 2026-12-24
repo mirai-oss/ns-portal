@@ -176,6 +176,22 @@ async function applyJob(sb: Sb, j: any) {
     throw e;
   }
 }
+// 画面の上に出す、最近の仕事（待っている・動いている物と、15分以内に終わった物）
+async function recentJobs(sb: Sb, accounts: any[]): Promise<any[]> {
+  if (!accounts.length) return [];
+  const rows = ck(await sb.from("crs_push_jobs").select("*").in("account_id", accounts.map((a) => a.id)).order("created_at", { ascending: false }).limit(200)) as any[];
+  const since = new Date(Date.now() - 15 * 6e4).toISOString();
+  return rows.filter((j) => ["queued", "running"].includes(j.status) || (["done", "failed"].includes(j.status) && String(j.finished_at ?? "") > since));
+}
+const recentView = (j: any, accounts: any[]) => {
+  const a = accounts.find((z) => z.id === j.account_id);
+  return { ...jobView(j), accountId: a.id, storeId: a.store_id, media: a.media };
+};
+// 並べ替えの途中なら、これから並ぶ順（{番号: 順番}）
+const orderAhead = (jobs: any[], accountId: string): Record<string, number> | null => {
+  const j = jobs.find((z) => z.kind === "sort" && z.account_id === accountId && ["queued", "running"].includes(z.status));
+  return j ? Object.fromEntries((j.changes?.order ?? []).map((no: unknown, i: number) => [String(no), i])) : null;
+};
 // そのコースの媒体の今の値と、台帳との違い
 async function compare(sb: Sb, course: any, media: string) {
   const name = mediaName(media), ops = MEDIA_OPS[media as "tabelog"];
@@ -295,6 +311,8 @@ async function sortList(sb: Sb, c: Caller, a: any) {
   const ops = MEDIA_OPS[a.media as "tabelog"], { rows, reason } = await listedRows(sb, a.id);
   const byNo = await coursesByNo(sb, a.media, rows.map((r) => r.media_course_id), await coursesOfAccount(sb, a));
   const job = (ck(await sb.from("crs_push_jobs").select("*").eq("account_id", a.id).eq("kind", "sort").order("created_at", { ascending: false }).limit(1)) as any[])[0] ?? null;
+  const ahead = job ? orderAhead([job], a.id) : null;
+  if (ahead) rows.sort((x, y) => (ahead[x.media_course_id] ?? 1e9) - (ahead[y.media_course_id] ?? 1e9));
   await audit(sb, c.id, "crs_sort_get", { account_id: a.id });
   return {
     reason, pushReady: SORTABLE.includes(a.media) && pushReady(a.media), job: jobView(job),
@@ -582,9 +600,14 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
         ids.length ? sb.from("crs_photos").select("*").in("store_id", ids).eq("is_active", true).order("sort_order").then(ck) as Promise<any[]> : [],
       ]);
       const crops = photos.length ? ck(await sb.from("crs_photo_crops").select("*").in("photo_id", photos.map((p) => p.id))) as any[] : [];
+      const jobs = await recentJobs(sb, accounts);
       const accountOf = (m: string, k: any) => accounts.find((a) => a.media === m && a.store_id === k.store_id && (a.brand_id ?? null) === (k.brand_id ?? null));
       const view = listView(courses, {
-        nowOf: (m: string, k: any, l: any) => l?.media_course_id ? current.find((r) => r.account_id === accountOf(m, k)?.id && r.media_course_id === l.media_course_id) ?? null : null,
+        nowOf: (m: string, k: any, l: any) => {
+          const r = l?.media_course_id ? current.find((z) => z.account_id === accountOf(m, k)?.id && z.media_course_id === l.media_course_id) : null;
+          const to = r ? orderAhead(jobs, r.account_id)?.[r.media_course_id] : undefined; // 並べ替えの途中は、これからの順で見せる
+          return r ? (to === undefined ? r : { ...r, fields: { ...r.fields, __order: String(to) } }) : null;
+        },
         photosOf: (k: any) => photos.filter((p) => p.course_family_id === (k.family_id ?? k.id) && p.store_id === k.store_id).map((p) => photoView(p, crops)),
         dishesOf: (id: string) => dishes.filter((z) => z.course_id === id),
         listingsOf: (id: string) => listings.filter((z) => z.course_id === id),
@@ -601,7 +624,7 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
         })),
         // 同じコースの時期違いは、1つに数える
         drinks: drinks.map((d) => ({ ...d, courses: [...new Map(all.filter((k) => k.drink_plan_id === d.id).map((k) => [k.family_id ?? k.id, { id: k.id, name: k.name, storeName: storeName.get(k.store_id) ?? "" }])).values()] })),
-        courses: view.courses, todos: view.todos,
+        courses: view.courses, todos: view.todos, jobs: jobs.map((j) => recentView(j, accounts)),
       };
     }
     case "get": {
@@ -931,6 +954,14 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       await needAccount(sb, c, j.account_id);
       await applyJob(sb, j);
       return jobView(j);
+    }
+    case "jobs_get": { // 進み具合だけを見る（待っている間、くり返し呼ぶ）
+      const storeId = String(b.storeId ?? "");
+      if (!c.storeIds.includes(storeId)) throw new GbpError(403, "このお店は見られません");
+      const accounts = ck(await sb.from("crs_media_accounts").select("*").eq("store_id", storeId).eq("is_active", true)) as any[];
+      const jobs = await recentJobs(sb, accounts);
+      for (const j of jobs) await applyJob(sb, j);
+      return { jobs: jobs.map((j) => recentView(j, accounts)) };
     }
     case "current_get": {
       const course = await needCourse(sb, c, b.id);
