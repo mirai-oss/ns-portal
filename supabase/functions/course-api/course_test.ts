@@ -2,7 +2,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { callerOf, GbpError } from "../_shared/gbp.ts";
 import { handle } from "./core.ts";
-import { allWarnings, blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, parseTabelog, phaseOf, preview, sameText, stateOf, tabelogOverrides, taxOut, todosOf, warnings } from "./formats.ts";
+import { allWarnings, blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, gnaviValues, mediaOverrides, parseGnavi, parseTabelog, phaseOf, preview, sameText, stateOf, tabelogOverrides, taxOut, todosOf, warnings } from "./formats.ts";
 
 const eq = (a: unknown, b: unknown) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} != ${JSON.stringify(b)}`); };
 const rejects = async (f: () => Promise<unknown>, status: number) => {
@@ -44,6 +44,18 @@ function fakeDb(tables: Record<string, any[]>) {
   const dayBefore = (d: string) => new Date(Date.parse(d) - 864e5).toISOString().slice(0, 10);
   const rpc = (name: string, args: any) => {
     const done = (data: any) => Promise.resolve({ data, error: null });
+    if (name === "crs_login_save") { // 本物は vault。表にはパスワードを入れない
+      const rows = tables.crs_media_logins ??= [], old = rows.find((r) => r.id === args.p_id);
+      if (old) { Object.assign(old, { label: args.p_label, login_type: args.p_login_type, ...(args.p_password ? { status: "new" } : {}) }); return done(old.id); }
+      const id = crypto.randomUUID();
+      rows.push({ id, corporation_id: args.p_corp, media: args.p_media, label: args.p_label, login_type: args.p_login_type, source: "vault", id_hint: args.p_login.slice(0, 2) + "…", status: "new", is_active: true });
+      return done(id);
+    }
+    if (name === "crs_login_delete") {
+      if (tables.crs_media_accounts?.some((a) => a.login_id === args.p_id && a.is_active)) return done("used");
+      tables.crs_media_logins.splice(tables.crs_media_logins.findIndex((r) => r.id === args.p_id), 1);
+      return done("ok");
+    }
     if (name === "crs_terms_add") {
       const { start, items } = args.p, backup = structuredClone(tables.crs_courses), ids: string[] = [];
       const undo = (error: string) => { tables.crs_courses.splice(0, Infinity, ...backup); return done({ error }); };
@@ -422,4 +434,80 @@ Deno.test("いろいろな題名から、コースの名前を取り出す", () 
 });
 Deno.test("見出しの ◆…◆ は料理にしない", () => {
   eq(parseTabelog({ title: "x", content: "◆スタートセット◆\n・枝豆\n・唐揚げ\n\n◆食べ放題メニュー◆\n串" }, true, []).dishes.map((d: any) => d.name), ["枝豆", "唐揚げ"]);
+});
+
+// ---- 第4段: 媒体のログイン・ぐるなび ----
+const SECRET = "Himitsu-Pass-123";
+Deno.test("ログイン: ID とパスワードは返事・監査に出ない。本部・社長だけ。違うときは確かめ直さない", async () => {
+  const { sb, t, admin, tencho } = await world();
+  const msg = { action: "login_save", corporationId: CORP, media: "gnavi", label: "ぐるなび", login: "my-gnavi-id", password: SECRET, loginType: "group" };
+  await rejects(() => handle(sb, tencho, msg), 403);
+  await rejects(() => handle(sb, admin, { ...msg, media: "hotpepper" }), 400);
+  await rejects(() => handle(sb, admin, { ...msg, password: "" }), 400);
+  const saved = await handle(sb, admin, msg), list = await handle(sb, admin, { action: "login_list" });
+  const out = JSON.stringify([saved, list, t.gbp_audit]);
+  eq([out.includes(SECRET), out.includes("my-gnavi-id"), list.logins[0].idHint, list.logins[0].loginType], [false, false, "my…", "group"]);
+  await handle(sb, admin, { action: "login_check", id: saved.id });
+  eq([t.crs_push_jobs[0].kind, t.crs_push_jobs[0].account_id, t.crs_push_jobs[0].login_id], ["discover", null, saved.id]);
+  await rejects(() => handle(sb, admin, { action: "login_check", id: saved.id }), 400); // 順番待ちは1つ
+  eq((await handle(sb, admin, { action: "push_status", jobId: t.crs_push_jobs[0].id })).kind, "discover");
+  t.crs_media_logins[0].status = "failed";
+  await rejects(() => handle(sb, admin, { action: "login_check", id: saved.id }), 400);
+  Object.assign(t.crs_media_logins[0], { source: "env" });
+  t.crs_push_jobs[0].status = "failed";
+  await handle(sb, admin, { action: "login_check", id: saved.id });
+  eq(t.crs_media_logins[0].status, "new");
+});
+Deno.test("つなぐ: 一覧にある番号とその店の看板だけ。つないだら読む。外しても台帳は残る", async () => {
+  const { sb, t, admin, id } = await world();
+  const login = (await handle(sb, admin, { action: "login_save", corporationId: CORP, media: "gnavi", login: "idididid", password: SECRET })).id;
+  t.crs_media_found = [{ login_id: login, ext_id: "ga0r309", name: "鳥一代 一" }];
+  eq((await handle(sb, admin, { action: "login_list" })).logins[0].shops[0].suggest, { storeId: S1, brandId: B1 });
+  const link = { action: "account_link", loginId: login, extId: "ga0r309", storeId: S1, brandId: B1 };
+  await rejects(() => handle(sb, admin, { ...link, extId: "ga9999x" }), 400);
+  await rejects(() => handle(sb, admin, { ...link, brandId: B2 }), 400);
+  const { accountId } = await handle(sb, admin, link);
+  eq([t.crs_push_jobs[0].kind, t.crs_push_jobs[0].account_id], ["read", accountId]);
+  await rejects(() => handle(sb, admin, link), 400);
+  await rejects(() => handle(sb, admin, { action: "login_delete", id: login }), 400);
+  const shop = (await handle(sb, admin, { action: "login_list" })).logins[0].shops[0];
+  eq([shop.account.storeName, shop.account.brandName, shop.account.courses], ["一", "鳥一代", 1]);
+  await handle(sb, admin, { action: "account_unlink", accountId });
+  eq([t.crs_media_accounts[0].is_active, t.crs_push_jobs[0].status, t.crs_courses.some((k) => k.id === id)], [false, "cancelled", true]);
+  eq((await handle(sb, admin, link)).accountId, accountId);
+});
+const gnaviFields = (course: any) => ({
+  COURSE_NAME: "【梅コース】ぐるなびの名前", COURSE_EXP: "ぐるなびの説明", COURSE_ALL_EAT_CONTENT: "◆前菜\n◆甘味", COURSE_BASE_PRICE_TAX_IN: "6,000", COURSE_DISCOUNT_PRICE_TAX_IN: String(course.price_in),
+  minPeople: "2", maxPeople: "8", MENUNOTE: "", COURSE_ALL_DRINK_TIME: "120", drink01_body: "生ビール", NOTICE01: "2名様から", COURSE_USING_FLG: "1",
+});
+Deno.test("ぐるなび: 台帳の形にする。組み立てと違う欄は言い換えに残る", () => {
+  const f = gnaviFields(UME), p = parseGnavi(f, true, []);
+  eq([p.course.name, p.course.price_in, p.course.list_price_in, p.course.caution, p.dishes.map((d: any) => d.name), p.drink!.minutes, p.drink!.body], ["梅コース", 5500, 6000, "2名様から", ["前菜", "甘味"], 120, "【飲み物1】\n生ビール"]);
+  const o = mediaOverrides("gnavi", p.course, p.dishes, { ...p.drink, id: "x" }, f, true), now: any = gnaviValues(f);
+  eq(preview("gnavi", p.course, p.dishes, p.drink, { overrides: o })!.filter((x: any) => x.key in now).every((x: any) => sameText(x.value, now[x.key])), true);
+});
+Deno.test("ぐるなび: 取り込みは同じ名前の今の内容に結ぶ。書くのは GNAVI_PUSH が on のときだけ", async () => {
+  const { sb, t, admin, id } = await world();
+  await handle(sb, admin, { action: "save", course: { ...UME, id, version: 1, status: "active" }, dishes: DISHES });
+  t.crs_media_accounts = [{ id: ACC, store_id: S1, brand_id: B1, media: "gnavi", ext_id: "ga0r309", label: "x", is_active: true }];
+  const f = { ...gnaviFields(UME), COURSE_NAME: "【梅 コース】ぐるなびの名前" };
+  t.crs_media_current = [{ account_id: ACC, media_course_id: "3", fields: f, listed: true, read_at: "2026-12-24T00:00:00Z" }];
+  const p = await handle(sb, admin, { action: "import_preview", accountId: ACC });
+  eq([p.media, p.courses[0].linkTo.id, p.courses[0].title], ["gnavi", id, f.COURSE_NAME]);
+  await rejects(() => handle(sb, admin, { action: "import_apply", accountId: ACC, mediaCourseIds: ["3"], links: { "3": U(99) }, sig: p.sig }), 409);
+  eq((await handle(sb, admin, { action: "import_apply", accountId: ACC, mediaCourseIds: ["3"], links: { "3": id }, sig: p.sig })).ids, [id]);
+  const l = t.crs_media_listings.find((l) => l.course_id === id && l.media === "gnavi");
+  eq([t.crs_courses.length, l.media_course_id, l.published_snapshot.COURSE_EXP, l.overrides.COURSE_EXP], [1, "3", "ぐるなびの説明", "ぐるなびの説明"]);
+  eq((await handle(sb, admin, { action: "list" })).courses[0].media.gnavi, "反映済み");
+  // 台帳を直して、ぐるなびに入れる
+  await handle(sb, admin, { action: "override_set", id, media: "gnavi", key: "COURSE_EXP", value: "新しい説明" });
+  const c = await handle(sb, admin, { action: "current_get", id, media: "gnavi" });
+  eq([c.pushReady, c.items.find((x: any) => x.key === "COURSE_EXP").writable], [false, true]);
+  const push = { action: "push_request", id, media: "gnavi", sig: c.sig, keys: ["COURSE_EXP"], expected: { COURSE_EXP: f.COURSE_EXP } };
+  Deno.env.set("TABELOG_PUSH", "on");
+  await rejects(() => handle(sb, admin, push), 400);
+  Deno.env.set("GNAVI_PUSH", "on");
+  const { jobId } = await handle(sb, admin, push);
+  eq(t.crs_push_jobs.find((j) => j.id === jobId).changes, { COURSE_EXP: "新しい説明" });
+  Deno.env.delete("GNAVI_PUSH"); Deno.env.delete("TABELOG_PUSH");
 });

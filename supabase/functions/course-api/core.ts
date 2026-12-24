@@ -2,7 +2,7 @@
 // 権限: 見る＝店長（自分の店）・本部・社長（自分の法人）／変える＝本部・社長だけ。判定はすべてここ（サーバー）で行う。
 // deno-lint-ignore-file no-explicit-any
 import { type Caller, GbpError, type Sb, sha256Hex, storesWithCorp, type StoreCorp } from "../_shared/gbp.ts";
-import { allWarnings, blockers, listView, MEDIA, parseTabelog, phaseOf, preview, sameText, snapshotOf, stateOf, tabelogOverrides, TABELOG_WRITABLE, tabelogValues, termsOf } from "./formats.ts";
+import { allWarnings, blockers, listView, MEDIA, MEDIA_OPS, mediaOverrides, nameKey, phaseOf, preview, sameText, snapshotOf, stateOf, termsOf } from "./formats.ts";
 
 const isUuid = (v: unknown) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v ?? ""));
 const bad = (msg: string): never => { throw new GbpError(400, msg); };
@@ -109,17 +109,24 @@ async function record(sb: Sb, course: any, media: string, snapshot: Record<strin
   ck(await sb.from("crs_publish_log").insert({ course_id: course.id, media, kind: "published", snapshot, at, by_user: by }));
 }
 
-// ---- 食べログ（お店のパソコンに頼む）----
-const pushReady = () => Deno.env.get("TABELOG_PUSH") === "on";
-const busyMsg = "いま、この看板の食べログを読み書きしているところです。終わってから、もう一度押してください";
+// ---- 媒体の読み書き（お店のパソコンに頼む）----
+const PUSH_ENV: Record<string, string> = { tabelog: "TABELOG_PUSH", gnavi: "GNAVI_PUSH" };
+const pushReady = (media: string) => Deno.env.get(PUSH_ENV[media]) === "on";
+const mediaName = (media: string) => (MEDIA as any)[media].name as string;
+const needPushMedia = (m: unknown): string => {
+  const k = String(m ?? "tabelog");
+  if (!Object.hasOwn(PUSH_ENV, k)) bad("この媒体は準備中です");
+  return k;
+};
+const busyMsg = "いま、この看板の媒体を読み書きしているところです。終わってから、もう一度押してください";
 async function needAccount(sb: Sb, c: Caller, id: unknown): Promise<any> {
   const a: any = isUuid(id) ? ck(await sb.from("crs_media_accounts").select("*").eq("id", id as string).maybeSingle()) : null;
-  if (!a || !a.is_active || a.media !== "tabelog" || !c.storeIds.includes(a.store_id)) throw new GbpError(403, "このアカウントは操作できません");
+  if (!a || !a.is_active || !Object.hasOwn(PUSH_ENV, a.media) || !c.storeIds.includes(a.store_id)) throw new GbpError(403, "このアカウントは操作できません");
   return a;
 }
 // コースに対応するアカウント。看板が指定されていないときは、お店に1つだけならそれ
-async function accountOf(sb: Sb, course: any): Promise<any> {
-  const all = ck(await sb.from("crs_media_accounts").select("*").eq("store_id", course.store_id).eq("media", "tabelog").eq("is_active", true)) as any[];
+async function accountOf(sb: Sb, course: any, media: string): Promise<any> {
+  const all = ck(await sb.from("crs_media_accounts").select("*").eq("store_id", course.store_id).eq("media", media).eq("is_active", true)) as any[];
   return all.find((a) => a.brand_id === course.brand_id) ?? (!course.brand_id && all.length === 1 ? all[0] : null);
 }
 const lastJob = async (sb: Sb, accountId: string, kind?: string): Promise<any> => {
@@ -130,7 +137,9 @@ const lastJob = async (sb: Sb, accountId: string, kind?: string): Promise<any> =
 const currentOf = async (sb: Sb, accountId: string, no: string): Promise<any> =>
   ck(await sb.from("crs_media_current").select("*").eq("account_id", accountId).eq("media_course_id", no).maybeSingle());
 async function addJob(sb: Sb, row: Record<string, unknown>): Promise<string> {
-  const busy = ck(await sb.from("crs_push_jobs").select("id").eq("account_id", row.account_id as string).in("status", ["queued", "running"])) as any[];
+  // 順番待ち・実行中は、アカウント（ログインの確かめはログイン）ごとに1つ
+  const q = sb.from("crs_push_jobs").select("id").in("status", ["queued", "running"]);
+  const busy = ck(await (row.account_id ? q.eq("account_id", row.account_id as string) : q.eq("login_id", row.login_id as string).eq("kind", "discover"))) as any[];
   if (busy.length) bad(busyMsg);
   const r = await sb.from("crs_push_jobs").insert({ ...row, status: "queued", created_at: nowIso() }).select("id").single();
   if ((r.error as any)?.code === "23505") bad(busyMsg);
@@ -148,27 +157,29 @@ async function applyJob(sb: Sb, j: any) {
   if (!mine.length) return;
   try {
     const course = ck(await sb.from("crs_courses").select("*").eq("id", j.course_id).maybeSingle()) as any;
-    if (!course) return;
-    const s = await sheet(sb, course, "tabelog"), cur = await currentOf(sb, j.account_id, j.media_course_id);
+    const account = ck(await sb.from("crs_media_accounts").select("*").eq("id", j.account_id).maybeSingle()) as any;
+    if (!course || !account) return;
+    const media = account.media, s = await sheet(sb, course, media), cur = await currentOf(sb, j.account_id, j.media_course_id);
     const fields = j.result?.fields ?? cur?.fields;
-    const now: Record<string, string> = fields ? tabelogValues(fields, j.result?.listed ?? cur?.listed ?? true) : {};
+    const now: Record<string, string> = fields ? MEDIA_OPS[media as "tabelog"].values(fields, j.result?.listed ?? cur?.listed ?? true) : {};
     // 入れなかった項目は、今の食べログの値を記録する（違いがあれば「変更あり」のまま）
     const snapshot = Object.fromEntries(s.items.map((i: any) => {
       const v = Object.hasOwn(j.changes ?? {}, i.key) ? j.changes[i.key] : Object.hasOwn(now, i.key) ? now[i.key] : i.value;
       return [i.key, sameText(v, i.value) ? i.value : v];
     }));
-    await record(sb, course, "tabelog", snapshot, j.media_course_id, j.created_by);
+    await record(sb, course, media, snapshot, j.media_course_id, j.created_by);
     await audit(sb, j.created_by, "crs_push_applied", { course_id: course.id, job_id: j.id, keys: Object.keys(j.changes ?? {}) });
   } catch (e) {
     await sb.from("crs_push_jobs").update({ applied_at: null }).eq("id", j.id); // 次に見に来たときに、やり直す
     throw e;
   }
 }
-// そのコースの食べログの今の値と、台帳との違い
-async function compare(sb: Sb, course: any) {
-  const s = await sheet(sb, course, "tabelog"), account = await accountOf(sb, course), no = String(s.listing?.media_course_id ?? "");
-  const base = { accountId: account?.id ?? null, mediaCourseId: no || null, pushReady: pushReady(), sig: s.sig, blockers: blockers(s.items), enabled: s.listing?.enabled !== false };
-  if (!account) return { ...base, reason: "この看板の食べログは、まだ登録されていません", items: [], readAt: null, job: null };
+// そのコースの媒体の今の値と、台帳との違い
+async function compare(sb: Sb, course: any, media: string) {
+  const name = mediaName(media), ops = MEDIA_OPS[media as "tabelog"];
+  const s = await sheet(sb, course, media), account = await accountOf(sb, course, media), no = String(s.listing?.media_course_id ?? "");
+  const base = { accountId: account?.id ?? null, mediaCourseId: no || null, pushReady: pushReady(media), sig: s.sig, blockers: blockers(s.items), enabled: s.listing?.enabled !== false };
+  if (!account) return { ...base, reason: `この看板の${name}は、まだ登録されていません`, items: [], readAt: null, job: null };
   // 画面を閉じたあとに終わった分も、ここで記録する
   const done = ck(await sb.from("crs_push_jobs").select("*").eq("account_id", account.id).eq("kind", "update").eq("status", "done").is("applied_at", null)) as any[];
   for (const j of done) await applyJob(sb, j);
@@ -176,27 +187,120 @@ async function compare(sb: Sb, course: any) {
   // ほかのコースの結果は出さない（読み取りと、実行中の仕事は出す）
   if (job && job.kind === "update" && job.course_id !== course.id && !["queued", "running"].includes(job.status)) job = null;
   const out = { ...base, job: jobView(job) };
-  if (!no) return { ...out, reason: "食べログのコースの番号がありません。下の「食べログのコースの番号」を入れて「入れ終わった」を押すか、「食べログから取り込む」を使ってください", items: [], readAt: null };
+  if (!no) return { ...out, reason: `${name}のコースの番号がありません。下の「${name}のコースの番号」を入れて「入れ終わった」を押すか、「媒体から取り込む」を使ってください`, items: [], readAt: null };
   const cur = await currentOf(sb, account.id, no);
-  if (!cur) return { ...out, reason: "このコースの食べログの内容は、まだ読んでいません", items: [], readAt: null };
-  const now: Record<string, string> = tabelogValues(cur.fields, cur.listed);
+  if (!cur) return { ...out, reason: `このコースの${name}の内容は、まだ読んでいません`, items: [], readAt: null };
+  const now: Record<string, string> = ops.values(cur.fields, cur.listed);
   const items = s.items.filter((i: any) => Object.hasOwn(now, i.key)).map((i: any) => ({
-    key: i.key, label: i.label, ledger: i.value, differs: !sameText(i.value, now[i.key]), writable: TABELOG_WRITABLE.includes(i.key),
+    key: i.key, label: i.label, ledger: i.value, differs: !sameText(i.value, now[i.key]), writable: ops.writable(i.key),
     // 書ける欄は、読んだままの値（入れる前の確かめに使う）
-    current: TABELOG_WRITABLE.includes(i.key) ? String(cur.fields[i.key] ?? "").replace(/\r\n?/g, "\n") : now[i.key],
+    current: ops.writable(i.key) ? String(cur.fields[i.key] ?? "").replace(/\r\n?/g, "\n") : now[i.key],
   }));
   return { ...out, reason: null, items, readAt: cur.read_at, listed: cur.listed };
 }
 
 // 取り込みの一覧に出す中身
 async function importData(sb: Sb, c: Caller, account: any) {
+  const media = account.media;
   const rows = (ck(await sb.from("crs_media_current").select("*").eq("account_id", account.id).order("media_course_id")) as any[]);
   const nos = rows.map((r) => r.media_course_id);
-  const have = nos.length ? ck(await sb.from("crs_media_listings").select("course_id,media_course_id").eq("media", "tabelog").in("media_course_id", nos)) as any[] : [];
+  let have = nos.length ? ck(await sb.from("crs_media_listings").select("course_id,media_course_id").eq("media", media).in("media_course_id", nos)) as any[] : [];
+  const mine = ck(await sb.from("crs_courses").select("*").eq("store_id", account.store_id)) as any[];
+  // ぐるなびの番号はお店ごとなので、この看板のコースだけを見る
+  if (media !== "tabelog") have = have.filter((l) => mine.some((k) => k.id === l.course_id && (k.brand_id ?? null) === (account.brand_id ?? null)));
   const x = await context(sb, c), corp = corpOf(x, account.store_id);
   const plans = corp ? ck(await sb.from("crs_drink_plans").select("*").eq("corporation_id", corp)) as any[] : [];
   const sig = await sha256Hex(JSON.stringify(rows.map((r) => [r.media_course_id, r.listed, Object.entries(r.fields ?? {}).sort()])));
-  return { rows, registered: new Set(have.map((l) => l.media_course_id)), corp, plans, sig };
+  const registered = new Set(have.map((l) => l.media_course_id));
+  const parsed = rows.map((r) => ({ r, p: MEDIA_OPS[media as "tabelog"].parse(r.fields, r.listed, plans) }));
+  // 同じ店・同じ看板の「今の内容」に同じ名前が1つだけあれば、結ぶ相手の案にする
+  const now = mine.filter((k) => phaseOf(k, today()) === "now" && (k.brand_id ?? null) === (account.brand_id ?? null));
+  const links = now.length ? await byCourse(sb, "crs_media_listings", "*", now.map((k) => k.id), "media") : [];
+  const free = now.filter((k) => !links.some((l) => l.course_id === k.id && l.media === media && l.media_course_id));
+  const link = new Map<string, any>();
+  for (const { r, p } of parsed) {
+    if (registered.has(r.media_course_id)) continue;
+    const key = nameKey(p.course.name), hit = free.filter((k) => nameKey(k.name) === key);
+    const twins = parsed.filter((z) => !registered.has(z.r.media_course_id) && nameKey(z.p.course.name) === key);
+    if (hit.length === 1 && twins.length === 1) link.set(r.media_course_id, hit[0]);
+  }
+  return { media, rows, parsed, link, registered, corp, plans, sig };
+}
+
+// 今ある台帳のコースに、媒体の番号を結ぶ。違う欄は言い換えに残し、「入れた内容」は媒体の今の値
+async function linkCourse(sb: Sb, user: string, course: any, media: string, r: any) {
+  const p = await partsOf(sb, course), listing = p.listings.find((l) => l.media === media) ?? null;
+  const overrides = mediaOverrides(media, course, p.dishes, p.drink, r.fields, r.listed, listing);
+  const now: Record<string, string> = MEDIA_OPS[media as "tabelog"].values(r.fields, r.listed);
+  const snapshot = Object.fromEntries(preview(media, course, p.dishes, p.drink, { ...(listing ?? {}), overrides, published_snapshot: null })!
+    .map((i: any) => [i.key, Object.hasOwn(now, i.key) && !sameText(now[i.key], i.value) ? now[i.key] : i.value]));
+  const row = { media_course_id: r.media_course_id, published_snapshot: snapshot, published_at: r.read_at, published_by: user, removed_at: r.listed ? null : r.read_at };
+  const f = await familyData(sb, course);
+  for (const k of f.family) {
+    const have = k.id === course.id ? listing : ck(await sb.from("crs_media_listings").select("*").eq("course_id", k.id).eq("media", media).maybeSingle()) as any;
+    await saveListing(sb, k.id, media, have, k.id === course.id ? { ...row, overrides } : row);
+  }
+}
+
+// ---- 媒体のログイン ----
+const isLoginMedia = (m: string) => Object.hasOwn(PUSH_ENV, m);
+async function needLogin(sb: Sb, c: Caller, id: unknown): Promise<any> {
+  const l: any = isUuid(id) ? ck(await sb.from("crs_media_logins").select("*").eq("id", id as string).maybeSingle()) : null;
+  if (!l || !c.corpIds.includes(l.corporation_id)) throw new GbpError(403, "このログインは操作できません");
+  return l;
+}
+const loginFailed = "ID かパスワードが違います。「媒体のログイン」で入れ直して、保存してください";
+// お店の名前から、結ぶ相手の案を1つ（同じ点の物が2つ以上あれば、出さない）
+const squash = (s: unknown) => String(s ?? "").normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+function suggestFor(name: string, stores: { id: string; name: string; brands: { id: string; name: string }[] }[], taken: Set<string>) {
+  const n = squash(name);
+  const all = stores.flatMap((s) => (s.brands.length ? s.brands : [{ id: null as any, name: "" }]).map((b) => {
+    const words = String(s.name).normalize("NFKC").split(/\s+/).map((w) => squash(w.replace(/店$/, ""))).filter((w) => w.length >= 2);
+    const brand = squash(b.name);
+    const score = words.reduce((t, w) => t + (n.includes(w) ? w.length : 0), 0) + (brand.length >= 2 && n.includes(brand) ? brand.length : 0);
+    return { storeId: s.id, brandId: b.id, score };
+  })).filter((x) => x.score >= 2 && !taken.has(`${x.storeId}/${x.brandId ?? ""}`)).sort((a, b) => b.score - a.score);
+  return all.length && all[0].score !== all[1]?.score ? { storeId: all[0].storeId, brandId: all[0].brandId } : null;
+}
+async function loginList(sb: Sb, c: Caller) {
+  const x = await context(sb, c);
+  const stores = x.stores.filter((s) => s.active && c.storeIds.includes(s.id)).map((s) => ({
+    id: s.id, name: s.name, corporationId: s.corporationId, brands: x.brands.filter((b) => b.store_id === s.id && b.is_active !== false).map((b) => ({ id: b.id, name: b.name })),
+  }));
+  const corps = c.corpIds.length ? ck(await sb.from("corporations").select("id,name").in("id", c.corpIds)) as any[] : [];
+  const logins = c.corpIds.length ? ck(await sb.from("crs_media_logins").select("*").in("corporation_id", c.corpIds).eq("is_active", true).order("created_at")) as any[] : [];
+  const ids = logins.map((l) => l.id);
+  const found = ids.length ? ck(await sb.from("crs_media_found").select("*").in("login_id", ids).order("ext_id")) as any[] : [];
+  const accounts = ck(await sb.from("crs_media_accounts").select("*").eq("is_active", true)) as any[];
+  const courses = c.storeIds.length ? ck(await sb.from("crs_courses").select("id,store_id,brand_id,family_id").in("store_id", c.storeIds)) as any[] : [];
+  const linked = (a: any) => {
+    if (!c.storeIds.includes(a.store_id)) return null;
+    return {
+      id: a.id, storeId: a.store_id, brandId: a.brand_id, storeName: x.stores.find((s) => s.id === a.store_id)?.name ?? "",
+      brandName: x.brands.find((b) => b.id === a.brand_id)?.name ?? "",
+      courses: new Set(courses.filter((k) => k.store_id === a.store_id && (k.brand_id ?? null) === (a.brand_id ?? null)).map((k) => k.family_id ?? k.id)).size,
+    };
+  };
+  const out = [];
+  for (const l of logins) {
+    const job = (ck(await sb.from("crs_push_jobs").select("*").eq("login_id", l.id).eq("kind", "discover").order("created_at", { ascending: false }).limit(1)) as any[])[0];
+    const seen = found.filter((f) => f.login_id === l.id);
+    // つないであるお店は、一覧を読む前でも出す
+    for (const a of accounts.filter((a) => a.login_id === l.id && !seen.some((f) => f.ext_id === a.ext_id))) seen.push({ ext_id: a.ext_id, name: c.storeIds.includes(a.store_id) ? a.label : "" });
+    const taken = new Set(accounts.filter((a) => a.media === l.media).map((a) => `${a.store_id}/${a.brand_id ?? ""}`));
+    out.push({
+      id: l.id, corporationId: l.corporation_id, media: l.media, label: l.label, loginType: l.login_type, source: l.source, idHint: l.id_hint,
+      status: l.status, errorKind: l.last_error_kind ?? null, checkedAt: l.checked_at ?? null, job: jobView(job ?? null),
+      shops: seen.map((f) => {
+        const a = accounts.find((a) => a.media === l.media && a.ext_id === f.ext_id);
+        return {
+          extId: f.ext_id, name: f.name, account: a ? linked(a) : null, elsewhere: !!a && !c.storeIds.includes(a.store_id),
+          suggest: a ? null : suggestFor(f.name, stores, taken),
+        };
+      }),
+    });
+  }
+  return { logins: out, stores, corporations: corps };
 }
 
 // ---- 保存 ----
@@ -474,9 +578,89 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
         items: Object.entries(log.snapshot ?? {}).map(([key, value]) => ({ label: names.find((i: any) => i.key === key)?.label ?? key, value })),
       };
     }
+    case "login_list": {
+      adminOnly(c);
+      return await loginList(sb, c);
+    }
+    case "login_save": { // ID とパスワードを受けるのはここだけ。返事・監査・エラーに入れない
+      adminOnly(c);
+      const old = b.id ? await needLogin(sb, c, b.id) : null;
+      const media = old ? old.media : String(b.media ?? ""), corp = old ? old.corporation_id : String(b.corporationId ?? "");
+      if (!isLoginMedia(media)) bad("この媒体は準備中です");
+      if (!c.corpIds.includes(corp)) throw new GbpError(403, "この法人は操作できません");
+      const login = String(b.login ?? "").trim(), password = String(b.password ?? "");
+      if (login.length > 200 || password.length > 200) bad("ID とパスワードは200字までです");
+      if (old?.source === "env" && (login || password)) bad("このログインの ID とパスワードは、ここでは変えられません");
+      if (!old && (!login || !password)) bad("ID とパスワードを入れてください");
+      if (!!login !== !!password) bad("ID とパスワードを入れ直すときは、両方入れてください");
+      const loginType = media === "gnavi" && (b.loginType ?? old?.login_type) === "group" ? "group" : "merchant";
+      const id = ck(await sb.rpc("crs_login_save", {
+        p_id: old?.id ?? null, p_corp: corp, p_media: media, p_label: str(b.label, "覚え書き", 60), p_login_type: loginType,
+        p_login: login, p_password: password, p_user: c.id,
+      })) as string;
+      await audit(sb, c.id, "crs_login_save", { login_id: id, media, new: !old });
+      return { id };
+    }
+    case "login_delete": {
+      adminOnly(c);
+      const l = await needLogin(sb, c, b.id);
+      const r = ck(await sb.rpc("crs_login_delete", { p_id: l.id })) as string;
+      if (r === "used") bad("このログインでつないだ看板があります。先に「外す」を押してください");
+      if (r === "env") bad("このログインは消せません");
+      if (r !== "ok") bad("いま確かめているところです。終わってから、もう一度押してください");
+      await audit(sb, c.id, "crs_login_delete", { login_id: l.id });
+      return { ok: true };
+    }
+    case "login_check": {
+      adminOnly(c);
+      const l = await needLogin(sb, c, b.id);
+      if (l.status === "failed") {
+        if (l.source !== "env") bad(loginFailed);
+        // お店のパソコンの ID は画面で入れ直せないので、押したときだけもう一度試す
+        ck(await sb.from("crs_media_logins").update({ status: "new", last_error_kind: null }).eq("id", l.id));
+      }
+      const id = await addJob(sb, { account_id: null, login_id: l.id, kind: "discover", created_by: c.id });
+      await audit(sb, c.id, "crs_login_check", { login_id: l.id, job_id: id });
+      return { jobId: id };
+    }
+    case "account_link": {
+      adminOnly(c);
+      const l = await needLogin(sb, c, b.loginId), x = await context(sb, c);
+      const extId = String(b.extId ?? ""), storeId = String(b.storeId ?? ""), brandId = b.brandId ? String(b.brandId) : null;
+      const found = (ck(await sb.from("crs_media_found").select("*").eq("login_id", l.id).eq("ext_id", extId)) as any[])[0];
+      if (!found) bad("このお店は、このログインの一覧にありません。「確かめる」を押してください");
+      if (!c.storeIds.includes(storeId)) throw new GbpError(403, "このお店は操作できません");
+      const mine = x.brands.filter((z) => z.store_id === storeId && z.is_active !== false);
+      if (brandId ? !mine.some((z) => z.id === brandId) : mine.length) bad("看板を選んでください");
+      const old = (ck(await sb.from("crs_media_accounts").select("*").eq("media", l.media).eq("ext_id", extId)) as any[])[0];
+      if (old && !c.storeIds.includes(old.store_id)) throw new GbpError(403, "このお店は、ほかの法人のお店につないであります");
+      if (old?.is_active) bad("このお店は、もうつないであります");
+      const same = ck(await sb.from("crs_media_accounts").select("*").eq("store_id", storeId).eq("media", l.media).eq("is_active", true)) as any[];
+      if (same.some((a) => (a.brand_id ?? null) === brandId)) bad("この看板には、もう別のお店の番号をつないであります。先に外してください");
+      const row = { store_id: storeId, brand_id: brandId, media: l.media, ext_id: extId, label: found.name, login_id: l.id, is_active: true };
+      let accountId: string;
+      if (old) {
+        ck(await sb.from("crs_media_current").delete().eq("account_id", old.id)); // 外す前に読んだ値は使わない
+        ck(await sb.from("crs_media_accounts").update(row).eq("id", old.id));
+        accountId = old.id;
+      } else accountId = (ck(await sb.from("crs_media_accounts").insert(row).select("id").single()) as any).id;
+      const jobId = await addJob(sb, { account_id: accountId, kind: "read", created_by: c.id });
+      await audit(sb, c.id, "crs_account_link", { account_id: accountId, login_id: l.id, store_id: storeId });
+      return { accountId, jobId };
+    }
+    case "account_unlink": {
+      adminOnly(c);
+      const a = await needAccount(sb, c, b.accountId);
+      ck(await sb.from("crs_push_jobs").update({ status: "cancelled", finished_at: nowIso() }).eq("account_id", a.id).eq("status", "queued"));
+      ck(await sb.from("crs_media_accounts").update({ is_active: false }).eq("id", a.id)); // 台帳は消さない
+      await audit(sb, c.id, "crs_account_unlink", { account_id: a.id });
+      return { ok: true };
+    }
     case "read_request": {
       adminOnly(c);
       const a = await needAccount(sb, c, b.accountId);
+      const login: any = a.login_id ? ck(await sb.from("crs_media_logins").select("status").eq("id", a.login_id).maybeSingle()) : null;
+      if (login?.status === "failed") bad(loginFailed);
       const id = await addJob(sb, { account_id: a.id, kind: "read", created_by: c.id });
       await audit(sb, c.id, "crs_read_request", { account_id: a.id, job_id: id });
       return { jobId: id };
@@ -484,30 +668,30 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
     case "push_status": {
       const j: any = isUuid(b.jobId) ? ck(await sb.from("crs_push_jobs").select("*").eq("id", b.jobId).maybeSingle()) : null;
       if (!j) bad("この記録はありません");
+      if (j.kind === "discover") { adminOnly(c); await needLogin(sb, c, j.login_id); return jobView(j); }
       await needAccount(sb, c, j.account_id);
       await applyJob(sb, j);
       return jobView(j);
     }
     case "current_get": {
       const course = await needCourse(sb, c, b.id);
-      if (needMedia(b.media) !== "tabelog") bad("この媒体は準備中です");
-      return await compare(sb, course);
+      return await compare(sb, course, needPushMedia(b.media));
     }
     case "push_request": {
       adminOnly(c);
-      const course = await needCourse(sb, c, b.id);
-      if (!pushReady()) bad("食べログへの自動入力は、まだ使えません（準備中）");
+      const course = await needCourse(sb, c, b.id), media = needPushMedia(b.media), ops = MEDIA_OPS[media as "tabelog"];
+      if (!pushReady(media)) bad(`${mediaName(media)}への自動入力は、まだ使えません（準備中）`);
       notPast(course);
-      const s = await sheet(sb, course, "tabelog"), account = await accountOf(sb, course), no = String(s.listing?.media_course_id ?? "");
+      const s = await sheet(sb, course, media), account = await accountOf(sb, course, media), no = String(s.listing?.media_course_id ?? "");
       if (b.sig !== s.sig) throw conflict();
       if (s.listing?.enabled === false) bad("このコースは、この媒体に出さない設定です");
       const ng = blockers(s.items);
       if (ng.length) bad(ng.join("／"));
-      if (!account || !/^\d{1,20}$/.test(no)) bad("食べログのコースの番号がありません");
+      if (!account || !/^\d{1,20}$/.test(no)) bad(`${mediaName(media)}のコースの番号がありません`);
       const cur = await currentOf(sb, account.id, no);
       if (!cur) bad("先に「今の掲載を読む」を押してください");
       const keys = [...new Set((Array.isArray(b.keys) ? b.keys : []).map(String))] as string[];
-      if (!keys.length || keys.some((k) => !TABELOG_WRITABLE.includes(k))) bad("入れる項目を選んでください");
+      if (!keys.length || keys.some((k) => !ops.writable(k) || !s.items.some((i: any) => i.key === k))) bad("入れる項目を選んでください");
       const lf = (v: unknown) => String(v ?? "").replace(/\r\n?/g, "\n");
       const changes: Record<string, string> = {}, expected: Record<string, string> = {};
       for (const k of keys) {
@@ -523,7 +707,8 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       adminOnly(c);
       const j: any = isUuid(b.jobId) ? ck(await sb.from("crs_push_jobs").select("*").eq("id", b.jobId).maybeSingle()) : null;
       if (!j) bad("この記録はありません");
-      await needAccount(sb, c, j.account_id);
+      if (j.kind === "discover") await needLogin(sb, c, j.login_id);
+      else await needAccount(sb, c, j.account_id);
       const hit = ck(await sb.from("crs_push_jobs").update({ status: "cancelled", finished_at: nowIso() }).eq("id", j.id).eq("status", "queued").select("id")) as any[];
       if (!hit.length) bad("もう始まっているので、やめられません");
       await audit(sb, c.id, "crs_push_cancel", { job_id: j.id });
@@ -534,9 +719,10 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       const a = await needAccount(sb, c, b.accountId), d = await importData(sb, c, a), job = await lastJob(sb, a.id, "read");
       return {
         sig: d.sig, job: jobView(job), readAt: d.rows.reduce((m: string | null, r) => !m || r.read_at > m ? r.read_at : m, null),
-        courses: d.rows.map((r) => {
-          const p = parseTabelog(r.fields, r.listed, d.plans);
-          return { mediaCourseId: r.media_course_id, name: p.course.name, title: String(r.fields.title ?? ""), price: p.course.price_in, listed: r.listed, dishCount: p.dishes.length, registered: d.registered.has(r.media_course_id) };
+        media: d.media,
+        courses: d.parsed.map(({ r, p }) => {
+          const k = d.link.get(r.media_course_id);
+          return { mediaCourseId: r.media_course_id, name: p.course.name, title: String(r.fields[MEDIA_OPS[d.media as "tabelog"].titleKey] ?? ""), price: p.course.price_in, listed: r.listed, dishCount: p.dishes.length, registered: d.registered.has(r.media_course_id), linkTo: k ? { id: k.id, name: k.name } : null };
         }),
       };
     }
@@ -545,25 +731,34 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       const a = await needAccount(sb, c, b.accountId), d = await importData(sb, c, a);
       if (b.sig !== d.sig) throw new GbpError(409, "読んだ内容が新しくなりました。もう一度開き直してください", "conflict");
       const want = new Set((Array.isArray(b.mediaCourseIds) ? b.mediaCourseIds : []).map(String));
-      const rows = d.rows.filter((r) => want.has(r.media_course_id) && !d.registered.has(r.media_course_id));
+      const rows = d.parsed.filter(({ r }) => want.has(r.media_course_id) && !d.registered.has(r.media_course_id));
       if (!rows.length) bad("台帳に入れるコースを選んでください");
-      const ids: string[] = [];
-      for (const r of rows) {
-        const p = parseTabelog(r.fields, r.listed, d.plans);
+      const links: Record<string, unknown> = b.links ?? {};
+      // 画面で見た相手と違えば、何もしない
+      if (rows.some(({ r }) => links[r.media_course_id] && d.link.get(r.media_course_id)?.id !== links[r.media_course_id])) throw new GbpError(409, "台帳が変わりました。もう一度開き直してください", "conflict");
+      const ids: string[] = [], media = d.media;
+      for (const { r, p } of rows) {
+        if (links[r.media_course_id]) {
+          const course = d.link.get(r.media_course_id);
+          await linkCourse(sb, c.id, course, media, r);
+          ids.push(course.id);
+          await audit(sb, c.id, "crs_import_link", { course_id: course.id, account_id: a.id, media_course_id: r.media_course_id });
+          continue;
+        }
         let drink: any = p.drink?.id ? d.plans.find((z) => z.id === p.drink!.id) : null;
         if (p.drink && !drink && d.corp) {
-          drink = ck(await sb.from("crs_drink_plans").insert({ corporation_id: d.corp, name: p.drink.name, minutes: p.drink.minutes, body: p.drink.body, last_order_minutes: null, sort_order: 0, is_active: true, updated_by: c.id }).select("*").single());
+          drink = ck(await sb.from("crs_drink_plans").insert({ corporation_id: d.corp, name: p.drink.name, minutes: p.drink.minutes, body: p.drink.body, last_order_minutes: (p.drink as any).last_order_minutes ?? null, sort_order: 0, is_active: true, updated_by: c.id }).select("*").single());
           d.plans.push(drink);
         }
         const course = {
-          ...p.course, store_id: a.store_id, brand_id: a.brand_id, drink_plan_id: drink?.id ?? null, stay_minutes: null, photo_url: null, match_word: "", sort_order: 0, apply_from: null, apply_to: null,
+          ...p.course, store_id: a.store_id, brand_id: a.brand_id, drink_plan_id: drink?.id ?? null, stay_minutes: (p.course as any).stay_minutes ?? null, photo_url: null, match_word: "", sort_order: 0, apply_from: null, apply_to: null,
         };
         const id = await rpcSave(sb, c, { ...course, id: null, version: null, dishes: p.dishes.map((x: any) => ({ ...x, offset_minutes: null, station: null })) });
-        const overrides = tabelogOverrides(course, p.dishes, drink, r.fields, r.listed);
-        const snapshot = snapshotOf(preview("tabelog", course, p.dishes, drink, { overrides })!);
+        const overrides = mediaOverrides(media, course, p.dishes, drink, r.fields, r.listed);
+        const snapshot = snapshotOf(preview(media, course, p.dishes, drink, { overrides })!);
         // 掲載していないコースは、載っていない扱い（removed_at）。そうしないと「取り下げが必要」になる
         const made = await sb.from("crs_media_listings").insert({
-          course_id: id, media: "tabelog", media_course_id: r.media_course_id, overrides, published_snapshot: snapshot,
+          course_id: id, media, media_course_id: r.media_course_id, overrides, published_snapshot: snapshot,
           published_at: r.read_at, published_by: c.id, removed_at: r.listed ? null : r.read_at,
         });
         if (made.error) { await sb.from("crs_courses").delete().eq("id", id); ck(made); } // 番号の無い台帳を残さない

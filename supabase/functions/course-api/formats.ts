@@ -452,11 +452,75 @@ export function parseTabelog(fields, listed = true, plans = Array(0)) {
     drink,
   };
 }
-// 台帳から組み立て直して、食べログと違う欄は「食べログだけの言い換え」として元の文を残す
-export function tabelogOverrides(course, dishes, drink, fields, listed) {
-  const now = tabelogValues(fields, listed), out = {};
-  for (const it of preview("tabelog", course, dishes, drink, null)) {
+// 台帳から組み立て直して、媒体と違う欄は「その媒体だけの言い換え」として元の文を残す
+// listing は、その媒体だけの言葉（頭に付ける言葉・足す文）があるとき
+export function mediaOverrides(media, course, dishes, drink, fields, listed, listing = null) {
+  const now = MEDIA_OPS[media].values(fields, listed), out = {};
+  const base = listing ? { title_prefix: listing.title_prefix, extra_text: listing.extra_text } : null;
+  for (const it of preview(media, course, dishes, drink, base)) {
     if (it.key in now && !sameText(it.value, now[it.key])) out[it.key] = now[it.key];
   }
   return out;
 }
+export const tabelogOverrides = (course, dishes, drink, fields, listed) => mediaOverrides("tabelog", course, dishes, drink, fields, listed);
+
+// ---- ぐるなびの今の値 ----
+const GNAVI_WRITE = /^(COURSE_NAME|COURSE_EXP|COURSE_ALL_EAT_CONTENT|COURSE_BASE_PRICE_TAX_IN|COURSE_DISCOUNT_PRICE_TAX_IN|minPeople|maxPeople|MENUNOTE|NOTICE\d\d)$/; // 飲み物の欄は、画面に名前が無いので書かない
+const GNAVI_TEXT = ["COURSE_NAME", "COURSE_EXP", "COURSE_ALL_EAT_CONTENT", "MENUNOTE"];
+const GNAVI_NUM = ["COURSE_BASE_PRICE_TAX_IN", "COURSE_DISCOUNT_PRICE_TAX_IN", "minPeople", "maxPeople", "COURSE_OFFER_TIME", "COURSE_ITEM_COUNT", "COURSE_ALL_DRINK_TIME", "COURSE_ALL_DRINK_TIME_LO"];
+// 読んだ値を、preview と同じ項目の名前と書き方にする。読めなかった項目は入れない
+export function gnaviValues(fields) {
+  const out = {};
+  for (const k of GNAVI_TEXT) if (fields[k] !== undefined) out[k] = text(fields[k]);
+  for (const k of GNAVI_NUM) if (fields[k] !== undefined) out[k] = numText(fields[k]);
+  for (const k of ["periodStart", "periodEnd"]) if (fields[k] !== undefined) out[k] = dateText(fields[k]);
+  for (const k of Object.keys(fields).sort()) {
+    if (/^(NOTICE\d\d|drink\d\d_body)$/.test(k)) out[k] = text(fields[k]);
+    // 分類は番号で入っているので、横の言葉が読めたときだけ
+    else if (/^drink\d\d_kind$/.test(k) && text(fields[k + "__label"])) out[k] = text(fields[k + "__label"]);
+  }
+  return out;
+}
+// ぐるなびの値を、台帳の形にする（料理と飲み放題の分け方は、食べログと同じ部品）
+export function parseGnavi(fields, listed = true, plans = Array(0)) {
+  const v = gnaviValues(fields);
+  const int = (s, min, max) => /^\d+$/.test(s ?? "") && Number(s) >= min && Number(s) <= max ? Number(s) : null;
+  const cut = (s, n) => text(s).slice(0, n);
+  const { prefix, name, headline } = splitTitle(v.COURSE_NAME);
+  const { top, dishes, after } = splitFood(v.COURSE_ALL_EAT_CONTENT ?? "");
+  const boxes = Object.keys(v).filter((k) => /^drink\d\d_body$/.test(k) && v[k]).map((k) => {
+    const n = k.slice(5, 7), kind = v[`drink${n}_kind`];
+    return `【${kind ? kind.replace(/^その他：/, "") : "飲み物" + Number(n)}】\n${v[k]}`;
+  });
+  const time = int(v.COURSE_ALL_DRINK_TIME, 1, 600);
+  let drink = null;
+  if (boxes.length || time) {
+    const body = [v.MENUNOTE, ...boxes].filter(Boolean).join("\n"), found = time ?? drinkMinutes(v.COURSE_NAME ?? ""), minutes = found ?? 120;
+    const hit = plans.find((d) => d.minutes === minutes && sameText(d.body, body));
+    drink = hit ? { id: hit.id, name: hit.name, minutes, body: hit.body }
+      : { id: null, name: found ? `${drinkTime(minutes)}飲み放題` : "飲み放題（時間を確かめてください）", minutes, body: body.slice(0, 2000), last_order_minutes: int(v.COURSE_ALL_DRINK_TIME_LO, 0, 600) };
+  }
+  const base = int(v.COURSE_BASE_PRICE_TAX_IN, 0, 1_000_000), off = int(v.COURSE_DISCOUNT_PRICE_TAX_IN, 0, 1_000_000);
+  const stay = int(v.COURSE_OFFER_TIME, 60, 210);
+  return {
+    course: {
+      name: cut(name, 60) || "名前の無いコース", headline: cut(headline, 100), prefix: cut(prefix, 60),
+      price_in: off ?? base, list_price_in: off === null ? null : base,
+      description: cut(v.COURSE_EXP, 2000), top_note: cut(top, 1000), dishes_note: cut(after, 1000),
+      caution: cut(Object.keys(v).filter((k) => k.startsWith("NOTICE")).map((k) => v[k]).filter(Boolean).join("\n"), 1000), question: "",
+      net_reservation: true, min_people: int(v.minPeople, 1, 500), max_people: int(v.maxPeople, 1, 500),
+      stay_minutes: stay !== null && stay % 30 === 0 ? stay : null,
+      starts_on: v.periodStart || null, ends_on: v.periodEnd || null,
+      status: listed ? "active" : "ended",
+    },
+    dishes: dishes.slice(0, 60).map((d) => ({ name: cut(d.name, 100) || "料理", note: cut(d.note, 200) })),
+    drink,
+  };
+}
+// 読み書きできる媒体ごとの違い
+export const MEDIA_OPS = {
+  tabelog: { values: tabelogValues, parse: parseTabelog, writable: (k) => TABELOG_WRITABLE.includes(k), titleKey: "title" },
+  gnavi: { values: gnaviValues, parse: parseGnavi, writable: (k) => GNAVI_WRITE.test(k), titleKey: "COURSE_NAME" },
+};
+// コース名を比べるとき（空白と全角半角の違いは無視）
+export const nameKey = (s) => String(s ?? "").normalize("NFKC").replace(/\s+/g, "");
