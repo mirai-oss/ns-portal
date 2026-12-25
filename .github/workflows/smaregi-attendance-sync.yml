@@ -92,7 +92,7 @@ jobs:
           fi
           ERR_COUNT=$(echo "$BODY_TEXT" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{console.log(JSON.parse(d).errorCount||0)}catch(e){console.log(0)}})")
           if [ "$ERR_COUNT" -gt "0" ]; then
-            echo "::warning::$ERR_COUNT 件のエラーがありました（未対応のstaff_id/store_idなど。ログ参照）"
+            echo "::warning::$ERR_COUNT 件のエラーがありました（未対応のstaff_id/store_idなど。詳しくは Supabase の Edge のログ）"
           fi
 
       # 2026-11-08: 異常値チェック（smaregi-attendance-anomaly-check）はここから外した。
