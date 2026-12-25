@@ -8,6 +8,10 @@
 
 ---
 
+## 2026-12-25 店舗間移動: 会社が違う店どうしは登録できないようにした（社長OK・指示役が適用）
+
+- 本番の関数 _ct_write に守りを追加。試験（取り消し）合格後に適用。過去の行は変えていない。戻し方は非公開の NStyle-AI。
+
 ## 2026-12-25 集客: コース管理 ぐるなび・ホットペッパーの書くスイッチを開けた＋第12段 写真（採用Slack担当スレッド）
 - **社長の承認で、書くスイッチを開けた**: EF `GNAVI_PUSH=on`・`HOTPEPPER_PUSH=on`、お店のパソコンの `.env` `GNAVI_COURSE_WRITE=1`・`HOTPEPPER_COURSE_WRITE=1`。文と並び順を入れられる（ホットペッパーは下書きまで）。
 - 第12段 写真を本番に配置（**写真のスイッチは閉**: EF `GNAVI_PHOTO_PUSH`・`HOTPEPPER_PHOTO_PUSH`。1枚の試しに社長の承認をもらってから開ける）: SQL `2026-12-25c_course_photo_media.sql`（写真の番号に英字も可）、EF、`courses.html`、ns-daily-import。24l は流し直さない。
