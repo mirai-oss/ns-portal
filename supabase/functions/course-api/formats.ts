@@ -533,10 +533,51 @@ export function parseGnavi(fields, listed = true, plans = Array(0)) {
     drink,
   };
 }
+// ---- ホットペッパーの今の値（料金は、お店のパソコンの側で税込みにそろえてある）----
+const HOTPEPPER_WRITE = /^(courseName|courseCopy|coursePrice|coursePriceNote|courseItemQty|courseMenuDetail|courseCondition|freeDrinkCatch|minNumber|maxNumber|freeDrink\d\d_(kind|body))$/;
+const HOTPEPPER_NUM = ["coursePrice", "courseItemQty", "keepMinutes", "minNumber", "maxNumber"];
+export function hotpepperValues(fields) {
+  const out = {};
+  for (const k of ["courseName", "courseCopy", "coursePriceNote", "courseMenuDetail", "courseCondition", "freeDrinkCatch"]) if (fields[k] !== undefined) out[k] = text(fields[k]);
+  for (const k of HOTPEPPER_NUM) if (fields[k] !== undefined) out[k] = numText(fields[k]);
+  for (const k of ["receiptStart", "receiptEnd"]) if (fields[k] !== undefined) out[k] = dateText(fields[k]);
+  if (fields.netReserveCheck !== undefined) out.netReserveCheck = yesNo(!!text(fields.netReserveCheck));
+  for (const k of Object.keys(fields).sort()) if (/^freeDrink\d\d_(kind|body)$/.test(k)) out[k] = text(fields[k]);
+  return out;
+}
+export function parseHotpepper(fields, listed = true, plans = Array(0)) {
+  const v = hotpepperValues(fields);
+  const int = (s, min, max) => /^\d+$/.test(s ?? "") && Number(s) >= min && Number(s) <= max ? Number(s) : null;
+  const cut = (s, n) => text(s).slice(0, n);
+  const { prefix, name, headline } = splitTitle(v.courseName);
+  const { top, dishes, after } = splitFood(v.courseMenuDetail ?? "");
+  const boxes = Object.keys(v).filter((k) => /^freeDrink\d\d_kind$/.test(k) && (v[k] || v[k.replace("kind", "body")])).map((k) => [v[k], v[k.replace("kind", "body")]].filter(Boolean).join("\n"));
+  let drink = null;
+  if (boxes.length) {
+    const body = [v.freeDrinkCatch, ...boxes].filter(Boolean).join("\n"), found = drinkMinutes(v.courseName ?? ""), minutes = found ?? 120;
+    const hit = plans.find((d) => d.minutes === minutes && sameText(d.body, body));
+    drink = hit ? { id: hit.id, name: hit.name, minutes, body: hit.body }
+      : { id: null, name: found ? `${drinkTime(minutes)}飲み放題` : "飲み放題（時間を確かめてください）", minutes, body: body.slice(0, 2000) };
+  }
+  const stay = int(v.keepMinutes, 60, 210);
+  return {
+    course: {
+      name: cut(name, 60) || "名前の無いコース", headline: cut(headline, 100), prefix: cut(prefix, 60),
+      price_in: int(v.coursePrice, 0, 1_000_000), list_price_in: null,
+      description: cut(v.courseCopy, 2000), top_note: cut(top, 1000), dishes_note: cut(after, 1000),
+      caution: cut(v.courseCondition, 1000), question: "", net_reservation: v.netReserveCheck !== "受け付けない",
+      min_people: int(v.minNumber, 1, 500), max_people: int(v.maxNumber, 1, 500), stay_minutes: stay !== null && stay % 30 === 0 ? stay : null,
+      starts_on: v.receiptStart || null, ends_on: v.receiptEnd || null, status: listed ? "active" : "ended",
+    },
+    dishes: dishes.slice(0, 60).map((d) => ({ name: cut(d.name, 100) || "料理", note: cut(d.note, 200) })),
+    drink,
+  };
+}
 // 読み書きできる媒体ごとの違い
 export const MEDIA_OPS = {
   tabelog: { values: tabelogValues, parse: parseTabelog, writable: (k) => TABELOG_WRITABLE.includes(k), titleKey: "title" },
   gnavi: { values: gnaviValues, parse: parseGnavi, writable: (k) => GNAVI_WRITE.test(k), titleKey: "COURSE_NAME" },
+  hotpepper: { values: hotpepperValues, parse: parseHotpepper, writable: (k) => HOTPEPPER_WRITE.test(k), titleKey: "courseName" },
 };
 // コース名を比べるとき（空白と全角半角の違いは無視）
 export const nameKey = (s) => String(s ?? "").normalize("NFKC").replace(/\s+/g, "");
@@ -649,7 +690,7 @@ export function photosFor(media, photos) {
 // ---- 媒体のログインの表（お店・看板 × 媒体） ----
 // auto = 自動でログインして読み書きできる媒体。ほかは、ID・パスワードの登録だけ
 export const LOGIN_MEDIA = [
-  { key: "tabelog", name: "食べログ", auto: true }, { key: "gnavi", name: "ぐるなび", auto: true }, { key: "hotpepper", name: "ホットペッパー", auto: false },
+  { key: "tabelog", name: "食べログ", auto: true }, { key: "gnavi", name: "ぐるなび", auto: true }, { key: "hotpepper", name: "ホットペッパー", auto: true },
   { key: "retty", name: "Retty", auto: false }, { key: "hitosara", name: "ヒトサラ", auto: false },
 ];
 // 社内情報管理の登録はお店まで。看板は、サービス名に入っていればそれ、無ければお店の名前と同じ看板（主な看板）

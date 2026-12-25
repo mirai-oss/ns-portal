@@ -2,7 +2,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { callerOf, GbpError } from "../_shared/gbp.ts";
 import { handle } from "./core.ts";
-import { cardOf, loginBoard, checkCrop, cropNote, initialCrop, outSize, PHOTO, photosFor, allWarnings, blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, gnaviValues, mediaOverrides, parseGnavi, parseTabelog, phaseOf, preview, sameText, stateOf, tabelogOverrides, taxOut, todosOf, warnings } from "./formats.ts";
+import { MEDIA_OPS, cardOf, loginBoard, checkCrop, cropNote, initialCrop, outSize, PHOTO, photosFor, allWarnings, blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, gnaviValues, mediaOverrides, parseGnavi, parseTabelog, phaseOf, preview, sameText, stateOf, tabelogOverrides, taxOut, todosOf, warnings } from "./formats.ts";
 
 const eq = (a: unknown, b: unknown) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} != ${JSON.stringify(b)}`); };
 const rejects = async (f: () => Promise<unknown>, status: number) => {
@@ -467,7 +467,7 @@ Deno.test("ログイン: ID とパスワードは返事・監査に出ない。�
   const { sb, t, admin, tencho } = await world();
   const msg = { action: "login_save", corporationId: CORP, media: "gnavi", label: "ぐるなび", login: "my-gnavi-id", password: SECRET, loginType: "group" };
   await rejects(() => handle(sb, tencho, msg), 403);
-  await rejects(() => handle(sb, admin, { ...msg, media: "hotpepper" }), 400);
+  await rejects(() => handle(sb, admin, { ...msg, media: "retty" }), 400);
   await rejects(() => handle(sb, admin, { ...msg, password: "" }), 400);
   const saved = await handle(sb, admin, msg), list = await handle(sb, admin, { action: "login_list" });
   const out = JSON.stringify([saved, list, t.gbp_audit]);
@@ -488,7 +488,7 @@ Deno.test("社内情報管理: ある登録を選んで使う。二重に作ら�
   const K1 = crypto.randomUUID(), K2 = crypto.randomUUID(), K3 = crypto.randomUUID(), K4 = crypto.randomUUID();
   t.info_ = [
     { id: K1, corp: CORP, media: "gnavi", login: "g-one-id", password: SECRET, stores: [S1] }, { id: K2, corp: CORP, media: "gnavi", login: "g-two-id", password: "", stores: [S2] },
-    { id: K3, corp: CORP, media: "hotpepper", login: "h-id", password: SECRET, stores: [S1] }, { id: K4, corp: crypto.randomUUID(), media: "gnavi", login: "other-id", password: SECRET, stores: [] },
+    { id: K3, corp: CORP, media: "retty", login: "h-id", password: SECRET, stores: [S1] }, { id: K4, corp: crypto.randomUUID(), media: "gnavi", login: "other-id", password: SECRET, stores: [] },
   ];
   const l0 = await handle(sb, admin, { action: "login_list" });
   eq([l0.logins.length, l0.info.items.length, l0.info.items.map((k: any) => k.usable), JSON.stringify(l0).includes(SECRET) || JSON.stringify(l0).includes("g-one-id")], [0, 3, [true, true, false], false]);
@@ -537,7 +537,7 @@ Deno.test("登録の表: 看板の見分け・全店共通の ID・お店が決�
   eq(states(), ["connected empty none none none", "found ready none none none"]);
   eq([loginBoard(d).loose.map((x: any) => x.id), loginBoard(d).shops.map((x: any) => x.shop.extId)], [["e"], ["3"]]);
   d.logins[0].status = "failed"; d.info.items[2].storeIds = ["s"];
-  eq([states(), loginBoard(d).loose.length], [["failed empty none none none", "found ready saved none none"], 0]);
+  eq([states(), loginBoard(d).loose.length], [["failed empty none none none", "found ready ready none none"], 0]);
   // 主な看板の ID と思った物が、入ってみたら別の看板のお店だった（黒霧屋 新横浜のぐるなび＝うお蔵）
   const u = { stores: [{ id: "k", name: "黒霧屋 新横浜", brands: [{ id: "u", name: "うお蔵" }, { id: "kk", name: "黒霧屋" }] }], info: { items: [] },
     logins: [{ id: "g", media: "gnavi", credentialId: "x", service: "ぐるなび", storeIds: ["k"], status: "ok", job: null, shops: [{ extId: "9", name: "うお蔵 新横浜店", account: null, suggest: { storeId: "k", brandId: "u" } }] }] };
@@ -878,4 +878,14 @@ Deno.test("まとめて反映: 写真も一緒に入れる。文に違いが無�
   eq((await handle(sb, admin, { action: "jobs_get", storeId: S1 })).jobs.map((j: any) => j.kind), ["photo"]);
   void fields;
   Deno.env.delete("TABELOG_PUSH");
+});
+
+Deno.test("ホットペッパー: 読んだ値を台帳の形にして、違う欄だけを出す。期間・ネット予約は書かない", () => {
+  const f: any = { courseName: "忘年会に◎【参鶏湯と旬魚＜竹コース＞】2H飲み放題付全2品", courseCopy: "説明", coursePrice: "6050", courseItemQty: "2", courseMenuDetail: "◆季節の前菜\n◆参鶏湯", courseCondition: "※注意",
+    freeDrinkCatch: "", freeDrink01_kind: "【ビール】", freeDrink01_body: "黒ラベル", netReserveCheck: "on", receiptStart: "", receiptEnd: "2026-12-31", keepMinutes: "120", minNumber: "2", maxNumber: "" };
+  const ops: any = MEDIA_OPS.hotpepper, p: any = ops.parse(f, true, []);
+  eq([p.course.name, p.course.price_in, p.course.stay_minutes, p.course.ends_on, p.course.net_reservation, p.dishes.map((d: any) => d.name), p.drink.minutes, p.drink.body], ["竹コース", 6050, 120, "2026-12-31", true, ["季節の前菜", "参鶏湯"], 120, "【ビール】\n黒ラベル"]);
+  const now = ops.values(f, true), xs = preview("hotpepper", { ...p.course, price_in: 6600 }, p.dishes, p.drink, null) as any[];
+  eq(xs.filter((i) => i.key in now && ["coursePrice", "courseCopy", "courseItemQty", "freeDrink01_body", "keepMinutes", "netReserveCheck"].includes(i.key) && i.value !== now[i.key]).map((i) => i.key), ["coursePrice"]);
+  eq(["coursePrice", "freeDrink20_body", "receiptEnd", "netReserveCheck", "keepMinutes"].map(ops.writable), [true, true, false, false, false]);
 });

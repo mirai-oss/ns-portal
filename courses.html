@@ -309,14 +309,14 @@ function jobsHtml(){
     if(go.length){
       const old=go.reduce((a,b)=>a.createdAt<b.createdAt?a:b),now=go.some(j=>j.status==="running"),wait=go.length===1&&!now?go[0].id:"";
       const title={sort:`${n}の並び順を変更中です`,update:`${n}に入れています（あと${go.length}コース）`,photo:`${n}に写真を入れています${go.length>1?`（あと${go.length}コース）`:""}`,read:`${n}を読んでいます`}[kind];
-      const more=kind==="sort"?`管理システムの順番は、もう変わっています。${n}のページは、終わると変わります。`:"";
+      const more=kind==="sort"?`管理システムの順番は、もう変わっています。${n}のページは、終わると変わります。`:"",hp=media==="hotpepper"&&!now?HP_WAIT:"";
       out.push(`<div class="jb" role="status"><b><span class="spin"></span>${title}</b><div class="bar"><i data-bar="${esc(old.createdAt)}" data-n="${go.length}"></i></div>
-        <div class="row"><span class="grow">${more}${now?"いま作業しています":"順番を待っています"}（<span data-spent="${esc(old.createdAt)}"></span>・ふつう3分ほど）</span>${LIST.admin&&wait?`<button class="btn sec sm" data-jcancel="${esc(wait)}">やめる</button>`:""}</div></div>`);
+        <div class="row"><span class="grow">${media==="hotpepper"?hp:more}${now?"いま作業しています":"順番を待っています"}（<span data-spent="${esc(old.createdAt)}"></span>・ふつう3分ほど）</span>${LIST.admin&&wait?`<button class="btn sec sm" data-jcancel="${esc(wait)}">やめる</button>`:""}</div></div>`);
       continue;
     }
     // 終わった知らせ: 並べ替えと読み取りは最後の1件、入れた物はまとめて
     const end=xs.filter(j=>!SEEN.has(j.id)&&(kind==="update"||kind==="photo"||j===xs[0])),ng=end.filter(j=>j.status==="failed"||(kind!=="read"&&!j.verified)),good=end.filter(j=>!ng.includes(j));
-    if(kind!=="read"&&good.length)out.push(`<div class="jb ok" role="status"><div class="row"><b class="grow">✓ 完了：${kind==="sort"?`${n}の並び順が変わりました`:kind==="photo"?`${n}に${good.length}コースの写真を入れました`:`${n}に${good.length}コース入れました`}</b><button class="btn sec sm" data-jx="${good.map(j=>esc(j.id)).join(" ")}">閉じる</button></div>${esc(fmtD(good[0].finishedAt))} に、${n}の画面を開き直して確かめました</div>`);
+    if(kind!=="read"&&good.length)out.push(`<div class="jb ok" role="status"><div class="row"><b class="grow">✓ 完了：${kind==="sort"?`${n}${media==="hotpepper"?"の下書き":""}の並び順が変わりました`:kind==="photo"?`${n}に${good.length}コースの写真を入れました`:`${n}${media==="hotpepper"?"の下書き":""}に${good.length}コース入れました`}</b><button class="btn sec sm" data-jx="${good.map(j=>esc(j.id)).join(" ")}">閉じる</button></div>${esc(fmtD(good[0].finishedAt))} に、${n}の画面を開き直して確かめました${media==="hotpepper"?`<div>${HP_NEXT}</div>`:""}</div>`);
     if(ng.length)out.push(`<div class="jb ng" role="alert"><div class="row"><b class="grow">${{sort:`${n}の並び順は、変えられませんでした`,update:`${n}に入れられなかったコースが${ng.length}つあります`,photo:`${n}に写真を入れられなかったコースが${ng.length}つあります`,read:`${n}を読めませんでした`}[kind]}</b><button class="btn sec sm" data-jx="${ng.map(j=>esc(j.id)).join(" ")}">閉じる</button></div>
       ${kind==="update"||kind==="photo"?ng.map(j=>`<div>${esc(LIST.courses.find(c=>c.id===j.courseId)?.name||"コース")}：${esc(j.status==="failed"?jobErr(j.errorKind,n):`${n}の画面が思った通りになっていません。${n}の画面で確かめてください`)}</div>`).join("")
         :esc(ng[0].status==="failed"?jobErr(ng[0].errorKind,n):`${n}の画面が思った通りになっていません。${n}の画面で確かめてください`)}${kind==="sort"?`<div>左の一覧は、最後に読んだ${n}の順番に戻しました</div>`:""}</div>`);
@@ -346,7 +346,7 @@ function watchJobs(){
     if(ended.length){
       const n=mediaName(ended[0].media),bad=ended.some(j=>j.status==="failed"||(j.kind!=="read"&&!j.verified));
       if(bad)flash(false,`${n}で、うまくいかなかったものがあります。左の一覧の上を見てください`);
-      else flash(true,ended.some(j=>j.kind==="sort")?`完了：${n}の並び順が変わりました`:ended.some(j=>j.kind==="photo")?`完了：${n}に写真を入れて、確かめました`:ended.some(j=>j.kind==="update")?`完了：${n}に入れて、確かめました`:`${n}を読み終わりました`);
+      else flash(true,ended.some(j=>j.kind==="sort")?`完了：${n}の並び順が変わりました`:ended.some(j=>j.kind==="photo")?`完了：${n}に写真を入れて、確かめました`:ended.some(j=>j.kind==="update")?`完了：${n}${ended[0].media==="hotpepper"?"の下書き":""}に入れて、確かめました`:`${n}を読み終わりました`);
       return refreshAll();
     }
     drawJobs();watchJobs();
@@ -382,14 +382,14 @@ const accName=id=>{const xs=curStore()?.media_accounts||[],a=xs.find(x=>x.id===i
 const OUT_SAY={changed:o=>`「${o.items.map(i=>i.label).join("・")}」が、${mediaName(o.media)}の画面で直接直されています`,stopped:o=>`${mediaName(o.media)}で、掲載が止まっています`,
   gone:o=>`${mediaName(o.media)}から、コースが無くなっています`,back:o=>`出していないはずなのに、${mediaName(o.media)}に載っています`};
 function outsideHtml(){
-  const xs=outs(),old=LIST.admin?pushAccounts().filter(a=>a.readAt&&Date.now()-Date.parse(a.readAt)>50*36e5):[];
+  const xs=outs(),old=LIST.admin?pushAccounts().filter(a=>a.media!=="hotpepper"&&a.readAt&&Date.now()-Date.parse(a.readAt)>50*36e5):[];
   if(!xs.length&&!old.length)return "";
   return `<div class="card out"><b>媒体の画面で変わったこと ${xs.length||""}</b>
     ${xs.map((o,i)=>o.kind==="unknown"?`<div class="ot"><div><b>${mediaName(o.media)}${esc(accName(o.accountId))}に、管理システムに無いコースが${o.rows.length}個あります</b>
         <details><summary>コースの名前を見る</summary>${o.rows.map(r=>`<p>${esc(r.title||"番号 "+r.no)}</p>`).join("")}</details></div><div class="row"><button class="btn sm" data-oi="${i}">取り込む</button><button class="btn sec sm" data-oh="${i}">知らせなくてよい</button></div></div>`
       :`<div class="ot"><div><b>${esc(o.name)}</b><br>${esc(OUT_SAY[o.kind](o))}</div><div class="row"><button class="btn sm" data-oo="${i}">${o.kind==="back"?"コースを開く":"見て決める"}</button></div></div>`).join("")}
     ${old.map(a=>`<div class="ot"><div>${mediaName(a.media)}${esc(accName(a.id))}を、${esc(fmtD(a.readAt))}から読めていません。「媒体のログイン」を確かめてください</div></div>`).join("")}
-    <p class="sub" style="margin:8px 0 0">毎朝10時半ごろに、食べログとぐるなびを自動で読んで比べています（読むだけで、媒体は変えません）</p></div>`;
+    <p class="sub" style="margin:8px 0 0">毎朝10時半ごろに、食べログとぐるなびを自動で読んで比べています（読むだけで、媒体は変えません）。ホットペッパーは、人のログインが要るので、「読み直す」を押したときだけです</p></div>`;
 }
 function wireOutside(){
   const xs=outs(),box=$("list");
@@ -864,11 +864,13 @@ async function reopen(){await loadList();await openCourse(E.course.id);}
 /* ---- 媒体: 今の内容と比べる・入れる・取り込む（お店のパソコンが読み書きする） ---- */
 let CMP="",CGEN=0; // CMP=「比べる」を開いているコースと媒体。CGEN=描き直したら、前の見張りをやめる
 const POLL=DEMO?1500:15000;
-const PUSH_MEDIA=["tabelog","gnavi"];
+const PUSH_MEDIA=["tabelog","gnavi","hotpepper"];
 const pushAccounts=()=>(curStore()?.media_accounts||[]).filter(a=>PUSH_MEDIA.includes(a.media));
 const WAIT_TEXT="お店のパソコンが3分ごとに見に行くので、少し時間がかかります。";
 const running=j=>!!j&&(j.status==="queued"||j.status==="running");
-const jobErr=(kind,n)=>({changed:`ほかの人が${n}を直していました。もう一度読み直してください`,unknown:`入ったかどうか分かりません。${n}の画面で確かめてください`,
+const HP_NEXT="お客様のページは、まだ変わっていません。ホットペッパーの画面の「編集内容の公開」で、人が「公開」を押すと変わります。";
+const HP_WAIT="ホットペッパーは、お店のパソコンの「ホットペッパー_ログイン」を開いて、人がログインすると動きます。";
+const jobErr=(kind,n)=>({need_person:`${n}のログインが切れています。お店のパソコンの「ホットペッパー_ログイン」を開いてログインしてから、もう一度押してください`,changed:`ほかの人が${n}を直していました。もう一度読み直してください`,unknown:`入ったかどうか分かりません。${n}の画面で確かめてください`,
   auth_expired:`${n}にログインできませんでした。「媒体のログイン」で、ID とパスワードを確かめてください`,human_check:`${n}のログインの画面で、人の確認が必要です。本部に知らせてください`,
   screen_changed:`${n}の画面がいつもと違うため、止めました。何も入れていません。本部に知らせてください`,
   photo_held:`${n}に、保留中の（まだ公開していない）写真が残っています。${n}の「料理写真」で、公開するか消してから、もう一度押してください`,
@@ -878,10 +880,10 @@ function jobNote(j,n){
   if(!j)return "";
   if(j.status==="failed")return `<div class="note bad">${esc(jobErr(j.errorKind,n))}</div>`;
   if(j.kind==="sort"&&j.status==="done")return j.verified?`<p><span class="tag on">${esc(fmtD(j.finishedAt))} ${n}の並び順を変えて、確かめました</span></p>`:`<div class="note bad">並べ替えましたが、${n}の順番が思った通りになっていません。${n}の画面で確かめてください。</div>`;
-  if(j.kind==="update"&&j.status==="done")return j.verified?`<p><span class="tag on">${esc(fmtD(j.finishedAt))} ${n}に入れて、確かめました</span></p>`:`<div class="note bad">入れましたが、${n}の画面が思った通りになっていません。${n}の画面で確かめてください。</div>`;
+  if(j.kind==="update"&&j.status==="done")return j.verified?`<p><span class="tag on">${esc(fmtD(j.finishedAt))} ${n}に入れて、確かめました</span></p>${n==="ホットペッパー"?`<p>${HP_NEXT}</p>`:""}`:`<div class="note bad">入れましたが、${n}の画面が思った通りになっていません。${n}の画面で確かめてください。</div>`;
   return "";
 }
-const waitHtml=(j,admin,n)=>`<div class="note row"><span class="grow">${j.kind==="read"?`${n}のコースを読んでいます。`:j.kind==="sort"?`${n}の並び順を入れています。`:`${n}に入れています。`}${WAIT_TEXT}</span>${admin&&j.status==="queued"?`<button class="btn sec sm" data-cancel="${esc(j.id)}">やめる</button>`:""}</div>`;
+const waitHtml=(j,admin,n)=>`<div class="note row"><span class="grow">${j.kind==="read"?`${n}のコースを読んでいます。`:j.kind==="sort"?`${n}の並び順を入れています。`:`${n}に入れています。`}${WAIT_TEXT}${n==="ホットペッパー"&&j.status==="queued"?HP_WAIT:""}</span>${admin&&j.status==="queued"?`<button class="btn sec sm" data-cancel="${esc(j.id)}">やめる</button>`:""}</div>`;
 // 15秒ごとに様子を見る。画面を離れたら見るのをやめる
 function watch(jobId,alive,done){
   setTimeout(async()=>{
@@ -970,7 +972,7 @@ async function refreshAll(){await loadList();drawList();if(E?.course.id&&dirty()
 function sortModal(){
   const sid=SID,store=curStore(),media=LOOK,n=mediaName(media);
   // 自動で入れられる媒体だけ、媒体の今の並びを読んで入れる。ほかは台帳の並び順だけ
-  const accounts=media==="tabelog"&&LIST.pushReady?.tabelog?pushAccounts().filter(a=>a.media===media):[],auto=accounts.length>0;
+  const accounts=PUSH_MEDIA.includes(media)&&LIST.pushReady?.[media]?pushAccounts().filter(a=>a.media===media):[],auto=accounts.length>0;
   let rows=[],first=[],d={},same=true,gen=0;
   const changed=()=>rows.some((r,i)=>r.key!==first[i]);
   const {m,close}=modal(`<h2>コースを並べ替える（${n}）</h2><p class="sub">左の「≡」をつまんで動かすか、「上へ」「下へ」を押します。</p>
@@ -998,7 +1000,7 @@ function sortModal(){
         <button class="so-grip" aria-label="${esc(r.title)}をつまんで動かす" ${off()}>≡</button>${thumb(r.photo,"")}
         <span><b>${i+1}. ${esc(r.title)}</b><span class="sub">${esc(yen(r.price))}${r.courseId?"":"・台帳に無いコース"}</span> ${r.key!==first[i]?`<span class="tag warn">順番が変わりました</span>`:""}</span>
         <span class="so-b row"><button class="btn sec sm" data-up="${i}" ${off(!i)}>上へ</button><button class="btn sec sm" data-dn="${i}" ${off(i===rows.length-1)}>下へ</button></span></li>`).join("")}</ol>`:`<p>並べ替えるコースがありません。</p>`}
-      ${d.reason||!rows.length?"":auto?`<label class="ck"><input type="checkbox" id="so-same" ${same?"checked":""} ${off()}>ほかの媒体も、この順番にそろえる</label><p class="sub">ホットペッパーとぐるなびは、自動で入れられるようになったときに、この順番を使います</p>
+      ${d.reason||!rows.length?"":auto?`<label class="ck"><input type="checkbox" id="so-same" ${same?"checked":""} ${off()}>ほかの媒体も、この順番にそろえる</label><p class="sub">まだ自動で入れられない媒体は、入れられるようになったときに、この順番を使います</p>
         <div class="row" style="margin-top:8px"><button class="btn" id="so-go" ${off(!changed())}>この順番を${n}に入れる</button></div>`
         :`<p class="sub">この順番は、台帳に保存します。${n}のページは、まだ変わりません。</p><div class="row" style="margin-top:8px"><button class="btn" id="so-save" ${off(!changed())}>この順番を保存する</button></div>`}`;
     all("[data-up]",body).forEach(b=>b.onclick=()=>move(+b.dataset.up,+b.dataset.up-1));
@@ -1156,7 +1158,7 @@ function loginModal(){
   const unitName=u=>u.storeName+(u.several?`／${u.brandName}`:"");
   const linkUnit=(b,u,c,shop=c.shop,msg="つなぎました。コースを読んでいます")=>act(b,"account_link",{loginId:c.login.id,extId:shop.extId,storeId:u.storeId,brandId:u.brandId},msg);
   const useCreds=async(b,ids)=>{if(await act(b,"login_link",{credentialIds:ids},"ログインできるか確かめています"))reload();};
-  const subOf=c=>c.state==="connected"?c.shop.name:c.state==="found"?`見つかったお店: ${c.shop.name}`:c.state==="checking"?"数分かかります。閉じても大丈夫です":c.state==="saved"?"自動の反映は準備中":
+  const subOf=c=>c.state==="connected"?c.shop.name:c.state==="found"?`見つかったお店: ${c.shop.name}`:c.state==="checking"?(c.media==="hotpepper"?"お店のパソコンの「ホットペッパー_ログイン」を開いて、ログインを押してください":"数分かかります。閉じても大丈夫です"):c.state==="saved"?"自動の反映は準備中":
     c.state==="pick"?(c.login.job?.status==="failed"?"うまく確かめられませんでした":c.login.shops.length?"この看板のお店が見えません":"お店がまだ見えません"):c.cred?`ID ${c.cred.idHint||"なし"}`:"";
   const draw=()=>{
     const units=board.units.filter(u=>LG.off||!u.off),cells=units.flatMap(u=>u.cells.map(c=>({u,c})));
@@ -1518,7 +1520,7 @@ function demoCall(action,x){
     case "push_status":return ok(demoJob(DM.jobs.find(j=>j.id===x.jobId)));
     case "push_cancel":{const j=DM.jobs.find(j=>j.id===x.jobId);if(j.status!=="queued")return ng("もう始まっているので、やめられません");j.status="cancelled";return ok({ok:true});}
     case "current_get":{
-      const media=x.media,n=media==="gnavi"?"ぐるなび":"食べログ",ops=FM.MEDIA_OPS[media],l=listing(course.id,media),account=accountFor(course,media),no=l?.media_course_id||null,xs=items(course,media),row=account&&DM.current[account.id]?.[no];
+      const media=x.media,n=mediaName(media),ops=FM.MEDIA_OPS[media],l=listing(course.id,media),account=accountFor(course,media),no=l?.media_course_id||null,xs=items(course,media),row=account&&DM.current[account.id]?.[no];
       const job=account?DM.jobs.filter(j=>j.accountId===account.id&&(j.kind==="read"||(j.kind==="sort"&&running(j))||j.courseId===course.id)).pop()||null:null;
       const base={accountId:account?.id||null,mediaCourseId:no,pushReady:true,sig:"demo",blockers:FM.blockers(xs),enabled:l?.enabled!==false,job,items:[],readAt:null};
       if(!account)return ok({...base,reason:`この看板の${n}は、まだ登録されていません`});

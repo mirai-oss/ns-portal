@@ -110,7 +110,8 @@ async function record(sb: Sb, course: any, media: string, snapshot: Record<strin
 }
 
 // ---- 媒体の読み書き（お店のパソコンに頼む）----
-const PUSH_ENV: Record<string, string> = { tabelog: "TABELOG_PUSH", gnavi: "GNAVI_PUSH" };
+const PUSH_ENV: Record<string, string> = { tabelog: "TABELOG_PUSH", gnavi: "GNAVI_PUSH", hotpepper: "HOTPEPPER_PUSH" };
+const NO = /^[A-Za-z0-9_-]{1,40}$/; // 媒体のコースの番号（ホットペッパーは d03 の形）
 const pushReady = (media: string) => Deno.env.get(PUSH_ENV[media]) === "on";
 const mediaName = (media: string) => (MEDIA as any)[media].name as string;
 const needPushMedia = (m: unknown): string => {
@@ -231,7 +232,7 @@ async function requestPush(sb: Sb, c: Caller, course: any, media: string, b: any
   if (s.listing?.enabled === false) bad("このコースは、この媒体に出さない設定です");
   const ng = blockers(s.items);
   if (ng.length) bad(ng.join("／"));
-  if (!account || !/^\d{1,20}$/.test(no)) bad(`${mediaName(media)}のコースの番号がありません`);
+  if (!account || !NO.test(no)) bad(`${mediaName(media)}のコースの番号がありません`);
   const cur = await currentOf(sb, account.id, no);
   if (!cur) bad("先に「今の掲載を読む」を押してください");
   const keys = [...new Set((Array.isArray(b.keys) ? b.keys : []).map(String))] as string[];
@@ -289,7 +290,7 @@ async function bulkList(sb: Sb, c: Caller, storeId: string, media: string) {
 }
 
 // ---- 並べ替え ----
-const SORTABLE = ["tabelog"]; // 並べ替えを自動で入れられる媒体
+const SORTABLE = ["tabelog", "gnavi", "hotpepper"]; // 並べ替えを自動で入れられる媒体
 const needIds = (v: unknown): string[] => {
   const ids = (Array.isArray(v) ? v : []).map(String);
   if (!ids.length || ids.length > 200 || new Set(ids).size !== ids.length) bad("並べ替えるコースが合いません。もう一度開き直してください");
@@ -1200,7 +1201,7 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
     }
     case "unknown_hide": { // 管理システムに無いコースを、もう知らせない（「媒体から取り込む」からは、いつでも入れられる）
       adminOnly(c);
-      const a = await needAccount(sb, c, b.accountId), nos = (Array.isArray(b.nos) ? b.nos : []).map(String).filter((n: string) => /^\d{1,20}$/.test(n)).slice(0, 200);
+      const a = await needAccount(sb, c, b.accountId), nos = (Array.isArray(b.nos) ? b.nos : []).map(String).filter((n: string) => NO.test(n)).slice(0, 200);
       if (!nos.length) bad("コースを選んでください");
       ck(await sb.from("crs_media_accounts").update({ hidden_nos: [...new Set([...(a.hidden_nos ?? []), ...nos])] }).eq("id", a.id));
       await audit(sb, c.id, "crs_unknown_hide", { account_id: a.id, count: nos.length });
