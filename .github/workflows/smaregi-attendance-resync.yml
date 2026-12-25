@@ -1,0 +1,60 @@
+name: スマレジ勤怠の取り直し（過去日の打刻修正の反映）
+
+# 2026-12-25 担当D: これまで日次取込の中で当月分を1回で取り直していたが、Edge の応答の上限（150秒）で毎日打ち切られ、
+#   しかもワークフローは成功扱いで気づけなかった。→ 別の流れに分けて、契約ごと・5日ずつ呼び、失敗は失敗にして Slack へ知らせる。
+#   日次取込の流れを失敗にしない（後ろに続く所属の同期を止めないため）。
+# 手で取り直すとき: Actions → 本workflow → Run workflow（開始日・終了日を入れる。dry_run=true なら何も書かない）
+on:
+  workflow_run:
+    workflows: ["スマレジ勤怠実績の日次取込"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      date_from:
+        description: '取得開始日（YYYY-MM-DD。空欄ならいつもの範囲）'
+        required: false
+        default: ''
+        type: string
+      date_to:
+        description: '取得終了日（YYYY-MM-DD。空欄なら昨日）'
+        required: false
+        default: ''
+        type: string
+      dry_run:
+        description: '試し（何も書かない）'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: smaregi-attendance-resync
+  cancel-in-progress: false
+
+jobs:
+  resync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: 取り直し（契約ごと・5日ずつ）
+        env:
+          SR_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DATE_FROM: ${{ github.event.inputs.date_from }}
+          DATE_TO: ${{ github.event.inputs.date_to }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: |
+          set -o pipefail
+          node .github/scripts/attendance-resync.mjs | tee resync.log
+
+      # 失敗は Slack（#本部-開発システム）へ。届かないときはこの手順も失敗にする（週次Driveバックアップと同じ型）
+      - name: 失敗時にSlack通知
+        if: failure()
+        env:
+          NOTIFY_SLACK_SECRET: ${{ secrets.NOTIFY_SLACK_SECRET }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$NOTIFY_SLACK_SECRET" ]; then echo "::error::NOTIFY_SLACK_SECRET 未設定のため Slack へ送信できません"; exit 1; fi
+          BODY=$(node -e "const fs=require('fs');let t='';try{t=fs.readFileSync('resync.log','utf8').split('\n').filter(l=>/失敗|まとめ|error/.test(l)).slice(-12).join('\n')}catch(e){}console.log(JSON.stringify({action:'send',channel_key:'hq.dev_system',source:'ns-portal',event:'smaregi_attendance_resync_failed',text:'❌ [勤怠の取り直し] 失敗があります（過去日の打刻修正が反映されていないおそれ）\n'+t+'\n'+process.env.RUN_URL}))")
+          CODE=$(curl -s -o /tmp/slack.out -w "%{http_code}" -X POST "https://uuvsxzhpxtghojoubjcc.supabase.co/functions/v1/notify-slack" -H "Content-Type: application/json" -H "x-notify-secret: $NOTIFY_SLACK_SECRET" -d "$BODY")
+          echo "notify-slack HTTP $CODE"
+          if [ "$CODE" != "200" ]; then echo "::error::Slack 送信に失敗しました（HTTP $CODE）"; exit 1; fi

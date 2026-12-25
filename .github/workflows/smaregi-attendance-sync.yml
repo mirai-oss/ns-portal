@@ -24,6 +24,7 @@ name: スマレジ勤怠実績の日次取込
 #   1時間以内／13時間超え／24時間超えの勤務を検知してLINEアラート）を後続ステップとして呼ぶよう追加。
 #   smaregi-attendance-sync本体のロジックは無変更（新しいステップの追加のみ）。
 #
+# 2026-12-25 追記: 下の月またぎ再取込・当月の取り直しは smaregi-attendance-resync.yml へ移した。
 # 2026-08-24 追記（D-1・月またぎ再取込の修正）: 旧CSV取込にあった
 #   「当月1〜10日は前月分も再チェックする」仕組み（PREV_MONTH_UNTIL_DAY:10）がAPI移行時に
 #   引き継がれておらず、月末〜月初にスマレジ側で行われた前月分の打刻修正が labor_cost_daily に
@@ -78,7 +79,8 @@ jobs:
             -d "$BODY")
           HTTP_CODE=$(echo "$RES" | tail -1)
           BODY_TEXT=$(echo "$RES" | sed '$d')
-          echo "$BODY_TEXT"
+          # このリポジトリは公開。応答の全文（氏名・スタッフID）はログに出さず、件数だけ出す
+          echo "$BODY_TEXT" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{const j=JSON.parse(d);console.log('ok='+j.ok+' 書き込み='+j.inserted+' 直し='+j.smaregiChangeCount+' 取り込まず='+j.rejectedCount+' 注意='+j.errorCount)}catch(e){console.log('応答がJSONではありません')}})"
           if [ "$HTTP_CODE" != "200" ]; then
             echo "::error::smaregi-attendance-syncが失敗しました（HTTP $HTTP_CODE）"
             exit 1
@@ -93,67 +95,10 @@ jobs:
             echo "::warning::$ERR_COUNT 件のエラーがありました（未対応のstaff_id/store_idなど。ログ参照）"
           fi
 
-      - name: 月またぎ再取込（JST当月1〜10日のみ・前月分を追加sync）
-        env:
-          SR_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: |
-          DAY=$(TZ=Asia/Tokyo date +%-d)
-          if [ "$DAY" -gt 10 ]; then
-            echo "本日はJST${DAY}日のため月またぎ再取込はスキップ（対象は1〜10日）"
-            exit 0
-          fi
-          PREV_FROM=$(TZ=Asia/Tokyo date -d "$(TZ=Asia/Tokyo date +%Y-%m-01) -1 month" +%Y-%m-%d)
-          PREV_TO=$(TZ=Asia/Tokyo date -d "$(TZ=Asia/Tokyo date +%Y-%m-01) -1 day" +%Y-%m-%d)
-          echo "JST${DAY}日のため前月分を再取込: $PREV_FROM 〜 $PREV_TO"
-          BODY=$(PREV_FROM="$PREV_FROM" PREV_TO="$PREV_TO" node -e "console.log(JSON.stringify({date_from: process.env.PREV_FROM, date_to: process.env.PREV_TO}))")
-          RES=$(curl -s -w "\n%{http_code}" -X POST \
-            "https://uuvsxzhpxtghojoubjcc.supabase.co/functions/v1/smaregi-attendance-sync" \
-            -H "Authorization: Bearer $SR_KEY" \
-            -H "Content-Type: application/json" \
-            -d "$BODY")
-          HTTP_CODE=$(echo "$RES" | tail -1)
-          BODY_TEXT=$(echo "$RES" | sed '$d')
-          echo "$BODY_TEXT"
-          if [ "$HTTP_CODE" != "200" ]; then
-            echo "::warning::月またぎ再取込が失敗しました（HTTP $HTTP_CODE）。10日までの間、翌日以降の再実行に期待する"
-            exit 0
-          fi
-          OK=$(echo "$BODY_TEXT" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{console.log(JSON.parse(d).ok)}catch(e){console.log('false')}})")
-          if [ "$OK" != "true" ]; then
-            echo "::warning::月またぎ再取込がエラーを返しました"
-            exit 0
-          fi
-          ERR_COUNT=$(echo "$BODY_TEXT" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{console.log(JSON.parse(d).errorCount||0)}catch(e){console.log(0)}})")
-          if [ "$ERR_COUNT" -gt "0" ]; then
-            echo "::warning::月またぎ再取込で$ERR_COUNT 件のエラーがありました（未対応のstaff_id/store_idなど。ログ参照）"
-          fi
-
       # 2026-11-08: 異常値チェック（smaregi-attendance-anomaly-check）はここから外した。
       #   理由: 取込 EF が 150 秒のゲートウェイ上限で 504 になる日があり、書き込み完了前にチェックが走って「対象 0 件」になった（11/8 朝に実測）。
       #   いまは pg_cron `attendance-anomaly-check`（毎朝 10:00 JST = 01:00 UTC）→ public.attendance_anomaly_check_trigger() → EF の順で、取込完了後に走る。
       #   手で流すとき: select public.attendance_anomaly_check_trigger('2026-11-06','2026-11-07');（SQL）。通知は Slack の勤怠確認チャンネル（LINE は停止）。
 
-      - name: 当月分の再取込（月初〜昨日・毎日）＋給与明細ベースの補正（2026-11-03・ユーザー指示）
-        env:
-          SR_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: |
-          # ①当月を月初〜昨日まで毎日取り直す（過去日の打刻修正を反映）。月初1日は当月分がまだ無いので、下の前月分の再取込に任せる
-          MONTH_START=$(TZ=Asia/Tokyo date +%Y-%m-01)
-          YESTERDAY=$(TZ=Asia/Tokyo date -d "yesterday" +%Y-%m-%d)
-          if [ "$YESTERDAY" \> "$MONTH_START" ] || [ "$YESTERDAY" = "$MONTH_START" ]; then
-            echo "当月再取込: $MONTH_START 〜 $YESTERDAY"
-            BODY=$(F="$MONTH_START" T="$YESTERDAY" node -e "console.log(JSON.stringify({date_from: process.env.F, date_to: process.env.T}))")
-            RES=$(curl -s -w "\n%{http_code}" -X POST "https://uuvsxzhpxtghojoubjcc.supabase.co/functions/v1/smaregi-attendance-sync" -H "Authorization: Bearer $SR_KEY" -H "Content-Type: application/json" -d "$BODY")
-            echo "$(echo "$RES" | sed '$d' | cut -c1-300)"; echo "HTTP $(echo "$RES" | tail -1)"
-          else
-            echo "本日は月初のため当月分の再取込はスキップ"
-          fi
-          # ②給与明細(sf_payroll_sync)の総支給額に合わせて日次の人件費を按分（当月＋JST1〜10日は前月も）
-          CUR=$(TZ=Asia/Tokyo date +%Y-%m)
-          PREV=$(TZ=Asia/Tokyo date -d "$(TZ=Asia/Tokyo date +%Y-%m-01) -1 month" +%Y-%m)
-          DAY=$(TZ=Asia/Tokyo date +%-d)
-          MONTHS="$CUR"; if [ "$DAY" -le 10 ]; then MONTHS="$PREV $CUR"; fi
-          for YM in $MONTHS; do
-            echo "補正: $YM"
-            curl -s -X POST "https://uuvsxzhpxtghojoubjcc.supabase.co/rest/v1/rpc/labor_cost_apply_payroll" -H "apikey: $SR_KEY" -H "Authorization: Bearer $SR_KEY" -H "Content-Type: application/json" -d "{\"p_ym\":\"$YM\"}"; echo
-          done
+      # 2026-12-25 担当D: 当月分・前月分の取り直しと人件費の按分は smaregi-attendance-resync.yml（本ワークフローの完了後に動く）へ移した。
+      #   理由: 1回で呼ぶと Edge の応答の上限（150秒）で毎日打ち切られ、しかも成功扱いで気づけなかった。
