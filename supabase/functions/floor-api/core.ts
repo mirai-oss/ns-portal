@@ -117,6 +117,19 @@ async function oneVisit(sb: Sb, storeId: string, id: string) {
 const RSV = "source,store_account,reservation_key,visit_time,stay_duration_min,party_size,child_count,status_normalized,table_no,course,menu,attribute,tag,memo,customer_name,imported_at,channel_normalized";
 const reservations = async (sb: Sb, storeId: string, date: string) => rows(await sb.from("rsv_reservations").select(RSV).eq("store_id", storeId).eq("visit_date", date).in("source", ["tabelog_note", "dinii"]).order("visit_time").limit(1000));
 
+// お店の席。席だけの台帳は無いので、予約帳の卓番（新しい方から1000件・90日以内）に出てくる席を集める。つなげた席「T1, T2」は1席ずつに分ける
+const seatOrder = new Intl.Collator("ja", { numeric: true });
+export const seatsOf = (xs: any[]): string[] => [...new Set(xs.flatMap((x) => String(x ?? "").normalize("NFKC").split(/[,、]/)).map((x) => x.trim()).filter((x) => x && x.length <= 12 && !/未/.test(x)))].sort(seatOrder.compare);
+const seatMemo = new Map<string, { at: number; list: string[] }>(); // 画面は何度も読みに来るので、1時間は覚えておく
+async function seats(sb: Sb, storeId: string, date: string, now: Date): Promise<string[]> {
+  const m = seatMemo.get(storeId); if (m && now.getTime() - m.at < 36e5) return m.list;
+  const q = await sb.from("rsv_reservations").select("table_no").eq("store_id", storeId).in("source", ["tabelog_note", "dinii"]).gte("visit_date", new Date(Date.parse(date) - 90 * 864e5).toISOString().slice(0, 10)).neq("table_no", "").order("visit_date", { ascending: false }).limit(1000);
+  if (q.error) { console.error("floor seats", q.error.code); return m?.list ?? []; } // 席の一覧が出せなくても、画面は止めない（手で書ける）
+  const list = seatsOf((q.data ?? []).map((x: any) => x.table_no));
+  seatMemo.set(storeId, { at: now.getTime(), list });
+  return list;
+}
+
 /* ---- だれが使っているか ---- */
 type Actor = { kind: "device" | "user"; storeIds: string[]; user: string | null; device: string | null; manage: boolean; label?: string };
 async function actorOf(sb: Sb, b: any, caller: () => Promise<Caller>, now: Date): Promise<Actor> {
@@ -165,10 +178,11 @@ export async function handle(sb: Sb, b: any, caller: () => Promise<Caller>, now 
 
   switch (b.action) {
     case "day": {
-      const [rs, vs, k] = await Promise.all([
+      const [rs, vs, k, st] = await Promise.all([
         reservations(sb, store, date),
         sb.from("flr_visits").select(VISIT + ",visit_date").eq("store_id", store).or(`visit_date.eq.${date},ended_at.is.null`).gte("visit_date", new Date(Date.parse(date) - 2 * 864e5).toISOString().slice(0, 10)).order("started_at").then(rows),
         book(sb, store, date),
+        seats(sb, store, date, now),
       ]);
       const live = vs.filter((v) => v.started_at || v.visit_date === date); // 前の日の「これから」は出さない
       const byRef = new Map(live.map((v) => [v.rsv_ref, v.id]));
@@ -178,7 +192,7 @@ export async function handle(sb: Sb, b: any, caller: () => Promise<Caller>, now 
           flags: flagsOf(r.memo, r.tag), has_memo: !!String(r.memo ?? "").trim(),
           status: /^cancelled/.test(r.status_normalized ?? "") ? "cancelled" : r.status_normalized === "visited" ? "visited" : "upcoming", visit_id: byRef.get(id) ?? null };
       }));
-      return { date, now: now.toISOString(), imported_at: rs.map((r) => r.imported_at).sort().pop() ?? null, reservations: list, visits: live.map(visitOut),
+      return { date, now: now.toISOString(), imported_at: rs.map((r) => r.imported_at).sort().pop() ?? null, reservations: list, visits: live.map(visitOut), seats: st,
         courses: k.courses.filter(isCourse).map((c) => ({ id: c.id, name: c.name, headline: c.headline, brand: c.brand, dishes: c.dishes, stay_minutes: c.stay_minutes })) };
     }
     case "start": {

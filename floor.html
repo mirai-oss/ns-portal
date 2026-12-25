@@ -110,6 +110,14 @@ select.store{font-weight:600}
 .fr b{font-size:24px;margin:0 8px}
 .fr .btn{width:100%;margin-top:6px}
 .was{color:var(--warn);font-weight:700}
+.total{flex:none;padding:5px 12px 0;display:flex;flex-wrap:wrap;gap:0 14px;color:var(--muted)}
+.total b{color:var(--ink)}
+.total:empty{display:none}
+.sp .chips{display:flex;flex-wrap:wrap;gap:6px}
+.sp .chips:not(:empty){margin-bottom:6px}
+.sp .chip{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:4px 14px;border:1px solid var(--accent);border-radius:6px;background:var(--accent-soft);color:var(--ink);font:inherit;font-size:18px;font-weight:700;cursor:pointer}
+.sp .chip span{color:var(--muted);font-weight:400}
+.sp input{margin-top:6px}
 .pick.on{border-color:var(--accent);background:var(--accent-soft);outline:1px solid var(--accent)}
 .foot{position:sticky;bottom:0;background:var(--card);padding:10px 0 4px;margin-top:8px;display:flex;gap:8px;flex-wrap:wrap}
 .foot .btn{flex:1 1 140px}
@@ -391,6 +399,7 @@ function shell(){
   <div class="net" id="net" role="status"></div>
   ${me.can_manage?`<button class="btn sec" id="devs">端末の登録</button>`:""}
   </header><div class="banner" id="banner"></div>
+  <div class="total" id="total"></div>
   <nav class="tabs" id="tabs"></nav>
   <main class="board" id="board">
    <section class="col" id="c-up"><h3></h3><div class="list" id="upcoming"></div></section>
@@ -432,11 +441,12 @@ function planCard(d,v,r,t){
   ${was(r,v.table_no)}<div class="course">${esc(v.course_name)}</div><div class="tags">${gone?`<span class="tag bad">予約が取り消されています</span>`:""}${r?"":`<span class="tag">手で足した席</span>`}${bookTags(r)}</div>
   <button class="btn" data-a="pstart" data-id="${esc(v.id)}">始める</button></article>`;
 }
+const sum=l=>`${l.length}件 ${l.reduce((n,r)=>n+(r.party||0),0)}名`;
 /* コースではない予約は、たたんでおく（開いた状態は読み直しても変えない） */
 const folded={blank:false,other:false};
 function fold(kind,title,list){
   const open=folded[kind];
-  return `<section class="fold${kind==="other"?" thin":""}" data-fold="${kind}"><button data-a="fold" data-id="${kind}" aria-expanded="${open}"><span>${title} ${list.length}件</span><span>${open?"閉じる":"開く"}</span></button>${open?list.map(r=>`<div class="fr" data-res="${esc(r.id)}"><div>${esc(r.time)}<b>${esc(r.table_no||"卓未定")}</b>${esc(people(r.party,r.child))}</div><div class="sub">${esc([r.channel,r.course_text].filter(Boolean).join("・"))}</div><button class="btn sec" data-a="choose" data-id="${esc(r.id)}">コースを選ぶ</button></div>`).join(""):""}</section>`;
+  return `<section class="fold${kind==="other"?" thin":""}" data-fold="${kind}"><button data-a="fold" data-id="${kind}" aria-expanded="${open}"><span>${title} ${sum(list)}</span><span>${open?"閉じる":"開く"}</span></button>${open?list.map(r=>`<div class="fr" data-res="${esc(r.id)}"><div>${esc(r.time)}<b>${esc(r.table_no||"卓未定")}</b>${esc(people(r.party,r.child))}${r.status==="visited"?` <span class="tag">来店済み</span>`:""}</div><div class="sub">${esc([r.channel,r.course_text].filter(Boolean).join("・"))}</div><button class="btn sec" data-a="choose" data-id="${esc(r.id)}">コースを選ぶ</button></div>`).join(""):""}</section>`;
 }
 // お客様の名字は席の記録に残さず、予約から見せるだけ
 const guest=(d,v)=>{const r=v.reservation_id&&d.reservations.find(x=>x.id===v.reservation_id);return r?(r.name?r.name+" 様":""):v.label};
@@ -459,14 +469,18 @@ function render(){
   $("board").hidden=view!=="seats";$("nextv").hidden=view!=="next";$("tabs").hidden=view!=="seats";
   $("add").disabled=!day;
   const d=shown();
-  if(!d){$("date").textContent="";patch($("serving"),[["none",`<p class="empty">読み込み中…</p>`]]);return}
+  if(!d){$("date").textContent="";$("total").innerHTML=$("total")._h="";patch($("serving"),[["none",`<p class="empty">読み込み中…</p>`]]);return}
   $("date").textContent=jst(new Date(d.date+"T12:00:00+09:00"),{month:"numeric",day:"numeric",weekday:"short"});
   const resOf=v=>v.reservation_id&&d.reservations.find(r=>r.id===v.reservation_id);
   const free=d.reservations.filter(r=>!d.visits.some(v=>v.reservation_id===r.id)).sort((a,b)=>resTs(d.date,a.time)-resTs(d.date,b.time));
   const kind=r=>r.kind||"unknown",waiting=free.filter(r=>r.status==="upcoming");
   const up=[...waiting.filter(r=>kind(r)==="course"||kind(r)==="unknown").map(r=>({k:r.id,t:resTs(d.date,r.time),html:upCard(d,r)})),
     ...d.visits.filter(v=>v.status==="planned").map(v=>{const r=resOf(v),t=r?resTs(d.date,r.time):Date.parse(v.planned_at);return {k:v.id,t,html:planCard(d,v,r,t)}})].sort((a,b)=>a.t-b.t);
-  const blank=waiting.filter(r=>kind(r)==="blank"),other=waiting.filter(r=>kind(r)==="other");
+  // 予約の全体＝コース＋コース以外＋コース名の無い予約（取り消しは数えない）。コース以外は、来店したあとも一覧に残す
+  const live=d.reservations.filter(r=>r.status!=="cancelled"),late=r=>r.status==="visited";
+  const blank=waiting.filter(r=>kind(r)==="blank"),other=free.filter(r=>r.status!=="cancelled"&&(kind(r)==="other"||kind(r)==="blank"&&late(r))).sort((a,b)=>late(a)-late(b));
+  const total=`<span>今日の予約 <b>${sum(live)}</b></span><span>コース <b>${sum(live.filter(r=>!blank.includes(r)&&!other.includes(r)))}</b></span><span>コース以外 <b>${sum(other)}</b></span>${blank.length?`<span>コース名なし <b>${sum(blank)}</b></span>`:""}`;
+  if($("total")._h!==total)$("total").innerHTML=$("total")._h=total;
   const serv=d.visits.filter(v=>v.status==="serving").sort((a,b)=>a.started_at.localeCompare(b.started_at));
   const done=d.visits.filter(v=>v.status==="done").sort((a,b)=>String(b.ended_at).localeCompare(String(a.ended_at)));
   const cancelled=free.filter(r=>r.status==="cancelled"&&kind(r)==="course");
@@ -511,6 +525,31 @@ function confirmBox(title,sub,yes,fn){
   m.querySelector("[data-yes]").onclick=()=>{m.close();fn()};
 }
 const courseOptions=(d,sel)=>(hasCourse(d,sel)?"":`<option value="">選んでください</option>`)+d.courses.map(c=>`<option value="${esc(c.id)}"${c.id===sel?" selected":""}>${esc(c.name)}${c.brand?`（${esc(c.brand)}）`:""}</option>`).join("");
+/* 卓番。お店の席から選ぶ（つなげて使うときは何席でも）。一覧に無い席は手で書ける。own=いま直している席 */
+const seatSplit=t=>String(t||"").split(/[,、]/).map(x=>x.trim()).filter(Boolean);
+const seatHtml=(id,label)=>`<label class="f" for="${id}">${label}</label><div class="sp" data-sp="${id}"></div>`;
+function seatPick(m,id,value,own){
+  const d=shown(),all_=d?.seats||[],box=m.querySelector(`[data-sp="${id}"]`);
+  let picked=seatSplit(value),free=!all_.length;
+  if(free){box.innerHTML=`<input id="${id}" class="full" maxlength="60" autocomplete="off" value="${esc(value)}">`;return {get:()=>box.firstChild.value.trim(),focus:()=>box.firstChild.focus()}}
+  const busy=new Set(d.visits.filter(v=>v.status==="serving"&&v.id!==own).flatMap(v=>seatSplit(v.table_no)));
+  const typed=()=>seatSplit(box.querySelector("input")?.value),get=()=>[...new Set([...picked,...typed()])].join(", ");
+  function draw(){
+    box.innerHTML=`<div class="chips">${picked.map(s=>`<button type="button" class="chip" data-s="${esc(s)}" aria-label="${esc(s)} を外す">${esc(s)}<span aria-hidden="true">×</span></button>`).join("")}</div>
+    <select id="${id}" class="full"><option value="">${picked.length?"席を足す（つなげて使うとき）":"席を選んでください"}</option>${all_.filter(s=>!picked.includes(s)).map(s=>`<option value="s:${esc(s)}">${esc(s)}${busy.has(s)?"（提供中）":""}</option>`).join("")}<option value="free">一覧に無い席を書く</option></select>
+    ${free?`<input class="full" maxlength="20" autocomplete="off" placeholder="席の名前" aria-label="一覧に無い席の名前">`:""}`;
+  }
+  box.onchange=e=>{
+    if(e.target.tagName!=="SELECT"||!e.target.value)return;
+    const x=e.target.value,keep=box.querySelector("input")?.value||"";
+    if(x==="free")free=true;else if([get(),x.slice(2)].join(", ").length>60)flash(false,"席が多すぎます。これ以上は足せません");else picked.push(x.slice(2));
+    draw();const i=box.querySelector("input");if(i)i.value=keep;(x==="free"?i:box.querySelector("select")).focus();
+  };
+  box.onclick=e=>{const c=e.target.closest("[data-s]");if(!c)return;const keep=box.querySelector("input")?.value||"";picked=picked.filter(s=>s!==c.dataset.s);draw();const i=box.querySelector("input");if(i)i.value=keep;box.querySelector("select").focus()};
+  draw();
+  return {get:()=>get().slice(0,60),focus:()=>box.querySelector("select").focus()};
+}
+const seatMissing=p=>{flash(false,"卓番を選んでください");p.focus()};
 const partyOf=s=>{const n=parseInt(String(s).normalize("NFKC"),10);return n>0&&n<1000?n:null};
 
 /* ---- 操作 ---- */
@@ -533,16 +572,16 @@ function pickCourse(id){
   let cid=hasCourse(d,r.course_id)?r.course_id:null;
   const m=modal(`<h2>${esc(r.time)} ${r.table_no?esc(r.table_no)+" 卓":"の席"}のコース</h2>
   ${r.course_text?`<p class="sub">予約に書かれた言葉: ${esc(r.course_text)}</p>`:""}
-  ${r.table_no?"":`<label class="f" for="st">卓番</label><input id="st" class="full" maxlength="60" autocomplete="off">`}
+  ${r.table_no?"":seatHtml("st","卓番")}
   ${d.courses.map(c=>`<button class="pick${c.id===cid?" on":""}" data-c="${esc(c.id)}" aria-pressed="${c.id===cid}"><b>${esc(c.name)}</b><span class="sub">${esc([c.brand,c.headline,c.dishes.length+"品"].filter(Boolean).join("・"))}</span></button>`).join("")}
   <div class="foot">${(r.kind||"unknown")==="unknown"&&r.course_text?`<button class="btn sec" data-not>コースではない</button>`:""}<button class="btn sec" data-go="plan"${cid?"":" disabled"}>決めるだけ</button><button class="btn" data-go="start"${cid?"":" disabled"}>決めて始める</button></div>`);
+  const st=r.table_no?null:seatPick(m,"st","");
   m.addEventListener("click",e=>{
     const c=e.target.closest("[data-c]");
     if(c){cid=c.dataset.c;all("[data-c]",m).forEach(b=>{b.classList.toggle("on",b===c);b.setAttribute("aria-pressed",b===c)});all("[data-go]",m).forEach(b=>b.disabled=false);return}
     if(e.target.closest("[data-not]")){m.close();return push("not_course",{reservation_id:id})}
     const go=e.target.closest("[data-go]");if(!go||!cid||!m.isConnected)return;
-    const t=m.querySelector("#st");let table=r.table_no;
-    if(t){table=t.value.trim();if(!table){flash(false,"卓番を入れてください");t.focus();return}}
+    const table=st?st.get():r.table_no;if(!table)return seatMissing(st);
     m.close();putRes(id,{table,party:r.party||null,course:cid,learn:!!r.course_text},go.dataset.go==="start"?iso():null);
   });
 }
@@ -560,16 +599,16 @@ function upMenu(rid,vid){
   const cur=v?{table:v.table_no,party:v.party,course:v.course_id}:{table:r.table_no,party:r.party||null,course:hasCourse(d,r.course_id)?r.course_id:null};
   const time=v&&!r?hm(v.planned_at):null;
   const m=modal(`<h2>始める前の変更</h2><form>
-  <label class="f" for="et">卓番</label><input id="et" class="full" maxlength="60" required autocomplete="off" value="${esc(cur.table)}">
+  ${seatHtml("et","卓番")}
   ${r&&r.table_no?`<p class="sub">予約帳では ${esc(r.table_no)}</p>`:""}
   <label class="f" for="ep">人数</label><input id="ep" class="full" type="number" inputmode="numeric" min="1" max="500" value="${esc(cur.party)}">
   <label class="f" for="ec">コース</label><select id="ec" class="full" required>${courseOptions(d,cur.course)}</select>
   ${time===null?"":`<label class="f" for="em">来店の時刻</label><input id="em" class="full" type="time" required value="${esc(time)}">`}
   <div class="row end">${v?`<button class="btn bad" type="button" id="rm" style="margin-right:auto">${r?"予約帳のとおりに戻す":"取り消す"}</button>`:""}<button class="btn" type="submit">保存</button></div></form>`);
-  const q=s=>m.querySelector(s);
+  const q=s=>m.querySelector(s),seat=seatPick(m,"et",cur.table,vid);
   q("form").onsubmit=e=>{
     e.preventDefault();if(!m.isConnected)return;
-    const t=q("#et").value.trim(),p=partyOf(q("#ep").value),c=q("#ec").value;if(!t||!c)return;
+    const t=seat.get(),p=partyOf(q("#ep").value),c=q("#ec").value;if(!t)return seatMissing(seat);if(!c)return;
     const b={};
     if(t!==cur.table)b.table_no=t;
     if(p!==cur.party)b.party=p;
@@ -593,16 +632,16 @@ function menu(id){
   const d=shown(),v=d?.visits.find(v=>v.id===id);if(!v)return;
   const out=v.items.some(i=>i.served_at);
   const m=modal(`<h2>席の変更</h2><form>
-  <label class="f" for="et">卓番</label><input id="et" class="full" maxlength="60" required autocomplete="off" value="${esc(v.table_no)}">
+  ${seatHtml("et","卓番")}
   <label class="f" for="ep">人数</label><input id="ep" class="full" type="number" inputmode="numeric" min="1" max="500" value="${esc(v.party)}">
   <label class="f" for="ec">コース</label><select id="ec" class="full"${out?" disabled":""}>${courseOptions(d,v.course_id)}</select>
   ${out?`<p class="sub">料理を出した後は、コースの変更と席の取り消しはできません</p>`:""}
   <div class="row end"><button class="btn bad" type="button" id="rm" style="margin-right:auto"${out?" disabled":""}>この席を取り消す</button><button class="btn" type="submit">保存</button></div></form>`);
-  const q=s=>m.querySelector(s);
+  const q=s=>m.querySelector(s),seat=seatPick(m,"et",v.table_no,id);
   q("form").onsubmit=e=>{
     e.preventDefault();const x=findV(id);if(!x){m.close();return flash(false,"この席はもうありません")}
-    const b={},t=q("#et").value.trim(),p=partyOf(q("#ep").value),c=q("#ec").value||null;
-    if(!t)return;
+    const b={},t=seat.get(),p=partyOf(q("#ep").value),c=q("#ec").value||null;
+    if(!t)return seatMissing(seat);
     if(t!==v.table_no)b.table_no=t;
     if(p!==v.party)b.party=p;
     if(!out&&c&&c!==v.course_id)b.course_id=c;
@@ -614,7 +653,7 @@ function addSeat(){
   const d=shown();if(!d)return;
   const next=hm(Math.ceil((now()+60000)/18e5)*18e5);
   const m=modal(`<h2>コースを足す</h2><form>
-  <label class="f" for="at">卓番（必須）</label><input id="at" class="full" maxlength="60" required autocomplete="off">
+  ${seatHtml("at","卓番（必須）")}
   <label class="f" for="ap">人数</label><input id="ap" class="full" type="number" inputmode="numeric" min="1" max="500">
   <label class="f" for="ac">コース（必須）</label><select id="ac" class="full" required>${courseOptions(d,null)}</select>
   <label class="f" for="al">ひとこと</label><input id="al" class="full" maxlength="40" autocomplete="off">
@@ -623,14 +662,14 @@ function addSeat(){
   <label class="rd"><input type="radio" name="aw" value="plan">時刻を決めて これからに入れる</label>
   <div id="aw" hidden><label class="f" for="am">来店の時刻</label><input id="am" class="full" type="time" value="${next}"></div>
   <div class="row end"><button class="btn sec" type="button" data-close>やめる</button><button class="btn" type="submit">足して始める</button></div></form>`);
-  const q=s=>m.querySelector(s),plan=()=>q('[name=aw][value=plan]').checked;
+  const q=s=>m.querySelector(s),seat=seatPick(m,"at",""),plan=()=>q('[name=aw][value=plan]').checked;
   all("[name=aw]",m).forEach(x=>x.onchange=()=>{q("#aw").hidden=!plan();q("#am").required=plan();q("[type=submit]").textContent=plan()?"これからに入れる":"足して始める"});
   q("form").onsubmit=e=>{
-    e.preventDefault();const t=q("#at").value.trim(),c=q("#ac").value;if(!t||!c||!m.isConnected||!day||plan()&&!q("#am").value)return;
+    e.preventDefault();const t=seat.get(),c=q("#ac").value;if(!t)return seatMissing(seat);if(!c||!m.isConnected||!day||plan()&&!q("#am").value)return;
     const later=plan();m.close();view="seats";tab=later?"upcoming":"serving";
     push("start",{id:uuid(),reservation_id:null,table_no:t,party:partyOf(q("#ap").value),label:q("#al").value.trim(),course_id:c,learn:false,at:later?null:iso(),planned_at:later?new Date(resTs(day.date,q("#am").value)).toISOString():null});
   };
-  q("#at").focus();
+  seat.focus();
 }
 async function devices(){
   const sid=storeId;
@@ -709,7 +748,7 @@ function demoInit(){
     course("c4","鍋コース","冬だけ",null,["漬物","だし巻き","寄せ鍋","追加の野菜","雑炊"])];
   const r=(id,m,table,party,name,cid,x={})=>({id,time:at(m),stay_min:120,table_no:table,party,child:0,name,course_text:cid?courses.find(c=>c.id===cid).name:"",course_id:cid,match:cid?"known":"none",kind:cid?"course":"blank",channel:"食べログ",count_differs:false,flags:[],has_memo:false,status:"upcoming",visit_id:null,...x});
   const seat={kind:"other",match:"seat_only",course_text:"席のみ"};
-  const d={date,now:ago(0),imported_at:ago(3),courses,reservations:[
+  const d={date,now:ago(0),imported_at:ago(3),courses,seats:["1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","はなれ6","はなれ7","はなれ8"],reservations:[
     r("r1",-25,"3",4,"佐藤","c1",{has_memo:true}),
     r("r2",10,"5",2,"鈴木","c2",{flags:["アレルギー"],has_memo:true}),
     r("r3",30,"8",6,"高橋",null,{match:"ask",kind:"unknown",course_text:"歓迎会おまかせコース",child:2}),
@@ -723,7 +762,8 @@ function demoInit(){
     r("b1",40,"9",2,"吉田",null,{channel:"電話"}),
     r("b2",75,"13",3,"山田",null,{channel:"ホットペッパー"}),
     r("o1",50,"15",2,"松本",null,{...seat,course_text:"2時間飲み放題",channel:"ぐるなび"}),
-    r("o2",80,"16",1,null,null,{kind:"other",channel:"ウォークイン"})],visits:[]};
+    r("o2",80,"16",1,null,null,{kind:"other",channel:"ウォークイン"}),
+    r("o3",-60,"4",3,"木村",null,{...seat,status:"visited"})],visits:[]};
   const v=(id,rid,table,party,label,cid,min,served)=>({id,reservation_id:rid,table_no:table,party,label,course_id:cid,course_name:courseName(d,cid),status:"serving",planned_at:null,started_at:ago(min),ended_at:null,items:itemsOf(d,cid).map((x,i)=>({...x,served_at:i<served?ago(min-4-i*Math.floor((min-10)/8)):null}))});
   const plan=(id,rid,table,party,label,cid,m)=>({...v(id,rid,table,party,label,cid,0,0),status:"planned",started_at:null,planned_at:m===null?null:new Date(Math.round((t+m*60000)/300000)*300000).toISOString()});
   d.visits=[v("v1","r8","1",4,"","c1",48,3),v("v2","r9","7",2,"","c2",112,5),v("v3",null,"10",3,"飛び込み","c3",14,1),

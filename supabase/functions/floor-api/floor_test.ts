@@ -1,6 +1,6 @@
 // deno-lint-ignore-file no-explicit-any
 import { assertEquals as eq, assertRejects, assertThrows } from "jsr:@std/assert@1";
-import { brandHint, businessDate, courseText, isCourse, kindOf, plannedAt, flagsOf, handle, matchCourse, nameKey, pressedAt, surname } from "./core.ts";
+import { brandHint, businessDate, courseText, isCourse, kindOf, plannedAt, flagsOf, handle, matchCourse, nameKey, pressedAt, surname, seatsOf } from "./core.ts";
 
 const D = (n: number, p = "皿") => Array.from({ length: n }, (_, i) => ({ seq: i + 1, name: p + i, note: "" }));
 const C = (id: string, name: string, w: string, n: number, brand = "a", p = "皿") => ({ id, name, match_word: w, brand_id: brand, dishes: D(n, p) });
@@ -50,7 +50,7 @@ const ST = "11111111-1111-4111-8111-111111111111", OT = "22222222-2222-4222-8222
 function fake(tables: Record<string, any[]>) {
   const log: any[] = [];
   const from = (t: string) => { const q: any = { then: (f: any, g: any) => Promise.resolve({ data: tables[t] ?? [], error: null }).then(f, g) };
-    for (const m of ["select", "eq", "in", "is", "or", "gte", "order", "limit", "insert", "update", "upsert"]) q[m] = (...a: any[]) => { if (["insert", "update", "upsert"].includes(m)) log.push([t, m, a[0]]); return q; };
+    for (const m of ["select", "eq", "in", "is", "or", "gte", "order", "limit", "neq", "insert", "update", "upsert"]) q[m] = (...a: any[]) => { if (["insert", "update", "upsert"].includes(m)) log.push([t, m, a[0]]); return q; };
     return q; };
   return { sb: { from, rpc: (n: string, a: any) => { log.push([n, a]); return Promise.resolve({ data: null, error: null }); } } as any, log };
 }
@@ -116,4 +116,7 @@ Deno.test("コースは料理が出るものだけ（飲み放題だけ・注意
   const f = (tx: string) => kindOf(tx, "電話予約", matchCourse(tx, k), k.courses);
   eq([f("【単品飲み放題】2H"), f("二次会コース2h2000円(税込2200)"), f("2H飲み放題コース 2000円"), f("席のみコース")], ["other", "other", "other", "other"]);
   eq([f("歓送迎会【特別コース】2H飲み放題付 8品"), f("食べ飲み放題3h3500"), f("【年末食べ飲み4950】2hもつ鍋"), f("特別コース5000円")], ["unknown", "unknown", "unknown", "unknown"]); // 料理がありそうなものは落とさない
+});
+Deno.test("席の一覧: つなげた席は1席ずつに分け、番号の順に並べる", () => {
+  eq(seatsOf(["T10", "T2, T1", "T9,T10", "C1", "はなれ2、はなれ1", "未配席", "", null, "T1.2", "VIP"]), ["C1", "T1", "T1.2", "T2", "T9", "T10", "VIP", "はなれ1", "はなれ2"]);
 });
