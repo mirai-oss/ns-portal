@@ -767,10 +767,13 @@ export function loginBoard(data) {
       const l = cred.login;
       // 見えたお店が全部、同じお店のほかの看板の物なら、この看板の ID ではない
       const other = (f) => { const x = f.account ?? f.suggest; return x && x.storeId === store.id && (x.brandId ?? null) !== brandId; };
-      if (l.status === "ok" && l.shops.length && l.shops.every(other)) return { state: unused() };
+      // （1つの ID で、ほかのお店の看板も見えるときは、全部の行き先が決まっていれば同じ）
+      if (l.status === "ok" && l.shops.some(other) && l.shops.every((f) => f.account || f.suggest || f.elsewhere)) return { state: unused() };
       return { state: busy(l) ? "checking" : l.status === "failed" ? "failed" : "pick", login: l, cred, more };
     }
-    if (cred) return { state: !cred.ready ? "empty" : m.auto ? "ready" : "saved", cred, more };
+    // guess: 登録に看板の名前が無いので、仮に主な看板の所に出している
+    const guess = store.brands.length > 1 && !store.brands.some((b) => String(cred?.service ?? "").includes(b.name));
+    if (cred) return { state: !cred.ready ? "empty" : m.auto ? "ready" : "saved", cred, more, guess };
     return { state: unused() };
   };
   const units = data.stores.flatMap((s) => (s.brands.length ? s.brands : [{ id: null, name: "" }]).map((b) => ({

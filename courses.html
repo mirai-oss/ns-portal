@@ -1171,7 +1171,7 @@ function loginModal(){
   const linkUnit=(b,u,c,shop=c.shop,msg="つなぎました。コースを読んでいます")=>act(b,"account_link",{loginId:c.login.id,extId:shop.extId,storeId:u.storeId,brandId:u.brandId},msg);
   const useCreds=async(b,ids)=>{if(await act(b,"login_link",{credentialIds:ids},"ログインできるか確かめています"))reload();};
   const subOf=c=>c.state==="connected"?c.shop.name:c.state==="found"?`見つかったお店: ${c.shop.name}`:c.state==="checking"?(c.media==="hotpepper"?"お店のパソコンの「ホットペッパー_ログイン」を開いて、ログインを押してください":"数分かかります。閉じても大丈夫です"):c.state==="saved"?"自動の反映は準備中":
-    c.state==="pick"?(c.login.job?.status==="failed"?"うまく確かめられませんでした":c.login.shops.length?"この看板のお店が見えません":"お店がまだ見えません"):c.cred?`ID ${c.cred.idHint||"なし"}`:"";
+    c.state==="pick"?(c.login.job?.status==="failed"?"うまく確かめられませんでした":c.login.shops.length?"この看板のお店が見えません":"お店がまだ見えません"):c.cred?`ID ${c.cred.idHint||"なし"}${c.guess&&c.state==="ready"?"（どの看板の物かは、「使う」を押すと分かります）":""}`:"";
   const draw=()=>{
     const units=board.units.filter(u=>LG.off||!u.off),cells=units.flatMap(u=>u.cells.map(c=>({u,c})));
     const stores=[...new Map(units.map(u=>[u.storeId,{id:u.storeId,name:u.storeName}])).values()];

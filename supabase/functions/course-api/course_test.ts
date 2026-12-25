@@ -937,3 +937,13 @@ Deno.test("媒体の未記録は、看板ごとに数える（同じお店の、
   eq(v.courses.map((x: any) => x.need.filter((m: string) => m === "retty").length), [1, 1, 0]);
   eq((v.todos as any).s.map((x: any) => x.courseId), ["a", "b"]);
 });
+Deno.test("登録の表: 1つの ID で2つのお店の別の看板が見えるとき、見つかった看板にだけ出す（Retty）", () => {
+  const st = (id: string, name: string, bs: string[]) => ({ id, name, brands: bs.map((b) => ({ id: id + b, name: b })) });
+  const stores = [st("s1", "鶏武者 新横浜", ["匠味", "鶏武者"]), st("s2", "黒霧屋 新横浜", ["彩", "うお蔵", "黒霧屋"])], k = { id: "k", media: "retty", service: "Retty", storeIds: ["s1", "s2"], idHint: "to…", ready: true };
+  const see = (d: any) => loginBoard({ stores, unused: [], ...d }).units.map((u: any) => { const c = u.cells.find((x: any) => x.media === "retty"); return `${u.brandName}:${c.state}${c.guess ? "?" : ""}`; });
+  eq(see({ logins: [], info: { items: [k] } }), ["匠味:none", "鶏武者:ready?", "彩:none", "うお蔵:none", "黒霧屋:ready?"]);
+  const shop = (extId: string, storeId: string, brandId: string, on: boolean) => ({ extId, name: extId, elsewhere: false, account: on ? { storeId, brandId } : null, suggest: on ? null : { storeId, brandId } });
+  const l = (on: boolean) => ({ id: "l", media: "retty", credentialId: "k", service: "Retty", storeIds: ["s1", "s2"], status: "ok", job: null, shops: [shop("1", "s1", "s1匠味", on), shop("2", "s2", "s2うお蔵", on)] });
+  eq(see({ logins: [l(false)], info: { items: [] } }), ["匠味:found", "鶏武者:none", "彩:none", "うお蔵:found", "黒霧屋:none"]);
+  eq(see({ logins: [l(true)], info: { items: [] } }), ["匠味:connected", "鶏武者:none", "彩:none", "うお蔵:connected", "黒霧屋:none"]);
+});
