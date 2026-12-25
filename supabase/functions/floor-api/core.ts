@@ -107,7 +107,7 @@ async function book(sb: Sb, storeId: string, date: string): Promise<Book> {
   return { courses, titles, learned: new Map(rows(ln).map((x) => [x.name_key, x.course_id])) };
 }
 
-const VISIT = "id,rsv_ref,table_no,party,label,course_id,course_name,stay_minutes,planned_at,started_at,ended_at,flr_items(seq,name,note,served_at)";
+const VISIT = "id,rsv_ref,table_no,party,label,course_id,course_name,stay_minutes,planned_at,started_at,ended_at,flr_items(seq,name,note,qty,memo,served_at)";
 const visitOut = (v: any) => ({ id: v.id, reservation_id: v.rsv_ref, table_no: v.table_no, party: v.party, label: v.label, course_id: v.course_id, course_name: v.course_name, stay_minutes: v.stay_minutes,
   status: v.ended_at ? "done" : v.started_at ? "serving" : "planned", planned_at: v.planned_at, started_at: v.started_at, ended_at: v.ended_at, items: (v.flr_items ?? []).sort((a: any, b: any) => a.seq - b.seq) });
 async function oneVisit(sb: Sb, storeId: string, id: string) {
@@ -128,6 +128,34 @@ async function seats(sb: Sb, storeId: string, date: string, now: Date): Promise<
   const list = seatsOf((q.data ?? []).map((x: any) => x.table_no));
   seatMemo.set(storeId, { at: now.getTime(), list });
   return list;
+}
+
+/* ---- 商品マニュアル（レシピ） ----
+   中身は日報アプリの「マニュアル」で作る（manual_items・category=商品マニュアル）。この店の分と店舗共通だけ。下書き・停止・本部専用は出さない。 */
+export const RECIPE = "商品マニュアル";
+const link = (v: any): string | null => { const u = String(v ?? "").trim(); return /^https:\/\/[^\s"'<>]+$/.test(u) ? u : null; };
+const line = (v: any, max: number): string => String(v ?? "").trim().slice(0, max);
+// 画面に渡す形にそろえる。盛り付け写真＝最初の「写真」。知らない部品は捨てる
+export function recipeOut(m: any) {
+  const blocks = (Array.isArray(m.content) ? m.content : []).flatMap((b: any): any[] => {
+    if (b?.type === "photo") { const urls = (b.urls ?? []).map(link).filter(Boolean); return urls.length ? [{ type: "photo", urls }] : []; }
+    if (b?.type === "ingredients") { const items = (b.items ?? []).map((x: any) => ({ name: line(x?.name, 80), qty: line(x?.qty, 40) })).filter((x: any) => x.name); return items.length ? [{ type: "ingredients", yield: line(b.yield, 40), items }] : []; }
+    if (b?.type === "steps") { const items = (b.items ?? []).map((x: any) => ({ text: line(x?.text, 1000), photo: link(x?.photo_url) })).filter((x: any) => x.text || x.photo); return items.length ? [{ type: "steps", items }] : []; }
+    if (b?.type === "video") { const url = link(b.url); return url ? [{ type: "video", url }] : []; }
+    if (b?.type === "text" || b?.type === "heading") { const t = line(b.text, 3000); return t ? [{ type: b.type, text: t, ...(b.role === "point" ? { role: "point" } : {}) }] : []; }
+    return [];
+  });
+  return { id: m.id, label: m.label, common: !m.store_id, photo: blocks.find((b: any) => b.type === "photo")?.urls[0] ?? null, url: link(m.url), blocks };
+}
+const recipes = async (sb: Sb, storeId: string) => rows(await sb.from("manual_items").select("id,store_id,label,url,content").eq("category", RECIPE).eq("is_active", true).eq("is_draft", false).eq("hq_only", false).or(`store_id.is.null,store_id.eq.${storeId}`).order("sort_order").order("label").limit(1000));
+const recipeLinks = async (sb: Sb, storeId: string) => rows(await sb.from("flr_dish_manuals").select("name_key,manual_id").eq("store_id", storeId));
+// 料理の名前 → マニュアル。同じ名前なら自動（お店の分が店舗共通より先）。手で結んだ分がいちばん強い
+export function dishManuals(ms: any[], links: any[]): Record<string, { id: string; photo: string | null }> {
+  const out = new Map<string, any>(), put = (k: string, m: any) => { if (k) out.set(k, { id: m.id, photo: recipeOut(m).photo }); };
+  for (const m of ms.filter((m) => !m.store_id)) put(nameKey(m.label), m);
+  for (const m of ms.filter((m) => m.store_id)) put(nameKey(m.label), m);
+  for (const l of links) { const m = ms.find((x) => x.id === l.manual_id); if (m) put(l.name_key, m); }
+  return Object.fromEntries(out);
 }
 
 /* ---- 予約帳を取り込んでいるお店 ----
@@ -200,11 +228,12 @@ export async function handle(sb: Sb, b: any, caller: () => Promise<Caller>, now 
 
   switch (b.action) {
     case "day": {
-      const [rs, vs, k, st] = await Promise.all([
+      const [rs, vs, k, st, dm] = await Promise.all([
         reservations(sb, store, date),
         sb.from("flr_visits").select(VISIT + ",visit_date").eq("store_id", store).or(`visit_date.eq.${date},ended_at.is.null`).gte("visit_date", new Date(Date.parse(date) - 2 * 864e5).toISOString().slice(0, 10)).order("started_at").then(rows),
         book(sb, store, date),
         seats(sb, store, date, now),
+        Promise.all([recipes(sb, store), recipeLinks(sb, store)]).then(([m, l]) => dishManuals(m, l)).catch(() => ({})), // 写真が出せなくても、提供の画面は止めない
       ]);
       const live = vs.filter((v) => v.started_at || v.visit_date === date); // 前の日の「これから」は出さない
       const byRef = new Map(live.map((v) => [v.rsv_ref, v.id]));
@@ -214,7 +243,7 @@ export async function handle(sb: Sb, b: any, caller: () => Promise<Caller>, now 
           flags: flagsOf(r.memo, r.tag), has_memo: !!String(r.memo ?? "").trim(),
           status: /^cancelled/.test(r.status_normalized ?? "") ? "cancelled" : r.status_normalized === "visited" ? "visited" : "upcoming", visit_id: byRef.get(id) ?? null };
       }));
-      return { date, now: now.toISOString(), imported_at: rs.map((r) => r.imported_at).sort().pop() ?? null, reservations: list, visits: live.map(visitOut), seats: st,
+      return { date, now: now.toISOString(), imported_at: rs.map((r) => r.imported_at).sort().pop() ?? null, reservations: list, visits: live.map(visitOut), seats: st, dish_manuals: dm,
         courses: k.courses.filter(isCourse).map((c) => ({ id: c.id, name: c.name, headline: c.headline, brand: c.brand, dishes: c.dishes, stay_minutes: c.stay_minutes })) };
     }
     case "start": {
@@ -236,6 +265,19 @@ export async function handle(sb: Sb, b: any, caller: () => Promise<Caller>, now 
       if (on) q = q.is("served_at", null); // 2回押されても、最初の時刻を残す
       rows(await q.select("seq"));
       return { ok: true };
+    }
+    case "item": { // 台数とメモ。all はその席の料理を全部同じ台数に
+      const id = visit(), seq = Number(b.seq), all = b.all === true, set: any = {};
+      if (!all && !Number.isInteger(seq)) bad("料理が正しくありません");
+      if ("qty" in b) { const n = b.qty === null || b.qty === "" ? null : Number(b.qty); set.qty = n === null || (Number.isInteger(n) && n >= 1 && n <= 99) ? n : bad("台数は 1〜99 で入れてください"); }
+      if ("memo" in b && !all) set.memo = text(b.memo, 100);
+      await oneVisit(sb, store, id);
+      if (Object.keys(set).length) { const q = sb.from("flr_items").update(set).eq("visit_id", id); rows(await (all ? q : q.eq("seq", seq)).select("seq")); }
+      return { ok: true };
+    }
+    case "manuals": {
+      const [ms, ls] = await Promise.all([recipes(sb, store), a.manage ? recipeLinks(sb, store) : []]);
+      return { manuals: ms.map(recipeOut), ...(a.manage ? { links: Object.fromEntries(ls.map((l: any) => [l.name_key, l.manual_id])) } : {}) };
     }
     case "finish": {
       const id = visit(), on = b.on === true;
@@ -260,8 +302,16 @@ export async function handle(sb: Sb, b: any, caller: () => Promise<Caller>, now 
       if (!rpc(await sb.rpc("flr_remove", { p_visit: visit(), p_store: store }))) bad("料理を出したあとは、取り消せません", "conflict", 409);
       return { ok: true };
   }
-  if (!a.manage) bad("端末の登録は、社長・本部・チーム長・店長だけができます", "forbidden", 403);
+  if (!a.manage) bad("この操作は、社長・本部・チーム長・店長だけができます", "forbidden", 403);
   switch (b.action) {
+    case "dish_link": { // 料理とマニュアルを手で結ぶ。空なら自動に戻す
+      const key = nameKey(b.name) || bad("料理が正しくありません");
+      if (!b.manual_id) { rows(await sb.from("flr_dish_manuals").delete().eq("store_id", store).eq("name_key", key).select("name_key")); return { ok: true }; }
+      const mid = uuid(b.manual_id, "マニュアル");
+      if (!(await recipes(sb, store)).some((m) => m.id === mid)) bad("そのマニュアルは、このお店では使えません");
+      rows(await sb.from("flr_dish_manuals").upsert({ store_id: store, name_key: key, manual_id: mid, updated_by: a.user, updated_at: now.toISOString() }).select("name_key"));
+      return { ok: true };
+    }
     case "device_list": {
       const xs = rows(await sb.from("flr_devices").select("id,label,paired_at,last_seen_at,pair_expires_at,all_stores").eq("store_id", store).is("revoked_at", null).order("created_at"));
       return { devices: xs.filter((d) => d.paired_at || Date.parse(d.pair_expires_at) > now.getTime()).map((d) => ({ id: d.id, label: d.label, paired: !!d.paired_at, last_seen_at: d.last_seen_at, expires_at: d.pair_expires_at, all: !!d.all_stores })) };

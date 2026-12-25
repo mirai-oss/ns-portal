@@ -18,6 +18,7 @@ button,input,select,label,a{touch-action:manipulation}
 h2{font-size:17px;margin-bottom:8px;padding-right:44px}
 .sub{font-size:15px;color:var(--muted)}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:4px 16px;font:inherit;font-weight:600;color:var(--on-accent);background:var(--accent);border:1px solid var(--accent);border-radius:6px;cursor:pointer;white-space:nowrap}
+a.btn{text-decoration:none}
 .btn.sec{background:var(--card);color:var(--ink);border-color:var(--line);font-weight:500}
 .btn.bad{background:var(--card);color:var(--bad);border-color:var(--line);font-weight:500}
 .btn:disabled{opacity:.45;cursor:default}
@@ -91,10 +92,18 @@ select.store{font-weight:600}
 .dish .mark{flex:none;width:24px;height:24px;border:2px solid var(--line);border-radius:4px;display:flex;align-items:center;justify-content:center;font-weight:700}
 .dish .nm{flex:1;min-width:0}
 .dish small{display:block;font-size:15px;color:var(--muted);font-weight:400}
-.dish .at{flex:none;color:var(--muted)}
+.dish .at{flex:none;color:var(--muted);text-align:right;line-height:1.25}
+.dish .at small{white-space:nowrap}
+.q{display:inline-block;margin-left:6px;padding:0 7px;border:1px solid currentColor;border-radius:4px;font-size:15px;font-weight:700;line-height:22px;white-space:nowrap}
+.dish .mm,.mm{display:block;font-size:15px;color:var(--warn);font-weight:700}
+.dishes li{display:flex;align-items:stretch;border-top:1px solid var(--line)}
+.dishes li .dish{flex:1;min-width:0;border-top:0}
+.dishes li.next{background:var(--accent-soft)}
+.dmore{flex:none;align-self:center;width:46px;height:44px;margin:2px 0 2px 4px;padding:0;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font:inherit;font-size:15px;white-space:nowrap;cursor:pointer;overflow:hidden}
+.dmore img{display:block;width:100%;height:100%;object-fit:cover}
 .dish.done{opacity:.5}
 .dish.done .mark{background:var(--muted);border-color:var(--muted);color:var(--card)}
-.dish.next{font-weight:700;font-size:17px;background:var(--accent-soft)}
+.dish.next{font-weight:700;font-size:17px}
 .dish.next .mark{border-color:var(--accent)}
 .mini{display:flex;gap:8px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin-bottom:6px}
 .mini b{font-size:24px;line-height:1.2;min-width:36px;max-width:50%;overflow-wrap:anywhere}
@@ -125,10 +134,45 @@ label.rd{display:flex;gap:10px;align-items:center;min-height:44px;cursor:pointer
 label.rd input{width:22px;height:22px;min-height:0;flex:none}
 .nextv{flex:1;min-height:0;overflow-y:auto;padding:10px 10px 80px}
 .nx{display:grid;grid-template-columns:minmax(72px,max-content) minmax(0,1fr) auto auto;gap:14px;align-items:center;max-width:900px;margin:0 auto 8px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;overflow-wrap:anywhere}
+.nx .nd{display:flex;gap:10px;align-items:center;justify-content:space-between;min-width:0}
+.nx .nd>div{min-width:0}
 .nx .dn{font-size:20px;font-weight:700}
 .nx .wt{font-size:20px;text-align:right;white-space:nowrap}
-.nx .btn{min-height:56px;min-width:96px}
+.nx>.btn{min-height:56px;min-width:96px}
 [hidden]{display:none!important}
+.step{display:flex;gap:8px;align-items:center}
+.step button{width:56px;height:52px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font:inherit;font-size:24px;cursor:pointer}
+.step input{width:90px;height:52px;text-align:center;font-size:24px;font-weight:700}
+.plate{display:block;width:100%;max-height:44vh;object-fit:cover;border-radius:6px;margin-bottom:10px;background:var(--soft)}
+
+/* 商品マニュアル（料理の本のように、写真・材料・作り方だけを見せる） */
+.modal.book{max-width:940px;padding:22px 24px 28px}
+.book h2{font-size:22px}
+.book .find{width:100%;font-size:18px;min-height:50px}
+.menu{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:18px 16px;margin-top:16px}
+.menu button{border:0;background:none;color:var(--ink);font:inherit;text-align:left;padding:0;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+.menu .ph{display:flex;align-items:center;justify-content:center;aspect-ratio:4/3;border-radius:4px;background:var(--soft);color:var(--muted);overflow:hidden;margin-bottom:6px}
+.menu img{width:100%;height:100%;object-fit:cover}
+.menu b{font-weight:600;font-size:17px;line-height:1.4}
+.rc{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:8px 32px;margin-top:6px}
+.rc h3{font-size:16px;padding-bottom:5px;border-bottom:2px solid var(--ink);margin:18px 0 0}
+.rc>div>h3:first-child{margin-top:0}
+.rc h3 span{font-weight:400;color:var(--muted);margin-left:8px}
+.rc .big{display:block;width:100%;border-radius:4px;cursor:zoom-in}
+.rc .big+.big{margin-top:8px}
+.ing{display:flex;justify-content:space-between;gap:16px;padding:8px 2px;border-bottom:1px solid var(--line);font-size:17px}
+.ing span:last-child{flex:none;max-width:50%;text-align:right;font-weight:600}
+.how{display:grid;grid-template-columns:26px minmax(0,1fr) 150px;gap:10px;padding:14px 0;border-bottom:1px solid var(--line);font-size:17px;line-height:1.7}
+.how b{font-size:20px;line-height:1.45}
+.how p,.rc p{white-space:pre-wrap;overflow-wrap:anywhere}
+.how p.w{grid-column:2/4}
+.how img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:4px;cursor:zoom-in}
+.rc .pt{margin-top:18px;padding:10px 14px;border-left:3px solid var(--warn-fill);background:var(--soft)}
+.rc .pt b{display:block}
+.rc video{width:100%;border-radius:4px;margin-top:12px}
+.zoom{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.9);display:flex;align-items:center;justify-content:center;padding:12px;cursor:zoom-out}
+.zoom img{max-width:100%;max-height:100%}
+.ln{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:center;padding:6px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
 
 @media(max-width:999px){
 .board{grid-template-columns:260px minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,auto)}
@@ -136,11 +180,16 @@ label.rd input{width:22px;height:22px;min-height:0;flex:none}
 #c-done{grid-column:1;grid-row:2;max-height:28vh}
 #c-serv{grid-column:2;grid-row:1/3}
 .top{gap:6px}
-.top .btn{padding:4px 10px}
-.seg button{padding:0 8px}
+.top .btn{padding:4px 9px}
+.seg button{padding:0 7px}
 .store{max-width:130px}
 }
 @media(max-width:699px){
+.modal.book{padding:16px 14px 24px}
+.rc{grid-template-columns:minmax(0,1fr)}
+.menu{grid-template-columns:repeat(2,minmax(0,1fr))}
+.how{grid-template-columns:24px minmax(0,1fr) 110px}
+#book{order:7}
 .top{flex-wrap:wrap}
 .store{max-width:45%}
 .seg{order:5}
@@ -155,8 +204,9 @@ label.rd input{width:22px;height:22px;min-height:0;flex:none}
 .nx{grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px}
 .nx .table{grid-row:1/3}
 .nx .wt{grid-column:2;grid-row:2;text-align:left;font-size:16px}
-.nx .dn{grid-column:2;grid-row:1;font-size:17px}
-.nx .btn{grid-column:3;grid-row:1/3;min-width:76px;padding:4px 10px}
+.nx .nd{grid-column:2;grid-row:1}
+.nx .dn{font-size:17px}
+.nx>.btn{grid-column:3;grid-row:1/3;min-width:76px;padding:4px 10px}
 }
 </style>
 </head>
@@ -235,7 +285,7 @@ function allOps(){return qKeys().flatMap(k=>qRead(k).map(o=>({...o,key:k}))).sor
 const pending=()=>allOps().filter(o=>mine(o.body.store_id));
 
 /* 操作を一覧に反映する（何度かけても同じ結果） */
-function itemsOf(d,courseId){const c=d.courses.find(c=>c.id===courseId);return c?c.dishes.map(x=>({seq:x.seq,name:x.name,note:x.note,served_at:null})):[]}
+function itemsOf(d,courseId){const c=d.courses.find(c=>c.id===courseId);return c?c.dishes.map(x=>({seq:x.seq,name:x.name,note:x.note,qty:null,memo:"",served_at:null})):[]}
 const courseName=(d,id)=>d.courses.find(c=>c.id===id)?.name||"";
 function apply(d,op){
   const b=op.body,a=op.action,v=d.visits.find(v=>v.id===(b.visit_id||b.id));
@@ -251,6 +301,7 @@ function apply(d,op){
     for(const y of d.reservations)if(y===r||r.course_text&&y.course_text===r.course_text){y.kind="other";y.course_id=null}
   }else if(!v)return;
   else if(a==="serve"){const it=v.status!=="planned"&&v.items.find(i=>i.seq===b.seq);if(it)it.served_at=b.on?(it.served_at||b.at):null}
+  else if(a==="item"){for(const i of v.items)if(b.all||i.seq===b.seq){if("qty" in b)i.qty=b.qty;if("memo" in b&&!b.all)i.memo=b.memo}}
   else if(a==="finish"){if(v.status==="planned")return;v.status=b.on?"done":"serving";v.ended_at=b.on?b.at:null}
   else if(a==="edit"){
     for(const k of ["table_no","party","label","planned_at"])if(k in b)v[k]=b[k];
@@ -350,7 +401,7 @@ function selectStore(id){
   render();return load();
 }
 function authLost(code){
-  if(code==="device_gone"){ls.del(DEV_KEY);ls.del(ME_KEY);ls.keys(DAY_PRE).forEach(ls.del);gate("この iPad の登録が外れました。もう一度つないでください。送っていない操作は残っています。")}
+  if(code==="device_gone"){ls.del(DEV_KEY);ls.del(ME_KEY);[DAY_PRE,MAN_PRE].forEach(p=>ls.keys(p).forEach(ls.del));gate("この iPad の登録が外れました。もう一度つないでください。送っていない操作は残っています。")}
   else gate("ログインの期限が切れました。ポータルでログインし直してください。");
 }
 async function start(){
@@ -396,6 +447,7 @@ function shell(){
   <span class="date" id="date"></span>
   <div class="seg" role="group" aria-label="見え方"><button data-view="seats" class="on">席ごと</button><button data-view="next">次に出す料理</button></div>
   <button class="btn" id="add">コースを足す</button>
+  <button class="btn sec" id="book">商品マニュアル</button>
   <div class="net" id="net" role="status"></div>
   ${me.can_manage?`<button class="btn sec" id="devs">端末の登録</button>`:""}
   </header><div class="banner" id="banner"></div>
@@ -409,6 +461,7 @@ function shell(){
   if(many)$("store").onchange=e=>selectStore(e.target.value);
   all("[data-view]").forEach(b=>b.onclick=()=>{view=b.dataset.view;ls.set(PRE+"view_v1",view);render()});
   $("add").onclick=addSeat;
+  $("book").onclick=()=>book();
   if($("devs"))$("devs").onclick=devices;
 }
 
@@ -450,6 +503,18 @@ function fold(kind,title,list){
 }
 // お客様の名字は席の記録に残さず、予約から見せるだけ
 const guest=(d,v)=>{const r=v.reservation_id&&d.reservations.find(x=>x.id===v.reservation_id);return r?(r.name?r.name+" 様":""):v.label};
+/* 料理ごとの台数・メモ・写真。写真は、名前が同じか手で結んだ商品マニュアルの盛り付け写真 */
+const nameKey=t=>String(t??"").normalize("NFKC").replace(/\s+/g,"").slice(0,200);
+const manOf=(d,name)=>d.dish_manuals?.[nameKey(name)]||null;
+const qtyTag=i=>i.qty?`<b class="q">${esc(i.qty)}台</b>`:"";
+const memoTag=i=>i.memo?`<span class="mm">${esc(i.memo)}</span>`:"";
+const after=(v,i)=>i.served_at&&v.started_at?Math.max(0,Math.floor((Date.parse(i.served_at)-Date.parse(v.started_at))/60000)):null;
+const itemBtn=(d,v,i)=>{const p=manOf(d,i.name)?.photo;return `<button class="dmore" data-a="item" data-id="${esc(v.id)}" data-seq="${esc(i.seq)}" aria-label="${esc(i.name)}の台数・メモ・作り方">${p?`<img src="${esc(p)}" alt="" loading="lazy">`:"台数"}</button>`};
+/* 全部の料理が同じ台数ならその数、ばらばらなら null */
+const setsOf=v=>{const q=v?.items.map(i=>i.qty??null)||[];return q.length&&q.every(x=>x===q[0])?q[0]:null};
+const mixed=v=>!!v&&setsOf(v)===null&&v.items.some(i=>i.qty);
+const setsHtml=(id,v)=>`<label class="f" for="${id}">台数（全部の料理）</label><input id="${id}" class="full" type="number" inputmode="numeric" min="1" max="99" value="${esc(setsOf(v))}" placeholder="${mixed(v)?"料理ごとに違います":""}">`;
+const setsVal=s=>{const n=parseInt(String(s).normalize("NFKC"),10);return n>=1&&n<=99?n:null};
 function servCard(d,v){
   const r=d.reservations.find(r=>r.id===v.reservation_id),stay=v.stay_minutes||d.courses.find(c=>c.id===v.course_id)?.stay_minutes||r?.stay_min;
   const el=mins(v.started_at),n=v.items.length,out=v.items.filter(i=>i.served_at).length,next=v.items.find(i=>!i.served_at);
@@ -459,7 +524,7 @@ function servCard(d,v){
   <div class="meta"><span>${el}分</span>${n?`<span>${out}/${n}品</span>`:""}${left===null?"":`<span class="${left<0?"bad":left<=10?"warn":""}">${left<0?`時間超過 ${-left}分`:`残り ${left}分`}</span>`}</div>
   ${was(r,v.table_no)}<div class="course">${esc(v.course_name)}</div>
   <div class="tags">${gone?`<span class="tag bad">予約が取り消されています</span>`:""}${(r?.flags||[]).map(f=>`<span class="tag bad">${esc(f)}</span>`).join("")}${r?.has_memo?`<span class="tag">メモあり（予約帳で確認）</span>`:""}</div>
-  ${n?`<ol class="dishes">${v.items.map(i=>`<li><button class="dish${i.served_at?" done":i===next?" next":""}" data-a="dish" data-id="${esc(v.id)}" data-seq="${esc(i.seq)}" aria-pressed="${!!i.served_at}"><span class="mark">${i.served_at?"✓":""}</span><span class="nm">${esc(i.name)}${i.note?`<small>${esc(i.note)}</small>`:""}</span><span class="at">${hm(i.served_at)}</span></button></li>`).join("")}</ol>`:""}
+  ${n?`<ol class="dishes">${v.items.map(i=>`<li${i===next?` class="next"`:""}><button class="dish${i.served_at?" done":i===next?" next":""}" data-a="dish" data-id="${esc(v.id)}" data-seq="${esc(i.seq)}" aria-pressed="${!!i.served_at}"><span class="mark">${i.served_at?"✓":""}</span><span class="nm">${esc(i.name)}${qtyTag(i)}${i.note?`<small>${esc(i.note)}</small>`:""}${memoTag(i)}</span>${i.served_at?`<span class="at">${hm(i.served_at)}<small>${after(v,i)}分後</small></span>`:""}</button>${itemBtn(d,v,i)}</li>`).join("")}</ol>`:""}
   <button class="btn${next?" sec":""}" data-a="finish" data-id="${esc(v.id)}">終わりにする</button></article>`;
 }
 function render(){
@@ -496,7 +561,7 @@ function render(){
     ...cancelled.map(r=>[r.id,`<div class="mini x"><b>${esc(r.table_no||"—")}</b><span>${esc(r.time)} ${esc(r.name||"")}<br>取り消し</span></div>`])];
   patch($("done"),rows.length?rows:empty("まだありません"));
   const wait=serv.map(v=>{const next=v.items.find(i=>!i.served_at);if(!next)return null;const last=v.items.map(i=>i.served_at).filter(Boolean).sort((a,b)=>Date.parse(a)-Date.parse(b)).pop();return {v,next,since:Date.parse(last||v.started_at)}}).filter(Boolean).sort((a,b)=>a.since-b.since);
-  patch($("nextv"),wait.length?wait.map(({v,next,since})=>[v.id,`<div class="nx">${tableHtml(v.table_no)}<div><div class="dn">${esc(next.name)}</div>${next.note?`<div class="sub">${esc(next.note)}</div>`:""}</div><div class="wt">${mins(new Date(since).toISOString())}分待ち</div><button class="btn" data-a="out" data-id="${esc(v.id)}" data-seq="${esc(next.seq)}">出した</button></div>`]):empty("出す料理はありません"));
+  patch($("nextv"),wait.length?wait.map(({v,next,since})=>[v.id,`<div class="nx">${tableHtml(v.table_no)}<div class="nd"><div><div class="dn">${esc(next.name)}${qtyTag(next)}</div>${next.note?`<div class="sub">${esc(next.note)}</div>`:""}${memoTag(next)}</div>${itemBtn(d,v,next)}</div><div class="wt">${mins(new Date(since).toISOString())}分待ち</div><button class="btn" data-a="out" data-id="${esc(v.id)}" data-seq="${esc(next.seq)}">出した</button></div>`]):empty("出す料理はありません"));
 }
 function status(){
   if(mode!=="main")return;
@@ -558,7 +623,9 @@ function putRes(id,x,at,extra){
   const d=shown(),r=d?.reservations.find(r=>r.id===id);
   if(!r||d.visits.some(v=>v.reservation_id===id))return flash(false,"この予約はもう席があります。画面を確かめてください");
   if(at)tab="serving";
-  push("start",{id:uuid(),reservation_id:id,table_no:x.table,party:x.party,label:"",course_id:x.course,learn:!!x.learn,at,planned_at:null},extra);
+  const vid=uuid();
+  push("start",{id:vid,reservation_id:id,table_no:x.table,party:x.party,label:"",course_id:x.course,learn:!!x.learn,at,planned_at:null},extra);
+  if(x.sets)push("item",{visit_id:vid,all:true,qty:x.sets});
 }
 function startRes(id){
   const d=shown(),r=d?.reservations.find(r=>r.id===id);
@@ -602,6 +669,7 @@ function upMenu(rid,vid){
   ${seatHtml("et","卓番")}
   ${r&&r.table_no?`<p class="sub">予約帳では ${esc(r.table_no)}</p>`:""}
   <label class="f" for="ep">人数</label><input id="ep" class="full" type="number" inputmode="numeric" min="1" max="500" value="${esc(cur.party)}">
+  ${setsHtml("es",v)}
   <label class="f" for="ec">コース</label><select id="ec" class="full" required>${courseOptions(d,cur.course)}</select>
   ${time===null?"":`<label class="f" for="em">来店の時刻</label><input id="em" class="full" type="time" required value="${esc(time)}">`}
   <div class="row end">${v?`<button class="btn bad" type="button" id="rm" style="margin-right:auto">${r?"予約帳のとおりに戻す":"取り消す"}</button>`:""}<button class="btn" type="submit">保存</button></div></form>`);
@@ -614,10 +682,12 @@ function upMenu(rid,vid){
     if(p!==cur.party)b.party=p;
     if(c!==cur.course)b.course_id=c;
     if(time!==null&&q("#em").value&&q("#em").value!==time)b.planned_at=new Date(resTs(day.date,q("#em").value)).toISOString();
-    m.close();if(!Object.keys(b).length)return;
-    if(!v)return putRes(rid,{table:t,party:p,course:c},null,{changed:Object.keys(b)});
+    const n=setsVal(q("#es").value),re=n!==setsOf(v)&&!(n===null&&mixed(v))||(b.course_id&&n);
+    m.close();if(!Object.keys(b).length&&!re)return;
+    if(!v)return putRes(rid,{table:t,party:p,course:c,sets:n},null,{changed:Object.keys(b)});
     if(findV(vid)?.status!=="planned")return flash(false,"この席はもう始まったか、無くなりました");
-    push("edit",{visit_id:vid,...b});
+    if(Object.keys(b).length)push("edit",{visit_id:vid,...b});
+    if(re)push("item",{visit_id:vid,all:true,qty:n});
   };
   if(v)q("#rm").onclick=()=>{m.close();confirmBox(r?"予約帳のとおりに戻しますか":"この席を取り消しますか",r?"iPad で変えた卓番・人数・コースは消えます":"",r?"戻す":"取り消す",()=>{if(findV(vid)?.status==="planned")push("remove",{visit_id:vid})})};
 }
@@ -634,8 +704,9 @@ function menu(id){
   const m=modal(`<h2>席の変更</h2><form>
   ${seatHtml("et","卓番")}
   <label class="f" for="ep">人数</label><input id="ep" class="full" type="number" inputmode="numeric" min="1" max="500" value="${esc(v.party)}">
+  ${setsHtml("es",v)}
   <label class="f" for="ec">コース</label><select id="ec" class="full"${out?" disabled":""}>${courseOptions(d,v.course_id)}</select>
-  ${out?`<p class="sub">料理を出した後は、コースの変更と席の取り消しはできません</p>`:""}
+  ${out?`<p class="sub">料理を出した後は、コースの変更と席の取り消しはできません</p>`:v.items.some(i=>i.memo)?`<p class="sub">コースを変えると、料理ごとのメモは消えます</p>`:""}
   <div class="row end"><button class="btn bad" type="button" id="rm" style="margin-right:auto"${out?" disabled":""}>この席を取り消す</button><button class="btn" type="submit">保存</button></div></form>`);
   const q=s=>m.querySelector(s),seat=seatPick(m,"et",v.table_no,id);
   q("form").onsubmit=e=>{
@@ -645,7 +716,9 @@ function menu(id){
     if(t!==v.table_no)b.table_no=t;
     if(p!==v.party)b.party=p;
     if(!out&&c&&c!==v.course_id)b.course_id=c;
+    const n=setsVal(q("#es").value),re=n!==setsOf(v)&&!(n===null&&mixed(v))||(b.course_id&&n);
     m.close();if(Object.keys(b).length)push("edit",{visit_id:id,...b});
+    if(re)push("item",{visit_id:id,all:true,qty:n});
   };
   q("#rm").onclick=()=>{m.close();confirmBox("この席を取り消しますか","間違えて始めたときに使います。予約は「これから」に戻ります","取り消す",()=>{if(findV(id))push("remove",{visit_id:id})})};
 }
@@ -655,6 +728,7 @@ function addSeat(){
   const m=modal(`<h2>コースを足す</h2><form>
   ${seatHtml("at","卓番（必須）")}
   <label class="f" for="ap">人数</label><input id="ap" class="full" type="number" inputmode="numeric" min="1" max="500">
+  <label class="f" for="as">台数（全部の料理）</label><input id="as" class="full" type="number" inputmode="numeric" min="1" max="99">
   <label class="f" for="ac">コース（必須）</label><select id="ac" class="full" required>${courseOptions(d,null)}</select>
   <label class="f" for="al">ひとこと</label><input id="al" class="full" maxlength="40" autocomplete="off">
   <p class="sub">お客様の名前や電話番号は書かないでください</p>
@@ -666,10 +740,94 @@ function addSeat(){
   all("[name=aw]",m).forEach(x=>x.onchange=()=>{q("#aw").hidden=!plan();q("#am").required=plan();q("[type=submit]").textContent=plan()?"これからに入れる":"足して始める"});
   q("form").onsubmit=e=>{
     e.preventDefault();const t=seat.get(),c=q("#ac").value;if(!t)return seatMissing(seat);if(!c||!m.isConnected||!day||plan()&&!q("#am").value)return;
-    const later=plan();m.close();view="seats";tab=later?"upcoming":"serving";
-    push("start",{id:uuid(),reservation_id:null,table_no:t,party:partyOf(q("#ap").value),label:q("#al").value.trim(),course_id:c,learn:false,at:later?null:iso(),planned_at:later?new Date(resTs(day.date,q("#am").value)).toISOString():null});
+    const later=plan(),vid=uuid(),n=setsVal(q("#as").value);m.close();view="seats";tab=later?"upcoming":"serving";
+    push("start",{id:vid,reservation_id:null,table_no:t,party:partyOf(q("#ap").value),label:q("#al").value.trim(),course_id:c,learn:false,at:later?null:iso(),planned_at:later?new Date(resTs(day.date,q("#am").value)).toISOString():null});
+    if(n)push("item",{visit_id:vid,all:true,qty:n});
   };
   seat.focus();
+}
+/* ---- 料理1品の札（台数・メモ・盛り付け写真・作り方） ---- */
+function itemSheet(vid,seq){
+  const d=shown(),v=d?.visits.find(x=>x.id===vid),i=v?.items.find(i=>i.seq===seq);if(!i)return;
+  const man=manOf(d,i.name),q0=i.qty??null,m0=i.memo||"";
+  const m=modal(`<h2>${esc(i.name)}</h2>${man?.photo?`<img class="plate" src="${esc(man.photo)}" alt="盛り付け">`:""}
+  ${i.served_at?`<p class="sub">${hm(i.served_at)} に出した（コース開始から ${after(v,i)}分後）</p>`:""}
+  ${man?`<button class="btn sec full" type="button" data-man>作り方を見る</button>`:""}
+  <form><label class="f" for="iq">台数</label><div class="step"><button type="button" data-d="-1" aria-label="減らす">−</button><input id="iq" type="number" inputmode="numeric" min="1" max="99" value="${esc(q0)}"><button type="button" data-d="1" aria-label="増やす">＋</button></div>
+  <label class="rd"><input type="checkbox" id="ia">この席の料理を、全部同じ台数にする</label>
+  <label class="f" for="im">メモ</label><input id="im" class="full" maxlength="100" autocomplete="off" value="${esc(m0)}" placeholder="例: 1皿は甘味に変更">
+  <p class="sub">お客様の名前や電話番号は書かないでください</p>
+  <div class="row end"><button class="btn sec" type="button" data-close>やめる</button><button class="btn" type="submit">保存</button></div></form>`);
+  const q=s=>m.querySelector(s);
+  all("[data-d]",m).forEach(b=>b.onclick=()=>{const n=(setsVal(q("#iq").value)||0)+Number(b.dataset.d);q("#iq").value=n<1?"":Math.min(99,n)});
+  if(man)q("[data-man]").onclick=()=>book(man.id);
+  q("form").onsubmit=e=>{
+    e.preventDefault();if(!m.isConnected)return;
+    const n=setsVal(q("#iq").value),memo=q("#im").value.trim(),every=q("#ia").checked;m.close();
+    if(!findV(vid)?.items.some(x=>x.seq===seq&&x.name===i.name))return flash(false,"この席のコースが変わりました。もう一度開いてください");
+    const b={};if(n!==q0&&!every)b.qty=n;if(memo!==m0)b.memo=memo;
+    if(every)push("item",{visit_id:vid,all:true,qty:n});
+    if(Object.keys(b).length)push("item",{visit_id:vid,seq,...b});
+  };
+}
+
+/* ---- 商品マニュアル ---- */
+const MAN_PRE=PRE+"man_v1:",EDIT_URL="https://mirai-oss.github.io/nippo/?page=manuals&sub=food";
+const fnd=t=>String(t??"").normalize("NFKC").toLowerCase().replace(/[\u30a1-\u30f6]/g,c=>String.fromCharCode(c.charCodeAt(0)-96)).replace(/\s+/g,"");
+function recipeHtml(r){
+  const of=t=>r.blocks.filter(b=>b.type===t),pics=of("photo").flatMap(b=>b.urls),ing=of("ingredients"),steps=of("steps").flatMap(b=>b.items);
+  const pts=r.blocks.filter(b=>b.role==="point"),free=r.blocks.filter(b=>(b.type==="text"||b.type==="heading")&&b.role!=="point");
+  const video=u=>/\.(mp4|mov|m4v|webm)$/i.test(u)?`<video src="${esc(u)}" controls playsinline preload="metadata"></video>`:`<p style="margin-top:14px"><a class="btn sec" href="${esc(u)}" target="_blank" rel="noopener">動画を開く</a></p>`;
+  const left=pics.map(u=>`<img class="big" data-zoom src="${esc(u)}" alt="">`).join("")
+    +ing.map(b=>`<h3>材料${b.yield?`<span>${esc(b.yield)}</span>`:""}</h3>${b.items.map(x=>`<div class="ing"><span>${esc(x.name)}</span><span>${esc(x.qty)}</span></div>`).join("")}`).join("");
+  const right=(steps.length?`<h3>作り方</h3>${steps.map((x,n)=>`<div class="how"><b>${n+1}</b><p${x.photo?"":` class="w"`}>${esc(x.text)}</p>${x.photo?`<img data-zoom src="${esc(x.photo)}" alt="" loading="lazy">`:""}</div>`).join("")}`:"")
+    +pts.map(b=>`<div class="pt"><b>盛り付け・注意</b><p>${esc(b.text)}</p></div>`).join("")
+    +free.map(b=>b.type==="heading"?`<h3>${esc(b.text)}</h3>`:`<p style="margin-top:10px">${esc(b.text)}</p>`).join("")
+    +of("video").map(b=>video(b.url)).join("")+(r.url?`<p style="margin-top:14px"><a class="btn sec" href="${esc(r.url)}" target="_blank" rel="noopener">資料を開く</a></p>`:"");
+  return `<div class="rc"><div>${left}</div><div>${right}</div></div>`;
+}
+async function book(openId){
+  const sid=storeId,key=MAN_PRE+sid;let data=ls.json(key),word="",cur=openId||null,page="list";
+  const m=modal(`<div id="bk"></div>`);m.querySelector(".modal").classList.add("book");
+  const box=m.querySelector("#bk"),top=()=>{m.scrollTop=0};
+  const card=x=>`<button type="button" data-m="${esc(x.id)}"><span class="ph">${x.photo?`<img src="${esc(x.photo)}" alt="" loading="lazy">`:"写真なし"}</span><b>${esc(x.label)}</b></button>`;
+  const hits=()=>{const w=fnd(word);return data.manuals.filter(x=>!w||fnd(x.label).includes(w)||x.blocks.some(b=>b.type==="ingredients"&&b.items.some(i=>fnd(i.name).includes(w))))};
+  const grid=()=>{const l=hits();box.querySelector("#bl").innerHTML=l.length?`<div class="menu">${l.map(card).join("")}</div>`:`<p class="empty">${data.manuals.length?"見つかりません":"商品マニュアルはまだありません。日報アプリの「マニュアル」で作ると、ここに出ます"}</p>`};
+  const dishes=()=>[...new Set((day?.courses||[]).flatMap(c=>c.dishes.map(x=>x.name)))].filter(n=>!/^※/.test(n)).sort((a,b)=>a.localeCompare(b,"ja"));
+  function draw(){
+    if(!data){box.innerHTML=`<h2>商品マニュアル</h2><p class="empty">読み込み中…</p>`;return}
+    if(cur){
+      const r=data.manuals.find(x=>x.id===cur);
+      box.innerHTML=r?`<button class="btn sec" type="button" data-back>一覧へ</button><h2 style="margin-top:14px">${esc(r.label)}</h2>${recipeHtml(r)}`:`<button class="btn sec" type="button" data-back>一覧へ</button><p class="empty">このマニュアルは、いまは見られません</p>`;
+      return;
+    }
+    if(page==="link"){
+      box.innerHTML=`<button class="btn sec" type="button" data-back>一覧へ</button><h2 style="margin-top:14px">料理と結ぶ</h2><p class="sub">名前が同じ料理は、自動で結ばれます。名前が違うときだけ選んでください。</p>
+      ${dishes().map(n=>{const k=nameKey(n),own=data.links?.[k]||"";return `<label class="ln"><span>${esc(n)}</span><select data-link="${esc(n)}"><option value="">自動${!own&&data.manuals.some(x=>nameKey(x.label)===k)?"（同じ名前あり）":""}</option>${data.manuals.map(x=>`<option value="${esc(x.id)}"${x.id===own?" selected":""}>${esc(x.label)}</option>`).join("")}</select></label>`}).join("")}`;
+      return;
+    }
+    box.innerHTML=`<h2>商品マニュアル</h2><input class="find" type="search" id="bq" placeholder="料理名・材料でさがす" autocomplete="off" value="${esc(word)}"><div id="bl"></div>${me.can_manage?`<div class="row" style="margin-top:22px"><button class="btn sec" type="button" data-linkpage>料理と結ぶ</button><a class="btn sec" href="${EDIT_URL}" target="_blank" rel="noopener">作る・直す（日報アプリ）</a></div>`:""}`;
+    grid();box.querySelector("#bq").oninput=e=>{word=e.target.value;grid()};
+  }
+  m.addEventListener("click",e=>{
+    const z=e.target.closest("[data-zoom]");
+    if(z){const o=document.createElement("div");o.className="zoom";o.innerHTML=`<img src="${esc(z.src)}" alt="">`;o.onclick=()=>o.remove();m.appendChild(o);return}
+    const b=e.target.closest("[data-m]");if(b){cur=b.dataset.m;draw();return top()}
+    if(e.target.closest("[data-back]")){cur=null;page="list";draw();return top()}
+    if(e.target.closest("[data-linkpage]")){page="link";draw();top()}
+  });
+  m.addEventListener("change",async e=>{
+    const s=e.target.closest("[data-link]");if(!s)return;
+    const n=s.dataset.link,id=s.value||null;s.disabled=true;
+    const r=await call("dish_link",{store_id:sid,name:n,manual_id:id});s.disabled=false;
+    if(!r.ok){s.value=data.links?.[nameKey(n)]||"";if(r.status===401)return authLost(r.body?.code);return flash(false,r.body?.error||"結べませんでした")}
+    data.links={...data.links};if(id)data.links[nameKey(n)]=id;else delete data.links[nameKey(n)];ls.put(key,data);flash(true,"結びました");load();
+  });
+  draw();
+  const r=await call("manuals",{store_id:sid});if(!m.isConnected)return;
+  if(!r.ok){if(r.status===401)return authLost(r.body?.code);if(!data)box.innerHTML=`<h2>商品マニュアル</h2><p class="empty">${esc(r.body?.error||"読み込めませんでした")}</p>`;return}
+  const same=JSON.stringify(data)===JSON.stringify(r.body);data=r.body;ls.put(key,data);
+  if(!same){word=box.querySelector("#bq")?.value??word;const on=document.activeElement?.id==="bq";draw();if(on)box.querySelector("#bq")?.focus()}
 }
 async function devices(){
   const sid=storeId;
@@ -711,6 +869,7 @@ $("app").addEventListener("click",e=>{
   else if(a==="fold"){folded[id]=!folded[id];tapped.delete(k);render()}
   else if(a==="finish")finishSeat(id);
   else if(a==="menu")menu(id);
+  else if(a==="item")itemSheet(id,seq);
   else if(a==="back"){if(findV(id)?.status==="done"){tab="serving";push("finish",{visit_id:id,on:false,at:iso()})}}
   else if(a==="out"){ /* 行がずれて隣を押さないように少し待つ */
     if(n-outAt<600)return;outAt=n;
@@ -782,7 +941,13 @@ function demoInit(){
   d.visits=[v("v1","r8","1",4,"","c1",48,3),v("v2","r9","7",2,"","c2",112,5),v("v3",null,"10",3,"飛び込み","c3",14,1),
     plan("p1",null,"17",4,"二次会","c3",70),plan("p2","r6","14",5,"","c4",null)];
   d.reservations.find(x=>x.id==="r6").visit_id="p2";
-  demoState={offline:false,day:d,store:{id:"s1",name:"見本の店"},devices:[{id:"d1",label:"厨房の iPad",paired:true,last_seen_at:ago(2),expires_at:null}]};
+  const pic=(a,b)=>"data:image/svg+xml,"+encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 300'><rect width='400' height='300' fill='${a}'/><ellipse cx='200' cy='165' rx='140' ry='88' fill='#f7f4ee'/><ellipse cx='200' cy='160' rx='98' ry='58' fill='${b}'/></svg>`);
+  const man=(id,label,photo,y,ing,steps,pt)=>({id,label,common:true,photo,url:null,blocks:[...(photo?[{type:"photo",urls:[photo]}]:[]),{type:"ingredients",yield:y,items:ing.map(x=>{const [name,qty]=x.split("|");return {name,qty}})},{type:"steps",items:steps.map(x=>({text:x,photo:null}))},...(pt?[{type:"text",role:"point",text:pt}]:[])]});
+  const mans=[man("m1","唐揚げ",pic("#7a5a3a","#b9722d"),"1皿（4個）",["鶏もも肉|200g","しょうゆ|大さじ1","片栗粉|30g","レモン|1切れ"],["鶏もも肉を1個50gに切る。","しょうゆをもみ込んで、冷蔵庫で30分おく。","片栗粉をまぶし、170度で4分揚げる。3分休ませてから、180度で1分揚げる。"],"皿の奥を高く盛る。レモンは右手前に置く。"),
+    man("m2","もつ鍋",pic("#4d4a45","#d9c9a0"),"1台（4人分）",["もつ|400g","キャベツ|1/2玉","ニラ|1束"],["スープを沸かす。","もつとキャベツを入れて、10分煮る。"],""),man("m3","サラダ",null,"1皿",["レタス|1/4玉"],["盛り付ける。"],"")];
+  d.dish_manuals=Object.fromEntries(mans.map(x=>[nameKey(x.label),{id:x.id,photo:x.photo}]));
+  Object.assign(d.visits[0].items[3],{qty:2,memo:"1皿は塩味に変更"});Object.assign(d.visits[0].items[2],{qty:2});
+  demoState={offline:false,day:d,manuals:mans,links:{},store:{id:"s1",name:"見本の店"},devices:[{id:"d1",label:"厨房の iPad",paired:true,last_seen_at:ago(2),expires_at:null}]};
   window.__floorDemo=demoState;
 }
 async function demoCall(action,x){
@@ -792,6 +957,8 @@ async function demoCall(action,x){
   if(action==="me")return ok({kind:"user",stores:[s.store],can_manage:true,can_all:true});
   if(action==="day")return ok({...s.day,now:new Date().toISOString()});
   if(action==="start"){const e=x.reservation_id&&s.day.visits.find(v=>v.reservation_id===x.reservation_id);if(e&&e.id!==x.id){if(x.at&&e.status==="planned"){e.status="serving";e.started_at=x.at}return ok({visit:e})}}
+  if(action==="manuals")return ok({manuals:s.manuals,links:s.links});
+  if(action==="dish_link"){const k=nameKey(x.name),z=s.manuals.find(y=>y.id===x.manual_id);if(z){s.links[k]=z.id;s.day.dish_manuals[k]={id:z.id,photo:z.photo}}else{delete s.links[k];delete s.day.dish_manuals[k]}return ok({ok:true})}
   if(action==="device_list")return ok({devices:s.devices});
   if(action==="device_new"){s.devices.push({id:uuid(),label:x.label,paired:false,last_seen_at:null,expires_at:null,all:x.all});return ok({code:"12345678",expires_at:new Date(Date.now()+600000).toISOString()})}
   if(action==="device_revoke"){s.devices=s.devices.filter(d=>d.id!==x.id);return ok({ok:true})}

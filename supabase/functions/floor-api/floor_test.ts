@@ -1,6 +1,6 @@
 // deno-lint-ignore-file no-explicit-any
 import { assertEquals as eq, assertRejects, assertThrows } from "jsr:@std/assert@1";
-import { brandHint, businessDate, courseText, isCourse, kindOf, plannedAt, flagsOf, handle, matchCourse, nameKey, pressedAt, surname, seatsOf } from "./core.ts";
+import { brandHint, businessDate, courseText, dishManuals, recipeOut, isCourse, kindOf, plannedAt, flagsOf, handle, matchCourse, nameKey, pressedAt, surname, seatsOf } from "./core.ts";
 
 const D = (n: number, p = "皿") => Array.from({ length: n }, (_, i) => ({ seq: i + 1, name: p + i, note: "" }));
 const C = (id: string, name: string, w: string, n: number, brand = "a", p = "皿") => ({ id, name, match_word: w, brand_id: brand, dishes: D(n, p) });
@@ -50,7 +50,7 @@ const ST = "11111111-1111-4111-8111-111111111111", OT = "22222222-2222-4222-8222
 function fake(tables: Record<string, any[]>) {
   const log: any[] = [];
   const from = (t: string) => { const q: any = { then: (f: any, g: any) => Promise.resolve({ data: tables[t] ?? [], error: null }).then(f, g) };
-    for (const m of ["select", "eq", "in", "is", "or", "gte", "order", "limit", "neq", "lte", "maybeSingle", "insert", "update", "upsert"]) q[m] = (...a: any[]) => { if (["insert", "update", "upsert"].includes(m)) log.push([t, m, a[0]]); return q; };
+    for (const m of ["select", "eq", "in", "is", "or", "gte", "order", "limit", "neq", "lte", "maybeSingle", "insert", "update", "upsert", "delete"]) q[m] = (...a: any[]) => { if (["insert", "update", "upsert"].includes(m)) log.push([t, m, a[0]]); return q; };
     return q; };
   return { sb: { from, rpc: (n: string, a: any) => { log.push([n, a]); return Promise.resolve({ data: null, error: null }); } } as any, log };
 }
@@ -59,11 +59,11 @@ const nobody = () => Promise.reject(new Error("ログインの確認まで来て
 Deno.test("ほかの店・登録の外れた端末・端末からの登録操作は断る", async () => {
   const kind = async (p: Promise<any>) => { try { await p; return "ok"; } catch (e) { return (e as any).code; } };
   const dev = { flr_devices: [{ id: "d", store_id: ST, label: "1号", last_seen_at: new Date().toISOString(), stores: { is_active: true } }] }, key = "a".repeat(64);
-  for (const action of ["day", "start", "serve", "finish", "edit", "remove", "not_course", "device_list", "device_new", "device_revoke"]) {
+  for (const action of ["day", "start", "serve", "item", "manuals", "dish_link", "finish", "edit", "remove", "not_course", "device_list", "device_new", "device_revoke"]) {
     eq(await kind(handle(fake({}).sb, { action, store_id: OT }, user([ST]))), "forbidden", action);
     eq(await kind(handle(fake(dev).sb, { action, store_id: OT, device: key }, nobody)), "forbidden", action);
   }
-  for (const action of ["device_list", "device_new", "device_revoke"]) eq(await kind(handle(fake(dev).sb, { action, store_id: ST, device: key, label: "x" }, nobody)), "forbidden", action);
+  for (const action of ["dish_link", "device_list", "device_new", "device_revoke"]) eq(await kind(handle(fake(dev).sb, { action, store_id: ST, device: key, label: "x" }, nobody)), "forbidden", action);
   eq(await kind(handle(fake({}).sb, { action: "me", device: key }, nobody)), "device_gone");
   eq(await kind(handle(fake(dev).sb, { action: "me", device: "" }, nobody)), "device_gone"); // 空の鍵でログインの方へ抜けない
   eq(await kind(handle(fake({}).sb, { action: "pair", code: "123" }, nobody)), "bad_code");
@@ -151,4 +151,27 @@ Deno.test("お店の一覧には、予約帳を取り込んでいるお店だけ
   const r = await handle({ from } as any, { action: "me" }, user([A, B, C]));
   eq(r.stores.map((s: any) => s.id), [A, C]); // 予約帳が無い B は外す。確かめられない C は残す
   eq((Date.now() - Date.parse(seen.from)) / 864e5 < 62, true);
+});
+
+Deno.test("商品マニュアル: 決まった部品だけを渡し、安全でないリンクは捨てる", () => {
+  const m = recipeOut({ id: "m", label: "唐揚げ", store_id: null, url: "javascript:alert(1)", content: [{ type: "photo", urls: ["http://x/a.jpg", "https://x/b.jpg"] }, { type: "ingredients", yield: "1皿", items: [{ name: "鶏もも", qty: "200g" }, { name: "" }] },
+    { type: "steps", items: [{ text: "揚げる", photo_url: "https://x/c.jpg" }, { text: "" }] }, { type: "text", role: "point", text: "熱いうちに" }, { type: "なぞ", text: "x" }] });
+  eq([m.photo, m.url, m.common], ["https://x/b.jpg", null, true]);
+  eq(m.blocks.map((b: any) => b.type), ["photo", "ingredients", "steps", "text"]);
+  eq(m.blocks[1].items, [{ name: "鶏もも", qty: "200g" }]);
+  eq(m.blocks[2].items.length, 1);
+  eq(recipeOut({ id: "m", label: "x", content: null }).blocks, []);
+});
+Deno.test("料理とマニュアル: 同じ名前は自動、お店の分が先、手で結んだ分がいちばん強い", () => {
+  const ms = [{ id: "s", label: "唐 揚げ", store_id: "x" }, { id: "c", label: "唐揚げ", store_id: null }, { id: "k", label: "サムゲタン", store_id: null }];
+  const d = dishManuals(ms, [{ name_key: "名物!東京サムゲタン", manual_id: "k" }, { name_key: "消えた", manual_id: "無い" }]);
+  eq(d["唐揚げ"].id, "s"); eq(d["名物!東京サムゲタン"].id, "k"); eq(d["消えた"], undefined);
+});
+Deno.test("台数とメモ", async () => {
+  const V = "33333333-3333-4333-8333-333333333333", t = { flr_visits: [{ id: V, started_at: "x", flr_items: [] }] };
+  const f = fake(t), go = (x: any) => handle(f.sb, { action: "item", store_id: ST, visit_id: V, seq: 1, ...x }, user([ST]));
+  await go({ qty: 2, memo: " 1皿は別の料理 " }); eq(f.log.pop(), ["flr_items", "update", { qty: 2, memo: "1皿は別の料理" }]);
+  await go({ qty: null }); eq(f.log.pop(), ["flr_items", "update", { qty: null }]);
+  await go({ all: true, qty: 3, memo: "全部には付けない" }); eq(f.log.pop(), ["flr_items", "update", { qty: 3 }]);
+  await assertRejects(() => go({ qty: 0 })); await assertRejects(() => go({ qty: 1.5 }));
 });
