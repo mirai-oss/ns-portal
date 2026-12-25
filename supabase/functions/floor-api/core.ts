@@ -74,11 +74,17 @@ export function matchCourse(raw: any, k: Book, brand: string | null = null): { c
   return out(null, best.length ? "ask" : "none");
 }
 
+// コース＝料理が出るもの（2026-12-25 社長）。飲み放題だけ・席のみは対象外。料理の欄に注意書きだけが入っているプランも料理に数えない
+export const isDish = (name: any): boolean => { const n = nameKey(name); return !!n && !/^※|お通し代|オーダー制|飲み放題$/.test(n); };
+export const isCourse = (c: any): boolean => !!c && c.dishes.some((d: any) => isDish(d.name));
+const FOOD = /\d{1,2}品|食べ|\d{4}食|料理|鍋|焼|刺|しゃぶ|揚げ|盛/;
+const DRINK = /飲み放題|飲放題|ドリンク|二次会/;
 // 画面に並べるのはコースだけ。コースらしい言葉があるのに決められない予約（unknown）と、何も書かれていない予約（blank）は、見落とさないように分けて返す
 export function kindOf(tx: string, channel: any, m: { course_id: string | null; match: string }, courses: any[]): "course" | "unknown" | "blank" | "other" {
-  if (m.course_id) return courses.find((c) => c.id === m.course_id)?.dishes.length ? "course" : "other";
+  if (m.course_id) return isCourse(courses.find((c) => c.id === m.course_id)) ? "course" : "other";
   if (m.match === "known" || m.match === "seat_only") return "other";
   if (!tx) return /ウォークイン|フリー/.test(String(channel ?? "")) ? "other" : "blank";
+  if (DRINK.test(nameKey(tx)) && !FOOD.test(nameKey(tx))) return "other"; // 飲み物だけ
   return m.match === "ask" || /コース|\d品|食べ飲み|食べ放題|\d{4}食|\dh\d{4}/i.test(nameKey(tx)) ? "unknown" : "other";
 }
 
@@ -173,7 +179,7 @@ export async function handle(sb: Sb, b: any, caller: () => Promise<Caller>, now 
           status: /^cancelled/.test(r.status_normalized ?? "") ? "cancelled" : r.status_normalized === "visited" ? "visited" : "upcoming", visit_id: byRef.get(id) ?? null };
       }));
       return { date, now: now.toISOString(), imported_at: rs.map((r) => r.imported_at).sort().pop() ?? null, reservations: list, visits: live.map(visitOut),
-        courses: k.courses.filter((c) => c.dishes.length).map((c) => ({ id: c.id, name: c.name, headline: c.headline, brand: c.brand, dishes: c.dishes, stay_minutes: c.stay_minutes })) };
+        courses: k.courses.filter(isCourse).map((c) => ({ id: c.id, name: c.name, headline: c.headline, brand: c.brand, dishes: c.dishes, stay_minutes: c.stay_minutes })) };
     }
     case "start": {
       const at = b.at ? pressedAt(b.at, now) : null, ref = b.reservation_id ? String(b.reservation_id) : null, table = text(b.table_no, 60), cid = course(b.course_id) ?? bad("コースを選んでください");

@@ -1,6 +1,6 @@
 // deno-lint-ignore-file no-explicit-any
 import { assertEquals as eq, assertRejects, assertThrows } from "jsr:@std/assert@1";
-import { brandHint, businessDate, courseText, kindOf, plannedAt, flagsOf, handle, matchCourse, nameKey, pressedAt, surname } from "./core.ts";
+import { brandHint, businessDate, courseText, isCourse, kindOf, plannedAt, flagsOf, handle, matchCourse, nameKey, pressedAt, surname } from "./core.ts";
 
 const D = (n: number, p = "皿") => Array.from({ length: n }, (_, i) => ({ seq: i + 1, name: p + i, note: "" }));
 const C = (id: string, name: string, w: string, n: number, brand = "a", p = "皿") => ({ id, name, match_word: w, brand_id: brand, dishes: D(n, p) });
@@ -107,4 +107,13 @@ Deno.test("これからの時刻は、今日の営業日の中だけ", () => {
   eq(plannedAt("2026-12-25T10:00:00Z", now), "2026-12-25T10:00:00.000Z");
   eq(plannedAt("2026-12-25T16:00:00Z", now), "2026-12-25T16:00:00.000Z"); // 26日 1:00 はまだ今日の営業
   assertThrows(() => plannedAt("2026-12-26T10:00:00Z", now)); assertThrows(() => plannedAt(null, now));
+});
+
+Deno.test("コースは料理が出るものだけ（飲み放題だけ・注意書きだけは対象外）", () => {
+  const c = (...n: string[]) => ({ dishes: n.map((name, i) => ({ seq: i + 1, name })) });
+  eq([isCourse(c("別途お通し代金+1人2品オーダー制になります。")), isCourse(c()), isCourse(c("枝豆", "王道の白もつ鍋")), isCourse(null)], [false, false, true, false]);
+  const nomi = { ...C("n", "単品飲み放題", "単品飲み放題", 0), dishes: [{ seq: 1, name: "別途お通し代金+1人2品オーダー制になります。", note: "" }] }, k = book({ courses: [nomi] });
+  const f = (tx: string) => kindOf(tx, "電話予約", matchCourse(tx, k), k.courses);
+  eq([f("【単品飲み放題】2H"), f("二次会コース2h2000円(税込2200)"), f("2H飲み放題コース 2000円"), f("席のみコース")], ["other", "other", "other", "other"]);
+  eq([f("歓送迎会【特別コース】2H飲み放題付 8品"), f("食べ飲み放題3h3500"), f("【年末食べ飲み4950】2hもつ鍋"), f("特別コース5000円")], ["unknown", "unknown", "unknown", "unknown"]); // 料理がありそうなものは落とさない
 });
