@@ -971,6 +971,17 @@ Deno.test("載せている媒体: つながり・ID・広告費の記録から�
   eq(see({ spend: [{ storeId: "s", media: "retty", brandId: "a" }], marks: [{ storeId: "s", brandId: "a", media: "retty", used: false }, { storeId: "s", brandId: "b", media: "retty", used: true }] }), ["off:person", "wait:person"]);
   eq(see({ accounts: [{ storeId: "s", brandId: "a", media: "retty", read: true, listed: 0 }], creds: [{ storeId: "s", brandId: "b", media: "retty" }] }), ["zero", "wait:id"]);
 });
+Deno.test("載せている媒体: もうつないだ ID は、同じお店のほかの看板の手がかりにしない", async () => {
+  const { sb, t, admin } = await world(), B3 = U(33);
+  t.shukyaku_brands = [...t.shukyaku_brands, { id: B3, store_id: S1, name: "匠味" }];
+  t.info_ = [{ id: "c1", corp: CORP, media: "retty", service: "Retty（鳥一代）", login: "xx-1", password: "x", stores: [S1] }];
+  const see = async () => (await handle(sb, admin, { action: "list" })).uses.filter((u: any) => u.storeId === S1 && u.media === "retty").map((u: any) => u.state);
+  eq(await see(), ["wait", "off"]);
+  t.crs_media_logins = [{ id: "l1", corporation_id: CORP, media: "retty", info_credential_id: "c1", is_active: true }];
+  t.crs_media_accounts = [{ id: "a1", login_id: "l1", media: "retty", store_id: S1, brand_id: B3, ext_id: "9", is_active: true, label: "" }];
+  t.crs_media_current = [{ account_id: "a1", media_course_id: "1", listed: true, fields: {}, read_at: "2026-12-25" }];
+  eq(await see(), ["off", "on"]);
+});
 Deno.test("まとめて結ぶ: 値段の合う方に結ぶ・2本目と料理の無い物は入れない・先の媒体で作る物に次の媒体を結ぶ", () => {
   const row = (no: string, name: string, price: number, dishes: string[], listed = true) => ({ no, listed, title: name, done: false, p: { course: { name, price_in: price, list_price_in: null, caution: "" }, dishes: dishes.map((name) => ({ name })) } });
   const led = (id: string, name: string, price_in: number) => ({ id, name, price_in, list_price_in: null, caution: "", dishes: [{ name: "参鶏湯" }] });

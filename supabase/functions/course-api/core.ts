@@ -451,16 +451,19 @@ async function usesOf(sb: Sb, c: Caller, x: Ctx, accounts: any[], current: any[]
   const stores = x.stores.filter((s) => s.active && c.storeIds.includes(s.id)).map((s) => ({ id: s.id, name: s.name, brands: x.brands.filter((b) => b.store_id === s.id && b.is_active !== false).map((b) => ({ id: b.id, name: b.name })) }));
   if (!stores.length) return [];
   const ids = stores.map((s) => s.id), d = new Date(Date.now() + 9 * 36e5), from = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 5, 1)).toISOString().slice(0, 7);
-  const [marks, spend, info] = await Promise.all([
+  const [marks, spend, info, logins] = await Promise.all([
     sb.from("crs_media_unused").select("store_id,brand_id,media,used").in("store_id", ids).then(ck) as Promise<any[]>,
     sb.from("ad_costs").select("store_id,brand_name,media_name").in("store_id", ids).gte("year_month", from).in("media_name", LOGIN_MEDIA.map((m) => m.name)).then(ck) as Promise<any[]>,
     items ?? sb.rpc("crs_info_list", { p_user: c.id }).then(ck).then((z: any) => z.items as any[]),
+    sb.from("crs_media_logins").select("id,info_credential_id").eq("is_active", true).then(ck) as Promise<any[]>,
   ]);
+  // もうそのお店の看板につないだ ID は、手がかりに使わない（登録の名前と、実際につながった看板が違うことがある）
+  const used = (cred: string, store: string) => logins.some((l) => l.info_credential_id === cred && accounts.some((a) => a.login_id === l.id && a.store_id === store));
   const media = (n: string) => LOGIN_MEDIA.find((m) => m.name === n)!.key;
   return mediaUse(stores, {
     marks: marks.map((m) => ({ storeId: m.store_id, brandId: m.brand_id ?? null, media: m.media, used: m.used === true })),
     accounts: accounts.filter((a) => ids.includes(a.store_id)).map((a) => { const own = current.filter((r) => r.account_id === a.id); return { storeId: a.store_id, brandId: a.brand_id ?? null, media: a.media, read: own.length > 0, listed: own.filter((r) => r.listed).length }; }),
-    creds: info.flatMap((k: any) => k.storeIds.flatMap((id: string) => { const s = stores.find((z) => z.id === id); return s ? [{ storeId: id, brandId: brandOfCred(k.service, s), media: k.media }] : []; })),
+    creds: info.flatMap((k: any) => k.storeIds.flatMap((id: string) => { const s = stores.find((z) => z.id === id); return s && !used(k.id, id) ? [{ storeId: id, brandId: brandOfCred(k.service, s), media: k.media }] : []; })),
     spend: spend.map((a) => {
       const name = String(a.brand_name ?? "").trim(), s = stores.find((z) => z.id === a.store_id)!, b = name ? s.brands.filter((z) => name.includes(z.name)) : [];
       return { storeId: a.store_id, media: media(a.media_name), brandId: name ? b[0]?.id ?? "?" : undefined };
