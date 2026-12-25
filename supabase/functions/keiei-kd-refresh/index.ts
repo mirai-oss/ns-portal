@@ -1005,7 +1005,8 @@ async function autoSyncFromStgPl(sb: any, dry = false, ignoreFromOverride?: stri
     }
     const old = (await fetchAll((f, t) => sb.from("pl_entries").select("id,year_month,store_id,item,category,amount,memo,sub_item,source")
       .is("deleted_at", null).neq("source", "手入力").not("source", "in", `(${PL_AUTO_IGNORE_SOURCES.map((x) => `"${x}"`).join(",")})`).order("id").range(f, t)))
-      .filter((x: any) => !isDirect(x.source, x.year_month));
+      // この取込が作れる source の行だけを比べて入れ替える。ほかの source（手で入れた過去分など）は消さない。
+      .filter((x: any) => plAutoSourceOf(x.source) === x.source && !isDirect(x.source, x.year_month));
     if (old.length >= 20 && rows.length < old.length * 0.5) throw new Error(`自動行が${rows.length}件（既存${old.length}件の半分未満）のため中止（部分応答の疑い）`);
     const sig = (x: any) => [x.store_id ?? "", x.item, x.category, Number(x.amount), x.memo, x.sub_item ?? ""].join("\u0001");
     const group = (list: any[]) => { const m = new Map<string, string[]>(); for (const x of list) { const k = `${x.source}\u0002${x.year_month}`; (m.get(k) ?? m.set(k, []).get(k)!).push(sig(x)); } for (const v of m.values()) v.sort(); return m; };
@@ -2461,7 +2462,8 @@ Deno.serve(async (req) => {
       case "pl_auto_sync": result = await autoSyncFromStgPl(sb, body.dry === true, body.dry === true && typeof body.ignore_from === "string" ? body.ignore_from : undefined); break;
       case "pl_seisan_direct": result = await seisanDirectSync(sb, body.dry !== false, body.dry !== false && typeof body.from === "string" && /^\d{4}-\d{2}$/.test(body.from) ? body.from : undefined); break;   // 既定は試し実行（書かない・記録もしない）
       case "pl_import": {   // 正本pl_entriesへの1回限りの取り込み（kd_pl_entriesから）。force=trueで既存があっても追加
-        const { data, error } = await sb.rpc("pl_entries_import_from_kd", { p_actor: String(body.actor ?? "import"), p_force: body.force === true, p_reset: body.reset === true });
+        if (body.reset === true) { result = { ok: false, error: "全部消して入れ直す指定は使えません" }; break; }
+        const { data, error } = await sb.rpc("pl_entries_import_from_kd", { p_actor: String(body.actor ?? "import"), p_force: body.force === true, p_reset: false });
         result = error ? { ok: false, error: error.message } : data; break;
       }
       case "deposit_monthly": result = await refreshDepositMonthly(sb); break;
