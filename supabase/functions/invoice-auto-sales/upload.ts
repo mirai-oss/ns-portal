@@ -80,7 +80,7 @@ export async function processSalesUpload(db: any, invoiceId: string, apiKey: str
   if (inv.journal_draft?.edited_by_human && inv.journal_draft?.tenant_id === tenant) return { status: "skipped", reason: "人が直した下書きがあります" };
   if (!apiKey) return { status: "error", reason: "AI読み取りの設定がありません" };
 
-  const sel = "id, file_name, mime_type, storage_path, size_bytes";
+  const sel = "id, file_name, mime_type, storage_path, size_bytes, file_hash";
   let { data: atts } = await db.from("invoice_attachments").select(sel).eq("invoice_id", invoiceId).order("created_at");
   if (inv.source_attachment_id) {
     const { data: a1 } = await db.from("invoice_attachments").select(sel).eq("id", inv.source_attachment_id);
@@ -195,6 +195,19 @@ export async function processSalesUpload(db: any, invoiceId: string, apiKey: str
     const { data: dup } = await db.from("invoices").select("id").eq("corporation_id", inv.corporation_id).eq("journal_draft->>kind", "sales_deposit")
       .eq("amount", total).eq("due_date", date).neq("id", invoiceId).neq("invoice_status", "cancelled").limit(1);
     if (dup?.length) problems.push("同じ入金日・同じ金額の売上入金がすでにあります（二重でないか確認してください）");
+  }
+
+  // 2026-12-25: 同じファイルが、別の法人の売上入金（手で取り込んだもの）に、すでに取り込まれていないか。
+  // 取り込み画面の法人の選び間違いによる二重取込を防ぐ。業務委託の精算書（biz_key あり）は、1枚のPDFが支払い側と入金側の2か所に載るのが正しいので対象にしない。
+  const hashes = readable.map((a: any) => a.file_hash).filter(Boolean);
+  if (hashes.length) {
+    const { data: sameAtt } = await db.from("invoice_attachments").select("invoice_id").in("file_hash", hashes).neq("invoice_id", invoiceId).limit(20);
+    const ids = [...new Set((sameAtt ?? []).map((r: any) => r.invoice_id))];
+    if (ids.length) {
+      const { data: other } = await db.from("invoices").select("id").in("id", ids).neq("corporation_id", inv.corporation_id).is("biz_key", null)
+        .eq("journal_draft->>kind", "sales_deposit").neq("invoice_status", "cancelled").limit(1);
+      if (other?.length) warnings.unshift("同じファイルが、別の法人の売上入金にすでに取り込まれています。法人の選び間違いでないか確認してください");
+    }
   }
 
   const learned = (!!past || !!prop) && unmatched === 0;
