@@ -187,7 +187,7 @@ Deno.test("スレッドの行: だれが・いつ・何を・理由", () => {
 
 // ---- 送る処理（にせものの DB と Slack で確かめる） ----
 type Sent = Record<string, unknown>;
-function fakes(o: { view?: unknown; refs?: Record<string, unknown> | null; flow?: unknown; failCard?: boolean } = {}) {
+function fakes(o: { view?: unknown; refs?: Record<string, unknown> | null; flow?: unknown; failCard?: boolean; route?: string } = {}) {
   const sent: Sent[] = []; const upserts: Record<string, unknown>[] = [];
   let current: unknown = o.view ?? rpc();
   const state = { refs: o.refs ?? null as Record<string, unknown> | null };
@@ -200,6 +200,7 @@ function fakes(o: { view?: unknown; refs?: Record<string, unknown> | null; flow?
     rpc: (name: string, args: Record<string, unknown>) => {
       if (name === "sf_attendance_request_view") return Promise.resolve({ data: current, error: null });
       if (name === "notice_case_upsert") { upserts.push(args); const p = (args.p_patch as Record<string, unknown>).slack_refs as Record<string, unknown> | undefined; if (p) state.refs = { ...(state.refs ?? {}), ...p }; return Promise.resolve({ data: {}, error: null }); }
+      if (name === "slack_channel_for" && o.route) return Promise.resolve({ data: o.route, error: null });
       return Promise.resolve({ data: null, error: { message: "unknown rpc " + name } });
     },
   };
@@ -305,4 +306,15 @@ Deno.test("出勤取消（2026-11-19）: 種類は『出勤取消』・取り消
   assert(t.includes("【出勤取消の申請】") && t.includes("取り消す勤務") && t.includes("出勤：17:00") && t.includes("退勤：22:00"));
   assert(!t.includes("修正前 → 修正後") && !t.includes("実働の増減"));
   assert(t.includes("> *📝 理由：別スタッフによる打刻ミス（出勤自体がない）*"));
+});
+
+Deno.test("送り先: 店の会社の場所が返れば、親・カード・お願いはそこへ出て、控えに残る。出したことがある申請は前の場所のまま", async () => {
+  const f = fakes({ route: "kintai.check.other" });
+  await postRequest(f.sb, f.notify, RID, { source: "test" });
+  const inChannel = f.sent.filter((s) => s.action === "send" && !String(s.channel_key).startsWith("user:"));
+  assertEquals([...new Set(inChannel.map((s) => s.channel_key))], ["kintai.check.other"]);
+  assertEquals(f.refs()!.channel_key, "kintai.check.other");
+  const g = fakes({ route: "kintai.check.other", refs: { ...REFS } });
+  await postRequest(g.sb, g.notify, RID, { source: "test" });
+  assertEquals(g.sent.find((s) => s.event === "attendance_request_parent")?.channel_key, "kintai.check");
 });

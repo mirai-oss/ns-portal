@@ -17,6 +17,7 @@
 // =============================================================
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { getContractToken, resolveStoreContract, staffIdsByUser, API_BASE } from "../_shared/smaregi-contracts.ts";
+import { channelFor } from "../_shared/slack-route.ts";
 
 const SCOPES = "timecard.shifts:read timecard.shifts:write";
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });
@@ -135,7 +136,7 @@ Deno.serve(async (req) => {
               const text = `📌 本部タスクを作りました｜${tt?.title ?? "スマレジの打刻を手で消す"}\n${tt?.description ?? ""}\n▶ https://mirai-oss.github.io/ns-portal/tasks.html?task=${tk.task_id}`;
               await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/notify-slack`, {
                 method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}`, apikey: key },
-                body: JSON.stringify({ action: "send", notification_id: crypto.randomUUID(), channel_key: "kintai.check", text, dedupe_key: `sf_att_del_task:${target.id}`, event: "attendance.manual_delete_task", source: "smaregi-attendance-fix", ref: { table: "hq_tasks", id: tk.task_id } }),
+                body: JSON.stringify({ action: "send", notification_id: crypto.randomUUID(), channel_key: await channelFor(sb, "kintai.check", target.store_id), text, dedupe_key: `sf_att_del_task:${target.id}`, event: "attendance.manual_delete_task", source: "smaregi-attendance-fix", ref: { table: "hq_tasks", id: tk.task_id } }),
               });
             } catch (_) { /* 通知に失敗しても、目印とタスクはできている */ }
           }

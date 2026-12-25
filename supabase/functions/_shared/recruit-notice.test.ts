@@ -130,6 +130,8 @@ type World = {
   cfg: Cfg; applicants: Record<string, Applicant>; cases: Record<string, Refs>; msgs: Msg[]; onb: Record<string, Onboarding>;
   locked: Record<string, string>; dirty: Record<string, boolean>; claimAllowed: boolean; failSend: (b: Record<string, unknown>) => boolean;
   sent: Record<string, unknown>[]; ledger: Record<string, { ts: string; text: unknown }>; n: number; mentionCalls: unknown[]; mergeCalls: string[][];
+  route?: (storeId: string | null) => string | null;   // 開くときの送り先（本物は SQL の slack_channel_for）
+  explicit?: (storeId: string) => string | null;       // 作り直しを決める送り先（本物は SQL の slack_channel_route_explicit）。指定が無ければ route と同じ
 };
 function world(x: Partial<World> = {}): World {
   return { cfg: { ...cfg }, applicants: { [A1]: appl() }, cases: {}, msgs: [], onb: {}, locked: {}, dirty: {}, claimAllowed: true, failSend: () => false, sent: [], ledger: {}, n: 0, mentionCalls: [], mergeCalls: [], ...x };
@@ -137,6 +139,7 @@ function world(x: Partial<World> = {}): World {
 function fake(w: World) {
   const db: Db = {
     settings: () => Promise.resolve(w.cfg),
+    ...(w.route ? { channelFor: (_b: string, s: string | null) => Promise.resolve(w.route!(s)), channelMove: (_b: string, s: string) => Promise.resolve((w.explicit ?? w.route!)(s)) } : {}),
     applicant: (id) => Promise.resolve(w.applicants[id] ? { ...w.applicants[id] } : null),
     caseOf: (id) => Promise.resolve(w.cases[id] ? { refs: JSON.parse(JSON.stringify(w.cases[id])) } : null),
     lock: (id, token) => { if (w.locked[id] && w.locked[id] !== token) { w.dirty[id] = true; return Promise.resolve(false); } w.cases[id] ??= {}; w.locked[id] = token; w.dirty[id] = false; return Promise.resolve(true); },
@@ -607,4 +610,99 @@ Deno.test("2026-11-22 ［状態を変更］: 選考中は出る／不採用・�
   assert(!find({ status: "retired" }, { actions: true }));
   assert(!find({ status: "contacted" }, {}));
   assert(!find({ status: "declined" }, {}));
+});
+
+// ---- 会社ごとの送り先 ----
+const OTHER = "hr.saiyo.nstyle";
+const route = (s: string | null) => (s === "s1" ? "hr.saiyo" : OTHER);   // s1 は元の場所の会社の店。店なし・ほかの会社の店は別の場所
+const channelsOfNewSends = (w: World, from: number) => [...new Set(w.sent.slice(from).filter((b) => b.action === "send").map((b) => b.channel_key))];
+const inbound = (idx: number) => ({ id: `4444444${idx}-4444-4444-8444-444444444444`, applicant_id: A1, channel: "line", direction: "in", body: "こんにちは", sent_at: "2026-11-16T02:30:00Z" } as unknown as Msg);
+
+Deno.test("送り先: 行が無い（元のキーが返る）あいだは、今までと同じで、移さない", async () => {
+  const w = world({ route: () => "hr.saiyo" });
+  await run(w);
+  w.applicants[A1] = appl({ store_id: "s2" });
+  await run(w);
+  assertEquals(parents(w).length, 1);
+  assertEquals(channelsOfNewSends(w, 0), ["hr.saiyo"]);
+});
+
+Deno.test("送り先: 店なしは別の場所に開き、店が決まったら正しい場所へ作り直す。古い親とカードからは名前を消し、以後の返信と統合は新しいほうへ", async () => {
+  const w = world({ route, applicants: { [A1]: appl({ store_id: null }) } });
+  await run(w);
+  const first = { ...w.cases[A1] };
+  assertEquals(first.channel_key, OTHER);
+  w.applicants[A1] = appl({ store_id: "s1" });
+  const before = w.sent.length;
+  assertEquals((await run(w)).ok, true);
+  const now = w.cases[A1];
+  assertEquals([now.channel_key, now.moves, now.moved_old], ["hr.saiyo", 1, []]);
+  assert(now.ts !== first.ts && now.parent !== first.parent && now.card !== first.card);
+  assertEquals(parents(w).length, 2);
+  const hidden = w.sent.slice(before).filter((b) => b.action === "update" && (b.notification_id === first.parent || b.notification_id === first.card));
+  assertEquals(hidden.length, 2);
+  assert(hidden.every((b) => !JSON.stringify(b).includes("試験 太郎") && String(b.text).includes("別の場所へ移しました")));
+  assertEquals(channelsOfNewSends(w, before), ["hr.saiyo"]);
+  // 返信（催促も同じ控えの channel_key と ts を使う）は、新しいスレッドへ
+  w.msgs.push(inbound(1));
+  const b2 = w.sent.length;
+  await run(w, A1, { kind: "message", ref: inbound(1).id });
+  const reply = w.sent.slice(b2).find((b) => b.action === "send");
+  assertEquals([reply?.channel_key, reply?.thread_ts], ["hr.saiyo", now.ts]);
+  // 同じ状態でもう一度呼んでも、何も増えない
+  const b3 = w.sent.length;
+  await run(w);
+  assertEquals(w.sent.length, b3);
+  // 統合のお知らせも新しいスレッドへ
+  w.cases[A2] = { parent: "p2", card: "c2", ts: "1.2", channel_key: OTHER, merged_into: A1 };
+  w.cases[A1] = { ...w.cases[A1], merged_from: [{ id: A2, mode: "closed" }] };
+  const b4 = w.sent.length;
+  await run(w);
+  const note = w.sent.slice(b4).find((b) => b.action === "send" && String(b.text).includes("まとめました") && b.thread_ts === now.ts);
+  assertEquals(note?.channel_key, "hr.saiyo");
+});
+
+Deno.test("送り先: 新しい親を出せなかったら古い親のまま通知を続け、次の実行でやり直して 1 回だけ移る", async () => {
+  const w = world({ route, applicants: { [A1]: appl({ store_id: null }) } });
+  await run(w);
+  const first = { ...w.cases[A1] };
+  w.applicants[A1] = appl({ store_id: "s1" });
+  w.failSend = (b) => b.channel_key === "hr.saiyo";
+  w.msgs.push(inbound(2));
+  const before = w.sent.length;
+  await run(w, A1, { kind: "message", ref: inbound(2).id });
+  assertEquals([w.cases[A1].ts, w.cases[A1].channel_key, w.cases[A1].moves ?? 0, w.cases[A1].retry], [first.ts, OTHER, 0, true]);
+  assert(w.sent.slice(before).some((b) => b.action === "send" && b.thread_ts === first.ts), "返信は古いスレッドに出る");
+  w.failSend = () => false;
+  await run(w, A1, { kind: "sweep" });
+  await run(w, A1, { kind: "sweep" });
+  assertEquals([w.cases[A1].channel_key, w.cases[A1].moves, w.cases[A1].retry], ["hr.saiyo", 1, false]);
+  assertEquals(parents(w).length, 2);
+});
+
+Deno.test("送り先: 呼び出せないときは元の場所に開き、移さない。店なしの前からのスレッドも移さない", async () => {
+  const w = world({ route: () => null, applicants: { [A1]: appl({ store_id: null }) } });
+  await run(w);
+  assertEquals(w.cases[A1].channel_key, "hr.saiyo");
+  w.route = route;   // 店が無いあいだは、別の場所が返っても移さない
+  await run(w);
+  assertEquals([w.cases[A1].channel_key, parents(w).length], ["hr.saiyo", 1]);
+});
+
+Deno.test("送り先: 行を全部止めて戻したあと、ほかの会社の店のスレッドは元の場所へ移らない。戻している間の新しい応募は元の場所", async () => {
+  const w = world({ route, applicants: { [A1]: appl({ store_id: "s2" }) } });
+  await run(w);
+  assertEquals(w.cases[A1].channel_key, OTHER);
+  const ts = w.cases[A1].ts;
+  // 戻し: slack_channel_for はどの店にも元のキー、はっきり当たる行は無い
+  w.route = () => "hr.saiyo";
+  w.explicit = () => null;
+  w.applicants[A1] = appl({ store_id: "s2", status: "contacted" });
+  const before = w.sent.length;
+  assertEquals((await run(w)).ok, true);
+  assertEquals([w.cases[A1].channel_key, w.cases[A1].ts, w.cases[A1].moves ?? 0, parents(w).length], [OTHER, ts, 0, 1]);
+  assert(channelsOfNewSends(w, before).every((c) => c === OTHER));
+  w.applicants[A2] = appl({ id: A2, store_id: "s2" });
+  await run(w, A2);
+  assertEquals(w.cases[A2].channel_key, "hr.saiyo");
 });

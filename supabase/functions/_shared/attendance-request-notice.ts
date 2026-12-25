@@ -12,6 +12,7 @@
 //   状態（status・stage・スマレジの結果）は DB のものをそのまま出す。ここでは状態を変えない。
 //   2 段階承認（第 2 弾）の状態とボタンの形も、ここに入れてある（列 flow / stage が無いあいだは、今までの 1 段階の形だけが出る）。
 // =============================================================
+import { channelFor } from "./slack-route.ts";
 import { hm, dateLabel, whenJst, renderAlert, type Times, type Notify } from "./attendance-alert-notice.ts";
 import { ATTENDANCE_FORM_URL } from "./attendance-fix-notify.ts";
 
@@ -404,7 +405,8 @@ export async function askInThread(sb: Sb, notify: Notify, v: RequestView, refs: 
 export async function postRequest(sb: Sb, notify: Notify, requestId: string, o: { source: string; slackToken?: string | null; channelKey?: string }): Promise<{ ok: boolean; error?: string; permalink?: boolean; mentions?: number; dms?: number }> {
   const v = await loadView(sb, requestId);
   if (!v) return { ok: false, error: "request not found" };
-  const channelKey = o.channelKey ?? REQ_CHANNEL;
+  // 出したことがある申請は同じ場所に続ける（途中で送り先が変わっても、返信が別の場所に分かれないように）
+  const channelKey = o.channelKey ?? (await requestCase(sb, requestId).catch(() => null))?.channel_key ?? await channelFor(sb, REQ_CHANNEL, v.storeId);
   const ref = { table: REQ_REF_TABLE, id: requestId };
   const p = requestParent(v);
   const r1 = await notify({ action: "send", notification_id: crypto.randomUUID(), channel_key: channelKey, text: p.text, blocks: p.blocks, event: "attendance_request_parent", source: o.source,

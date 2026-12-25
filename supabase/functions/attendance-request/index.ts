@@ -22,6 +22,7 @@ import { afterRequest, afterDecide, alertCase } from "../_shared/attendance-aler
 import { flowSettings, postRequest, requestCase, afterRequestDecide, afterAlertRequest, selfApplyPresident, afterSelfApply } from "../_shared/attendance-request-notice.ts";
 // 2026-11-15: 2 段階承認の専用の操作（管理システムの承認画面から）。Slack のボタンと同じ共通部品・同じ DB の関数を通る（＝Slack と管理システムの状態がずれない）
 import { actRequest, resubmitRequest, messageRequest, approverSet, REQ_ACTIONS, type ReqAction } from "../_shared/attendance-request-actions.ts";
+import { channelFor } from "../_shared/slack-route.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, content-type, apikey, x-client-info", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, "Content-Type": "application/json" } });
@@ -153,8 +154,9 @@ Deno.serve(async (req) => {
   }
   // 勤怠確認チャンネルにも「申請あり」（ボタン無し・店長の共有用）
   const noticeIds: string[] = [];
+  const { data: reqRow } = await sb.from("sf_attendance_requests").select("store_id").eq("id", data.request_id).maybeSingle();
   const n = await notifySlack({
-    action: "send", channel_key: "kintai.check", event: "attendance_request_notice", source: "ef:attendance-request",
+    action: "send", channel_key: await channelFor(sb, "kintai.check", reqRow?.store_id), event: "attendance_request_notice", source: "ef:attendance-request",
     text: `📝 ${kindLabel}の申請（${actor.name}）: ${data.summary}\n理由: ${data.reason}\n承認待ち（マスター）`,
     dedupe_key: `attendance_request_notice:${data.request_id}`, ref: { table: "sf_attendance_requests", id: data.request_id }, username: "勤怠確認", icon_emoji: ":alarm_clock:",
   });

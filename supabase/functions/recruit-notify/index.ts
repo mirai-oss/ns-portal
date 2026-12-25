@@ -73,6 +73,20 @@ function makeDb(sb: any): Db {
       return { enabled: v.enabled === true, since: typeof v.since === "string" ? v.since : null, channelKey: typeof v.channel_key === "string" && v.channel_key ? v.channel_key : "hr.saiyo", bodyChars: Number.isFinite(n) ? Math.max(0, Math.min(500, n)) : 200,
         actionsEnabled: v.actions_enabled === true, sendEnabled, interviewEnabled };   // 2026-11-26 カードに［担当者を変更］を出すか（既定 false。true 以外は、今までのカードと同じ）
     },
+    // 会社ごとの送り先（表 slack_channel_corp_routes を DB の関数で引く）。呼び出せないときは null＝元の送り先・スレッドは移さない
+    async channelFor(base, storeId) {
+      try {
+        const { data, error } = await sb.rpc("slack_channel_for", { p_base: base, p_store: storeId });
+        return !error && typeof data === "string" && data ? data : null;
+      } catch (_e) { return null; }
+    },
+    // 作り直すかどうか: 店の会社の行がはっきり当たったときだけキー。行が無い・止めてある・呼び出せないは null＝移さない
+    async channelMove(base, storeId) {
+      try {
+        const { data, error } = await sb.rpc("slack_channel_route_explicit", { p_base: base, p_store: storeId });
+        return !error && typeof data === "string" && data ? data : null;
+      } catch (_e) { return null; }
+    },
     async applicant(id) {
       // 列の増減に強くするため * で読む。文面に使うのは recruit-notice.ts の Applicant にある列だけ（電話・メールは使わない）
       const { data, error } = await sb.from("applicants").select("*").eq("id", id).maybeSingle();

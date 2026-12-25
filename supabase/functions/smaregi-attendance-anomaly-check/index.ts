@@ -31,6 +31,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { isServiceRoleRequest, verifiedUid } from "../_shared/auth-verify.ts";
 import { alertFixButton } from "../_shared/attendance-fix-notify.ts";
 import { postAlert } from "../_shared/attendance-alert-notice.ts";   // 2026-11-11: 新しい形（親 1 行＋スレッドに詳細と操作）   // 2026-11-12: 「修正する」はフォームを開く url 付きボタン（定義は共通部品・単体テストあり）
+import { channelFor } from "../_shared/slack-route.ts";
 
 const SHORT_MINUTES = 60;
 const LONG_MINUTES = 12 * 60;      // 2026-11-07 ユーザー決定: 12 時間以上（休憩除く）。旧 13 時間超から変更
@@ -129,7 +130,8 @@ async function notifySlack(body: Record<string, unknown>) {
 // 2026-11-11（ユーザー決定）: 通知の形。"v2"＝親メッセージは 1 行だけ・詳細と操作はスレッド／"v1"＝今までの形（親に詳細とボタン）。
 //   既定は app_settings.slack_policy.attendance_alert_format（無ければ v1）。body.format で 1 回だけ上書きできる（テスト投稿用）。
 //   opt.test=true: テスト用のアラート（承認してもスマレジへ送らない・リマインドのメンションは承認者だけ）。opt.channelKey: テストのときだけ宛先を変えられる。
-type AlertOpt = { format: "v1" | "v2"; test: boolean; channelKey: string; detailButton: boolean };
+// channelKey が null なら、店の会社の送り先（slack_channel_for）を引く
+type AlertOpt = { format: "v1" | "v2"; test: boolean; channelKey: string | null; detailButton: boolean };
 async function slackAlert(sb: any, a: any, opt: AlertOpt) {
   // アラート行を確保（同じ勤怠実績には 1 行。既に通知済みなら送らない）
   await sb.from("sf_attendance_alerts").upsert({
@@ -141,14 +143,16 @@ async function slackAlert(sb: any, a: any, opt: AlertOpt) {
   if (!alert) return { labor_cost_daily_id: a.id, error: "alert row not found" };
   if (alert.status !== "open" || (alert.notification_ids ?? []).length) return { alert_id: alert.id, skipped: alert.status };
 
+  const channelKey = opt.channelKey ?? await channelFor(sb, ATTENDANCE_CHANNEL_KEY, a.store_id);
+
   if (opt.format === "v2") {
     return await postAlert(sb, notifySlack, {
       alertId: alert.id, userId: a.user_id, storeId: a.store_id, workDate: String(a.work_date), userName: a.name, storeName: a.store, kind: a.kind_code, reasons: a.reasons ?? [],
       times: { clock_in: a.clock_in, clock_out: a.clock_out, break_start_1: a.b1s ?? null, break_end_1: a.b1e ?? null, break_start_2: a.b2s ?? null, break_end_2: a.b2e ?? null },
-    }, { channelKey: opt.channelKey, test: opt.test, detailButton: opt.detailButton, slackToken: Deno.env.get("SLACK_BOT_TOKEN") ?? null, source: "ef:smaregi-attendance-anomaly-check" });
+    }, { channelKey, test: opt.test, detailButton: opt.detailButton, slackToken: Deno.env.get("SLACK_BOT_TOKEN") ?? null, source: "ef:smaregi-attendance-anomaly-check" });
   }
   const { title, ci, co, body } = alertText(a);
-  const channels = [opt.channelKey];
+  const channels = [channelKey];
   const sent: { channel_key: string; ok: boolean; notification_id?: string; error?: string }[] = [];
   const ids: string[] = [];
   for (const ch of channels) {
@@ -274,7 +278,7 @@ Deno.serve(async (req) => {
       try { const { data: pol } = await sb.from("app_settings").select("value").eq("key", "slack_policy").maybeSingle(); if (pol?.value?.attendance_alert_format === "v2") fmt = "v2"; } catch (_) { /* 読めなければ今までの形 */ }
       if (body.format === "v1" || body.format === "v2") fmt = body.format;
       const test = body.test === true;
-      const opt: AlertOpt = { format: fmt, test, channelKey: test && typeof body.channel_key === "string" && body.channel_key ? body.channel_key : ATTENDANCE_CHANNEL_KEY, detailButton: body.detail_button !== false };
+      const opt: AlertOpt = { format: fmt, test, channelKey: test && typeof body.channel_key === "string" && body.channel_key ? body.channel_key : null, detailButton: body.detail_button !== false };
       for (const a of anomalies) {
         try { slack.push(await slackAlert(sb, a, opt)); } catch (e) { slack.push({ labor_cost_daily_id: a.id, error: String(e).slice(0, 200) }); }
       }

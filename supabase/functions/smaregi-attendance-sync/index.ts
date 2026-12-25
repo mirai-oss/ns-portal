@@ -23,6 +23,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { isServiceRoleRequest, safeEqual, verifiedUid } from "../_shared/auth-verify.ts";
 import { flattenDaily, judge, mergeResults, resultsToRecs, type Rec } from "../_shared/attendance-merge.ts";
 import { loadContracts, getContractToken, loadLinks, loadStoreMap, API_BASE } from "../_shared/smaregi-contracts.ts";
+import { channelFor } from "../_shared/slack-route.ts";
 
 // 2026-11-07: 休憩（breakStartTime1〜breakEndTime2）を labor_cost_daily の break_* 列へ。取込・判定ロジックは無変更（列の追加のみ）。
 // 2026-11-07: スマレジ側で直接修正された勤務の検知（ユーザー指示）。前回取込済みの行と出勤・退勤・休憩を比べ、違えば
@@ -124,7 +125,7 @@ async function notifySmaregiChange(sb: any, ch: { labor_cost_daily_id: string; u
   const title = `${m}/${d}（${WD[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]}）　${st?.name ?? ""}`;
   const nid = crypto.randomUUID();
   const r = await notifySlack({
-    action: "send", notification_id: nid, channel_key: "kintai.check", event: "attendance_smaregi_change", source: "ef:smaregi-attendance-sync",
+    action: "send", notification_id: nid, channel_key: await channelFor(sb, "kintai.check", ch.store_id), event: "attendance_smaregi_change", source: "ef:smaregi-attendance-sync",
     text: `✏️ スマレジ側で直接修正 ${title} ${u?.name ?? ""} ${ch.text}`,
     blocks: [
       { type: "section", text: { type: "mrkdwn", text: `✏️ *スマレジ・タイムカード側で直接修正されました*\n${title}\n*${u?.name ?? ""}*\n${ch.text}\n管理システムには今朝の取込で反映済み。心当たりを確認してください` } },
@@ -270,7 +271,7 @@ Deno.serve(async (req) => {
     const smaregiChanges: any[] = [];
     // 2026-12-03: 試し実行（dry_run:true は何も書かない。取り直しの前に「何が増えるか」の一覧を出すため）／取り込まなかった勤務／補った勤務
     const dryRun = body.dry_run === true;
-    const rejectedAll: { contract: string; name: string; staffId: string; storeIdSmaregi: string; storeId: string | null; rec: Rec; reason: string }[] = [];
+    const rejectedAll: { contract: string; corpId: string | null; name: string; staffId: string; storeIdSmaregi: string; storeId: string | null; rec: Rec; reason: string }[] = [];
     const wouldInsert: { name: string; date: string; storeIdSmaregi: string; from: string; origin: string; att: string | null; lv: string | null }[] = [];
     let supplemented = 0, supplementErrors = 0, supplementFirstError = "";
     const t0 = Date.now();
@@ -306,7 +307,7 @@ Deno.serve(async (req) => {
           const isKnown = (r: Rec) => existing.has(keyOf(r)) || byClock.has(clockKey(r));
           // 社長決定（2026-12-03）: 明らかにおかしい勤務（16時間超・退勤が出勤より前）と、同じ日の別の勤務と時間が重なるものは、取り込まないで知らせる
           const { accepted, rejected } = judge(recs, isKnown);
-          for (const x of rejected) rejectedAll.push({ contract: tag, name: p.users?.name ?? `staff ${p.smaregi_staff_id}`, staffId: p.smaregi_staff_id, storeIdSmaregi: x.rec.storeIdSmaregi, storeId: storeMap[x.rec.storeIdSmaregi] ?? null, rec: x.rec, reason: x.reason });
+          for (const x of rejected) rejectedAll.push({ contract: tag, corpId: c.corporation_id, name: p.users?.name ?? `staff ${p.smaregi_staff_id}`, staffId: p.smaregi_staff_id, storeIdSmaregi: x.rec.storeIdSmaregi, storeId: storeMap[x.rec.storeIdSmaregi] ?? null, rec: x.rec, reason: x.reason });
           for (const r of accepted) {
             const storeId = storeMap[r.storeIdSmaregi];
             if (!storeId) { errors.push(`store未対応: 契約${tag} smaregi_store_id=${r.storeIdSmaregi}`); sum.errors++; continue; }
@@ -417,7 +418,7 @@ Deno.serve(async (req) => {
         const digits = String(x.rec.attendance ?? "").slice(0, 19).replace(/[-:T]/g, "");
         try {
           const r = await notifySlack({
-            action: "send", notification_id: crypto.randomUUID(), channel_key: "kintai.check", event: "attendance_import_skipped", source: "ef:smaregi-attendance-sync",
+            action: "send", notification_id: crypto.randomUUID(), channel_key: await channelFor(sb, "kintai.check", x.storeId, x.corpId), event: "attendance_import_skipped", source: "ef:smaregi-attendance-sync",
             text: `⚠️ 勤怠を取り込みませんでした ${title} ${x.name} ${x.reason}`,
             blocks: [
               { type: "section", text: { type: "mrkdwn", text: `⚠️ *この勤務は、おかしいので管理システムに取り込んでいません*\n${title}\n*${x.name}*\n${times}\n理由：${x.reason}\nスマレジ・タイムカードで打刻に誤りがないか確認してください。スマレジで直すと、次の取り込みで反映されます。` } },

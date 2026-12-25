@@ -361,12 +361,17 @@ export type Refs = {
   parent?: string; card?: string; ts?: string; channel_key?: string; channel_id?: string | null; permalink?: string | null; title?: string; opened_at?: string;
   parent_sig?: string; card_sig?: string; snap?: Snap; seq?: number; retry?: boolean; onb_ts?: string | null; onb_link?: string | null;
   merged_from?: { id: string; mode: string; at?: string }[]; merged_done?: string[]; merged_into?: string; merged_shown?: boolean; tombstone?: boolean;
+  moves?: number; moved_old?: { parent?: string; card?: string }[];   // 送り先の会社が変わって作り直した回数・まだ書き換えていない古い親
 };
 export type NotifyResult = { ok?: boolean; notification_id?: string; ts?: string; slack_channel_id?: string; status?: string; error?: string } | null;
 export type Notify = (body: Record<string, unknown>) => Promise<NotifyResult>;
 /** DB と Slack の読み書き（Edge Function が本物を、テストがにせものを渡す） */
 export type Db = {
   settings(): Promise<Cfg>;
+  /** 新しく開くときの送り先（応募者の店の会社ごと）。null＝分からない（呼び出せなかった）。無ければ、いつも元の送り先 */
+  channelFor?(base: string, storeId: string | null): Promise<string | null>;
+  /** 作り直すかどうかを決める送り先。店の会社の行がはっきり当たったときだけキーを返し、それ以外（行が無い・止めてある・呼び出せない）は null＝移さない */
+  channelMove?(base: string, storeId: string): Promise<string | null>;
   applicant(id: string): Promise<Applicant | null>;
   caseOf(id: string): Promise<{ refs: Refs } | null>;
   lock(id: string, token: string): Promise<boolean>;      // この応募者の処理を自分だけにする。取れなければ「やり直しの印」を付けて false
@@ -400,6 +405,8 @@ export function shouldOpen(a: Applicant, cfg: Cfg, now: number): boolean {
 }
 
 const base = (source: string) => ({ source, username: USERNAME, icon_emoji: ICON });
+// 送り先の会社が変わって作り直したとき。古い側には、名前も連絡先も残さない
+const MOVED_TITLE = "👤 採用管理｜別の場所へ移しました", MOVED_BODY = "別の場所へ移しました", MOVED_NOTE = "🔀 応募店舗に合わせて、このスレッドに移しました";
 const isUuid = (s: unknown) => typeof s === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 
 /**
@@ -456,13 +463,28 @@ async function syncOnce(db: Db, notify: Notify, cfg: Cfg, id: string, o: EventOp
   const ref = { table: REF_TABLE, id };
   let replies = 0, updated = 0, incomplete = false, opened = false;
 
+  let moved = 0, moveFailed = false;
+
   // ---- 親が無ければ作る（権利を取れた実行だけ） ----
   if (!refs.ts) {
     if (!shouldOpen(a, cfg, o.now)) return { ok: true, skipped: "not_opened" };
     if (!(await db.claim(id))) return { ok: true, pending: "claimed_by_other" };
-    const op = await openThread(db, notify, cfg, v, refs, source);
+    // 会社ごとの送り先。呼び出せなかったときは、元の送り先に作る
+    const want = db.channelFor ? await db.channelFor(cfg.channelKey, a.store_id ?? null) : null;
+    const op = await openThread(db, notify, cfg, v, refs, source, want ?? cfg.channelKey);
     if (!op.refs) return { ok: false, error: op.error ?? "open_failed" };
     refs = op.refs; opened = true; updated += op.updated;
+  } else if (a.store_id && db.channelMove) {
+    // 店が決まって（変わって）送り先の会社が変わった: 正しい場所に親を作り直す。控えは、新しい親とカードを出せたあとで 1 回だけ書き換わる。
+    // 移すのは、店の会社の行がはっきり当たったときだけ（行を止めて元に戻したあとに、ほかの会社の応募が元の場所へ移らないように）。
+    // 出せなければ古い親のまま続ける（通知は止めない）。次の実行が同じ番号・同じ鍵でやり直す
+    const want = await db.channelMove(cfg.channelKey, a.store_id);
+    if (want && want !== (refs.channel_key ?? cfg.channelKey)) {
+      const n = (refs.moves ?? 0) + 1;
+      const old: Refs = { ...refs, parent: undefined, card: undefined, moves: n, moved_old: [...(refs.moved_old ?? []), { parent: refs.parent, card: refs.card }] };
+      const op = await openThread(db, notify, cfg, v, old, source, want, `:to:${want}:${n}`);
+      if (op.refs) { refs = op.refs; moved = n; } else moveFailed = true;
+    }
   }
   const channelKey = refs.channel_key ?? cfg.channelKey;
   const reply = async (key: string, text: string, event: string) => {
@@ -489,6 +511,15 @@ async function syncOnce(db: Db, notify: Notify, cfg: Cfg, id: string, o: EventOp
   if (needP) { if (rp?.ok) { patch.parent_sig = pSig; patch.title = parentTitle(v); updated++; } else incomplete = true; }
   if (needC) { if (rc?.ok) { patch.card_sig = cSig; updated++; } else incomplete = true; }
 
+  // ---- 移したあとの古い親とカード: 名前と中身を消す（消せなければ控えに残して、次の実行がもう一度） ----
+  const oldLeft: { parent?: string; card?: string }[] = [];
+  for (const m of refs.moved_old ?? []) {
+    const hide = (nid: string | undefined, text: string) => nid ? notify({ action: "update", notification_id: nid, text, blocks: [{ type: "section", text: { type: "mrkdwn", text } }] }) : Promise.resolve({ ok: true });
+    const [x, y] = await Promise.all([hide(m.parent, MOVED_TITLE), hide(m.card, MOVED_BODY)]);
+    if (!x?.ok || !y?.ok) oldLeft.push(m);
+  }
+  if (refs.moved_old?.length) patch.moved_old = oldLeft;
+
   // ---- スレッドに足す行（応募受付／前回から変わったところ／応募者とのやり取り） ----
   const seq = refs.seq ?? 0;
   const pendingMerge = (refs.merged_from ?? []).filter((m) => !(refs.merged_done ?? []).includes(m.id));
@@ -499,6 +530,7 @@ async function syncOnce(db: Db, notify: Notify, cfg: Cfg, id: string, o: EventOp
   } else if (refs.snap && !pendingMerge.some((m) => m.mode === "moved")) lines = historyLines(refs.snap, v);   // 統合で控えが付け替わった直後は、前回の状態が別の応募のものなので比べない
   const todo: { key: string; text: string; event: string; mention: boolean; inbound: boolean }[] =
     lines.map((l) => ({ key: `recruit:${id}:h${seq}:${l.kind}`, text: l.text, event: `recruit_${l.kind}`, mention: l.mention, inbound: false }));
+  if (moved) todo.unshift({ key: `recruit:${id}:moved:${moved}`, text: MOVED_NOTE, event: "recruit_moved", mention: false, inbound: false });
   // やり取りは、まだ出していないものだけ（台帳で確かめる）。
   //   どこから見るか: 切り替え後の応募は切り替えの時刻から／前からいる応募者は、スレッドを作った 1 時間前から（昔のやり取りを流し込まない）。出来事で渡されたメッセージは、時刻に関係なく見る
   const floor = new Date(ms(a.applied_at) >= ms(cfg.since) ? ms(cfg.since) : (ms(refs.opened_at) || o.now) - 3600e3).toISOString();
@@ -532,7 +564,7 @@ async function syncOnce(db: Db, notify: Notify, cfg: Cfg, id: string, o: EventOp
   // ---- 控えを残す（行を出し切れなかったときは、前回の状態を進めない＝次の実行が同じ行をもう一度試す。出せた行は台帳が覚えているので二重にならない） ----
   const err = await db.saveCase(id, {
     store_id: v.storeId ?? "", status_code: v.code, status_label: `${v.label ?? "応募受付"}${attentionOf(v) ? `・${attentionOf(v)}` : ""}`, assignees: v.assigneeId ? [v.assigneeId] : [],
-    slack_refs: { ...patch, retry: incomplete, ...(mergedDone.length ? { merged_done: mergedDone } : {}), ...(incomplete ? {} : { snap: snapOf(v), seq: lines.length ? seq + 1 : seq }) },
+    slack_refs: { ...patch, retry: incomplete || moveFailed || oldLeft.length > 0, ...(mergedDone.length ? { merged_done: mergedDone } : {}), ...(incomplete ? {} : { snap: snapOf(v), seq: lines.length ? seq + 1 : seq }) },
   });
   if (err) return { ok: false, error: "case: " + err, opened, replies, updated };
   return { ok: !incomplete, opened, replies, updated, ...(incomplete ? { incomplete: true } : {}) };
@@ -542,19 +574,20 @@ async function syncOnce(db: Db, notify: Notify, cfg: Cfg, id: string, o: EventOp
  * 親（1 行）→ スレッドの 1 通目にカード →（取れたら）親に「詳細を確認」→ 控えに ts を残す。
  * 台帳の番号と重複防止の鍵は、応募者 ID から決まる（やり直しても同じ番号・同じ鍵）。前の実行が親を出したあとで止まっていた場合、notify-slack は「送信済み」と答えて ts を返すので、親は増えない。
  */
-async function openThread(db: Db, notify: Notify, cfg: Cfg, v: View, old: Refs, source: string): Promise<{ refs?: Refs; error?: string; updated: number }> {
+async function openThread(db: Db, notify: Notify, cfg: Cfg, v: View, old: Refs, source: string, channelKey: string, suffix = ""): Promise<{ refs?: Refs; error?: string; updated: number }> {
   const ref = { table: REF_TABLE, id: v.id };
-  const parentId = old.parent ?? await uuidFrom(`recruit:parent:${v.id}`), cardId = old.card ?? await uuidFrom(`recruit:card:${v.id}`);
+  const parentKey = `recruit:parent:${v.id}${suffix}`, cardKey = `recruit:card:${v.id}${suffix}`;
+  const parentId = old.parent ?? await uuidFrom(parentKey), cardId = old.card ?? await uuidFrom(cardKey);
   const p = parentMessage(v);
-  const r1 = await notify({ action: "send", notification_id: parentId, channel_key: cfg.channelKey, text: p.text, blocks: p.blocks, event: "recruit_parent", dedupe_key: `recruit:parent:${v.id}`, ref, ...base(source) });
+  const r1 = await notify({ action: "send", notification_id: parentId, channel_key: channelKey, text: p.text, blocks: p.blocks, event: "recruit_parent", dedupe_key: parentKey, ref, ...base(source) });
   if (!r1?.ok || !r1.ts) return { error: "parent_send_failed: " + String(r1?.error ?? ""), updated: 0 };
   const c = cardMessage(v, { actions: cfg.actionsEnabled === true, notificationId: cardId, send: cfg.sendEnabled === true, interview: cfg.interviewEnabled === true });
-  const sendCard = () => notify({ action: "send", notification_id: cardId, channel_key: cfg.channelKey, thread_ts: r1.ts, text: c.text, blocks: c.blocks, event: "recruit_card", dedupe_key: `recruit:card:${v.id}`, ref, ...base(source) });
+  const sendCard = () => notify({ action: "send", notification_id: cardId, channel_key: channelKey, thread_ts: r1.ts, text: c.text, blocks: c.blocks, event: "recruit_card", dedupe_key: cardKey, ref, ...base(source) });
   let r2 = await sendCard();
   if (!r2?.ok) r2 = await sendCard();
   if (!r2?.ok) return { error: "card_send_failed: " + String(r2?.error ?? ""), updated: 0 };
   const permalink = r1.slack_channel_id && r2.ts ? await db.permalink(r1.slack_channel_id, r2.ts) : null;
-  const refs: Refs = { ...old, parent: parentId, card: cardId, ts: r1.ts, channel_key: cfg.channelKey, channel_id: r1.slack_channel_id ?? null, permalink, title: parentTitle(v), opened_at: new Date().toISOString(),
+  const refs: Refs = { ...old, parent: parentId, card: cardId, ts: r1.ts, channel_key: channelKey, channel_id: r1.slack_channel_id ?? null, permalink, title: parentTitle(v), opened_at: new Date().toISOString(),
     parent_sig: sig(JSON.stringify(p)), card_sig: sig(JSON.stringify(c)) };
   const err = await db.saveCase(v.id, { store_id: v.storeId ?? "", status_code: v.code, slack_refs: refs });
   if (err) return { error: "case: " + err, updated: 0 };
