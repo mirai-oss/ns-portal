@@ -969,6 +969,8 @@ Deno.test("載せている媒体: つながり・ID・広告費の記録から�
   eq(see({ spend: [{ storeId: "s", media: "retty" }], accounts: [{ storeId: "s", brandId: "b", media: "retty", read: true, listed: 6 }] }), ["off:guess", "on"]);
   eq(see({ spend: [{ storeId: "s", media: "retty" }] }), ["wait:cost", "wait:cost"]);
   eq(see({ spend: [{ storeId: "s", media: "retty", brandId: "a" }], marks: [{ storeId: "s", brandId: "a", media: "retty", used: false }, { storeId: "s", brandId: "b", media: "retty", used: true }] }), ["off:person", "wait:person"]);
+  // つないであれば、前に「載せていない」と決めてあっても載せている
+  eq(see({ accounts: [{ storeId: "s", brandId: "a", media: "retty", read: true, listed: 3 }], marks: [{ storeId: "s", brandId: "a", media: "retty", used: false }] }), ["on", "off:guess"]);
   eq(see({ accounts: [{ storeId: "s", brandId: "a", media: "retty", read: true, listed: 0 }], creds: [{ storeId: "s", brandId: "b", media: "retty" }] }), ["zero", "wait:id"]);
 });
 Deno.test("載せている媒体: もうつないだ ID は、同じお店のほかの看板の手がかりにしない", async () => {
@@ -981,6 +983,16 @@ Deno.test("載せている媒体: もうつないだ ID は、同じお店のほ
   t.crs_media_accounts = [{ id: "a1", login_id: "l1", media: "retty", store_id: S1, brand_id: B3, ext_id: "9", is_active: true, label: "" }];
   t.crs_media_current = [{ account_id: "a1", media_course_id: "1", listed: true, fields: {}, read_at: "2026-12-25" }];
   eq(await see(), ["off", "on"]);
+});
+Deno.test("業務委託のお店とセントラルキッチンは、一覧・媒体の表・ログインの表に出さず、操作も断る", async () => {
+  const { sb, t, admin } = await world();
+  t.stores.find((s) => s.id === S2).seisan_target = true;
+  t.stores.push({ id: U(44), name: "キッチン", is_active: true, corporation_id: CORP, location_type: "central_kitchen" });
+  const c = await callerOf(sb, ADMIN), d = await handle(sb, c, { action: "list" });
+  eq([d.stores.map((s: any) => s.id), [...new Set(d.uses.map((u: any) => u.storeId))]], [[S1], [S1]]);
+  eq((await handle(sb, c, { action: "login_list" })).stores.map((s: any) => s.id), [S1]);
+  await rejects(() => handle(sb, c, { action: "media_unused", storeId: S2, brandId: B2, media: "retty", unused: true }), 403);
+  eq((await handle(sb, admin, { action: "list" })).admin, true);
 });
 Deno.test("まとめて結ぶ: 値段の合う方に結ぶ・2本目と料理の無い物は入れない・先の媒体で作る物に次の媒体を結ぶ", () => {
   const row = (no: string, name: string, price: number, dishes: string[], listed = true) => ({ no, listed, title: name, done: false, p: { course: { name, price_in: price, list_price_in: null, caution: "" }, dishes: dishes.map((name) => ({ name })) } });

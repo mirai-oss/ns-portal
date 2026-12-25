@@ -699,7 +699,13 @@ async function rpcSave(sb: Sb, c: Caller, p: Record<string, unknown>): Promise<s
   return id;
 }
 
-export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
+// 業務委託のお店（精算書の対象）とセントラルキッチンは、媒体を自分たちで載せていないので、コース管理のどこにも出さない（社長 2026-12-25）
+async function ownStores(sb: Sb, c: Caller): Promise<Caller> {
+  const out = new Set((ck(await sb.from("stores").select("id,seisan_target,location_type").in("id", c.storeIds)) as any[]).filter((s) => s.seisan_target === true || (s.location_type ?? "store") !== "store").map((s) => s.id));
+  return out.size ? { ...c, storeIds: c.storeIds.filter((id) => !out.has(id)) } : c;
+}
+export async function handle(sb: Sb, caller: Caller, b: any): Promise<any> {
+  const c = caller.storeIds.length ? await ownStores(sb, caller) : caller;
   switch (b.action) {
     case "list": {
       if (b.storeId && !c.storeIds.includes(b.storeId)) throw new GbpError(403, "このお店は見られません");

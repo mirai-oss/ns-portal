@@ -984,7 +984,7 @@ function importModal(accountId){
 const USE_BY={cost:"広告費の記録あり",id:"ID の登録あり",person:"人が決めた",guess:"記録が無いので、自動でこうしています"};
 function usesModal(){
   let only=false;
-  const {m}=modal(`<h2>載せている媒体</h2><p class="sub">どのお店が、どの媒体に載せているかの表です。「載せていない」にした媒体は、そのお店のコース画面に出なくなります。媒体の掲載は変わりません。</p><div id="us-body"></div>`);
+  const {m}=modal(`<h2>載せている媒体</h2><p class="sub">どのお店が、どの媒体に載せているかの表です。「載せていない」の媒体は、そのお店のコース画面に出ません。あとから社内情報管理に ID とパスワードを入れると、自動でつながり、「載せている」に変わります（ふつう10分ほど。ホットペッパーは、人のログインが要ります）。媒体の掲載は変わりません。</p><div id="us-body"></div>`);
   m.firstElementChild.classList.add("wide");
   const body=m.querySelector("#us-body"),names=[...MEDIA_TABS,["hitosara","ヒトサラ"]];
   const draw=()=>{

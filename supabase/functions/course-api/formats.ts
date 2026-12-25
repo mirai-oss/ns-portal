@@ -713,7 +713,8 @@ export function mediaUse(stores, { marks, accounts, creds, spend }) {
   for (const s of stores) for (const b of s.brands.length ? s.brands : [{ id: null, name: "" }]) for (const m of LOGIN_MEDIA) {
     const here = (x) => x.storeId === s.id && x.media === m.key && (x.brandId ?? null) === b.id, base = { storeId: s.id, brandId: b.id, media: m.key };
     const mark = marks.find(here), a = accounts.find(here);
-    if (a && mark?.used !== false) { out.push({ ...base, state: !a.read ? "wait" : a.listed ? "on" : "zero", linked: true, listed: a.listed }); continue; }
+    // つないであれば、「載せていない」と決めてあっても載せている
+    if (a) { out.push({ ...base, state: !a.read ? "wait" : a.listed ? "on" : "zero", linked: true, listed: a.listed }); continue; }
     if (mark) { out.push({ ...base, state: mark.used ? "wait" : "off", by: "person" }); continue; }
     if (creds.some(here)) { out.push({ ...base, state: "wait", by: "id" }); continue; }
     const other = accounts.some((x) => x.storeId === s.id && x.media === m.key) || creds.some((x) => x.storeId === s.id && x.media === m.key);
