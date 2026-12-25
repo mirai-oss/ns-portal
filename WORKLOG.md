@@ -8,6 +8,10 @@
 
 ---
 
+## 2026-12-25 使っていないサーバー関数 2 本を削除（社長OK・指示役）
+
+- `resend-admin`・`quick-api` を削除（控えは非公開の NStyle-AI）。求人の LINE は今までどおり `line-webhook`。
+
 ## 2026-12-25 現場の画面（店の iPad）第1段: 席ごとのコース提供（社長承認・採用Slack担当スレッド）
 - 本番に置いたもの: SQL `2026-12-25d_floor.sql`（flr_devices／flr_pair_fails／flr_course_names／flr_visits／flr_items。service_role だけ）、EF `floor-api`、画面 `floor.html`、ポータルの「現場・日報」にメニュー（店長・本部・社長）。
 - 入り方: 本部・店長が「端末の登録」で8けたの数字を出し（10分・1回だけ）、iPad で入れる。端末は1店だけ見える。外せる。鍵と数字はハッシュだけを持つ。
