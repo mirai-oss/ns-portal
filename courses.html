@@ -432,7 +432,7 @@ function outsideModal(o){
     const xs=r.body.items.filter(x=>ks.includes(x.key)&&x.differs),can=xs.filter(x=>x.writable),not=xs.filter(x=>!x.writable);
     if(r.body.blockers.length){flash(false,"先にコースを直してください。"+r.body.blockers.join("／"));return;}
     if(!can.length){flash(false,xs.length?`${n}の画面で直す項目だけです`:"管理システムと同じ内容です。A で取り込んでください");return;}
-    if(!confirm(`お店: ${curStore().name}\nコース: ${o.name}\n戻す項目: ${can.map(x=>x.label).join("、")}${not.length?`\n（${not.map(x=>x.label).join("、")} は、${n}の画面で直してください）`:""}\n\n${n}に出ている内容が、すぐに変わります。よろしいですか？`))return;
+    if(!confirm(`お店: ${curStore().name}\nコース: ${o.name}\n戻す項目: ${can.map(x=>x.label).join("、")}${not.length?`\n（${not.map(x=>x.label).join("、")} は、${n}の画面で直してください）`:""}\n\n${soon(n)}。よろしいですか？`))return;
     if(await act(e.target,"push_request",{id:o.courseId,media:o.media,keys:can.map(x=>x.key),expected:Object.fromEntries(can.map(x=>[x.key,x.current])),sig:r.body.sig}))await done();
   };
 }
@@ -541,9 +541,12 @@ function photoSay(own,name){
   if(!p.can||!own.photo.id)return `写真は、台帳に入れたものです。${name}のページには、まだ入っていません。`;
   return `写真は、台帳に入れたものです。${name}のページには、まだ入っていません。</p>${canEdit()?`<p><button class="btn" id="ph-push">この写真を${name}に入れる</button>`:""}`;
 }
+const PHOTO_HOW={tabelog:"食べログの「料理写真」に1枚足して公開し、このコースの写真にします。お客様に見えるページが変わります。\n今のコースの写真は消えません（食べログの「料理写真」に残ります）。",
+  gnavi:"ぐるなびのコースの写真に1枚足して、いちばん目立つ「メイン」にします。数分で、お客様に見えるページが変わります。\n今のコースの写真は消えません（メインではなくなるだけです）。",
+  hotpepper:"ホットペッパーのコースの写真を入れ替えて、下書きに保存します（コースの写真は1枚だけです）。お客様のページは、ホットペッパーの画面で「公開」を押すまで変わりません。"};
 async function pushPhoto(btn,own){
   const c=E.course,media=LOOK,name=mediaName(media),seen=PHOTO_PUSH[media].seen;
-  if(!confirm(`お店: ${curStore().name}\nコース: ${c.name}\n\n${name}の「料理写真」に1枚足して公開し、このコースの写真にします。お客様に見えるページが変わります。\n今のコースの写真は消えません（${name}の「料理写真」に残ります）。\n\nお店のもので、使ってよい写真ですか？`))return;
+  if(!confirm(`お店: ${curStore().name}\nコース: ${c.name}\n\n${PHOTO_HOW[media]}\n\nお店のもので、使ってよい写真ですか？`))return;
   await busy(btn,async()=>{
     if(!own.saved?.outUrl){ // 切り抜きをまだ直していないときは、今見えている形で保存してから
       let data;try{data=cropData(await loadImg(own.photo.url),media,own.crop);}catch(e){flash(false,e.message||"写真を読めませんでした");return;}
@@ -870,11 +873,14 @@ const WAIT_TEXT="お店のパソコンが3分ごとに見に行くので、少�
 const running=j=>!!j&&(j.status==="queued"||j.status==="running");
 const HP_NEXT="お客様のページは、まだ変わっていません。ホットペッパーの画面の「編集内容の公開」で、人が「公開」を押すと変わります。";
 const HP_WAIT="ホットペッパーは、お店のパソコンの「ホットペッパー_ログイン」を開いて、人がログインすると動きます。";
+const soon=(n,what="内容")=>n==="ホットペッパー"?`${n}の下書きの${what}が変わります。お客様のページは、${n}の画面で「公開」を押すまで変わりません`:`${n}に出ている${what}が、すぐに変わります`;
 const jobErr=(kind,n)=>({need_person:`${n}のログインが切れています。お店のパソコンの「ホットペッパー_ログイン」を開いてログインしてから、もう一度押してください`,changed:`ほかの人が${n}を直していました。もう一度読み直してください`,unknown:`入ったかどうか分かりません。${n}の画面で確かめてください`,
   auth_expired:`${n}にログインできませんでした。「媒体のログイン」で、ID とパスワードを確かめてください`,human_check:`${n}のログインの画面で、人の確認が必要です。本部に知らせてください`,
   screen_changed:`${n}の画面がいつもと違うため、止めました。何も入れていません。本部に知らせてください`,
   photo_held:`${n}に、保留中の（まだ公開していない）写真が残っています。${n}の「料理写真」で、公開するか消してから、もう一度押してください`,
-  photo_full:`${n}の料理写真が、上限の枚数まで入っています。${n}の「料理写真」で、使わない写真を消してから、もう一度押してください`,
+  photo_full:n==="食べログ"?"食べログの料理写真が、上限の枚数まで入っています。食べログの「料理写真」で、使わない写真を消してから、もう一度押してください":`${n}のコースの写真が、10枚まで入っています。${n}の画面で、使わない写真を消してから、もう一度押してください`,
+  photo_refused:`${n}が、この写真を受け付けませんでした。別の写真で試してください`,
+  period_over:`ネット予約の受付期間が終わっているコースなので、${n}が保存を受け付けません。${n}の画面で期間を直してから、もう一度押してください`,
   timeout:`${n}が開くのに時間がかかり、止まりました。少し待って、もう一度押してください`})[kind]||"うまくいきませんでした。少し待って、もう一度押してください";
 function jobNote(j,n){
   if(!j)return "";
@@ -923,7 +929,7 @@ function drawCompare(box,d){
     all("[data-k]",box).forEach(x=>x.onchange=count);count();
     push.onclick=async()=>{
       const keys=picked(),xs=d.items.filter(x=>keys.includes(x.key));
-      if(!confirm(`お店: ${curStore()?.name}\nコース: ${E.course.name}${PHASE==="next"?"（これからの内容）":PHASE==="draft"?"（下書き）":""}\n入れる項目: ${xs.map(x=>x.label).join("、")}\n\n${n}に出ている内容が、すぐに変わります。よろしいですか？`))return;
+      if(!confirm(`お店: ${curStore()?.name}\nコース: ${E.course.name}${PHASE==="next"?"（これからの内容）":PHASE==="draft"?"（下書き）":""}\n入れる項目: ${xs.map(x=>x.label).join("、")}\n\n${soon(n)}。よろしいですか？`))return;
       if(await act(push,"push_request",{id:E.course.id,media,keys,expected:Object.fromEntries(xs.map(x=>[x.key,x.current])),sig:d.sig})){loadCompare();loadList().then(drawList);}
     };
   }
@@ -1023,7 +1029,7 @@ function sortModal(){
     };
     if(q("#so-go"))q("#so-go").onclick=async e=>{
       const brand=sel?`\n看板: ${accounts.find(a=>a.id===sel.value).name}`:"";
-      if(!confirm(`お店: ${store.name}${brand}\n\n${n}のコースの順番が、すぐに変わります。よろしいですか？`))return;
+      if(!confirm(`お店: ${store.name}${brand}\n\n${soon(n,"コースの順番")}。よろしいですか？`))return;
       if(!await act(e.target,"sort_request",{accountId:accountId(),ids:rows.map(r=>r.key),expected:first,same}))return;
       close();await refreshAll();scrollTo(0,0); // 続きは、一覧の上の「変更中」で見せる
     };
@@ -1106,7 +1112,7 @@ function pushAllModal(){
     count();
     if(go)go.onclick=async()=>{
       const items=picked(),rowOf=i=>data.rows.find(r=>r.courseId===i.courseId),pics=items.filter(i=>i.photo);
-      if(!confirm(`お店: ${store.name}\nコース: ${items.map(i=>rowOf(i).name+(i.photo?i.keys.length?"（写真も）":"（写真だけ）":"")).join("、")}\n${pics.length?`\n写真は、${n}の「料理写真」に足して公開し、コースの写真にします（今の写真は消えません）。`:""}\n${n}に出ている内容が、すぐに変わります。よろしいですか？`))return;
+      if(!confirm(`お店: ${store.name}\nコース: ${items.map(i=>rowOf(i).name+(i.photo?i.keys.length?"（写真も）":"（写真だけ）":"")).join("、")}\n${pics.length?`\n写真: ${PHOTO_HOW[media]}`:""}\n${soon(n)}。よろしいですか？`))return;
       go.disabled=true;
       for(const i of pics){ // 切り抜きをまだ直していない写真は、今見えている形で保存してから
         const ph=rowOf(i).photoPush;if(ph.saved)continue;
@@ -1342,7 +1348,7 @@ function demoPicture(color,w,h){
 }
 function demoPhotos(x,action,ok){
   const find=()=>DM.photos.find(p=>p.id===x.photoId),mine=()=>{const c=DM.courses.find(c=>c.id===x.courseId);return DM.photos.filter(p=>p.family_id===c.family_id);};
-  if(action==="photo_list"){const c=DM.courses.find(c=>c.id===x.courseId),l=DM.listings.find(l=>l.course_id===c.id&&l.media==="tabelog"),r=l&&DM.current.a4[l.media_course_id];
+  if(action==="photo_list"){const c=DM.courses.find(c=>c.id===x.courseId),l=DM.listings.find(l=>l.course_id===c.id&&l.media==="tabelog"),r=l&&DM.current.a4[l.media_course_id]; // 見本で写真を入れられるのは、食べログだけ
     return ok({photos:mine(),push:{tabelog:{can:!!r,sent:!!r?.sentPhoto&&r.sentPhoto===mine()[0]?.crops.tabelog?.outUrl,seen:""}}});}
   if(action==="photo_push"){const l=DM.listings.find(l=>l.course_id===x.courseId&&l.media==="tabelog"),j={id:"j"+(++DM.n),accountId:"a4",kind:"photo",courseId:x.courseId,mediaCourseId:l.media_course_id,status:"queued",polls:0,photo:find().crops.tabelog.outUrl,createdAt:new Date().toISOString()};DM.jobs.push(j);return ok({jobId:j.id});}
   if(action==="photo_add"){const c=DM.courses.find(c=>c.id===x.courseId);DM.photos.push({id:"p"+(++DM.n)+"n",family_id:c.family_id,url:x.data,width:x.width,height:x.height,caption:"",crops:{}});return ok({ok:true});}

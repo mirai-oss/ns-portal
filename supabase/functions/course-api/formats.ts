@@ -643,11 +643,12 @@ export function outsideView(courses, accounts, { rowsOf, listingsOf, dishesOf, d
 
 // ---- 写真の決まり（媒体ごと。ここだけで持つ）----
 // rw:rh = 形、w×h = 出す大きさ、minW×minH = これより小さいと使えない（0 は決まりなし）、maxBytes = 容量、count = コースに何枚、caption = 説明の字数（0 は無し）
-// confirmed: false = 形と出す大きさは仮の値。確かめてあるのは、食べログの最小370・500KB・JPEG と、ぐるなびの10枚・10MB・30字だけ
+// confirmed: false = 形と出す大きさは仮の値（食べログは、最小370・500KB・JPEG だけ確かめてある）
+// ホットペッパーは、管理画面の切り抜きが正方形だけ・480以上がおすすめ・32MBまで。ぐるなびは、今載っている写真が全部1280の正方形（2026-12-25 に確認）
 export const PHOTO = {
   tabelog: { rw: 1, rh: 1, w: 1000, h: 1000, minW: 370, minH: 370, maxBytes: 500 * 1024, count: 1, caption: 0, confirmed: false },
-  hotpepper: { rw: 4, rh: 3, w: 1280, h: 960, minW: 0, minH: 0, maxBytes: 5 * 1024 * 1024, count: 1, caption: 0, confirmed: false },
-  gnavi: { rw: 4, rh: 3, w: 1280, h: 960, minW: 0, minH: 0, maxBytes: 10 * 1024 * 1024, count: 10, caption: 30, confirmed: false },
+  hotpepper: { rw: 1, rh: 1, w: 1280, h: 1280, minW: 0, minH: 0, maxBytes: 5 * 1024 * 1024, count: 1, caption: 0, confirmed: true },
+  gnavi: { rw: 1, rh: 1, w: 1280, h: 1280, minW: 0, minH: 0, maxBytes: 5 * 1024 * 1024, count: 10, caption: 30, confirmed: true },
 };
 // 切り抜き {x, y, w, h} は、元の写真（W×H）に対する割合（0〜1）
 // 左上を (x, y)、横幅を w にして、媒体の形のまま写真の中に収める

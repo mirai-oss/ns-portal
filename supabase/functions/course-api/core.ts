@@ -257,7 +257,7 @@ const needStore = (c: Caller, id: unknown): string => {
 };
 // まとめて反映に出す写真: まだ媒体に入っていない1枚目と、入れている途中の仕事
 async function bulkPhoto(sb: Sb, course: any, media: string) {
-  if (!PHOTO_PUSH.includes(media) || !pushReady(media)) return { photoPush: null, photoJob: null };
+  if (!photoReady(media)) return { photoPush: null, photoJob: null };
   const s = await photoState(sb, course, media);
   if (!s.top || !s.account || !s.no || !s.cur) return { photoPush: null, photoJob: null };
   const job = (ck(await sb.from("crs_push_jobs").select("*").eq("account_id", s.account.id).eq("kind", "photo").eq("course_id", course.id).in("status", ["queued", "running"])) as any[])[0] ?? null;
@@ -557,8 +557,11 @@ const photoView = (p: any, crops: any[]) => ({
   crops: Object.fromEntries(crops.filter((z) => z.photo_id === p.id).map((z) => [z.media, { x: z.x, y: z.y, w: z.w, h: z.h, enabled: z.enabled !== false, outUrl: z.out_url ?? null }])),
 });
 // ---- 写真を媒体に入れる ----
-const PHOTO_PUSH = ["tabelog"]; // 写真を自動で入れられる媒体
-const photoHash = (url: unknown) => (/_([0-9a-f]{32})\.jpe?g/i.exec(String(url ?? "")) ?? [])[1] ?? "";
+const PHOTO_PUSH = ["tabelog", "gnavi", "hotpepper"]; // 写真を自動で入れられる媒体
+// 食べログのほかは、写真のスイッチ（GNAVI_PHOTO_PUSH・HOTPEPPER_PHOTO_PUSH）も on のときだけ
+const photoReady = (media: string) => PHOTO_PUSH.includes(media) && pushReady(media) && (media === "tabelog" || Deno.env.get(PUSH_ENV[media].replace("_PUSH", "_PHOTO_PUSH")) === "on");
+// 媒体の写真の URL から、写真の番号を取る: 食べログ …_<32文字>.jpg・ぐるなび …/s_<番号>.jpg・ホットペッパー …/P<番号>/…
+export const photoHash = (url: unknown) => (/_([0-9a-f]{32})\.jpe?g|\/[st]_([0-9a-z]+)\.(?:jpe?g|png|gif)|\/(P\d{6,12})\//i.exec(String(url ?? "")) ?? []).slice(1).find(Boolean) ?? "";
 // その媒体に出す写真（1枚目）と、媒体に今出ている写真。sent = もう入っている
 async function photoState(sb: Sb, course: any, media: string) {
   const listing = (ck(await sb.from("crs_media_listings").select("*").eq("course_id", course.id).eq("media", media)) as any[])[0] ?? null;
@@ -569,14 +572,14 @@ async function photoState(sb: Sb, course: any, media: string) {
   const top = photosFor(media, photos.map((p) => photoView(p, crops)))[0] ?? null;
   const crop = top ? crops.find((z) => z.photo_id === top.photo.id && z.media === media && z.out_path) ?? null : null;
   const up = crop && account ? (ck(await sb.from("crs_media_photos").select("*").eq("account_id", account.id).eq("path", crop.out_path)) as any[])[0] ?? null : null;
-  return { listing, account, no, cur, seen, top, crop, up, sent: !!up?.url && photoHash(up.url) !== "" && photoHash(up.url) === photoHash(seen) };
+  return { listing, account, no, cur, seen, top, crop, up, sent: !!up && photoHash(seen) !== "" && [photoHash(up.url), up.image_id].includes(photoHash(seen)) };
 }
 async function requestPhoto(sb: Sb, c: Caller, course: any, media: string, b: any): Promise<string> {
-  if (!PHOTO_PUSH.includes(media) || !pushReady(media)) bad(`${mediaName(media)}に写真を自動で入れるのは、まだ使えません（準備中）`);
+  if (!photoReady(media)) bad(`${mediaName(media)}に写真を自動で入れるのは、まだ使えません（準備中）`);
   notPast(course);
   const s = await photoState(sb, course, media);
   if (s.listing?.enabled === false) bad("このコースは、この媒体に出さない設定です");
-  if (!s.account || !/^\d{1,20}$/.test(s.no)) bad(`${mediaName(media)}のコースの番号がありません`);
+  if (!s.account || !NO.test(s.no)) bad(`${mediaName(media)}のコースの番号がありません`);
   if (!s.cur) bad("先に「今の掲載を読む」を押してください");
   if (!s.top || s.top.photo.id !== b.photoId || String(b.expected ?? "") !== s.seen) throw conflict();
   if (!s.crop) bad("写真の切り抜きが、まだ保存されていません。もう一度押してください");
@@ -594,7 +597,7 @@ async function photoList(sb: Sb, course: any) {
   const crops = photos.length ? ck(await sb.from("crs_photo_crops").select("*").in("photo_id", photos.map((p) => p.id))) as any[] : [];
   return {
     photos: photos.map((p) => photoView(p, crops)),
-    push: Object.fromEntries(await Promise.all(PHOTO_PUSH.filter(pushReady).map(async (m) => {
+    push: Object.fromEntries(await Promise.all(PHOTO_PUSH.filter(photoReady).map(async (m) => {
       const s = await photoState(sb, course, m);
       return [m, { can: !!(s.account && s.no && s.cur) && s.listing?.enabled !== false, sent: s.sent, seen: s.seen }];
     }))),

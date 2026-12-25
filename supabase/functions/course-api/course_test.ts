@@ -1,7 +1,7 @@
 // deno test --allow-env supabase/functions/course-api/course_test.ts （DBは偽物。通信しない）
 // deno-lint-ignore-file no-explicit-any
 import { callerOf, GbpError } from "../_shared/gbp.ts";
-import { handle } from "./core.ts";
+import { photoHash, handle } from "./core.ts";
 import { MEDIA_OPS, cardOf, loginBoard, checkCrop, cropNote, initialCrop, outSize, PHOTO, photosFor, allWarnings, blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, gnaviValues, mediaOverrides, parseGnavi, parseTabelog, phaseOf, preview, sameText, stateOf, tabelogOverrides, taxOut, todosOf, warnings } from "./formats.ts";
 
 const eq = (a: unknown, b: unknown) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} != ${JSON.stringify(b)}`); };
@@ -609,15 +609,15 @@ const jpeg = (w: number, h: number, pad = 0) => "data:image/jpeg;base64," + btoa
 
 Deno.test("写真: 初めの切り抜きは真ん中・いっぱい。枠の外と違う比は断る。引き伸ばさない", () => {
   eq(initialCrop("tabelog", 1600, 1200), { x: 0.125, y: 0, w: 0.75, h: 1 });
-  eq(initialCrop("gnavi", 900, 1200), { x: 0, y: 0.21875, w: 1, h: 0.5625 });
+  eq(["gnavi", "hotpepper"].map((m) => initialCrop(m, 900, 1200)), Array(2).fill({ x: 0, y: 0.125, w: 1, h: 0.75 }));
   eq(checkCrop("tabelog", 1600, 1200, initialCrop("tabelog", 1600, 1200)), "");
   eq(checkCrop("tabelog", 1600, 1200, { x: 0.5, y: 0, w: 0.75, h: 1 }).includes("外"), true);
   eq(checkCrop("tabelog", 1600, 1200, { x: 0, y: 0, w: 1, h: 1 }).includes("形"), true);
   eq(checkCrop("tabelog", 1600, 1200, { x: "0", y: 0, w: 1, h: 1 }) !== "", true);
   eq(outSize("tabelog", 1600, 1200, initialCrop("tabelog", 1600, 1200)), { w: 1000, h: 1000 });
-  eq(outSize("gnavi", 800, 600, initialCrop("gnavi", 800, 600)), { w: 800, h: 600 });
+  eq(outSize("gnavi", 800, 600, initialCrop("gnavi", 800, 600)), { w: 600, h: 600 });
   eq(["tabelog", "gnavi"].map((m) => cropNote(m, 700, 525, initialCrop(m, 700, 525)).level), ["warn", "warn"]); // 出す大きさの6割より小さい
-  eq(["tabelog", "gnavi"].map((m) => cropNote(m, 800, 600, initialCrop(m, 800, 600)).level), ["", ""]);
+  eq(["tabelog", "gnavi", "hotpepper"].map((m) => cropNote(m, 800, 600, initialCrop(m, 800, 600)).level), ["", "warn", "warn"]);
   eq(cropNote("tabelog", 500, 300, initialCrop("tabelog", 500, 300)).level, "bad");
   eq(cropNote("gnavi", 1600, 1200, initialCrop("gnavi", 1600, 1200)).level, "");
   const p = (n: number, width = 1600) => ({ id: n, width, height: 1200, crops: n === 1 ? { tabelog: { x: 0, y: 0, w: 0.75, h: 1, enabled: false } } : {} });
@@ -888,4 +888,26 @@ Deno.test("ホットペッパー: 読んだ値を台帳の形にして、違う�
   const now = ops.values(f, true), xs = preview("hotpepper", { ...p.course, price_in: 6600 }, p.dishes, p.drink, null) as any[];
   eq(xs.filter((i) => i.key in now && ["coursePrice", "courseCopy", "courseItemQty", "freeDrink01_body", "keepMinutes", "netReserveCheck"].includes(i.key) && i.value !== now[i.key]).map((i) => i.key), ["coursePrice"]);
   eq(["coursePrice", "freeDrink20_body", "receiptEnd", "netReserveCheck", "keepMinutes"].map(ops.writable), [true, true, false, false, false]);
+});
+
+Deno.test("写真を入れる: ぐるなび・ホットペッパーは、写真の番号で「入っている」が分かる。コースの番号が d03 でもよい", async () => {
+  eq(["https://rimage.gnst.jp/nocache/rest/img/x/s_0n7n.jpg", "https://rimage.gnst.jp/rest/img/x/t_0n7n.png?t=1", "https://imgfp.hotp.jp/IMGH/59/59/P051905959/P051905959_480.jpg", ""].map(photoHash), ["0n7n", "0n7n", "P051905959", ""]);
+  const { sb, t, admin, id, fields } = await pushWorld(), A = crypto.randomUUID(), HP = (n: string) => `https://imgfp.hotp.jp/IMGH/1/2/P${n}/P${n}_480.jpg`;
+  Deno.env.set("HOTPEPPER_PUSH", "on");
+  t.crs_media_accounts.push({ ...t.crs_media_accounts[0], id: A, media: "hotpepper", ext_id: "J000000001" });
+  t.crs_media_listings.push({ course_id: id, media: "hotpepper", media_course_id: "d03", enabled: true, overrides: {} });
+  t.crs_media_current.push({ ...t.crs_media_current[0], account_id: A, media_course_id: "d03", fields: { ...fields, __photo: HP("000000001") } });
+  const photoId = (await handle(sb, admin, { action: "photo_add", courseId: id, data: jpeg(1600, 1200), width: 1600, height: 1200 })).id;
+  await handle(sb, admin, { action: "photo_crop_save", photoId, media: "hotpepper", ...initialCrop("hotpepper", 1600, 1200), data: jpeg(1200, 1200) });
+  await rejects(() => handle(sb, admin, { action: "photo_push", courseId: id, media: "hotpepper", photoId, expected: HP("000000001") }), 400); // 写真のスイッチがまだ
+  Deno.env.set("HOTPEPPER_PHOTO_PUSH", "on");
+  const { jobId } = await handle(sb, admin, { action: "photo_push", courseId: id, media: "hotpepper", photoId, expected: HP("000000001") });
+  const job = t.crs_push_jobs.find((j: any) => j.id === jobId);
+  eq([job.kind, job.media_course_id, job.account_id], ["photo", "d03", A]);
+  t.crs_media_photos = [{ account_id: A, path: job.changes.photo.path, photo_id: photoId, image_id: "P000000002", url: null }];
+  const sent = async () => (await handle(sb, admin, { action: "photo_list", courseId: id })).push.hotpepper.sent;
+  eq(await sent(), false);
+  t.crs_media_current.at(-1).fields.__photo = HP("000000002");
+  eq(await sent(), true);
+  Deno.env.delete("HOTPEPPER_PUSH"); Deno.env.delete("HOTPEPPER_PHOTO_PUSH");
 });
