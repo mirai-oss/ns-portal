@@ -44,14 +44,36 @@ test("契約ごとに呼ぶ・全部OKなら成功・最後に按分・ログに
   assert.equal(k.seen.filter((x) => x.url.includes("labor_cost_apply_payroll")).length, 1);
   assert.ok(!/山田|999|c-one|c-two/.test(lines.join("\n")));
 });
-test("504は1回やり直し、だめなら失敗にする（ほかの分は続ける・按分もする）", async () => {
-  const k = fake((u, body) => (u.includes("attendance-sync") && body.contract_id === "c-two" && body.date_from === "2026-12-06" ? res(504, { code: "IDLE_TIMEOUT" }) : okSync(u)));
-  const r = await run({ ...base, fetchImpl: k.f, log: () => {} });
-  assert.equal(r.ok, false);
-  assert.equal(r.failed.length, 1);
-  assert.equal(k.seen.filter((x) => x.body.contract_id === "c-two" && x.body.date_from === "2026-12-06").length, 2);
-  assert.ok(k.seen.some((x) => x.body.date_from === "2026-12-21" || x.body.date_from === "2026-12-16"));
-  assert.ok(k.seen.some((x) => x.url.includes("labor_cost_apply_payroll")));
+const target = (u, body) => u.includes("attendance-sync") && body.contract_id === "c-two" && body.date_from === "2026-12-06";
+const calls = (k) => k.seen.filter((x) => x.body.contract_id === "c-two" && x.body.date_from === "2026-12-06").length;
+for (const [name, bad] of [["504", () => res(504, { code: "IDLE_TIMEOUT" })], ["546", () => res(546, null)], ["こちらの打ち切り", () => { const e = new Error("x"); e.name = "TimeoutError"; throw e; }]]) {
+  test(`時間切れ（${name}）は1回だけ呼ぶ。失敗にして、ほかの分は続ける・按分もする`, async () => {
+    const k = fake((u, body) => (target(u, body) ? bad() : okSync(u)));
+    const r = await run({ ...base, fetchImpl: k.f, log: () => {} });
+    assert.equal(r.ok, false);
+    assert.equal(r.failed.length, 1);
+    assert.equal(calls(k), 1);
+    assert.ok(k.seen.some((x) => x.body.date_from === "2026-12-21" || x.body.date_from === "2026-12-16"));
+    assert.ok(k.seen.some((x) => x.url.includes("labor_cost_apply_payroll")));
+  });
+}
+test("HTTPの失敗・通信の失敗はもう1回呼ぶ（2回目で成功すれば成功）", async () => {
+  for (const first of [() => res(500, null), () => { throw new TypeError("net"); }]) {
+    let n = 0;
+    const k = fake((u, body) => (target(u, body) && n++ === 0 ? first() : okSync(u)));
+    const r = await run({ ...base, fetchImpl: k.f, log: () => {} });
+    assert.equal(r.ok, true);
+    assert.equal(calls(k), 2);
+  }
+});
+test("429（スマレジの回数の上限）は、200でも失敗にする。中身はログに出さない", async () => {
+  for (const extra of [{ errors: ["staff 999 2026-12: Error: smaregi API error (staff 999 2026-12): 429 too many"] }, { supplementFirstError: "staff 999 2026-12: Error: results API 429" }]) {
+    const lines = [];
+    const k = fake((u, body) => (target(u, body) ? res(200, { ok: true, errorCount: 1, ...extra }) : okSync(u)));
+    const r = await run({ ...base, fetchImpl: k.f, log: (l) => lines.push(l) });
+    assert.equal(r.ok, false);
+    assert.ok(!lines.join("\n").includes("999"));
+  }
 });
 test("200でも ok:false は失敗。按分の失敗も失敗", async () => {
   const k = fake((u) => (u.includes("attendance-sync") ? res(200, { ok: false }) : res(500, null)));

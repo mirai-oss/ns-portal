@@ -3,6 +3,8 @@
 // ★このリポジトリは公開。応答の中身（氏名・スタッフID・契約ID）はログに出さない。件数だけを出す。
 const BASE = "https://uuvsxzhpxtghojoubjcc.supabase.co";
 export const CHUNK_DAYS = 5;
+const TIMEOUT_STATUS = [408, 504, 546];
+export const rateLimited = (res) => [...(res?.errors || []), res?.supplementFirstError || ""].some((e) => /API error \([^)]*\): 429|results API 429/.test(String(e)));
 
 const pad = (n) => String(n).padStart(2, "0");
 const ymd = (d) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
@@ -68,8 +70,9 @@ export async function run({ env = process.env, fetchImpl = fetch, log = console.
       const label = `${from}〜${to} 契約${i + 1}/${contracts.length}`;
       let res = null, why = "";
       for (let attempt = 1; attempt <= 2 && !res; attempt++) {
-        if (attempt > 1) await sleep(60e3); // 打ち切られた回がまだ裏で動いていることがあるので、少し待つ
+        if (attempt > 1) await sleep(60e3);
         total.calls++;
+        let timedOut = false;
         try {
           const r = await fetchImpl(`${BASE}/functions/v1/smaregi-attendance-sync`, {
             method: "POST", headers: head, signal: AbortSignal.timeout(170e3),
@@ -77,14 +80,22 @@ export async function run({ env = process.env, fetchImpl = fetch, log = console.
           });
           const j = await r.json().catch(() => null);
           if (r.status === 200 && j?.ok === true) res = j;
-          else why = `HTTP ${r.status}`;
-        } catch (e) { why = e?.name === "TimeoutError" ? "時間切れ" : "通信の失敗"; }
-        if (!res) log(`${label}: 失敗（${why}）${attempt < 2 ? "→ もう1回" : ""}`);
+          else if (r.status === 200) { why = "処理がエラーを返した"; timedOut = true; } // 中身のエラーは呼び直さない
+          else { why = `HTTP ${r.status}`; timedOut = TIMEOUT_STATUS.includes(r.status); }
+        } catch (e) { timedOut = e?.name === "TimeoutError"; why = timedOut ? "時間切れ" : "通信の失敗"; }
+        // 時間切れ（504・546・こちらの打ち切り）は呼び直さない: 応答が打ち切られても裏で動き続けることがあり、
+        // 同じ範囲が2つ同時に走ると「スマレジ側で直接修正」の通知が二重になる。翌日の回でまた取り直される。
+        const again = !res && !timedOut && attempt < 2;
+        if (!res) log(`${label}: 失敗（${why}）${again ? "→ もう1回" : ""}`);
+        if (timedOut) break;
       }
       if (!res) { failed.push(`${label}（${why}）`); continue; }
       total.inserted += res.inserted || 0; total.errors += res.errorCount || 0;
       total.changes += res.smaregiChangeCount || 0; total.wouldInsert += res.wouldInsertCount || 0;
-      log(`${label}: OK 書き込み${res.inserted || 0}件・スマレジ側の直し${res.smaregiChangeCount || 0}件・注意${res.errorCount || 0}件・${Math.round((res.elapsed_ms || 0) / 1000)}秒${dryRun ? `（試し: 新しく増える${res.wouldInsertCount || 0}件）` : ""}`);
+      const what = dryRun ? `試し（何も書いていない） 対象${res.inserted || 0}件・新しく増える${res.wouldInsertCount || 0}件` : `OK 書き込み${res.inserted || 0}件`;
+      log(`${label}: ${what}・スマレジ側の直し${res.smaregiChangeCount || 0}件・注意${res.errorCount || 0}件・${Math.round((res.elapsed_ms || 0) / 1000)}秒`);
+      // スマレジの呼び出し回数の上限（429）に当たると、その人の分が取れないまま ok になるので、失敗にする（中身は出さない）
+      if (rateLimited(res)) { failed.push(`${label}（スマレジの回数の上限 429）`); log(`${label}: 失敗（スマレジの回数の上限 429 が出た）`); }
     }
   }
 
@@ -99,7 +110,7 @@ export async function run({ env = process.env, fetchImpl = fetch, log = console.
     }
   }
 
-  log(`まとめ: 呼び出し${total.calls}回・失敗${failed.length}・書き込み${total.inserted}件・直し${total.changes}件・注意${total.errors}件`);
+  log(`まとめ: 呼び出し${total.calls}回・失敗${failed.length}・${dryRun ? `試し（何も書いていない） 新しく増える${total.wouldInsert}件` : `書き込み${total.inserted}件`}・直し${total.changes}件・注意${total.errors}件`);
   return { ok: failed.length === 0, failed, total, jobs, contracts: contracts.length };
 }
 
