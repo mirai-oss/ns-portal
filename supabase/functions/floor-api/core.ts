@@ -146,7 +146,7 @@ export function recipeOut(m: any) {
   const blocks = (Array.isArray(m.content) ? m.content : []).flatMap((b: any): any[] => {
     if (b?.type === "photo") { const urls = (b.urls ?? []).map(link).filter(Boolean); return urls.length ? [{ type: "photo", urls }] : []; }
     if (b?.type === "ingredients") { const items = (b.items ?? []).map((x: any) => ({ name: line(x?.name, 80), qty: line(x?.qty, 40) })).filter((x: any) => x.name); return items.length ? [{ type: "ingredients", yield: line(b.yield, 40), items }] : []; }
-    if (b?.type === "steps") { const items = (b.items ?? []).map((x: any) => ({ text: line(x?.text, 1000), photo: link(x?.photo_url) })).filter((x: any) => x.text || x.photo); return items.length ? [{ type: "steps", items }] : []; }
+    if (b?.type === "steps") { const items = (b.items ?? []).map((x: any) => ({ text: line(x?.text, 1000), photo: link(x?.photo_url), ...(x?.prep === true ? { prep: true } : {}) })).filter((x: any) => x.text || x.photo); return items.length ? [{ type: "steps", items }] : []; }
     if (b?.type === "video") { const url = link(b.url); return url ? [{ type: "video", url }] : []; }
     if (b?.type === "text" || b?.type === "heading") { const t = line(b.text, 3000); return t ? [{ type: b.type, text: t, ...(b.role === "point" ? { role: "point" } : {}) }] : []; }
     return [];

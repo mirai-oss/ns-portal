@@ -167,8 +167,7 @@ label.rd input{width:22px;height:22px;min-height:0;flex:none}
 .how p,.rc p{white-space:pre-wrap;overflow-wrap:anywhere}
 .how p.w{grid-column:2/4}
 .how img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:4px;cursor:zoom-in}
-.rc .pt{margin-top:18px;padding:10px 14px;border-left:3px solid var(--warn-fill);background:var(--soft)}
-.rc .pt b{display:block}
+.rc .pt{padding-top:10px;white-space:pre-wrap;overflow-wrap:anywhere}
 .rc video{width:100%;border-radius:4px;margin-top:12px}
 .zoom{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.9);display:flex;align-items:center;justify-content:center;padding:12px;cursor:zoom-out}
 .zoom img{max-width:100%;max-height:100%}
@@ -780,8 +779,8 @@ function recipeHtml(r){
   const video=u=>/\.(mp4|mov|m4v|webm)$/i.test(u)?`<video src="${esc(u)}" controls playsinline preload="metadata"></video>`:`<p style="margin-top:14px"><a class="btn sec" href="${esc(u)}" target="_blank" rel="noopener">動画を開く</a></p>`;
   const left=pics.map(u=>`<img class="big" data-zoom src="${esc(u)}" alt="">`).join("")
     +ing.map(b=>`<h3>材料${b.yield?`<span>${esc(b.yield)}</span>`:""}</h3>${b.items.map(x=>`<div class="ing"><span>${esc(x.name)}</span><span>${esc(x.qty)}</span></div>`).join("")}`).join("");
-  const right=(steps.length?`<h3>作り方</h3>${steps.map((x,n)=>`<div class="how"><b>${n+1}</b><p${x.photo?"":` class="w"`}>${esc(x.text)}</p>${x.photo?`<img data-zoom src="${esc(x.photo)}" alt="" loading="lazy">`:""}</div>`).join("")}`:"")
-    +pts.map(b=>`<div class="pt"><b>盛り付け・注意</b><p>${esc(b.text)}</p></div>`).join("")
+  const right=[["仕込み",steps.filter(x=>x.prep)],["作り方",steps.filter(x=>!x.prep)]].map(([t,l])=>l.length?`<h3>${t}</h3>${l.map((x,n)=>`<div class="how"><b>${n+1}</b><p${x.photo?"":` class="w"`}>${esc(x.text)}</p>${x.photo?`<img data-zoom src="${esc(x.photo)}" alt="" loading="lazy">`:""}</div>`).join("")}`:"").join("")
+    +pts.map(b=>`<h3>盛り付け・注意</h3><p class="pt">${esc(b.text)}</p>`).join("")
     +free.map(b=>b.type==="heading"?`<h3>${esc(b.text)}</h3>`:`<p style="margin-top:10px">${esc(b.text)}</p>`).join("")
     +of("video").map(b=>video(b.url)).join("")+(r.url?`<p style="margin-top:14px"><a class="btn sec" href="${esc(r.url)}" target="_blank" rel="noopener">資料を開く</a></p>`:"");
   return `<div class="rc"><div>${left}</div><div>${right}</div></div>`;

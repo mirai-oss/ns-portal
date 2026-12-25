@@ -155,11 +155,11 @@ Deno.test("お店の一覧には、予約帳を取り込んでいるお店だけ
 
 Deno.test("商品マニュアル: 決まった部品だけを渡し、安全でないリンクは捨てる", () => {
   const m = recipeOut({ id: "m", label: "唐揚げ", store_id: null, url: "javascript:alert(1)", content: [{ type: "photo", urls: ["http://x/a.jpg", "https://x/b.jpg"] }, { type: "ingredients", yield: "1皿", items: [{ name: "鶏もも", qty: "200g" }, { name: "" }] },
-    { type: "steps", items: [{ text: "揚げる", photo_url: "https://x/c.jpg" }, { text: "" }] }, { type: "text", role: "point", text: "熱いうちに" }, { type: "なぞ", text: "x" }] });
+    { type: "steps", items: [{ text: "漬ける", prep: true }, { text: "揚げる", photo_url: "https://x/c.jpg", prep: "x" }, { text: "" }] }, { type: "text", role: "point", text: "熱いうちに" }, { type: "なぞ", text: "x" }] });
   eq([m.photo, m.url, m.common], ["https://x/b.jpg", null, true]);
   eq(m.blocks.map((b: any) => b.type), ["photo", "ingredients", "steps", "text"]);
   eq(m.blocks[1].items, [{ name: "鶏もも", qty: "200g" }]);
-  eq(m.blocks[2].items.length, 1);
+  eq(m.blocks[2].items, [{ text: "漬ける", photo: null, prep: true }, { text: "揚げる", photo: "https://x/c.jpg" }]); // prep = 仕込み
   eq(recipeOut({ id: "m", label: "x", content: null }).blocks, []);
 });
 Deno.test("料理とマニュアル: 同じ名前は自動、お店の分が先、手で結んだ分がいちばん強い", () => {
