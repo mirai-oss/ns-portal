@@ -7,6 +7,8 @@
 // 注意: Slack移行（docs/設計書_Slack通知基盤_Phase1_2026-10-29.md）では、この関数は変更せず
 //       並行運用期間中そのまま残し、移行完了確認後に呼び出し側を notify-slack へ切り替える。
 // =============================================================
+import { createClient } from "npm:@supabase/supabase-js@2";
+
 // hq_ 本部タスクボード: Chatworkへの通知を中継するEdge Function。
 // クライアントはroom_id/bodyだけを送り、Chatwork APIトークンはここ（サーバー側のsecret）
 // にだけ置く。呼び出しはログイン中ユーザーのJWT必須（verify_jwt=true）。
@@ -22,6 +24,16 @@ Deno.serve(async (req: Request) => {
   }
   if (req.method !== "POST") {
     return new Response(JSON.stringify({ error: "method not allowed" }), { status: 405, headers: CORS_HEADERS });
+  }
+  // 呼んだ人の確認: ログインしている有効な人だけ
+  const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const { data: au } = jwt ? await sb.auth.getUser(jwt) : { data: { user: null } };
+  const { data: me } = au?.user
+    ? await sb.from("users").select("id").eq("id", au.user.id).eq("is_active", true).maybeSingle()
+    : { data: null };
+  if (!me) {
+    return new Response(JSON.stringify({ error: "login required" }), { status: 401, headers: CORS_HEADERS });
   }
   let payload: { room_id?: string; body?: string };
   try {
