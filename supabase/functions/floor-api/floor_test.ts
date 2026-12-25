@@ -50,7 +50,7 @@ const ST = "11111111-1111-4111-8111-111111111111", OT = "22222222-2222-4222-8222
 function fake(tables: Record<string, any[]>) {
   const log: any[] = [];
   const from = (t: string) => { const q: any = { then: (f: any, g: any) => Promise.resolve({ data: tables[t] ?? [], error: null }).then(f, g) };
-    for (const m of ["select", "eq", "in", "is", "or", "gte", "order", "limit", "neq", "insert", "update", "upsert"]) q[m] = (...a: any[]) => { if (["insert", "update", "upsert"].includes(m)) log.push([t, m, a[0]]); return q; };
+    for (const m of ["select", "eq", "in", "is", "or", "gte", "order", "limit", "neq", "lte", "maybeSingle", "insert", "update", "upsert"]) q[m] = (...a: any[]) => { if (["insert", "update", "upsert"].includes(m)) log.push([t, m, a[0]]); return q; };
     return q; };
   return { sb: { from, rpc: (n: string, a: any) => { log.push([n, a]); return Promise.resolve({ data: null, error: null }); } } as any, log };
 }
@@ -119,4 +119,26 @@ Deno.test("コースは料理が出るものだけ（飲み放題だけ・注意
 });
 Deno.test("席の一覧: つなげた席は1席ずつに分け、番号の順に並べる", () => {
   eq(seatsOf(["T10", "T2, T1", "T9,T10", "C1", "はなれ2、はなれ1", "未配席", "", null, "T1.2", "VIP"]), ["C1", "T1", "T1.2", "T2", "T9", "T10", "VIP", "はなれ1", "はなれ2"]);
+});
+// ---- 端末で見られるお店 ----
+const dbOf = (role: string, x: any = {}) => ({ users: { id: "boss", role, is_active: true, is_master: false, team_id: role === "TEAM" ? "t" : null, ...x }, user_stores: [{ store_id: ST }], team_stores: [{ store_id: OT }],
+  stores: [{ id: ST, name: "A", is_active: true, corporation_id: "c" }, { id: OT, name: "B", is_active: true, corporation_id: "c" }], user_corporations: [{ corporation_id: "c" }] });
+const pad = (all: boolean, more: any) => ({ flr_devices: [{ id: "d", store_id: ST, label: "1号", last_seen_at: new Date().toISOString(), all_stores: all, created_by: "boss", stores: { is_active: true } }], ...more });
+Deno.test("端末: チーム長以上が登録した物は、その人の今の担当のお店。店長・辞めた人・1店だけの物は、つないだ店だけ", async () => {
+  const can = async (t: any) => { try { await handle(fake(t).sb, { action: "not_course", store_id: OT, device: "a".repeat(64), reservation_id: "x" }, nobody); return true; } catch (e) { return (e as any).code; } };
+  for (const role of ["TEAM", "HQ", "CEO"]) eq(await can(pad(true, dbOf(role))), true, role);
+  eq(await can(pad(false, dbOf("CEO"))), "forbidden");
+  eq(await can(pad(true, dbOf("TENCHO", {})) ), "forbidden");
+  eq(await can(pad(true, dbOf("SHAIN"))), "forbidden");
+  eq(await can(pad(true, dbOf("CEO", { is_active: false }))), "forbidden");
+  eq(await can(pad(true, { ...dbOf("TEAM"), team_stores: [] })), "forbidden");
+  // 担当でなくても、会社のお店を全部見られる印があれば見える。別の会社・お店ではない所は見えない
+  const wide = (over: any = {}) => { const t: any = { ...dbOf("TEAM"), team_stores: [], flr_viewers: [{ corporation_id: "c" }] }; t.stores = t.stores.map((x: any) => ({ ...x, location_type: "store", ...(x.id === OT ? over : {}) })); return pad(true, t); };
+  eq([await can(wide()), await can(wide({ corporation_id: "z" })), await can(wide({ location_type: "central_kitchen" }))], [true, "forbidden", "forbidden"]);
+});
+Deno.test("お店を切り替えられる端末は、チーム長以上だけが登録できる", async () => {
+  const who = (lead: boolean) => () => Promise.resolve({ id: "u", admin: false, master: false, storeIds: [ST], corpIds: [], lead });
+  const f = fake({}); await handle(f.sb, { action: "device_new", store_id: ST, label: "x", all: true }, who(true)); eq(f.log[0][2].all_stores, true);
+  await assertRejects(() => handle(fake({}).sb, { action: "device_new", store_id: ST, label: "x", all: true }, who(false)));
+  const g = fake({}); await handle(g.sb, { action: "device_new", store_id: ST, label: "x" }, who(false)); eq(g.log[0][2].all_stores, false);
 });

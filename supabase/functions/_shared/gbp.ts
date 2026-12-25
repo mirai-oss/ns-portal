@@ -17,11 +17,12 @@ export class GbpError extends Error {
 // ---- だれが・どのお店を ----
 // マスター = 全法人 ／ 社長・本部 = 自分が所属する法人（今日有効）の店と設定 ／ 店長 = 自分の所属店だけ ／ それ以外 = 使えない
 // マスター以外は、法人（corpIds）が空なら何も見えない。
-export type Caller = { id: string; admin: boolean; master: boolean; storeIds: string[]; corpIds: string[] };
-export async function gbpCaller(req: Request, sb: Sb): Promise<Caller> {
+export type Caller = { id: string; admin: boolean; master: boolean; storeIds: string[]; corpIds: string[]; lead?: boolean };
+// team = チーム長も使える画面（現場の画面だけ）。ほかは今までどおり、社長・本部・店長だけ
+export async function gbpCaller(req: Request, sb: Sb, team = false): Promise<Caller> {
   const uid = await verifiedUid(req, sb);
   if (!uid) throw new GbpError(401, "ログインが必要です");
-  return await callerOf(sb, uid);
+  return await callerOf(sb, uid, team);
 }
 // deno-lint-ignore no-explicit-any
 function rows(r: { data: any; error: { code?: string } | null }): any[] {
@@ -30,17 +31,17 @@ function rows(r: { data: any; error: { code?: string } | null }): any[] {
 }
 // 「今日」は DB の current_date と同じ（UTC）
 const today = () => new Date().toISOString().slice(0, 10);
-export type StoreCorp = { id: string; name: string; corporationId: string | null; active: boolean; sortOrder: number };
+export type StoreCorp = { id: string; name: string; corporationId: string | null; active: boolean; sortOrder: number; type?: string | null };
 // 全店と、今日の法人（DB の store_corp_today と同じ決め方: 今日を含む期間のうち開始が新しいもの → 無ければ stores.corporation_id）
 export async function storesWithCorp(sb: Sb): Promise<StoreCorp[]> {
   const d = today();
   const [st, pr] = await Promise.all([
-    sb.from("stores").select("id,name,is_active,sort_order,corporation_id").order("sort_order"),
+    sb.from("stores").select("id,name,is_active,sort_order,corporation_id,location_type").order("sort_order"),
     sb.from("store_corporation_periods").select("store_id,corporation_id,valid_from,valid_to").lte("valid_from", d).or(`valid_to.is.null,valid_to.gte.${d}`).order("valid_from", { ascending: false }),
   ]);
   const now = new Map<string, string>();
   for (const p of rows(pr)) if (!now.has(p.store_id)) now.set(p.store_id, p.corporation_id);
-  return rows(st).map((s) => ({ id: s.id, name: s.name, corporationId: now.get(s.id) ?? s.corporation_id ?? null, active: s.is_active, sortOrder: s.sort_order }));
+  return rows(st).map((s) => ({ id: s.id, name: s.name, corporationId: now.get(s.id) ?? s.corporation_id ?? null, active: s.is_active, sortOrder: s.sort_order, type: s.location_type }));
 }
 // 過去の月の記録（広告費・予約の効果・口コミURLの記録）は、PL の鍵と同じ決め方で見せる:
 // その月の 1 日の時点の会社が自分の会社か、自分の担当の店（所属・チーム）。マスターは全部。
@@ -66,12 +67,13 @@ export async function monthGate(sb: Sb, c: Caller): Promise<(storeId: string, ym
   };
 }
 
-export async function callerOf(sb: Sb, uid: string): Promise<Caller> {
-  const { data: u } = await sb.from("users").select("id,role,is_active,is_master").eq("id", uid).maybeSingle();
+export async function callerOf(sb: Sb, uid: string, team = false): Promise<Caller> {
+  const { data: u } = await sb.from("users").select("id,role,is_active,is_master,team_id").eq("id", uid).maybeSingle();
   if (!u || !u.is_active) throw new GbpError(403, "この機能は使えません");
   const master = !!u.is_master;
   const admin = master || u.role === "CEO" || u.role === "HQ";
-  if (!admin && u.role !== "TENCHO") throw new GbpError(403, "この機能は、社長・本部・店長だけが使えます");
+  const isTeam = team && u.role === "TEAM";
+  if (!admin && !isTeam && u.role !== "TENCHO") throw new GbpError(403, `この機能は、社長・本部・${team ? "チーム長・" : ""}店長だけが使えます`);
   const stores = await storesWithCorp(sb);
   let storeIds: string[], corpIds: string[];
   if (master) {
@@ -84,9 +86,15 @@ export async function callerOf(sb: Sb, uid: string): Promise<Caller> {
     storeIds = stores.filter((s) => s.corporationId && corpIds.includes(s.corporationId)).map((s) => s.id);
   } else {
     storeIds = rows(await sb.from("user_stores").select("store_id").eq("user_id", uid)).map((x) => x.store_id);
+    if (isTeam && u.team_id) storeIds = [...new Set([...storeIds, ...rows(await sb.from("team_stores").select("store_id").eq("team_id", u.team_id)).map((x) => x.store_id)])];
+    // 会社のお店を全部見られるチーム長（現場の画面だけの印。担当店の表は、承認やお知らせの宛先にも使うので増やさない）
+    if (isTeam) {
+      const wide = rows(await sb.from("flr_viewers").select("corporation_id").eq("user_id", uid)).map((x) => x.corporation_id);
+      storeIds = [...new Set([...storeIds, ...stores.filter((s) => s.type === "store" && s.corporationId && wide.includes(s.corporationId)).map((s) => s.id)])];
+    }
     corpIds = [...new Set(stores.filter((s) => storeIds.includes(s.id) && s.corporationId).map((s) => s.corporationId!))];
   }
-  return { id: u.id, admin, master, storeIds, corpIds };
+  return { id: u.id, admin, master, storeIds, corpIds, lead: admin || isTeam };
 }
 
 // ---- トークンの暗号化（AES-256-GCM。鍵は GBP_TOKEN_KEY）----

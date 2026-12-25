@@ -214,7 +214,7 @@ async function call(action,x={}){
 }
 
 /* ---- 状態 ---- */
-let me=null,storeId=null,day=null,offset=0,view="seats",tab="serving",net="ok",lastOk=0,mode="";
+let me=null,storeId=null,day=null,offset=0,view=ls.get(PRE+"view_v1")==="next"?"next":"seats",tab="serving",net="ok",lastOk=0,mode="";
 const now=()=>Date.now()+offset;
 const jst=(t,o)=>new Intl.DateTimeFormat("ja-JP",{timeZone:"Asia/Tokyo",...o}).format(t);
 const hm=t=>t?jst(new Date(t),{hour:"2-digit",minute:"2-digit",hour12:false}):"";
@@ -407,7 +407,7 @@ function shell(){
    <section class="col" id="c-done"><h3></h3><div class="list" id="done"></div></section>
   </main><main class="nextv" id="nextv" hidden></main></div>`;
   if(many)$("store").onchange=e=>selectStore(e.target.value);
-  all("[data-view]").forEach(b=>b.onclick=()=>{view=b.dataset.view;render()});
+  all("[data-view]").forEach(b=>b.onclick=()=>{view=b.dataset.view;ls.set(PRE+"view_v1",view);render()});
   $("add").onclick=addSeat;
   if($("devs"))$("devs").onclick=devices;
 }
@@ -674,13 +674,14 @@ function addSeat(){
 async function devices(){
   const sid=storeId;
   const m=modal(`<h2>端末の登録</h2><div id="dl"><p class="sub">読み込み中…</p></div>
-  <form><label class="f" for="dn">新しい iPad の名前（例: 厨房の iPad）</label><div class="row"><input id="dn" maxlength="30" required autocomplete="off" style="flex:1"><button class="btn" type="submit">新しい iPad を足す</button></div></form><div id="dc"></div>`);
+  <form><label class="f" for="dn">新しい iPad の名前（例: 厨房の iPad）</label><div class="row"><input id="dn" maxlength="30" required autocomplete="off" style="flex:1"><button class="btn" type="submit">新しい iPad を足す</button></div>
+  ${me.can_all?`<label class="rd"><input type="radio" name="da" value="all" checked>あなたが管理するお店を、切り替えて見られる</label><label class="rd"><input type="radio" name="da" value="one">${esc(me.stores.find(s=>s.id===sid)?.name||"このお店")} だけ</label>`:""}</form><div id="dc"></div>`);
   const q=s=>m.querySelector(s),when=t=>t?jst(new Date(t),{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",hour12:false}):"まだ";
   const fail=r=>{if(r.status===401)return authLost(r.body?.code);flash(false,r.body?.error||"うまくいきませんでした")};
   async function list(){
     const r=await call("device_list",{store_id:sid});if(!m.isConnected)return;
     if(!r.ok){q("#dl").innerHTML=`<p class="sub">一覧を読み込めませんでした</p>`;return fail(r)}
-    q("#dl").innerHTML=r.body.devices.length?r.body.devices.map(x=>`<div class="dv"><div><b>${esc(x.label)}</b><div class="sub">${x.paired?"つながっています":"まだつながっていません"}・最後に使った ${esc(when(x.last_seen_at))}</div></div><button class="btn bad" data-rv="${esc(x.id)}" data-l="${esc(x.label)}">外す</button></div>`).join(""):`<p class="sub">登録した端末はありません</p>`;
+    q("#dl").innerHTML=r.body.devices.length?r.body.devices.map(x=>`<div class="dv"><div><b>${esc(x.label)}</b><div class="sub">${x.paired?"つながっています":"まだつながっていません"}・最後に使った ${esc(when(x.last_seen_at))}<br>${x.all?"登録した人が管理するお店を切り替えられます":"このお店だけ"}</div></div><button class="btn bad" data-rv="${esc(x.id)}" data-l="${esc(x.label)}">外す</button></div>`).join(""):`<p class="sub">登録した端末はありません</p>`;
   }
   m.addEventListener("click",e=>{
     const b=e.target.closest("[data-rv]");if(!b)return;
@@ -688,7 +689,7 @@ async function devices(){
   });
   q("form").onsubmit=async e=>{
     e.preventDefault();const label=q("#dn").value.trim(),btn=e.target.querySelector("button");if(!label||btn.disabled)return;
-    btn.disabled=true;const r=await call("device_new",{store_id:sid,label});btn.disabled=false;
+    btn.disabled=true;const r=await call("device_new",{store_id:sid,label,all:!!q("[name=da][value=all]")?.checked});btn.disabled=false;
     if(!r.ok)return fail(r);
     q("#dn").value="";q("#dc").innerHTML=`<div class="code">${esc(String(r.body.code).replace(/^(\d{4})/,"$1 "))}</div><p>10分以内に、iPad の画面で入れてください（1回だけ使えます）</p>`;list();
   };
@@ -727,6 +728,18 @@ addEventListener("pointerdown",keepAwake);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){keepAwake();load();flush(true)}});
 addEventListener("online",()=>{delay=0;flush(true);load()});
 addEventListener("offline",status);
+/* 開いたままの iPad にも、直した画面を届ける。10分ごとに見て、だれも触っていないときだけ開き直す（送っていない操作は残る） */
+let ver=null,touched=Date.now();
+addEventListener("pointerdown",()=>touched=Date.now(),true);
+async function newVersion(){
+  if(DEMO||document.visibilityState!=="visible")return;
+  try{
+    const r=await fetch(location.pathname,{method:"HEAD",cache:"no-store"}),t=r.ok&&(r.headers.get("etag")||"").replace(/^W\/|"/g,"");if(!t)return;
+    if(!ver)ver=t;else if(t!==ver&&Date.now()-touched>60000&&!sending&&!mem.size&&!document.querySelector(".mbg,.gate"))location.reload();
+  }catch(e){}
+}
+newVersion();setInterval(newVersion,600000);
+if(!DEMO)navigator.storage?.persist?.().catch(()=>{});
 setInterval(()=>{if(document.visibilityState==="visible")load()},20000);
 let rolled=0;
 setInterval(()=>{
@@ -776,11 +789,11 @@ async function demoCall(action,x){
   await new Promise(r=>setTimeout(r,120));
   const s=demoState,ok=body=>({ok:true,status:200,body:clone(body)});
   if(s.offline)return {ok:false,status:0,body:{error:"通信できませんでした。電波を確かめてください"}};
-  if(action==="me")return ok({kind:"user",stores:[s.store],can_manage:true});
+  if(action==="me")return ok({kind:"user",stores:[s.store],can_manage:true,can_all:true});
   if(action==="day")return ok({...s.day,now:new Date().toISOString()});
   if(action==="start"){const e=x.reservation_id&&s.day.visits.find(v=>v.reservation_id===x.reservation_id);if(e&&e.id!==x.id){if(x.at&&e.status==="planned"){e.status="serving";e.started_at=x.at}return ok({visit:e})}}
   if(action==="device_list")return ok({devices:s.devices});
-  if(action==="device_new"){s.devices.push({id:uuid(),label:x.label,paired:false,last_seen_at:null,expires_at:null});return ok({code:"12345678",expires_at:new Date(Date.now()+600000).toISOString()})}
+  if(action==="device_new"){s.devices.push({id:uuid(),label:x.label,paired:false,last_seen_at:null,expires_at:null,all:x.all});return ok({code:"12345678",expires_at:new Date(Date.now()+600000).toISOString()})}
   if(action==="device_revoke"){s.devices=s.devices.filter(d=>d.id!==x.id);return ok({ok:true})}
   apply(s.day,{action,body:x});
   return ok(action==="start"||action==="edit"?{visit:s.day.visits.find(v=>v.id===(x.id||x.visit_id))||null}:{ok:true});

@@ -1,6 +1,6 @@
 // 現場の画面の中身。決まり: 予約の元の行は書き換えない／お客様の名前は名字だけ・電話番号やメモの本文は返さない／店の外は見せない
 // deno-lint-ignore-file no-explicit-any
-import { type Caller, GbpError, type Sb, sha256Hex } from "../_shared/gbp.ts";
+import { type Caller, callerOf, GbpError, type Sb, sha256Hex } from "../_shared/gbp.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const bad = (m: string, code = "input", status = 400): never => { throw new GbpError(status, m, code); };
@@ -131,16 +131,22 @@ async function seats(sb: Sb, storeId: string, date: string, now: Date): Promise<
 }
 
 /* ---- だれが使っているか ---- */
-type Actor = { kind: "device" | "user"; storeIds: string[]; user: string | null; device: string | null; manage: boolean; label?: string };
+type Actor = { kind: "device" | "user"; storeIds: string[]; user: string | null; device: string | null; manage: boolean; lead: boolean; label?: string };
 async function actorOf(sb: Sb, b: any, caller: () => Promise<Caller>, now: Date): Promise<Actor> {
   if (b.device !== undefined && b.device !== null) {
-    const d = /^[0-9a-f]{64}$/.test(String(b.device)) ? rows(await sb.from("flr_devices").select("id,store_id,label,last_seen_at,stores(is_active)").eq("token_hash", await sha256Hex(String(b.device))).is("revoked_at", null))[0] : null;
+    const d = /^[0-9a-f]{64}$/.test(String(b.device)) ? rows(await sb.from("flr_devices").select("id,store_id,label,last_seen_at,all_stores,created_by,stores(is_active)").eq("token_hash", await sha256Hex(String(b.device))).is("revoked_at", null))[0] : null;
     if (!d || d.stores?.is_active === false) return bad("この端末の登録が外れています。もう一度つないでください", "device_gone", 401);
     if (!d.last_seen_at || now.getTime() - Date.parse(d.last_seen_at) > 3e5) await sb.from("flr_devices").update({ last_seen_at: now.toISOString() }).eq("id", d.id);
-    return { kind: "device", storeIds: [d.store_id], user: null, device: d.id, manage: false, label: d.label };
+    // 登録した人の「今」の担当で決める。その人が辞めた・店長以下になったら、つないだ1店だけに戻る
+    let more: string[] = [];
+    if (d.all_stores && d.created_by) {
+      const c = await callerOf(sb, d.created_by, true).catch((e) => { if (e instanceof GbpError && e.status === 403) return null; throw e; });
+      if (c?.lead) more = c.storeIds;
+    }
+    return { kind: "device", storeIds: [...new Set([d.store_id, ...more])], user: null, device: d.id, manage: false, lead: false, label: d.label };
   }
   const c = await caller();
-  return { kind: "user", storeIds: c.storeIds, user: c.id, device: null, manage: true };
+  return { kind: "user", storeIds: c.storeIds, user: c.id, device: null, manage: true, lead: !!c.lead };
 }
 
 const hex = (n: number) => [...crypto.getRandomValues(new Uint8Array(n))].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -159,7 +165,7 @@ export async function handle(sb: Sb, b: any, caller: () => Promise<Caller>, now 
   const a = await actorOf(sb, b, caller, now);
   if (b.action === "me") {
     const st = a.storeIds.length ? rows(await sb.from("stores").select("id,name").in("id", a.storeIds).eq("is_active", true).order("sort_order")) : [];
-    return { kind: a.kind, stores: st, can_manage: a.manage, ...(a.label ? { label: a.label } : {}) };
+    return { kind: a.kind, stores: st, can_manage: a.manage, can_all: a.lead, ...(a.label ? { label: a.label } : {}) };
   }
   const store = uuid(b.store_id, "お店");
   if (!a.storeIds.includes(store)) bad("このお店は見られません", "forbidden", 403);
@@ -238,15 +244,16 @@ export async function handle(sb: Sb, b: any, caller: () => Promise<Caller>, now 
       if (!rpc(await sb.rpc("flr_remove", { p_visit: visit(), p_store: store }))) bad("料理を出したあとは、取り消せません", "conflict", 409);
       return { ok: true };
   }
-  if (!a.manage) bad("端末の登録は、社長・本部・店長だけができます", "forbidden", 403);
+  if (!a.manage) bad("端末の登録は、社長・本部・チーム長・店長だけができます", "forbidden", 403);
   switch (b.action) {
     case "device_list": {
-      const xs = rows(await sb.from("flr_devices").select("id,label,paired_at,last_seen_at,pair_expires_at").eq("store_id", store).is("revoked_at", null).order("created_at"));
-      return { devices: xs.filter((d) => d.paired_at || Date.parse(d.pair_expires_at) > now.getTime()).map((d) => ({ id: d.id, label: d.label, paired: !!d.paired_at, last_seen_at: d.last_seen_at, expires_at: d.pair_expires_at })) };
+      const xs = rows(await sb.from("flr_devices").select("id,label,paired_at,last_seen_at,pair_expires_at,all_stores").eq("store_id", store).is("revoked_at", null).order("created_at"));
+      return { devices: xs.filter((d) => d.paired_at || Date.parse(d.pair_expires_at) > now.getTime()).map((d) => ({ id: d.id, label: d.label, paired: !!d.paired_at, last_seen_at: d.last_seen_at, expires_at: d.pair_expires_at, all: !!d.all_stores })) };
     }
     case "device_new": {
       const label = text(b.label, 40) || bad("iPad の名前を入れてください"), code = digits(), exp = new Date(now.getTime() + 6e5).toISOString();
-      rows(await sb.from("flr_devices").insert({ store_id: store, label, pair_hash: await sha256Hex("pair:" + code), pair_expires_at: exp, created_by: a.user }).select("id"));
+      if (b.all === true && !a.lead) bad("お店を切り替えられる iPad は、チーム長・本部・社長だけが登録できます", "forbidden", 403);
+      rows(await sb.from("flr_devices").insert({ store_id: store, label, pair_hash: await sha256Hex("pair:" + code), pair_expires_at: exp, created_by: a.user, all_stores: b.all === true }).select("id"));
       return { code, expires_at: exp };
     }
     case "device_revoke":
