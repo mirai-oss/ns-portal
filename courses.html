@@ -220,8 +220,9 @@ const fmtD=s=>s?new Date(s).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo",month:
 const opts=(xs,v,none)=>(none!=null?`<option value="">${esc(none)}</option>`:"")+xs.map(x=>`<option value="${esc(x.id)}" ${x.id===v?"selected":""}>${esc(x.name)}</option>`).join("");
 const ST_NAME={draft:"下書き",active:"掲載中",ended:"終了"};
 const MEDIA_TABS=[["tabelog","食べログ"],["hotpepper","ホットペッパー"],["gnavi","ぐるなび"],["retty","Retty"]];
-// Retty は、つないだお店（か、番号を入れたコースがあるお店）だけに出す
-const tabs=()=>MEDIA_TABS.filter(([k])=>k!=="retty"||(curStore()?.media_accounts||[]).some(a=>a.media===k)||LIST.courses.some(c=>c.store_id===SID&&c.cards[k]?.no));
+// このお店が載せている媒体だけを出す（「載せている媒体」の表で「載せていない」の物は出さない。番号を入れたコースがあれば出す）
+const usesHere=()=>(LIST.uses||[]).filter(u=>u.storeId===SID);
+const tabs=()=>{const xs=MEDIA_TABS.filter(([k])=>usesHere().some(u=>u.media===k&&u.state!=="off")||LIST.courses.some(c=>c.store_id===SID&&c.cards[k]?.no));return xs.length?xs:MEDIA_TABS.slice(0,1);};
 const mediaName=k=>MEDIA_TABS.find(m=>m[0]===k)[1];
 const mediaTag=(k,s)=>`<span class="tag ${s==="反映済み"||s==="次の内容を反映済み"?"on":s==="変更あり"?"warn":s==="取り下げが必要"?"bad":""}">${mediaName(k)} ${esc(s)}</span>`;
 const PHASE_NAME={now:"いま載せている",next:"これから",past:"過去",draft:"下書き"},PHASE_SHORT={now:"いま",next:"これから",past:"過去",draft:"下書き"};
@@ -264,12 +265,14 @@ function pickStore(id){SID=id;E=null;FILTER="now";TODO_OPEN=false;try{localStora
 function shell(){
   $("app").innerHTML=`<main class="content"><div class="ph"><h1>コース管理</h1>${DEMO?`<span class="tag warn">見本（どこにも送りません）</span>`:""}
     <label class="row">お店<select id="store">${opts(visStores(),SID)}</select></label><span class="grow"></span>
-    ${LIST.admin?`<button class="btn sec" id="logins">媒体のログイン</button>`:""}${LIST.admin&&pushAccounts().length?`<button class="btn sec" id="import">媒体から取り込む</button>`:""}
+    <button class="btn sec" id="uses">載せている媒体</button>${LIST.admin?`<button class="btn sec" id="logins">媒体のログイン</button><button class="btn sec" id="link-all">まとめて結ぶ</button>`:""}${LIST.admin&&pushAccounts().length?`<button class="btn sec" id="import">媒体から取り込む</button>`:""}
     <button class="btn sec" id="drinks">${LIST.admin?"飲み放題をまとめて直す":"飲み放題を見る"}</button>${LIST.admin?`<button class="btn sec" id="push-all">まとめて反映</button><button class="btn" id="add">コースを足す</button>`:""}</div>
     ${LIST.stores.length?"":`<div class="card">見られるお店がありません。</div>`}<div class="cols"><div id="list"></div><div id="detail"></div></div></main>`;
   $("store").onchange=e=>{if(!guard()){e.target.value=SID;return;}pickStore(e.target.value);};
   $("drinks").onclick=drinkModal;
   if($("import"))$("import").onclick=()=>{if(guard())importModal();};
+  $("uses").onclick=()=>{if(guard())usesModal();};
+  if($("link-all"))$("link-all").onclick=()=>{if(guard())linkAllModal();};
   if($("logins"))$("logins").onclick=()=>{if(guard())loginModal();};
   if($("push-all"))$("push-all").onclick=()=>{if(guard())pushAllModal();};
   if($("add"))$("add").onclick=()=>{if(!SID||!guard())return;newCourse();};
@@ -295,7 +298,7 @@ function cardHtml(c){
   const x=c.cards[LOOK];
   return `<button class="item shop ${E?.course.id===c.id?"on":""}" data-id="${esc(c.id)}">${thumb(x.photo||x.nowPhoto,"")}<span>
     <span class="row" style="gap:4px">${marks(c,LOOK)}</span><b>${esc(x.title||c.name)}</b><span>${esc(yen(c.price_in))}（税込） / ${c.dishCount}品</span>${x.no?`<span class="sub">　番号 ${esc(x.no)}</span>`:""}
-    <span class="row">${period.map(x=>`<span class="tag">${x}</span>`).join("")}${only.length===1?`<span class="tag on">${only[0][1]}だけ</span>`:""}${need.length?need.map(k=>workingOn(c.id,k)?`<span class="tag on">${mediaName(k)} 変更中</span>`:mediaTag(k,c.media[k])).join(""):calm?`<span class="sub">${calm}</span>`:""}${c.warnings&&c.phase!=="past"?`<span class="tag warn">注意 ${c.warnings}</span>`:""}</span></span></button>`;
+    <span class="row">${period.map(x=>`<span class="tag">${x}</span>`).join("")}${only.length===1&&tabs().length>1?`<span class="tag on">${only[0][1]}だけ</span>`:""}${need.length?need.map(k=>workingOn(c.id,k)?`<span class="tag on">${mediaName(k)} 変更中</span>`:mediaTag(k,c.media[k])).join(""):calm?`<span class="sub">${calm}</span>`:""}${c.warnings&&c.phase!=="past"?`<span class="tag warn">注意 ${c.warnings}</span>`:""}</span></span></button>`;
 }
 /* ---- 進み具合（並べ替え・入れる・読む）: 一覧の上に出す。窓を閉じても、画面を開き直しても続きが見える ---- */
 const SEEN=new Set(); // 「×」で消した知らせ
@@ -363,7 +366,7 @@ function listHtml(xs){
 }
 const TODO_KIND={new:"新しく入れる",change:"直す",remove:"取り下げる"};
 function drawList(){
-  if(!tabs().some(([k])=>k===LOOK))LOOK="tabelog";if(!tabs().some(([k])=>k===MEDIA))MEDIA="tabelog"; // このお店に無い媒体の見え方は、食べログに戻す
+  if(!tabs().some(([k])=>k===LOOK))LOOK=tabs()[0][0];if(!tabs().some(([k])=>k===MEDIA))MEDIA=tabs()[0][0]; // このお店に無い媒体の見え方は、1つ目の媒体に戻す
   const mine=LIST.courses.filter(c=>c.store_id===SID),xs=mine.filter(c=>c.phase===FILTER),todos=LIST.todos?.[SID]||[];
   if(FILTER==="past")xs.sort((a,b)=>String(b.apply_to||"").localeCompare(String(a.apply_to||"")));else xs.sort(byMedia);
   $("list").innerHTML=`<div id="jobs"></div>${outsideHtml()}${LIST.admin?`<div class="row" style="justify-content:flex-end;margin-bottom:8px"><button class="btn sec sm" id="bulk">時期の切り替えをまとめて作る</button></div>`:""}
@@ -977,6 +980,95 @@ function importModal(accountId){
   readBtn.onclick=async()=>{if(await act(readBtn,"read_request",{accountId:sel.value}))show();};
   show();
 }
+/* ---- お店ごとの、載せている媒体 ---- */
+const USE_BY={cost:"広告費の記録あり",id:"ID の登録あり",person:"人が決めた",guess:"記録が無いので、自動でこうしています"};
+function usesModal(){
+  let only=false;
+  const {m}=modal(`<h2>載せている媒体</h2><p class="sub">どのお店が、どの媒体に載せているかの表です。「載せていない」にした媒体は、そのお店のコース画面に出なくなります。媒体の掲載は変わりません。</p><div id="us-body"></div>`);
+  m.firstElementChild.classList.add("wide");
+  const body=m.querySelector("#us-body"),names=[...MEDIA_TABS,["hitosara","ヒトサラ"]];
+  const draw=()=>{
+    const uses=LIST.uses||[],units=visStores().flatMap(s=>(s.brands.length?s.brands:[{id:null,name:""}]).map(b=>({s,b,name:s.name+(s.brands.length>1?`／${b.name}`:""),
+      cells:names.map(([k,n])=>({n,k,u:uses.find(u=>u.storeId===s.id&&(u.brandId??null)===b.id&&u.media===k)})).filter(x=>x.u)}))).filter(u=>u.cells.length);
+    const say=u=>u.state==="on"?[`掲載中 ${u.listed}件`,"on",""]:u.state==="zero"?["掲載が0件","warn","つないでありますが、載っているコースがありません"]:u.state==="wait"?u.linked?["読んでいます","warn",""]:["まだつないでいない","warn",USE_BY[u.by]]:["載せていない","",USE_BY[u.by]];
+    const wait=uses.filter(u=>u.state==="wait"&&!u.linked).length;
+    body.innerHTML=`<label class="ck"><input type="checkbox" id="us-o" ${only?"checked":""}>まだつないでいない所だけ（${wait}）</label>${units.map(u=>{const cells=u.cells.filter(x=>!only||(x.u.state==="wait"&&!x.u.linked));
+      return cells.length?`<section class="lg-s"><h3>${esc(u.name)}</h3><div class="lg-g">${cells.map(({n,k,u:x})=>{const [word,cls,sub]=say(x);
+        return `<div class="lg-c ${x.state==="off"?"none":""}"><div class="lg-h"><b>${esc(n)}</b><span class="tag ${cls}">${word}</span></div><div class="sub">${esc(sub)}</div>${LIST.admin&&!x.linked?`<div class="row"><button class="btn sec sm" data-us="${esc([x.storeId,x.brandId??"",k,x.state==="off"?"":"1"].join("|"))}">${x.state==="off"?"載せている":"載せていない"}にする</button></div>`:""}</div>`;}).join("")}</div></section>`:"";}).join("")||`<p>ありません。</p>`}
+      ${LIST.admin&&wait?`<div class="row" style="margin-top:12px"><button class="btn" id="us-lg">「媒体のログイン」でつなぐ</button></div>`:""}`;
+    body.querySelector("#us-o").onchange=e=>{only=e.target.checked;draw();};
+    all("[data-us]",body).forEach(b=>b.onclick=async()=>{const [storeId,brandId,media,off]=b.dataset.us.split("|");
+      if(!await act(b,"media_unused",{storeId,brandId:brandId||null,media,unused:!!off},off?"「載せていない」にしました":"「載せている」にしました"))return;await loadList();drawList();drawDetail();draw();});
+    if(body.querySelector("#us-lg"))body.querySelector("#us-lg").onclick=()=>{m.remove();loginModal();};
+  };
+  draw();
+}
+/* ---- 全部のお店の、媒体のコースを台帳に結ぶ ---- */
+function linkAllModal(){
+  let units=null,busyNow=false,hide=true;const PICK={},DONE={}; // PICK["アカウント:番号"] = 台帳の id／"new"／""（入れない）
+  const {m}=modal(`<h2>まとめて結ぶ</h2><p>媒体に載っているコースを、台帳の同じコースと結びます。結ぶと、台帳を直したときに、その媒体にも入れられるようになります。<b>媒体の掲載は変わりません。</b></p><div id="la-body"><p>読み込み中…</p></div>`,
+    ()=>!busyNow||(flash(false,"結んでいる途中です。終わるまで、お待ちください"),false));
+  m.firstElementChild.classList.add("wide");
+  const body=m.querySelector("#la-body"),key=(a,r)=>`${a.id}:${r.no}`;
+  const WHY={twin:r=>`「${r.toName}」（${yen(r.toPrice)}）が、もう1本載っています`,nofood:()=>"料理が無いので、コースにしません",off:()=>"いま掲載していません"};
+  const load=async()=>{
+    const r=await call("import_plan");if(!m.isConnected)return;
+    if(!r.ok){body.innerHTML=`<div class="note bad">${esc(r.body?.error||"読み込めませんでした")}</div>`;return;}
+    const ids=visStores().map(s=>s.id);
+    units=r.body.units.filter(u=>ids.includes(u.key.split("|")[0]));
+    for(const u of units)for(const a of u.accounts)for(const x of a.rows)PICK[key(a,x)]=x.kind==="link"?x.to:x.kind==="new"?"new":"";
+    draw();
+  };
+  const rowsOf=u=>u.accounts.flatMap(a=>a.rows.map(r=>({a,r,v:PICK[key(a,r)]})));
+  const count=u=>{const xs=rowsOf(u);return {link:xs.filter(x=>x.v&&x.v!=="new").length,made:xs.filter(x=>x.v==="new").length,skip:xs.filter(x=>!x.v).length};};
+  const todo=()=>units.filter(u=>{const n=count(u);return !DONE[u.key]&&n.link+n.made;});
+  // 選べる相手: 台帳の空いているコースと、同じ看板の先の媒体で新しく作るコース
+  const choices=(u,a)=>[...a.options.map(o=>[o.id,`「${o.name}」${yen(o.price)} に結ぶ`]),...u.accounts.slice(0,u.accounts.indexOf(a)).flatMap(z=>z.rows.filter(r=>PICK[key(z,r)]==="new").map(r=>[`new:${z.id}:${r.no}`,`${mediaName(z.media)}から作る「${r.name}」${yen(r.price)} に結ぶ`]))];
+  const draw=()=>{
+    const open=new Set(all("details[open]",body).map(d=>d.dataset.d)),rest=todo();
+    body.innerHTML=`${units.map(u=>{const n=count(u),d=DONE[u.key],xs=rowsOf(u);
+      if(!xs.length)return "";
+      const diff=xs.filter(({r,v})=>v&&v===r.to&&r.priceDiff).length;
+      return `<section class="lg-s"><div class="row"><h3 class="grow">${esc(u.name)}</h3>${d?`<span class="tag ${d.ok?"on":d.go?"warn":"bad"}">${esc(d.say)}</span>`:`<span class="tag on">結ぶ ${n.link}</span><span class="tag">新しく作る ${n.made}</span><span class="tag">入れない ${n.skip}</span>${diff?`<span class="tag warn">値段が違う ${diff}</span>`:""}`}</div>
+        ${u.accounts.filter(a=>a.rows.length).map(a=>`<details data-d="${esc(a.id)}" ${open.has(a.id)?"open":""}><summary>${mediaName(a.media)}のコース ${a.rows.length}件を見る</summary>${a.rows.map(r=>{const v=PICK[key(a,r)],list=choices(u,a);
+          return `<div class="it"><b>${esc(r.name)}</b> ${esc(yen(r.price))}・${r.dishes}品 <span class="sub">番号 ${esc(r.no)}</span><br><span class="sub">${esc(r.title)}</span>
+            ${WHY[r.kind]?`<div class="sub">${esc(WHY[r.kind](r))}</div>`:r.priceDiff&&v===r.to?`<div><span class="tag warn">値段が違います</span> 台帳 ${esc(yen(r.toPrice))}・${mediaName(a.media)} ${esc(yen(r.price))}</div>`:""}
+            <select class="full" data-p="${esc(key(a,r))}" aria-label="${esc(r.name)}の入れ方" ${d||busyNow?"disabled":""}>${list.map(([id,s])=>`<option value="${esc(id)}" ${v===id?"selected":""}>${esc(s)}</option>`).join("")}<option value="new" ${v==="new"?"selected":""}>台帳に新しく作る</option><option value="" ${v===""?"selected":""}>入れない</option></select></div>`;}).join("")}</details>`).join("")}</section>`;}).join("")||`<p>結ぶものはありません。全部、台帳とつながっています。</p>`}
+      ${units.some(u=>rowsOf(u).length)?`<label class="ck" style="margin-top:12px"><input type="checkbox" id="la-h" ${hide?"checked":""} ${busyNow?"disabled":""}>「入れない」にしたコースは、「管理システムに無いコース」のお知らせに出さない</label>
+        <div class="row" style="margin-top:10px"><button class="btn" id="la-go" ${busyNow||!rest.length?"disabled":""}>${busyNow?"結んでいます…":rest.length?`${rest.length}つのお店を、まとめて結ぶ`:"終わりました"}</button></div>`:""}`;
+    all("[data-p]",body).forEach(s=>s.onchange=()=>{const old=PICK[s.dataset.p];PICK[s.dataset.p]=s.value;
+      // 「新しく作る」をやめたら、それに結ぶ予定だった次の媒体は「新しく作る」にする
+      if(old==="new")for(const k in PICK)if(PICK[k]==="new:"+s.dataset.p)PICK[k]="new";draw();});
+    if($("la-h"))$("la-h").onchange=e=>{hide=e.target.checked;};
+    if($("la-go"))$("la-go").onclick=go;
+  };
+  const go=async()=>{
+    const list=todo();
+    for(const u of list)for(const a of u.accounts){const v=a.rows.map(r=>PICK[key(a,r)]).filter(x=>x&&x!=="new"),two=v.find((x,i)=>v.indexOf(x)!==i);
+      if(two){flash(false,`${u.name}の${mediaName(a.media)}で、同じコースに2つ結ぼうとしています。1つを「入れない」にしてください`);return;}}
+    const n=list.reduce((s,u)=>{const c=count(u);return [s[0]+c.link,s[1]+c.made];},[0,0]);
+    if(!confirm(`${list.length}つのお店で、${n[0]}件を台帳に結び、${n[1]}件を台帳に新しく作ります。\n媒体の掲載は変わりません。よろしいですか？`))return;
+    busyNow=true;let bad=0;
+    for(const u of list){
+      DONE[u.key]={go:true,say:"結んでいます…"};draw();const made={};let err="";
+      for(const a of u.accounts){
+        const xs=a.rows.filter(r=>PICK[key(a,r)]),out=a.rows.filter(r=>!PICK[key(a,r)]&&r.listed).map(r=>r.no);
+        if(xs.length){
+          const links=Object.fromEntries(xs.filter(r=>PICK[key(a,r)]!=="new").map(r=>{const v=PICK[key(a,r)];return [r.no,made[v]??v];}));
+          const off=Object.fromEntries(xs.filter(r=>r.off?.length&&PICK[key(a,r)]==="new").map(r=>[r.no,r.off]));
+          const res=await call("import_apply",{accountId:a.id,mediaCourseIds:xs.map(r=>r.no),links,off,sig:a.sig});
+          if(!res.ok){err=`${mediaName(a.media)}: ${res.body?.error||"うまくいきませんでした"}`;break;}
+          for(const no in res.body.made||{})made[`new:${a.id}:${no}`]=res.body.made[no];
+        }
+        if(hide&&out.length)await call("unknown_hide",{accountId:a.id,nos:out});
+      }
+      if(err)bad++;DONE[u.key]=err?{ok:false,say:err}:{ok:true,say:"✓ 結びました"};draw();
+    }
+    busyNow=false;draw();await loadList();if(m.isConnected){E=null;FILTER="now";shell();}
+    flash(!bad,bad?`${bad}つのお店で、うまくいかなかった所があります。閉じて、もう一度「まとめて結ぶ」を開くと、残りだけが出ます`:"全部のお店を結びました");
+  };
+  load();
+}
 /* ---- 並べ替え ---- */
 // 台帳の並び順などが変わったあと: 一覧と、開いているコースを出し直す
 async function refreshAll(){await loadList();drawList();if(E?.course.id&&dirty())drawPhotos(); // 直している途中でも、写真の様子だけは出し直す
@@ -1150,7 +1242,7 @@ const INFO_URL="https://ns-info-system.vercel.app";
 // 状態ごとの言葉・色・主なボタン。group = 上の絞り込み
 const CELL={connected:["つながっています","on","くわしく","ok"],checking:["確かめています","warn","","todo"],failed:["ID かパスワードが違います","bad","ID を直す","todo"],
   found:["あと一押し","warn","つなぐ","todo"],pick:["お店を確かめる","warn","くわしく","todo"],ready:["登録あり・未使用","warn","使う","todo"],empty:["ID かパスワードが空","bad","入れる","todo"],
-  saved:["登録あり","on","くわしく","ok"],none:["未登録","","登録する","none"],unused:["使っていない","","戻す","unused"]};
+  saved:["登録あり","on","くわしく","ok"],none:["未登録","","登録する","none"],unused:["載せていない","","載せている","unused"]};
 const LG={store:"",media:"",group:"",off:false};
 function loginModal(){
   let data=null,board=null,gen=0,last="";const PICK={};
@@ -1179,7 +1271,7 @@ function loginModal(){
     const inPick=cells.filter(({u,c})=>(!LG.store||u.storeId===LG.store)&&(!LG.media||c.media===LG.media)),count=g=>inPick.filter(({c})=>!g||CELL[c.state][3]===g).length;
     const medias=board.units[0]?.cells.map(c=>({id:c.media,name:c.name}))??[];
     bar.innerHTML=`<label>お店<select id="lg-s">${opts(stores,LG.store,"すべてのお店")}</select></label><label>媒体<select id="lg-m">${opts(medias,LG.media,"すべての媒体")}</select></label>
-      <div class="seg">${[["","すべて"],["todo","やること"],["none","未登録"],["ok","登録済み"],["unused","使っていない"]].map(([k,n])=>`<button data-g="${k}" class="${LG.group===k?"on":""}">${n} ${count(k)}</button>`).join("")}</div>
+      <div class="seg">${[["","すべて"],["todo","やること"],["none","未登録"],["ok","登録済み"],["unused","載せていない"]].map(([k,n])=>`<button data-g="${k}" class="${LG.group===k?"on":""}">${n} ${count(k)}</button>`).join("")}</div>
       ${board.units.some(u=>u.off)?`<label class="ck"><input type="checkbox" id="lg-off" ${LG.off?"checked":""}>看板を決めていないお店も出す</label>`:""}`;
     bar.querySelector("#lg-s").onchange=e=>{LG.store=e.target.value;draw();};bar.querySelector("#lg-m").onchange=e=>{LG.media=e.target.value;draw();};
     if(bar.querySelector("#lg-off"))bar.querySelector("#lg-off").onchange=e=>{LG.off=e.target.checked;draw();};
@@ -1200,7 +1292,7 @@ function loginModal(){
     all("[data-c]",list).forEach(b=>b.onclick=async()=>{const {u,c}=cells[b.dataset.c];
       if(c.state==="found"){if(await linkUnit(b,u,c))after();}
       else if(c.state==="ready")useCreds(b,[c.cred.id]);
-      else if(c.state==="unused"){if(await act(b,"media_unused",{storeId:u.storeId,brandId:u.brandId,media:c.media,unused:false},"戻しました"))reload();}
+      else if(c.state==="unused"){if(await act(b,"media_unused",{storeId:u.storeId,brandId:u.brandId,media:c.media,unused:false},"「載せている」にしました"))reload();}
       else detail(u,c);});
     all("[data-d]",list).forEach(b=>b.onclick=()=>{const {u,c}=cells[b.dataset.d];detail(u,c);});
     drawLoose();
@@ -1242,7 +1334,7 @@ function loginModal(){
         <div><label class="f" for="ld-pw">パスワード</label><input id="ld-pw" type="password" autocomplete="new-password" maxlength="200"></div>
         ${c.media==="gnavi"?`<div><label class="f" for="ld-ty">ID の種類</label><select id="ld-ty"><option value="merchant">お店</option><option value="group" ${l?.loginType==="group"?"selected":""}>グループ</option></select></div>`:""}</div>
         <div class="row" style="margin-top:10px"><button class="btn" id="ld-sv">${c.auto?"保存して確かめる":"保存"}</button></div><p class="sub">${isNew?"社内情報管理に、このお店の登録として入ります。":"社内情報管理の登録が変わります。"}${c.auto?"":`${esc(c.name)}への自動の反映は、まだ準備中です。`}</p>`:data.info.canEdit?"":`<p class="sub">ID とパスワードを足したり直したりできるのは、社内情報管理で直す権限がある人だけです。</p>`}
-      ${c.state==="none"?`<div class="row"><button class="btn sec sm" id="ld-no">この媒体は使っていない</button></div>`:""}`);
+      ${c.state==="none"?`<div class="row"><button class="btn sec sm" id="ld-no">この媒体には載せていない</button></div>`:""}`);
     const q=id=>d.m.querySelector("#"+id),done=()=>{d.close();reload();},on=(id,f)=>{if(q(id))q(id).onclick=f;};
     all("[data-x]",d.m).forEach(b=>b.onclick=async()=>{if(await linkUnit(b,u,c,l.shops.find(s=>s.extId===b.dataset.x))){d.close();after();}});
     all("[data-tie]",d.m).forEach(b=>b.onclick=async()=>{const x=mine.find(y=>y.id===b.dataset.tie);if(!await act(b,"info_tie",{credentialId:x.id,...who},"このお店の登録にしました"))return;if(x.usable&&x.ready)await act(null,"login_link",{credentialIds:[x.id]},"ログインできるか確かめています");done();});
@@ -1251,7 +1343,7 @@ function loginModal(){
     on("ld-im",()=>{d.close();close();pickStore(u.storeId);importModal(a.id);});
     on("ld-un",async e=>{if(confirm("このお店を外します。台帳のコースは消えません。よろしいですか？")&&await act(e.target,"account_unlink",{accountId:a.id},"外しました")){d.close();after();}});
     on("ld-rm",async e=>{if(confirm("コース管理で使うのをやめます。社内情報管理の登録は消えません。よろしいですか？")&&await act(e.target,"login_delete",{id:l.id},"外しました"))done();});
-    on("ld-no",async e=>{if(await act(e.target,"media_unused",{...who,media:c.media,unused:true},"「使っていない」にしました"))done();});
+    on("ld-no",async e=>{if(await act(e.target,"media_unused",{...who,media:c.media,unused:true},"「載せていない」にしました"))done();});
     on("ld-sv",async e=>{
       const id=q("ld-id"),pw=q("ld-pw");
       // 送る中身を作ったら、すぐに欄を空にする
@@ -1383,13 +1475,13 @@ function demoLogins(x,action,ok,ng){
   const jobOf=id=>DM.jobs.filter(j=>j.loginId===id&&j.kind==="discover").pop()||null;
   if(action==="login_list"){
     for(const j of DM.jobs.filter(j=>j.kind==="discover"))demoJob(j);
-    return ok({corporations:[{id:"k2",name:"見本の会社"}],unused:DM.unused,info:{canView:true,canEdit:true,items:DM.info.filter(k=>!DM.logins.some(l=>l.credentialId===k.id))},stores:DM.stores.map(s=>({id:s.id,name:s.name,corporationId:"k2",brands:s.brands})),
+    return ok({corporations:[{id:"k2",name:"見本の会社"}],uses:demoUses(),info:{canView:true,canEdit:true,items:DM.info.filter(k=>!DM.logins.some(l=>l.credentialId===k.id))},stores:DM.stores.map(s=>({id:s.id,name:s.name,corporationId:"k2",brands:s.brands})),
       logins:DM.logins.map(l=>({...l,service:DM.info.find(k=>k.id===l.credentialId)?.service??"",storeIds:DM.info.find(k=>k.id===l.credentialId)?.storeIds??[],job:jobOf(l.id),shops:l.shops.map(f=>{
         const a=accounts().find(a=>a.media===l.media&&a.ext_id===f.extId),s=DM.stores.find(s=>f.name.startsWith(s.name));
         return {...f,elsewhere:false,suggest:a||!s?null:{storeId:s.id,brandId:s.brands[0]?.id||null},
           account:a?{id:a.id,storeId:a.store.id,brandId:a.brandId??a.store.brands[0]?.id??null,storeName:a.store.name,brandName:a.name,courses:new Set(DM.courses.filter(c=>c.store_id===a.store.id).map(c=>c.family_id)).size}:null};})}))});
   }
-  if(action==="media_unused"){DM.unused=DM.unused.filter(u=>!(u.storeId===x.storeId&&u.media===x.media));if(x.unused)DM.unused.push({storeId:x.storeId,brandId:x.brandId,media:x.media});return ok({ok:true});}
+  if(action==="media_unused"){DM.unused=DM.unused.filter(u=>!(u.storeId===x.storeId&&u.media===x.media));DM.unused.push({storeId:x.storeId,brandId:x.brandId,media:x.media,used:!x.unused});return ok({ok:true});}
   if(action==="info_tie"){DM.info.find(k=>k.id===x.credentialId).storeIds=[x.storeId];return ok({ok:true});}
   if(action==="info_put"){ // 見本でも、ID とパスワードは持たない
     let k=DM.info.find(k=>k.id===x.credentialId);if(!k&&(!x.login||!x.password))return ng("ID とパスワードを入れてください");
@@ -1417,6 +1509,11 @@ function demoLogins(x,action,ok,ng){
   }
   for(const s of DM.stores)if(s.media_accounts)s.media_accounts=s.media_accounts.filter(a=>a.id!==x.accountId);
   return ok({ok:true});
+}
+// お店ごとの載せている媒体（見本）
+function demoUses(){
+  return FM.mediaUse(DM.stores,{marks:DM.unused,creds:DM.info.flatMap(k=>k.storeIds.map(storeId=>({storeId,media:k.media,brandId:DM.stores.find(s=>s.id===storeId).brands[0].id}))),spend:[],
+    accounts:DM.stores.flatMap(s=>(s.media_accounts||[]).map(a=>{const xs=Object.values(DM.current[a.id]||{});return {storeId:s.id,brandId:a.brandId,media:a.media,read:xs.length>0,listed:xs.filter(x=>x.listed).length};}))});
 }
 // 見本の「お店のパソコン」: 2回目の確かめで終わる
 function demoJob(j){
@@ -1476,7 +1573,7 @@ function demoCall(action,x){
   if(action.startsWith("photo_"))return demoPhotos(x,action,ok);
   const accountFor=(c,m)=>DM.stores.find(s=>s.id===c.store_id)?.media_accounts?.find(a=>a.media===m&&(!c.brand_id||a.brandId===c.brand_id));
   switch(action){
-    case "list":return ok({jobs:demoJobs(),admin:true,outside:demoOutside(drink,listings,t),pushReady:{tabelog:true,gnavi:false},stores:DM.stores,drinks:DM.drinks.map(d=>({...d,courses:[...new Map(DM.courses.filter(c=>c.drink_plan_id===d.id).map(c=>[c.family_id,{id:c.id,name:c.name,storeName:DM.stores.find(s=>s.id===c.store_id).name}])).values()]})),
+    case "list":return ok({uses:demoUses(),jobs:demoJobs(),admin:true,outside:demoOutside(drink,listings,t),pushReady:{tabelog:true,gnavi:false},stores:DM.stores,drinks:DM.drinks.map(d=>({...d,courses:[...new Map(DM.courses.filter(c=>c.drink_plan_id===d.id).map(c=>[c.family_id,{id:c.id,name:c.name,storeName:DM.stores.find(s=>s.id===c.store_id).name}])).values()]})),
       ...FM.listView(DM.courses,{dishesOf:id=>DM.dishes[id]||[],drinkOf:drink,listingsOf:listings,brandsOf:()=>DM.brands,logs:DM.logs,
         nowOf:(m,c,l)=>{const r=m==="tabelog"&&l?.media_course_id?DM.current.a4[l.media_course_id]:null,j=DM.jobs.find(j=>j.kind==="sort"&&running(j)),i=j?j.order.indexOf(l?.media_course_id):-1;
           return r?(i<0?r:{...r,fields:{...r.fields,__order:String(i)}}):null;},photosOf:c=>DM.photos.filter(p=>p.family_id===c.family_id)},t)});
@@ -1577,6 +1674,11 @@ function demoCall(action,x){
         demoReorder(store.id,x.ids.flatMap(no=>DM.courses.find(c=>c.store_id===store.id&&listing(c.id,"tabelog")?.media_course_id===no)?.id||[]));}
       return ok({jobId:j.id});}
     case "sort_save":demoReorder(x.storeId,x.ids);return ok({ok:true});
+    case "unknown_hide":return ok({ok:true});
+    case "import_plan":return ok({units:FM.linkPlan(DM.stores.filter(s=>s.media_accounts?.length).map(s=>{const mine=DM.courses.filter(c=>c.store_id===s.id&&FM.phaseOf(c,t)==="now"),no=(c,m)=>listing(c.id,m)?.media_course_id;
+      return {key:`${s.id}|${s.brands[0].id}`,ledger:mine.map(c=>({...c,dishes:DM.dishes[c.id]||[]})),accounts:s.media_accounts.map(a=>({id:a.id,media:a.media,taken:mine.filter(c=>no(c,a.media)).map(c=>c.id),
+        rows:Object.entries(DM.current[a.id]||{}).map(([k,r])=>({no:k,listed:r.listed,title:r.fields[FM.MEDIA_OPS[a.media].titleKey],done:mine.some(c=>no(c,a.media)===k),p:FM.MEDIA_OPS[a.media].parse(r.fields,r.listed,DM.drinks)}))}))};
+    })).map(u=>({...u,name:DM.stores.find(s=>u.key.startsWith(s.id)).name,accounts:u.accounts.map(a=>({...a,sig:"demo"}))}))});
     case "import_preview":case "import_apply":{
       const store=DM.stores.find(s=>s.media_accounts?.some(a=>a.id===x.accountId)),account=store.media_accounts.find(a=>a.id===x.accountId),media=account.media,ops=FM.MEDIA_OPS[media];
       const rows=Object.entries(DM.current[x.accountId]||{}),mine=DM.courses.filter(c=>c.store_id===store.id);
@@ -1585,7 +1687,7 @@ function demoCall(action,x){
       const linkOf=name=>{const hit=free.filter(c=>FM.nameKey(c.name)===FM.nameKey(name));return hit.length===1?hit[0]:null;};
       if(action==="import_preview")return ok({sig:"demo",media,job:DM.jobs.filter(j=>j.accountId===x.accountId&&j.kind==="read").pop()||null,readAt:rows[0]?.[1].read_at||null,courses:rows.map(([no,r])=>{const p=ops.parse(r.fields,r.listed,DM.drinks),k=linkOf(p.course.name);
         return {mediaCourseId:no,name:p.course.name,title:r.fields[ops.titleKey],price:p.course.price_in,listed:r.listed,dishCount:p.dishes.length,registered:have.has(no),linkTo:k?{id:k.id,name:k.name}:null};})});
-      const ids=[];
+      const ids=[],made={};
       for(const no of x.mediaCourseIds){
         const r=DM.current[x.accountId][no],p=ops.parse(r.fields,r.listed,DM.drinks),linked=DM.courses.find(c=>c.id===x.links?.[no]);
         let c=linked,dishes=linked&&(DM.dishes[linked.id]||[]),drink;
@@ -1597,9 +1699,9 @@ function demoCall(action,x){
           dishes=p.dishes.map(d=>({...d,offset_minutes:null,station:null}));DM.courses.push(c);DM.dishes[id]=dishes;
         }
         const overrides=FM.mediaOverrides(media,c,dishes,drink,r.fields,r.listed),row={media_course_id:no,overrides,published_snapshot:FM.snapshotOf(FM.preview(media,c,dishes,drink,{overrides})),published_at:r.read_at,removed_at:r.listed?null:r.read_at};
-        Object.assign(put(c.id,media),row);ids.push(c.id);
+        Object.assign(put(c.id,media),row);ids.push(c.id);if(!linked)made[no]=c.id;
       }
-      return ok({ids});}
+      return ok({ids,made});}
   }
   return ng("不明な操作です");
 }

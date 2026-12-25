@@ -2,7 +2,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { callerOf, GbpError } from "../_shared/gbp.ts";
 import { photoHash, handle } from "./core.ts";
-import { MEDIA_OPS, cardOf, loginBoard, checkCrop, cropNote, initialCrop, outSize, PHOTO, photosFor, allWarnings, blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, gnaviValues, listView, mediaOverrides, parseGnavi, parseTabelog, phaseOf, preview, sameText, stateOf, tabelogOverrides, taxOut, todosOf, warnings } from "./formats.ts";
+import { linkPlan, mediaUse, MEDIA_OPS, cardOf, loginBoard, checkCrop, cropNote, initialCrop, outSize, PHOTO, photosFor, allWarnings, blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, gnaviValues, listView, mediaOverrides, parseGnavi, parseTabelog, phaseOf, preview, sameText, stateOf, tabelogOverrides, taxOut, todosOf, warnings } from "./formats.ts";
 
 const eq = (a: unknown, b: unknown) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} != ${JSON.stringify(b)}`); };
 const rejects = async (f: () => Promise<unknown>, status: number) => {
@@ -33,6 +33,7 @@ function fakeDb(tables: Record<string, any[]>) {
       order: (k: string, o?: any) => (k === "created_at" && o?.ascending === false ? sort = [k, false] : null, q),
       insert: (v: any) => (op = "insert", val = v, q), update: (v: any) => (op = "update", val = v, q), delete: () => (op = "delete", q),
       eq: (k: string, v: any) => (filters.push((r) => r[k] === v), q), is: (k: string, v: any) => (filters.push((r) => (r[k] ?? null) === v), q), in: (k: string, v: any[]) => (filters.push((r) => v.includes(r[k])), q),
+      gte: (k: string, v: string) => (filters.push((r) => r[k] >= v), q),
       lte: (k: string, v: string) => (filters.push((r) => r[k] <= v), q), maybeSingle: () => (one = true, q), single: () => (one = true, q),
       then: (ok: any, ng: any) => Promise.resolve().then(run).then(ok, ng),
     };
@@ -533,7 +534,10 @@ Deno.test("登録: ヒトサラは社内情報管理に入るだけ。ぐるな�
   await handle(sb, admin, { action: "info_put", credentialId: saved.id, password: "zzz" });
   eq([t.info_[0].login, t.info_[0].password], ["hitosara-login", "zzz"]);
   await rejects(() => handle(sb, admin, { action: "info_put", credentialId: crypto.randomUUID(), password: "zzz" }), 400);
-  eq(cell(d, "gnavi").state, "none");
+  // 手がかり（つながり・ID・広告費）が無い媒体は「載せていない」。人が「載せている」と決めたら「未登録」
+  eq([cell(d, "gnavi").state, cell(d, "gnavi").by], ["unused", "guess"]);
+  await handle(sb, admin, { action: "media_unused", storeId: S1, brandId: B1, media: "gnavi", unused: false });
+  eq([cell(await list(), "gnavi").state, t.crs_media_unused[0].used], ["none", true]);
   await handle(sb, admin, { ...put, media: "gnavi", loginType: "group" });
   eq([cell(await list(), "gnavi").state, t.crs_media_logins[0].login_type, t.crs_push_jobs[0].kind], ["checking", "group", "discover"]);
   const r = await handle(sb, admin, { ...put, media: "retty", login: "r-login" });
@@ -955,4 +959,31 @@ Deno.test("登録の表: 1つの ID で2つのお店の別の看板が見える�
   const l = (on: boolean) => ({ id: "l", media: "retty", credentialId: "k", service: "Retty", storeIds: ["s1", "s2"], status: "ok", job: null, shops: [shop("1", "s1", "s1匠味", on), shop("2", "s2", "s2うお蔵", on)] });
   eq(see({ logins: [l(false)], info: { items: [] } }), ["匠味:found", "鶏武者:none", "彩:none", "うお蔵:found", "黒霧屋:none"]);
   eq(see({ logins: [l(true)], info: { items: [] } }), ["匠味:connected", "鶏武者:none", "彩:none", "うお蔵:connected", "黒霧屋:none"]);
+});
+
+Deno.test("載せている媒体: つながり・ID・広告費の記録から決める。人が決めた物が先", () => {
+  const stores = [{ id: "s", brands: [{ id: "a", name: "黒霧屋" }, { id: "b", name: "うお蔵" }] }], none = { marks: [], accounts: [], creds: [], spend: [] };
+  const see = (d: any, m = "retty") => mediaUse(stores, { ...none, ...d }).filter((u: any) => u.media === m).map((u: any) => u.state + (u.by ? ":" + u.by : ""));
+  eq(see({}), ["off:guess", "off:guess"]);
+  // 看板の書いていない広告費は、つないだ看板があれば、その看板の物とみる
+  eq(see({ spend: [{ storeId: "s", media: "retty" }], accounts: [{ storeId: "s", brandId: "b", media: "retty", read: true, listed: 6 }] }), ["off:guess", "on"]);
+  eq(see({ spend: [{ storeId: "s", media: "retty" }] }), ["wait:cost", "wait:cost"]);
+  eq(see({ spend: [{ storeId: "s", media: "retty", brandId: "a" }], marks: [{ storeId: "s", brandId: "a", media: "retty", used: false }, { storeId: "s", brandId: "b", media: "retty", used: true }] }), ["off:person", "wait:person"]);
+  eq(see({ accounts: [{ storeId: "s", brandId: "a", media: "retty", read: true, listed: 0 }], creds: [{ storeId: "s", brandId: "b", media: "retty" }] }), ["zero", "wait:id"]);
+});
+Deno.test("まとめて結ぶ: 値段の合う方に結ぶ・2本目と料理の無い物は入れない・先の媒体で作る物に次の媒体を結ぶ", () => {
+  const row = (no: string, name: string, price: number, dishes: string[], listed = true) => ({ no, listed, title: name, done: false, p: { course: { name, price_in: price, list_price_in: null, caution: "" }, dishes: dishes.map((name) => ({ name })) } });
+  const led = (id: string, name: string, price_in: number) => ({ id, name, price_in, list_price_in: null, caution: "", dishes: [{ name: "参鶏湯" }] });
+  const [u] = linkPlan([{ key: "k", ledger: [led("m", "松コース", 6600), led("t", "竹コース", 6050)], accounts: [
+    { id: "R", media: "retty", taken: [], rows: [row("9", "桜コース", 5000, ["刺身"])] },
+    { id: "G", media: "gnavi", taken: ["t"], rows: [row("1", "松コース", 7700, ["参鶏湯"]), row("2", "松コース", 6600, ["参鶏湯"]), row("3", "席のみ予約", 0, []), row("4", "桜コース", 5000, ["刺身"]), row("5", "梅コース", 5500, ["鍋"]), row("6", "単品飲み放題", 2000, ["ビール"]), row("7", "竹コース", 6050, ["参鶏湯"])] },
+  ] }]);
+  eq(u.accounts.map((a: any) => a.id), ["G", "R"]);
+  eq(u.accounts[0].rows.map((r: any) => `${r.no}${r.kind}${r.to ?? ""}`), ["1twin", "2linkm", "3nofood", "4new", "5new", "6nofood", "7twin"]);
+  eq(u.accounts[1].rows.map((r: any) => [r.kind, r.to]), [["link", "new:G:4"]]);
+  eq(u.accounts[0].rows.filter((r: any) => r.kind === "new").map((r: any) => r.off), [[], ["retty"]]);
+});
+Deno.test("飾りだけの【】の後ろから、コースの名前を取り出す", () => {
+  const name = (title: string) => (parseTabelog as any)({ title, real_price: "5000", content: "", description: "" }, true, []).course.name;
+  eq(["【忘年会に◎3時間飲み放題付】黒コース◆もつ鍋など7品", "【忘年会に◎】【光月コース】もつ鍋", "【梅コース】キジ焼き丼"].map(name), ["黒コース", "光月コース", "梅コース"]);
 });

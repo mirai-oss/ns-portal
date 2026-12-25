@@ -1,7 +1,7 @@
 // コース管理の操作（2026-12-24）
 // POST { action, ... }。action: list / get / save / copy / delete / drink_save / drink_delete / preview / override_set / media_set /
 //   mark_published / mark_removed / terms_add / term_cancel / log_get /
-//   read_request / push_status / current_get / push_request / push_cancel / bulk_get / bulk_push / sort_get / sort_request / sort_save / import_preview / import_apply /
+//   read_request / push_status / current_get / push_request / push_cancel / bulk_get / bulk_push / sort_get / sort_request / sort_save / import_preview / import_apply / import_plan /
 //   login_list / login_save / login_delete / login_check / account_link / account_unlink /
 //   photo_list / photo_add / photo_sort / photo_caption / photo_delete / photo_crop_save
 // 環境変数 TABELOG_PUSH / GNAVI_PUSH が "on" のときだけ、その媒体への自動入力（push_request）を受ける

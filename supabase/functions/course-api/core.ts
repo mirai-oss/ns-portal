@@ -2,7 +2,7 @@
 // 権限: 見る＝店長（自分の店）・本部・社長（自分の法人）／変える＝本部・社長だけ。判定はすべてここ（サーバー）で行う。
 // deno-lint-ignore-file no-explicit-any
 import { type Caller, GbpError, type Sb, sha256Hex, storesWithCorp, type StoreCorp } from "../_shared/gbp.ts";
-import { allWarnings, blockers, cardOf, checkCrop, cropNote, initialCrop, outSize, PHOTO, sameShape, listView, MEDIA, MEDIA_OPS, mediaOverrides, nameKey, outsideOf, outsideView, baseFix, phaseOf, photosFor, preview, sameText, snapshotOf, stateOf, termsOf, LOGIN_MEDIA } from "./formats.ts";
+import { allWarnings, blockers, cardOf, checkCrop, cropNote, initialCrop, outSize, PHOTO, sameShape, listView, MEDIA, MEDIA_OPS, mediaOverrides, linkPlan, matchCourses, mediaUse, brandOfCred, outsideOf, outsideView, baseFix, phaseOf, photosFor, preview, sameText, snapshotOf, stateOf, termsOf, LOGIN_MEDIA } from "./formats.ts";
 
 const isUuid = (v: unknown) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v ?? ""));
 const bad = (msg: string): never => { throw new GbpError(400, msg); };
@@ -353,7 +353,7 @@ async function reorderLedger(sb: Sb, courses: any[], ids: string[]) {
 }
 
 // 取り込みの一覧に出す中身
-async function importData(sb: Sb, c: Caller, account: any) {
+async function importData(sb: Sb, c: Caller, account: any, ctx?: Ctx) {
   const media = account.media;
   const rows = (ck(await sb.from("crs_media_current").select("*").eq("account_id", account.id).order("media_course_id")) as any[]);
   const nos = rows.map((r) => r.media_course_id);
@@ -361,23 +361,20 @@ async function importData(sb: Sb, c: Caller, account: any) {
   const mine = ck(await sb.from("crs_courses").select("*").eq("store_id", account.store_id)) as any[];
   // ぐるなびの番号はお店ごとなので、この看板のコースだけを見る
   if (media !== "tabelog") have = have.filter((l) => mine.some((k) => k.id === l.course_id && (k.brand_id ?? null) === (account.brand_id ?? null)));
-  const x = await context(sb, c), corp = corpOf(x, account.store_id);
+  const x = ctx ?? await context(sb, c), corp = corpOf(x, account.store_id);
   const plans = corp ? ck(await sb.from("crs_drink_plans").select("*").eq("corporation_id", corp)) as any[] : [];
   const sig = await sha256Hex(JSON.stringify(rows.map((r) => [r.media_course_id, r.listed, Object.entries(r.fields ?? {}).sort()])));
   const registered = new Set(have.map((l) => l.media_course_id));
   const parsed = rows.map((r) => ({ r, p: MEDIA_OPS[media as "tabelog"].parse(r.fields, r.listed, plans) }));
-  // 同じ店・同じ看板の「今の内容」に同じ名前が1つだけあれば、結ぶ相手の案にする
-  const now = mine.filter((k) => phaseOf(k, today()) === "now" && (k.brand_id ?? null) === (account.brand_id ?? null));
-  const links = now.length ? await byCourse(sb, "crs_media_listings", "*", now.map((k) => k.id), "media") : [];
-  const free = now.filter((k) => !links.some((l) => l.course_id === k.id && l.media === media && l.media_course_id));
-  const link = new Map<string, any>();
-  for (const { r, p } of parsed) {
-    if (registered.has(r.media_course_id)) continue;
-    const key = nameKey(p.course.name), hit = free.filter((k) => nameKey(k.name) === key);
-    const twins = parsed.filter((z) => !registered.has(z.r.media_course_id) && nameKey(z.p.course.name) === key);
-    if (hit.length === 1 && twins.length === 1) link.set(r.media_course_id, hit[0]);
-  }
-  return { media, rows, parsed, link, registered, corp, plans, sig };
+  // 結べる相手 = 同じ店・同じ看板の「今の内容」で、この媒体の番号がまだ無いもの。案は、名前・値段・料理・注意書きで選ぶ
+  const now = mine.filter((k) => phaseOf(k, today()) === "now" && (k.brand_id ?? null) === (account.brand_id ?? null)), ids = now.map((k) => k.id);
+  const [links, dishes] = now.length ? await Promise.all([byCourse(sb, "crs_media_listings", "*", ids, "media"), byCourse(sb, "crs_dishes", "course_id,seq,name", ids, "seq")]) : [[], []];
+  const ledger = now.map((k) => ({ ...k, dishes: dishes.filter((d: any) => d.course_id === k.id) }));
+  const taken = now.filter((k) => links.some((l) => l.course_id === k.id && l.media === media && l.media_course_id)).map((k) => k.id);
+  const free = ledger.filter((k) => !taken.includes(k.id)), link = new Map<string, any>();
+  const m = matchCourses(parsed.filter(({ r }) => !registered.has(r.media_course_id)).map(({ r, p }) => ({ no: r.media_course_id, listed: r.listed, p })), free);
+  for (const [no, hit] of m.link) link.set(no, free.find((k) => k.id === hit.id));
+  return { media, rows, parsed, link, free, ledger, taken, registered, corp, plans, sig };
 }
 
 // 今ある台帳のコースに、媒体の番号を結ぶ。違う欄は言い換えに残し、「入れた内容」は媒体の今の値
@@ -444,10 +441,31 @@ async function needUnit(sb: Sb, c: Caller, b: any) {
   if (brandId ? !mine.some((z) => z.id === brandId) : mine.length) bad("看板を選んでください");
   return { storeId, brandId, brandName: mine.length > 1 ? mine.find((z) => z.id === brandId)!.name : "" };
 }
-async function setUnused(sb: Sb, c: Caller, u: { storeId: string; brandId: string | null }, media: string, on: boolean) {
+async function setUnused(sb: Sb, c: Caller, u: { storeId: string; brandId: string | null }, media: string, on: boolean, said = false) { // said = 「載せている」と人が決めた
   const q = sb.from("crs_media_unused").delete().eq("store_id", u.storeId).eq("media", media);
   ck(await (u.brandId ? q.eq("brand_id", u.brandId) : q.is("brand_id", null)));
-  if (on) ck(await sb.from("crs_media_unused").insert({ store_id: u.storeId, brand_id: u.brandId, media, created_by: c.id }));
+  if (on || said) ck(await sb.from("crs_media_unused").insert({ store_id: u.storeId, brand_id: u.brandId, media, used: !on, created_by: c.id }));
+}
+// お店（看板）ごとの、載せている媒体。広告費は「記録があるか」だけを見て、金額は読まない
+async function usesOf(sb: Sb, c: Caller, x: Ctx, accounts: any[], current: any[], items?: any[]) {
+  const stores = x.stores.filter((s) => s.active && c.storeIds.includes(s.id)).map((s) => ({ id: s.id, name: s.name, brands: x.brands.filter((b) => b.store_id === s.id && b.is_active !== false).map((b) => ({ id: b.id, name: b.name })) }));
+  if (!stores.length) return [];
+  const ids = stores.map((s) => s.id), d = new Date(Date.now() + 9 * 36e5), from = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 5, 1)).toISOString().slice(0, 7);
+  const [marks, spend, info] = await Promise.all([
+    sb.from("crs_media_unused").select("store_id,brand_id,media,used").in("store_id", ids).then(ck) as Promise<any[]>,
+    sb.from("ad_costs").select("store_id,brand_name,media_name").in("store_id", ids).gte("year_month", from).in("media_name", LOGIN_MEDIA.map((m) => m.name)).then(ck) as Promise<any[]>,
+    items ?? sb.rpc("crs_info_list", { p_user: c.id }).then(ck).then((z: any) => z.items as any[]),
+  ]);
+  const media = (n: string) => LOGIN_MEDIA.find((m) => m.name === n)!.key;
+  return mediaUse(stores, {
+    marks: marks.map((m) => ({ storeId: m.store_id, brandId: m.brand_id ?? null, media: m.media, used: m.used === true })),
+    accounts: accounts.filter((a) => ids.includes(a.store_id)).map((a) => { const own = current.filter((r) => r.account_id === a.id); return { storeId: a.store_id, brandId: a.brand_id ?? null, media: a.media, read: own.length > 0, listed: own.filter((r) => r.listed).length }; }),
+    creds: info.flatMap((k: any) => k.storeIds.flatMap((id: string) => { const s = stores.find((z) => z.id === id); return s ? [{ storeId: id, brandId: brandOfCred(k.service, s), media: k.media }] : []; })),
+    spend: spend.map((a) => {
+      const name = String(a.brand_name ?? "").trim(), s = stores.find((z) => z.id === a.store_id)!, b = name ? s.brands.filter((z) => name.includes(z.name)) : [];
+      return { storeId: a.store_id, media: media(a.media_name), brandId: name ? b[0]?.id ?? "?" : undefined };
+    }),
+  });
 }
 async function loginList(sb: Sb, c: Caller) {
   const x = await context(sb, c);
@@ -492,9 +510,10 @@ async function loginList(sb: Sb, c: Caller) {
     });
   }
   const has = (media: string, storeId: string) => accounts.some((a) => a.media === media && a.store_id === storeId);
-  const unused = c.storeIds.length ? ck(await sb.from("crs_media_unused").select("store_id,brand_id,media").in("store_id", c.storeIds)) as any[] : [];
+  const live = accounts.filter((a) => c.storeIds.includes(a.store_id)), current = live.length ? ck(await sb.from("crs_media_current").select("account_id,listed").in("account_id", live.map((a) => a.id))) as any[] : [];
+  const uses = await usesOf(sb, c, x, live, current, items);
   return {
-    logins: out, stores, corporations: corps, unused: unused.map((u) => ({ storeId: u.store_id, brandId: u.brand_id ?? null, media: u.media })),
+    logins: out, stores, corporations: corps, uses,
     info: {
       canView: info.canView, canEdit: info.canEdit,
       // まだ使っていない登録。covered = そのお店は、もう別のログインでつないである
@@ -721,9 +740,10 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
         rowsOf: (id: string) => current.filter((r) => r.account_id === id), listingsOf: (id: string) => listings.filter((z) => z.course_id === id),
         dishesOf: (id: string) => dishes.filter((z) => z.course_id === id), drinkOf: (k: any) => drinks.find((z) => z.id === k.drink_plan_id) ?? null,
       }, today()) : {};
+      const uses = await usesOf(sb, c, x, accounts, current);
       const readOf = (id: string) => current.reduce((m: string | null, r) => r.account_id === id && (!m || r.read_at < m) ? r.read_at : m, null);
       return {
-        admin: c.admin, outside,
+        admin: c.admin, outside, uses,
         pushReady: Object.fromEntries(Object.keys(PUSH_ENV).map((m) => [m, pushReady(m)])),
         stores: stores.map((s) => ({
           id: s.id, name: s.name, corporationId: s.corporationId, brands: x.brands.filter((br) => br.store_id === s.id && br.is_active !== false).map((br) => ({ id: br.id, name: br.name })),
@@ -1043,7 +1063,7 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       adminOnly(c);
       const media = String(b.media ?? ""), unit = await needUnit(sb, c, b);
       if (!LOGIN_MEDIA.some((m) => m.key === media)) bad("媒体を選んでください");
-      await setUnused(sb, c, unit, media, b.unused === true);
+      await setUnused(sb, c, unit, media, b.unused === true, b.unused !== true);
       return { ok: true };
     }
     case "login_delete": {
@@ -1280,12 +1300,14 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       const rows = d.parsed.filter(({ r }) => want.has(r.media_course_id) && !d.registered.has(r.media_course_id));
       if (!rows.length) bad("台帳に入れるコースを選んでください");
       const links: Record<string, unknown> = b.links ?? {};
-      // 画面で見た相手と違えば、何もしない
-      if (rows.some(({ r }) => links[r.media_course_id] && d.link.get(r.media_course_id)?.id !== links[r.media_course_id])) throw new GbpError(409, "台帳が変わりました。もう一度開き直してください", "conflict");
-      const ids: string[] = [], media = d.media;
+      // 相手は、この看板の、まだこの媒体の番号が無いコースだけ。同じ相手に2つは結ばない
+      const to = rows.map(({ r }) => links[r.media_course_id]).filter(Boolean);
+      if (new Set(to).size !== to.length) bad("同じコースに、2つは結べません");
+      if (to.some((id) => !d.free.some((k) => k.id === id))) throw new GbpError(409, "台帳が変わりました。もう一度開き直してください", "conflict");
+      const ids: string[] = [], made_: Record<string, string> = {}, media = d.media;
       for (const { r, p } of rows) {
         if (links[r.media_course_id]) {
-          const course = d.link.get(r.media_course_id);
+          const course = d.free.find((k) => k.id === links[r.media_course_id])!;
           await linkCourse(sb, c.id, course, media, r);
           ids.push(course.id);
           await audit(sb, c.id, "crs_import_link", { course_id: course.id, account_id: a.id, media_course_id: r.media_course_id });
@@ -1308,10 +1330,25 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
           published_at: r.read_at, published_by: c.id, removed_at: r.listed ? null : r.read_at,
         });
         if (made.error) { await sb.from("crs_courses").delete().eq("id", id); ck(made); } // 番号の無い台帳を残さない
-        ids.push(id);
+        // ほかの媒体に載っていないと分かっている物は、そこには「出さない」にしておく（「新しく入れる」の作業を増やさない）
+        for (const m of [...new Set([b.off?.[r.media_course_id]].flat().filter((m: any) => m !== media && Object.hasOwn(MEDIA, m)))] as string[]) ck(await sb.from("crs_media_listings").insert({ course_id: id, media: m, enabled: false }));
+        ids.push(id); made_[r.media_course_id] = id;
         await audit(sb, c.id, "crs_import", { course_id: id, account_id: a.id, media_course_id: r.media_course_id });
       }
-      return { ids };
+      return { ids, made: made_ };
+    }
+    case "import_plan": { // 全部のお店の「まとめて結ぶ」の案。何も変えない
+      adminOnly(c);
+      const x = await context(sb, c), accounts = (ck(await sb.from("crs_media_accounts").select("*").in("store_id", c.storeIds).eq("is_active", true)) as any[]).filter((a) => Object.hasOwn(PUSH_ENV, a.media));
+      const data = await Promise.all(accounts.map((a) => importData(sb, c, a, x))), units = new Map<string, any>();
+      accounts.forEach((a, i) => {
+        const d = data[i], key = `${a.store_id}|${a.brand_id ?? ""}`, u = units.get(key) ?? { key, ledger: d.ledger, accounts: [] };
+        u.accounts.push({ id: a.id, media: a.media, taken: d.taken, rows: d.parsed.map(({ r, p }) => ({ no: r.media_course_id, listed: r.listed, title: String(r.fields[MEDIA_OPS[a.media as "tabelog"].titleKey] ?? ""), done: d.registered.has(r.media_course_id), p })) });
+        units.set(key, u);
+      });
+      const name = (key: string) => { const [s, b] = key.split("|"), many = x.brands.filter((z) => z.store_id === s && z.is_active !== false).length > 1; return (x.stores.find((z) => z.id === s)?.name ?? "") + (many ? `／${x.brands.find((z) => z.id === b)?.name ?? ""}` : ""); };
+      const order = (key: string) => x.stores.findIndex((s) => s.id === key.split("|")[0]);
+      return { units: linkPlan([...units.values()]).map((u: any) => ({ ...u, name: name(u.key), accounts: u.accounts.map((a: any) => ({ ...a, sig: data[accounts.findIndex((z) => z.id === a.id)].sig })) })).sort((a: any, b: any) => order(a.key) - order(b.key)) };
     }
   }
   throw new GbpError(400, "不明な操作です");

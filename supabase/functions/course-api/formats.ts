@@ -418,8 +418,18 @@ function drinkMinutes(s) {
   const hit = hits.find((x) => x.near) ?? hits[0];
   return hit && hit.n >= 1 && hit.n <= 600 ? hit.n : null;
 }
+// 【忘年会に◎】【宴会に最適】【忘年会に◎3時間飲み放題付】のような、コースの名前ではない飾り
+const DECO = /^(?:[☆★◎♪\s]|(?:忘|新)年会|歓?送?迎?会|歓送迎会|宴会|女子会|に|は|も|◎|最適|おすすめ|オススメ|限定|生ビール付き?|[0-9０-９.]+(?:時間|分|[HhＨ])飲み放題(?:付き?)?|[・&＆])+$/;
 function splitTitle(title) {
-  const t = text(title);
+  let t = text(title);
+  // 飾りだけの【】は、先に外す。外すと名前が無くなるときは、そのまま
+  const first = t.match(/^[^【]*【([^】]*)】/);
+  if (first && DECO.test(first[1])) {
+    const rest = t.slice(first[0].length).trim(), said = rest.match(/^([^\s◆☆★♪【】\/／]{1,10}コース)(?=[◆☆★♪【\/／\s]|$)/);
+    if (said) return { prefix: first[0].trim().slice(0, 60), name: said[1], headline: rest.slice(said[0].length).replace(/^[◆☆★♪\/／\s]+/, "").split("【")[0].trim() };
+    if (/【[^】]+】/.test(rest)) t = rest;
+    else if (/飲み放題/.test(rest) && !/[◆\/／][^◆\/／]*?(?:コース|[0-9０-９,，]+円)/.test(rest)) return { prefix: first[0].trim().slice(0, 60), name: rest.split(/⇒|→|◆|[〈(（]/)[0].replace(/\s*[0-9０-９,，]+円.*$/, "").trim() || rest, headline: "" };
+  }
   const open = t.indexOf("【"), close = open < 0 ? -1 : t.indexOf("】", open);
   const bracket = close > open ? t.slice(open + 1, close) : "";
   const named = bracket.match(/[＜<]([^＞>]+)[＞>]/) ?? t.match(/[＜<]([^＞>]+)[＞>]/);
@@ -629,6 +639,90 @@ export const MEDIA_OPS = {
 // コース名を比べるとき（空白と全角半角の違いは無視）
 export const nameKey = (s) => String(s ?? "").normalize("NFKC").replace(/\s+/g, "");
 
+// ---- 媒体のコースと、台帳のコースの結び付け ----
+const pairs = (s) => { const t = String(s ?? "").normalize("NFKC").replace(/[\s・、。＋+◆☆★◎♪\/【】<>()「」『』]/g, ""), m = new Map(); for (let i = 0; i < t.length - 1; i++) { const k = t.slice(i, i + 2); m.set(k, (m.get(k) ?? 0) + 1); } return m; };
+// 2つの文がどれだけ同じか（0〜1）
+export function alike(a, b) {
+  const x = pairs(a), y = pairs(b), n = [...x.values(), ...y.values()].reduce((p, q) => p + q, 0);
+  if (!n) return 0;
+  let same = 0; for (const [k, v] of x) same += Math.min(v, y.get(k) ?? 0);
+  return 2 * same / n;
+}
+const soft = (s) => nameKey(s).replace(/王道の?|生ビール付き?|付き?(?=[+＋]|$)/g, "");
+const NAME_NEAR = 0.7;
+// rows: [{ no, listed, p }]（p = MEDIA_OPS.parse の返り値）／ ledger: [{ id, name, price_in, list_price_in, caution, dishes:[{name}] }]
+// 返すのは no → { id, exact, price }（台帳の1つに、媒体の1つだけ）と、同じ名前の2本目 no → id
+export function matchCourses(rows, ledger) {
+  const all = [];
+  for (const r of rows) for (const k of ledger) {
+    const c = r.p.course, exact = nameKey(c.name) === nameKey(k.name), price = c.price_in !== null && c.price_in === k.price_in;
+    const near = !exact && alike(soft(c.name), soft(k.name)) >= NAME_NEAR;
+    if (!exact && !near) continue;
+    const words = (xs) => xs.map((d) => d.name).join("\n");
+    all.push({ no: r.no, id: k.id, exact, price, ok: exact || price, score: (exact ? 3 : 1) + (price ? 3 : 0) + (r.listed ? 2 : 0) + 2 * alike(words(r.p.dishes), words(k.dishes)) + alike(c.caution, k.caution) + ((c.list_price_in ?? null) === (k.list_price_in ?? null) ? 0.5 : 0) });
+  }
+  const link = new Map(), taken = new Set();
+  for (const x of all.filter((x) => x.ok).sort((a, b) => b.score - a.score || String(a.no).localeCompare(String(b.no), "en", { numeric: true }))) {
+    if (link.has(x.no) || taken.has(x.id)) continue;
+    link.set(x.no, { id: x.id, exact: x.exact, price: x.price }); taken.add(x.id);
+  }
+  const twin = new Map();
+  for (const x of all.sort((a, b) => b.score - a.score)) if (!link.has(x.no) && !twin.has(x.no) && taken.has(x.id)) twin.set(x.no, x.id);
+  return { link, twin };
+}
+const MEDIA_ORDER = ["tabelog", "gnavi", "hotpepper", "retty"];
+// 全部のお店の「まとめて結ぶ」の案。units: [{ key, ledger, accounts:[{ id, media, taken:[結び済みの台帳のid], rows:[{ no, listed, title, done, p }] }] }]
+// 1つ目の媒体で新しく作るコースに、次の媒体の同じコースを結べるよう、「new:アカウント:番号」を台帳にあるものとして続ける
+export function linkPlan(units) {
+  return units.map((u) => {
+    const ledger = u.ledger.map((k) => ({ ...k })), accounts = [];
+    for (const a of [...u.accounts].sort((x, y) => MEDIA_ORDER.indexOf(x.media) - MEDIA_ORDER.indexOf(y.media))) {
+      const open = a.rows.filter((r) => !r.done), free = ledger.filter((k) => !a.taken.includes(k.id));
+      const { link, twin } = matchCourses(open, free), had = matchCourses(open, ledger.filter((k) => a.taken.includes(k.id)));
+      const rows = open.map((r) => {
+        const c = r.p.course, hit = link.get(r.no), second = twin.get(r.no) ?? had.link.get(r.no)?.id ?? had.twin.get(r.no);
+        const base = { no: r.no, title: r.title, name: c.name, price: c.price_in, dishes: r.p.dishes.length, listed: r.listed };
+        const to = hit && ledger.find((k) => k.id === hit.id);
+        if (hit) return { ...base, kind: r.listed ? "link" : "off", to: hit.id, toName: to.name, toPrice: to.price_in, priceDiff: c.price_in !== to.price_in };
+        if (!r.listed) return { ...base, kind: "off", to: null };
+        if (second) { const k = ledger.find((z) => z.id === second); return { ...base, kind: "twin", to: null, toName: k.name, toPrice: k.price_in }; }
+        // 料理の提供がある物だけがコース。飲み放題だけの物は、内容の欄に飲み物が並んでいても入れない
+        if (!r.p.dishes.length || (/飲み放題/.test(c.name) && !/食べ|コース|鍋|焼|料理/.test(c.name))) return { ...base, kind: "nofood", to: null };
+        return { ...base, kind: "new", to: null };
+      });
+      // 同じ名前の物が2本あり、どちらも台帳に無いときは、1本目だけを作る
+      const seen = new Map();
+      for (const r of rows) if (r.kind === "new") {
+        const same = seen.get(nameKey(r.name));
+        if (same) Object.assign(r, { kind: "twin", toName: same.name, toPrice: same.price }); else seen.set(nameKey(r.name), r);
+      }
+      for (const r of rows) if (r.kind === "new") { const p = open.find((z) => z.no === r.no).p; ledger.push({ id: `new:${a.id}:${r.no}`, name: r.name, price_in: r.price, list_price_in: p.course.list_price_in, caution: p.course.caution, dishes: p.dishes, fresh: true }); }
+      accounts.push({ id: a.id, media: a.media, done: a.rows.length - open.length, read: a.rows.length > 0, rows, options: free.map((k) => ({ id: k.id, name: k.name, price: k.price_in })) });
+    }
+    // 新しく作るコースのうち、もう読んである媒体に相手が見つからなかった物は、その媒体には「出さない」にする
+    for (const a of accounts) for (const r of a.rows) if (r.kind === "new") r.off = accounts.filter((z) => z !== a && z.read && !z.rows.some((x) => x.to === `new:${a.id}:${r.no}`)).map((z) => z.media);
+    return { key: u.key, accounts };
+  });
+}
+
+// ---- お店（看板）ごとの、載せている媒体 ----
+// marks = 人が決めた物 [{ storeId, brandId, media, used }]／accounts = つないだ看板 [{ storeId, brandId, media, listed, read }]／creds = ID の登録 [{ storeId, brandId, media }]／spend = 最近の広告費 [{ storeId, brandId|undefined, media }]（brandId が undefined = どの看板か書いていない）
+// state: on = 載っている／zero = つないだが掲載が0／wait = 載せているはずだが、まだつないでいない／off = 載せていない（by: person = 人が決めた、guess = 手がかりが無い）
+export function mediaUse(stores, { marks, accounts, creds, spend }) {
+  const out = [];
+  for (const s of stores) for (const b of s.brands.length ? s.brands : [{ id: null, name: "" }]) for (const m of LOGIN_MEDIA) {
+    const here = (x) => x.storeId === s.id && x.media === m.key && (x.brandId ?? null) === b.id, base = { storeId: s.id, brandId: b.id, media: m.key };
+    const mark = marks.find(here), a = accounts.find(here);
+    if (a && mark?.used !== false) { out.push({ ...base, state: !a.read ? "wait" : a.listed ? "on" : "zero", linked: true, listed: a.listed }); continue; }
+    if (mark) { out.push({ ...base, state: mark.used ? "wait" : "off", by: "person" }); continue; }
+    if (creds.some(here)) { out.push({ ...base, state: "wait", by: "id" }); continue; }
+    const other = accounts.some((x) => x.storeId === s.id && x.media === m.key) || creds.some((x) => x.storeId === s.id && x.media === m.key);
+    const paid = spend.some((x) => x.storeId === s.id && x.media === m.key && (x.brandId === undefined ? !other : x.brandId === b.id));
+    out.push({ ...base, state: paid ? "wait" : "off", by: paid ? "cost" : "guess" });
+  }
+  return out;
+}
+
 // ---- 媒体で直接変わったこと（最後に入れた・取り込んだときの記録と、媒体から読んだ今の値を比べる）----
 // changed = 直されている／stopped = 掲載が止まっている／gone = コースが無くなった／back = 出していないはずなのに載っている
 // row: 読んだ今の値（無ければ null）、readAt: その看板を読んだ日時。記録より前に読んだ値では、何も言わない
@@ -754,7 +848,9 @@ export function loginBoard(data) {
   const busy = (l) => ["queued", "running"].includes(l.job?.status);
   const cell = (store, brandId, m) => {
     const here = (x) => x && x.storeId === store.id && (x.brandId ?? null) === brandId;
-    const unused = () => (data.unused ?? []).some((u) => here(u) && u.media === m.key) ? "unused" : "none";
+    // 載せていない = 人が決めた物と、つながり・ID・広告費のどの手がかりも無い物
+    const use = (data.uses ?? []).find((u) => here(u) && u.media === m.key);
+    const unused = () => use?.state === "off" ? "unused" : "none";
     for (const l of data.logins) for (const shop of l.media === m.key ? l.shops : []) {
       if (here(shop.account)) return { state: busy(l) ? "checking" : l.status === "failed" ? "failed" : "connected", login: l, shop };
     }
@@ -778,7 +874,7 @@ export function loginBoard(data) {
   };
   const units = data.stores.flatMap((s) => (s.brands.length ? s.brands : [{ id: null, name: "" }]).map((b) => ({
     storeId: s.id, brandId: b.id, storeName: s.name, brandName: b.name, several: s.brands.length > 1, off: !s.brands.length, corporationId: s.corporationId,
-    cells: LOGIN_MEDIA.map((m) => ({ media: m.key, name: m.name, auto: m.auto, ...cell(s, b.id, m) })),
+    cells: LOGIN_MEDIA.map((m) => ({ media: m.key, name: m.name, auto: m.auto, by: (data.uses ?? []).find((u) => u.storeId === s.id && u.brandId === b.id && u.media === m.key)?.by, ...cell(s, b.id, m) })),
   })));
   const used = new Set(units.flatMap((u) => u.cells.map((c) => c.cred?.id)).filter(Boolean));
   const shown = (l, f) => units.some((u) => u.cells.some((c) => c.login?.id === l.id && c.shop?.extId === f.extId));
