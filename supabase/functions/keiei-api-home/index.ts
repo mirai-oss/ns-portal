@@ -61,8 +61,9 @@ async function resolveScope(sb: ReturnType<typeof createClient>, uid: string) {
   if (u.role === "TEAM") {
     const own = await sb.from("user_stores").select("store_id").eq("user_id", uid);
     const team = u.team_id ? await sb.from("team_stores").select("store_id").eq("team_id", u.team_id) : { data: [], error: null };
-    if (own.error || team.error) throw new Error("担当店舗を読めませんでした");
-    const ids = [...new Set([...(own.data ?? []), ...(team.data ?? [])].map((r: any) => String(r.store_id)))];
+    const wide = await (sb as any).rpc("view_store_ids", { p_user: uid }); // 会社の全店を見られる印（2026-12-25h）
+    if (own.error || team.error || wide.error) throw new Error("担当店舗を読めませんでした");
+    const ids = [...new Set([...(own.data ?? []), ...(team.data ?? [])].map((r: any) => String(r.store_id)).concat(((wide.data ?? []) as unknown[]).map(String)))];
     return { allowed: true as const, role: u.role, isMaster: false, restrictedStoreIds: ids };
   }
   if (u.role === "TENCHO") {

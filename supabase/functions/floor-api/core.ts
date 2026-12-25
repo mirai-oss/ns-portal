@@ -130,6 +130,21 @@ async function seats(sb: Sb, storeId: string, date: string, now: Date): Promise<
   return list;
 }
 
+/* ---- 予約帳を取り込んでいるお店 ----
+   予約帳が無いお店を選んでも何も出ないので、お店の一覧から外す。60日より前で取り込みが止まった店も外れる。 */
+const bookMemo = new Map<string, { at: number; has: boolean }>(); // 1時間は覚えておく
+async function withBook(sb: Sb, ids: string[], now: Date): Promise<string[]> {
+  const from = new Date(now.getTime() - 60 * 864e5).toISOString().slice(0, 10);
+  const has = await Promise.all(ids.map(async (id) => {
+    const m = bookMemo.get(id); if (m && now.getTime() - m.at < 36e5) return m.has;
+    const q = await sb.from("rsv_reservations").select("id").eq("store_id", id).in("source", ["tabelog_note", "dinii"]).gte("visit_date", from).limit(1);
+    if (q.error) { console.error("floor book", q.error.code); return m?.has ?? true; } // 確かめられないときは消さない（営業中の画面を止めない）
+    const v = (q.data ?? []).length > 0; bookMemo.set(id, { at: now.getTime(), has: v });
+    return v;
+  }));
+  return ids.filter((_, i) => has[i]);
+}
+
 /* ---- だれが使っているか ---- */
 type Actor = { kind: "device" | "user"; storeIds: string[]; user: string | null; device: string | null; manage: boolean; lead: boolean; label?: string };
 async function actorOf(sb: Sb, b: any, caller: () => Promise<Caller>, now: Date): Promise<Actor> {
@@ -164,7 +179,8 @@ export async function handle(sb: Sb, b: any, caller: () => Promise<Caller>, now 
   }
   const a = await actorOf(sb, b, caller, now);
   if (b.action === "me") {
-    const st = a.storeIds.length ? rows(await sb.from("stores").select("id,name").in("id", a.storeIds).eq("is_active", true).order("sort_order")) : [];
+    const ids = await withBook(sb, a.storeIds, now);
+    const st = ids.length ? rows(await sb.from("stores").select("id,name").in("id", ids).eq("is_active", true).order("sort_order")) : [];
     return { kind: a.kind, stores: st, can_manage: a.manage, can_all: a.lead, ...(a.label ? { label: a.label } : {}) };
   }
   const store = uuid(b.store_id, "お店");

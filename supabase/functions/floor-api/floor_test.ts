@@ -142,3 +142,13 @@ Deno.test("お店を切り替えられる端末は、チーム長以上だけが
   await assertRejects(() => handle(fake({}).sb, { action: "device_new", store_id: ST, label: "x", all: true }, who(false)));
   const g = fake({}); await handle(g.sb, { action: "device_new", store_id: ST, label: "x" }, who(false)); eq(g.log[0][2].all_stores, false);
 });
+Deno.test("お店の一覧には、予約帳を取り込んでいるお店だけが出る", async () => {
+  const A = "aaaaaaaa-0000-4000-8000-000000000001", B = "aaaaaaaa-0000-4000-8000-000000000002", C = "aaaaaaaa-0000-4000-8000-000000000003";
+  const seen: Record<string, any> = {};
+  const from = (t: string) => { let id = "", ids: string[] = []; const q: any = { then: (f: any, g: any) => Promise.resolve(t === "stores" ? { data: ids.map((x) => ({ id: x, name: x })), error: null } : id === C ? { data: null, error: { code: "x" } } : { data: id === A ? [{ id: "r" }] : [], error: null }).then(f, g) };
+    for (const m of ["select", "eq", "in", "gte", "order", "limit"]) q[m] = (...a: any[]) => { if (a[0] === "store_id") id = a[1]; if (t === "stores" && m === "in") ids = a[1]; if (m === "gte") seen.from = a[1]; return q; };
+    return q; };
+  const r = await handle({ from } as any, { action: "me" }, user([A, B, C]));
+  eq(r.stores.map((s: any) => s.id), [A, C]); // 予約帳が無い B は外す。確かめられない C は残す
+  eq((Date.now() - Date.parse(seen.from)) / 864e5 < 62, true);
+});

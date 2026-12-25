@@ -8,6 +8,15 @@
 
 ---
 
+## 2026-12-25 坂本さん: 会社の全店（トーホー7店）を、ほかの画面でも見られるように・iPad のお店は予約帳のある店だけ（社長の指示）
+- 席ごとの提供（iPad）のお店の一覧は、直近60日に予約帳（食べログノート・ダイニー）の取り込みがあるお店だけ。取り込みが始まれば自動で出る（1時間以内）。
+- 「会社の全店を見る」印は `flr_viewers`（人×会社）。`view_store_ids(人)`／`my_view_store_ids()` が、チーム長のときだけ、その会社の営業中のお店を返す。担当店の表（user_stores・team_stores）は変えていない。
+- 広げたもの: 経営の数字（kd_* の my_assigned_store_ids、keiei-api-home／dashboard-summary／reservation）、入金（bank_store_visible）、日報の売上の表（dash_*）、データ出力（export_allowed_store_ids）、マニュアル、その店の部下（アルバイト・社員・店長）の日報と勤怠（can_view）。
+- 広げていないもの: 承認者、日報の提出のお知らせの宛先（notify_report は can_view_assigned）、個人のタスク（can_see_task）、人事の操作（hr_can_act_store）、給与の行（sf_payroll_sync は my_own_store_ids）、同格のチーム長の日報。
+- 確認: 本番で取り消し付きの前後比較。変わったのは坂本さんだけ・給与の行は同じ・お知らせの組と承認者は同じ・戻しの SQL で関数と鍵が完全に元に戻る。
+- 戻すとき: `supabase/2026-12-25h_company_viewer_rollback.sql`（先に keiei-api の3本を前の版に戻す）。印だけ外すなら flr_viewers の行を消す（iPad の画面も4店に戻る）。
+- 気づき: `keiei-corp-scope.itest.ts` は、12/24 の「チーム長は担当店だけ」の変更のあと、4件が前の決まりのまま落ちている（この変更の前から）。
+
 ## 2026-12-25 通知の行き先を会社ごとに切り替えた（社長OK・指示役 13:22）
 
 - 応募の通知と勤怠確認の一部が、新しい Slack の場所へ出る。詳細・戻し方は非公開の NStyle-AI。次の本物の通知で出方を確かめる。

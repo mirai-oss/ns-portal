@@ -110,7 +110,7 @@ class Q {
       const names = this.cols.split(",").map((c) => c.trim()).filter(Boolean);
       rows = rows.map((r) => Object.fromEntries(names.map((n) => [n, r[n]])));
     }
-    rows = rows.map((r) => ({ ...r }));
+    rows = rows.map((r) => r && typeof r === "object" ? { ...r } : r);  // 値だけを返す関数（setof uuid など）はそのまま
     if (this.single) {
       if (rows.length > 1) return { data: null, error: { message: "multiple rows" }, count };
       return { data: rows[0] ?? null, error: null, count };

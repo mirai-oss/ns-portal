@@ -360,7 +360,7 @@ async function start(){
   else if(r.status===401)return authLost(r.body?.code);
   else if((r.status===0||r.status>=500||r.status===429)&&ls.json(ME_KEY)){me=ls.json(ME_KEY);net=r.status?"err":"off"}
   else return gate(r.body?.error||"つながりませんでした。少し待ってから開き直してください。",r.status===0||r.status>=500);
-  if(!me.stores?.length)return gate("見られるお店がありません。本部に確かめてください。");
+  if(!me.stores?.length)return gate("予約帳を取り込んでいるお店がありません。本部に確かめてください。");
   shell();
   const s=ls.get(STORE_KEY);
   await selectStore(me.stores.some(x=>x.id===s)?s:me.stores[0].id);

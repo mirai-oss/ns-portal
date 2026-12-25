@@ -234,3 +234,12 @@ Deno.test("reservation: 制限なしは従来どおり／法人限定は自法�
   assertEquals(l.json.totalCount, 4); assertNotEquals(l.json.totalCount, 8);
   assertEquals((await call(h, "t.staff.sig", { mode: "list", ...q })).status, 403);
 });
+
+// 2026-12-25h: 「会社の全店を見られる」印（view_store_ids）のあるチーム長は、担当店が無くてもその店が見える。会社の限定は、印があっても外れない
+Deno.test("チーム長: 会社の全店の印で見える店が増える・会社の限定はそのまま", async () => {
+  const h = await home, ids = async (t: string) => (await call(h, t, { as_of: "2026-11-28" })).json.stores.map((s: any) => s.storeId);
+  setWorld(); assertEquals(await ids("t.teamroleB.sig"), []);
+  setWorld({ rpcs: { view_store_ids: (a: any) => a.p_user === "u-team-roleB" ? [A1, B1] as any : [] } });
+  assertEquals(await ids("t.teamroleB.sig"), [B1]);
+  assertEquals(await ids("t.teamucOverRole.sig"), []);
+});
