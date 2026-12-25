@@ -219,7 +219,9 @@ const yen=n=>n==null||n===""?"値段が未入力":Number(n).toLocaleString("ja-J
 const fmtD=s=>s?new Date(s).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"}):"";
 const opts=(xs,v,none)=>(none!=null?`<option value="">${esc(none)}</option>`:"")+xs.map(x=>`<option value="${esc(x.id)}" ${x.id===v?"selected":""}>${esc(x.name)}</option>`).join("");
 const ST_NAME={draft:"下書き",active:"掲載中",ended:"終了"};
-const MEDIA_TABS=[["tabelog","食べログ"],["hotpepper","ホットペッパー"],["gnavi","ぐるなび"]];
+const MEDIA_TABS=[["tabelog","食べログ"],["hotpepper","ホットペッパー"],["gnavi","ぐるなび"],["retty","Retty"]];
+// Retty は、つないだお店（か、番号を入れたコースがあるお店）だけに出す
+const tabs=()=>MEDIA_TABS.filter(([k])=>k!=="retty"||(curStore()?.media_accounts||[]).some(a=>a.media===k)||LIST.courses.some(c=>c.store_id===SID&&c.cards[k]?.no));
 const mediaName=k=>MEDIA_TABS.find(m=>m[0]===k)[1];
 const mediaTag=(k,s)=>`<span class="tag ${s==="反映済み"||s==="次の内容を反映済み"?"on":s==="変更あり"?"warn":s==="取り下げが必要"?"bad":""}">${mediaName(k)} ${esc(s)}</span>`;
 const PHASE_NAME={now:"いま載せている",next:"これから",past:"過去",draft:"下書き"},PHASE_SHORT={now:"いま",next:"これから",past:"過去",draft:"下書き"};
@@ -275,7 +277,7 @@ function shell(){
 }
 // 一覧と「見え方」で、どの媒体の形で見るか
 let LOOK="tabelog";try{const k=localStorage.getItem("crs_look");if(MEDIA_TABS.some(m=>m[0]===k))LOOK=k;}catch(e){}
-const lookSeg=()=>`<div class="seg tight" role="group" aria-label="どの媒体の見え方か">${MEDIA_TABS.map(([k,n])=>`<button data-look="${k}" class="${LOOK===k?"on":""}">${n}</button>`).join("")}</div>`;
+const lookSeg=()=>`<div class="seg tight" role="group" aria-label="どの媒体の見え方か">${tabs().map(([k,n])=>`<button data-look="${k}" class="${LOOK===k?"on":""}">${n}</button>`).join("")}</div>`;
 function setLook(k){LOOK=k;try{localStorage.setItem("crs_look",k)}catch(e){}drawList();drawLook();}
 // 写真: 台帳の写真があればそれ、無ければ媒体に今出ている写真
 const thumb=(url,label)=>`<span class="th">${imgSrc(url)?`<img src="${imgSrc(url)}" alt="${label}" loading="lazy" referrerpolicy="no-referrer">`:"写真なし"}</span>`;
@@ -287,7 +289,7 @@ function marks(c,k){
 }
 function cardHtml(c){
   const period=[c.apply_from&&c.apply_from>today()?md(c.apply_from)+"から":"",c.apply_to?md(c.apply_to)+"まで":""].filter(Boolean);
-  const only=MEDIA_TABS.filter(([k])=>c.enabled[k]);
+  const only=tabs().filter(([k])=>c.enabled[k]);
   const need=c.phase==="draft"?[]:c.need.filter(k=>c.phase!=="past"||c.media[k]==="取り下げが必要");
   const calm=c.phase==="draft"||c.phase==="past"?"":Object.values(c.media).every(v=>v==="未記録"||v==="出さない")?"媒体の記録はまだありません":"媒体はすべて反映済み";
   const x=c.cards[LOOK];
@@ -361,6 +363,7 @@ function listHtml(xs){
 }
 const TODO_KIND={new:"新しく入れる",change:"直す",remove:"取り下げる"};
 function drawList(){
+  if(!tabs().some(([k])=>k===LOOK))LOOK="tabelog";if(!tabs().some(([k])=>k===MEDIA))MEDIA="tabelog"; // このお店に無い媒体の見え方は、食べログに戻す
   const mine=LIST.courses.filter(c=>c.store_id===SID),xs=mine.filter(c=>c.phase===FILTER),todos=LIST.todos?.[SID]||[];
   if(FILTER==="past")xs.sort((a,b)=>String(b.apply_to||"").localeCompare(String(a.apply_to||"")));else xs.sort(byMedia);
   $("list").innerHTML=`<div id="jobs"></div>${outsideHtml()}${LIST.admin?`<div class="row" style="justify-content:flex-end;margin-bottom:8px"><button class="btn sec sm" id="bulk">時期の切り替えをまとめて作る</button></div>`:""}
@@ -389,7 +392,7 @@ function outsideHtml(){
         <details><summary>コースの名前を見る</summary>${o.rows.map(r=>`<p>${esc(r.title||"番号 "+r.no)}</p>`).join("")}</details></div><div class="row"><button class="btn sm" data-oi="${i}">取り込む</button><button class="btn sec sm" data-oh="${i}">知らせなくてよい</button></div></div>`
       :`<div class="ot"><div><b>${esc(o.name)}</b><br>${esc(OUT_SAY[o.kind](o))}</div><div class="row"><button class="btn sm" data-oo="${i}">${o.kind==="back"?"コースを開く":"見て決める"}</button></div></div>`).join("")}
     ${old.map(a=>`<div class="ot"><div>${mediaName(a.media)}${esc(accName(a.id))}を、${esc(fmtD(a.readAt))}から読めていません。「媒体のログイン」を確かめてください</div></div>`).join("")}
-    <p class="sub" style="margin:8px 0 0">毎朝10時半ごろに、食べログとぐるなびを自動で読んで比べています（読むだけで、媒体は変えません）。ホットペッパーは、人のログインが要るので、「読み直す」を押したときだけです</p></div>`;
+    <p class="sub" style="margin:8px 0 0">毎朝10時半ごろに、食べログ・ぐるなび・Rettyを自動で読んで比べています（読むだけで、媒体は変えません）。ホットペッパーは、人のログインが要るので、「読み直す」を押したときだけです</p></div>`;
 }
 function wireOutside(){
   const xs=outs(),box=$("list");
@@ -652,7 +655,7 @@ async function drawPhotos(){
 }
 // 1枚の写真を、媒体ごとの枠で見て直す
 async function photoModal(xs,index){
-  const p=xs[index],c=E.course,ed=canEdit(),keys=MEDIA_TABS.map(m=>m[0]);
+  const p=xs[index],c=E.course,ed=canEdit(),keys=tabs().map(m=>m[0]);
   let img;try{img=await loadImg(p.url);}catch(e){flash(false,"写真を読み込めませんでした");return;}
   const W=img.naturalWidth,H=img.naturalHeight,st={};
   for(const k of keys){const s=p.crops[k];st[k]={crop:s?{x:s.x,y:s.y,w:s.w,h:s.h}:FM.initialCrop(k,W,H),on:s?s.enabled:true,edited:false};}
@@ -750,7 +753,7 @@ function paneTime(){
 }
 async function paneMedia(){
   const p=$("pane");
-  p.innerHTML=`<div class="seg" role="group" aria-label="媒体">${MEDIA_TABS.map(([k,n])=>`<button data-md="${k}" class="${MEDIA===k?"on":""}">${n}</button>`).join("")}</div><div id="mbody"></div>`;
+  p.innerHTML=`<div class="seg" role="group" aria-label="媒体">${tabs().map(([k,n])=>`<button data-md="${k}" class="${MEDIA===k?"on":""}">${n}</button>`).join("")}</div><div id="mbody"></div>`;
   all("[data-md]",p).forEach(b=>b.onclick=()=>{MEDIA=b.dataset.md;drawDetail();});
   const box=$("mbody");
   if(!E.course.id||dirty()){box.innerHTML=`<div class="note row" style="margin-top:12px"><span class="grow">媒体へ出す文は、保存した内容から作ります。先に保存してください。</span>${LIST.admin?`<button class="btn sm" id="m-save">保存する</button>`:""}</div>`;if($("m-save"))$("m-save").onclick=e=>save(e.target);return;}
@@ -783,11 +786,14 @@ function itemsHtml(items){
   }
   return out.join("");
 }
-const HELP={hotpepper:`<div class="note">コースの特徴（個室・座敷など）と受付の締切は、この画面では扱いません（ホットペッパーの画面の今の値のままにしてください）。<br>入れたあとは「下書き保存する」→「編集内容の公開」まで進まないと、お客様には見えません。</div>`};
+const HELP={hotpepper:`<div class="note">コースの特徴（個室・座敷など）と受付の締切は、この画面では扱いません（ホットペッパーの画面の今の値のままにしてください）。<br>入れたあとは「下書き保存する」→「編集内容の公開」まで進まないと、お客様には見えません。</div>`,
+  retty:`<div class="note">Retty は、いまは読むだけです。変えるときは、下の文をコピーして、Retty の編集画面で入れてください。</div>`};
 function editLink(no){
   if(MEDIA==="hotpepper")return ["https://www.cms.hotpepper.jp/CLN/draft/courseInfoList/","ホットペッパーのコース一覧を開く"];
   const n=/^\d+$/.test(no)?no:"";
   if(MEDIA==="gnavi")return n?["https://manage.gnavi.co.jp/rest_edit/course/edit/?course_no="+n,"ぐるなびの編集画面を開く"]:["https://manage.gnavi.co.jp/rest_edit/course/list/","ぐるなびのコース一覧を開く"];
+  if(MEDIA==="retty"){const a=pushAccounts().find(a=>a.media==="retty"&&(!E.course.brand_id||a.brandId===E.course.brand_id)),u="https://owner.retty.me/restaurant/v2/inventory/courses/";
+    return !a?.extId?["",""]:n?[`${u}edit/${n}/${a.extId}`,"Rettyの編集画面を開く"]:[u+a.extId,"Rettyのコース一覧を開く"];}
   return n?["https://owner.tabelog.com/owner_plan/edit_plan?plan_id="+n,"食べログの編集画面を開く"]:["",""];
 }
 function drawPreview(){
@@ -867,7 +873,7 @@ async function reopen(){await loadList();await openCourse(E.course.id);}
 /* ---- 媒体: 今の内容と比べる・入れる・取り込む（お店のパソコンが読み書きする） ---- */
 let CMP="",CGEN=0; // CMP=「比べる」を開いているコースと媒体。CGEN=描き直したら、前の見張りをやめる
 const POLL=DEMO?1500:15000;
-const PUSH_MEDIA=["tabelog","gnavi","hotpepper"];
+const PUSH_MEDIA=["tabelog","gnavi","hotpepper","retty"];
 const pushAccounts=()=>(curStore()?.media_accounts||[]).filter(a=>PUSH_MEDIA.includes(a.media));
 const WAIT_TEXT="お店のパソコンが3分ごとに見に行くので、少し時間がかかります。";
 const running=j=>!!j&&(j.status==="queued"||j.status==="running");
@@ -1045,10 +1051,10 @@ function sortModal(){
 function pushAllModal(){
   const sid=SID,store=curStore();if(!sid){flash(false,"お店を選んでください");return;}
   const ready=k=>!!LIST.pushReady?.[k];
-  let media=MEDIA_TABS.map(x=>x[0]).find(ready)||"",data=null,gen=0,timer;
+  let media=tabs().map(x=>x[0]).find(ready)||"",data=null,gen=0,timer;
   const PROG=new Map(),OFF=new Set(),SAW=new Set(); // PROG=コースごとの進み具合。OFF=チェックを外した物
   const {m}=modal(`<h2>まとめて反映</h2><p>台帳と違うところを、まとめて媒体に入れます。</p>
-    <div class="seg tight" role="group" aria-label="媒体">${MEDIA_TABS.map(([k,n])=>`<button data-pm="${k}" class="${media===k?"on":""}" ${ready(k)?"":"disabled"}>${n}${ready(k)?"":"（準備中）"}</button>`).join("")}</div><div id="pa-body"></div>`);
+    <div class="seg tight" role="group" aria-label="媒体">${tabs().map(([k,n])=>`<button data-pm="${k}" class="${media===k?"on":""}" ${ready(k)?"":"disabled"}>${n}${ready(k)?"":"（準備中）"}</button>`).join("")}</div><div id="pa-body"></div>`);
   const body=m.querySelector("#pa-body"),alive=my=>m.isConnected&&my===gen;
   const accounts=()=>(store.media_accounts||[]).filter(a=>a.media===media);
   const progHtml=p=>{

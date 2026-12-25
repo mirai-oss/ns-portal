@@ -2,7 +2,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { callerOf, GbpError } from "../_shared/gbp.ts";
 import { photoHash, handle } from "./core.ts";
-import { MEDIA_OPS, cardOf, loginBoard, checkCrop, cropNote, initialCrop, outSize, PHOTO, photosFor, allWarnings, blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, gnaviValues, mediaOverrides, parseGnavi, parseTabelog, phaseOf, preview, sameText, stateOf, tabelogOverrides, taxOut, todosOf, warnings } from "./formats.ts";
+import { MEDIA_OPS, cardOf, loginBoard, checkCrop, cropNote, initialCrop, outSize, PHOTO, photosFor, allWarnings, blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, gnaviValues, listView, mediaOverrides, parseGnavi, parseTabelog, phaseOf, preview, sameText, stateOf, tabelogOverrides, taxOut, todosOf, warnings } from "./formats.ts";
 
 const eq = (a: unknown, b: unknown) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} != ${JSON.stringify(b)}`); };
 const rejects = async (f: () => Promise<unknown>, status: number) => {
@@ -467,7 +467,7 @@ Deno.test("ログイン: ID とパスワードは返事・監査に出ない。�
   const { sb, t, admin, tencho } = await world();
   const msg = { action: "login_save", corporationId: CORP, media: "gnavi", label: "ぐるなび", login: "my-gnavi-id", password: SECRET, loginType: "group" };
   await rejects(() => handle(sb, tencho, msg), 403);
-  await rejects(() => handle(sb, admin, { ...msg, media: "retty" }), 400);
+  await rejects(() => handle(sb, admin, { ...msg, media: "hitosara" }), 400);
   await rejects(() => handle(sb, admin, { ...msg, password: "" }), 400);
   const saved = await handle(sb, admin, msg), list = await handle(sb, admin, { action: "login_list" });
   const out = JSON.stringify([saved, list, t.gbp_audit]);
@@ -488,7 +488,7 @@ Deno.test("社内情報管理: ある登録を選んで使う。二重に作ら�
   const K1 = crypto.randomUUID(), K2 = crypto.randomUUID(), K3 = crypto.randomUUID(), K4 = crypto.randomUUID();
   t.info_ = [
     { id: K1, corp: CORP, media: "gnavi", login: "g-one-id", password: SECRET, stores: [S1] }, { id: K2, corp: CORP, media: "gnavi", login: "g-two-id", password: "", stores: [S2] },
-    { id: K3, corp: CORP, media: "retty", login: "h-id", password: SECRET, stores: [S1] }, { id: K4, corp: crypto.randomUUID(), media: "gnavi", login: "other-id", password: SECRET, stores: [] },
+    { id: K3, corp: CORP, media: "hitosara", login: "h-id", password: SECRET, stores: [S1] }, { id: K4, corp: crypto.randomUUID(), media: "gnavi", login: "other-id", password: SECRET, stores: [] },
   ];
   const l0 = await handle(sb, admin, { action: "login_list" });
   eq([l0.logins.length, l0.info.items.length, l0.info.items.map((k: any) => k.usable), JSON.stringify(l0).includes(SECRET) || JSON.stringify(l0).includes("g-one-id")], [0, 3, [true, true, false], false]);
@@ -509,24 +509,26 @@ Deno.test("社内情報管理: ある登録を選んで使う。二重に作ら�
   login.info_credential_id = null; // 社内情報管理で消された
   eq((await handle(sb, admin, { action: "login_list" })).logins[0].gone, true);
 });
-Deno.test("登録: Retty・ヒトサラは社内情報管理に入るだけ。ぐるなびは入れたら確かめる。使っていない印は登録で消える", async () => {
+Deno.test("登録: ヒトサラは社内情報管理に入るだけ。ぐるなび・Retty は入れたら確かめる。使っていない印は登録で消える", async () => {
   const { sb, t, admin, tencho } = await world();
-  const put = { action: "info_put", storeId: S1, brandId: B1, media: "retty", login: "retty-login", password: SECRET };
+  const put = { action: "info_put", storeId: S1, brandId: B1, media: "hitosara", login: "hitosara-login", password: SECRET };
   await rejects(() => handle(sb, tencho, put), 403);
   for (const x of [{ media: "uber" }, { password: "" }, { brandId: B2 }, { brandId: null }]) await rejects(() => handle(sb, admin, { ...put, ...x }), 400);
-  await handle(sb, admin, { action: "media_unused", storeId: S1, brandId: B1, media: "retty", unused: true });
+  await handle(sb, admin, { action: "media_unused", storeId: S1, brandId: B1, media: "hitosara", unused: true });
   const list = () => handle(sb, admin, { action: "login_list" }), cell = (d: any, m: string) => loginBoard(d).units.find((u: any) => u.storeId === S1).cells.find((x: any) => x.media === m);
-  eq(cell(await list(), "retty").state, "unused");
+  eq(cell(await list(), "hitosara").state, "unused");
   const saved = await handle(sb, admin, put), d = await list();
-  eq([cell(d, "retty").state, saved.checking, (t.crs_push_jobs ?? []).length, t.crs_media_unused.length], ["saved", false, 0, 0]);
+  eq([cell(d, "hitosara").state, saved.checking, (t.crs_push_jobs ?? []).length, t.crs_media_unused.length], ["saved", false, 0, 0]);
   const out = JSON.stringify([saved, d, t.gbp_audit]);
-  eq([out.includes(SECRET), out.includes("retty-login")], [false, false]);
+  eq([out.includes(SECRET), out.includes("hitosara-login")], [false, false]);
   await handle(sb, admin, { action: "info_put", credentialId: saved.id, password: "zzz" });
-  eq([t.info_[0].login, t.info_[0].password], ["retty-login", "zzz"]);
+  eq([t.info_[0].login, t.info_[0].password], ["hitosara-login", "zzz"]);
   await rejects(() => handle(sb, admin, { action: "info_put", credentialId: crypto.randomUUID(), password: "zzz" }), 400);
   eq(cell(d, "gnavi").state, "none");
   await handle(sb, admin, { ...put, media: "gnavi", loginType: "group" });
   eq([cell(await list(), "gnavi").state, t.crs_media_logins[0].login_type, t.crs_push_jobs[0].kind], ["checking", "group", "discover"]);
+  const r = await handle(sb, admin, { ...put, media: "retty", login: "r-login" });
+  eq([r.checking, cell(await list(), "retty").state, t.crs_media_logins[1].media, t.crs_push_jobs[1].kind], [true, "checking", "retty", "discover"]);
 });
 Deno.test("登録の表: 看板の見分け・全店共通の ID・お店が決まっていない物・決めたら表に入る", async () => {
   const stores = [{ id: "s", name: "鶏武者 川崎店", corporationId: "c", brands: [{ id: "t", name: "匠味" }, { id: "m", name: "鶏武者" }] }];
@@ -910,4 +912,28 @@ Deno.test("写真を入れる: ぐるなび・ホットペッパーは、写真�
   t.crs_media_current.at(-1).fields.__photo = HP("000000002");
   eq(await sent(), true);
   Deno.env.delete("HOTPEPPER_PUSH"); Deno.env.delete("HOTPEPPER_PHOTO_PUSH");
+});
+
+const RETTY = {
+  course_name: "忘年会に◎【定番コース+3時間飲み放題付き】栗豚の出汁しゃぶ+お刺身3種含む8品/5000円", price: "5000", original_price: "6000", appeal_point: "説明", notes: "※注意\n",
+  contents: "このコースが選ばれる理由\n・【お刺身】も\n・食べ応え\n・満足感\n\n1. 季節の前菜\n◎旬の味覚。\n\n2. お刺身3種盛り合わせ\n◎旬の鮮魚。\n\n3. 〆のおうどん\n\n＜飲み放題内容＞\n【麦酒】\n■中生ジョッキ",
+  reserve_minimum_time: "3", persons_min: "", persons_max: "", all_you_can_drink: "on", all_you_can_drink__label: "あり", web_entry: "off", web_entry__label: "ネット予約不可 （お店ページ上に表示するのみ）", publish_from: "2026-12-01", publish_to: "",
+};
+Deno.test("Retty: 番号の付いた料理と、その説明を分ける。飲み放題だけのコースは料理0品。書ける欄は無い", () => {
+  const R = MEDIA_OPS.retty, p = R.parse(RETTY, true, []);
+  eq([p.course.name, p.course.price_in, p.course.list_price_in, p.course.stay_minutes, p.course.net_reservation, p.course.starts_on, p.course.caution], ["定番コース", 5000, 6000, 180, false, "2026-12-01", "※注意"]);
+  eq(p.dishes, [{ name: "季節の前菜", note: "旬の味覚。" }, { name: "お刺身3種盛り合わせ", note: "旬の鮮魚。" }, { name: "〆のおうどん", note: "" }]);
+  eq([p.drink!.minutes, p.drink!.body], [180, "【麦酒】\n■中生ジョッキ"]);
+  const o = mediaOverrides("retty", p.course, p.dishes, p.drink, RETTY, true), now: any = R.values(RETTY, true);
+  eq(preview("retty", p.course, p.dishes, p.drink, { overrides: o })!.filter((i: any) => i.key in now && !sameText(i.value, now[i.key])), []);
+  const n = R.parse({ ...RETTY, course_name: "【120分】単品飲み放題◆当日OK♪", contents: "■別途お通し代金+1人2品オーダー制になります。\n\n【飲み放題内容】\n【麦酒】\n■中生" }, true, []);
+  eq([n.course.name, n.dishes, n.drink!.minutes, n.drink!.body], ["単品飲み放題", [], 120, "【麦酒】\n■中生"]);
+  eq([Object.keys(RETTY).some((k) => R.writable(k)), countChars("retty", "あ\nab")], [false, 5]);
+});
+Deno.test("媒体の未記録は、看板ごとに数える（同じお店の、出していない看板には出さない）", () => {
+  const c = (id: string, brand_id: string) => ({ id, store_id: "s", brand_id, name: id, status: "active", price_in: 1000, sort_order: 0 });
+  const ls: any = { a: [{ course_id: "a", media: "retty", media_course_id: "1", published_at: "2026-12-25", published_snapshot: {} }] };
+  const v = listView([c("a", "b1"), c("b", "b1"), c("z", "b2")], { dishesOf: () => [], drinkOf: () => null, listingsOf: (id: string) => ls[id] ?? [], brandsOf: () => [], logs: [], nowOf: () => null, photosOf: () => [] } as any, "2026-12-25");
+  eq(v.courses.map((x: any) => x.need.filter((m: string) => m === "retty").length), [1, 1, 0]);
+  eq((v.todos as any).s.map((x: any) => x.courseId), ["a", "b"]);
 });
