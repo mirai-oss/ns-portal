@@ -88,9 +88,15 @@ export function kindOf(tx: string, channel: any, m: { course_id: string | null; 
   return m.match === "ask" || /コース|\d品|食べ飲み|食べ放題|\d{4}食|\dh\d{4}/i.test(nameKey(tx)) ? "unknown" : "other";
 }
 
+// 時期で内容が替わったコース（1月からの内容など）は、行が別になる。前に覚えた答えは、その日に使う行に読み替える
+export function sameCourse(id: string | null, all: any[], today: any[]): string | null {
+  if (!id || today.some((c) => c.id === id)) return id;
+  const family = all.find((c) => c.id === id)?.family_id;
+  return (family && today.find((c) => c.family_id === family)?.id) || id;
+}
 async function book(sb: Sb, storeId: string, date: string): Promise<Book> {
   const [cs, ln, ac] = await Promise.all([
-    sb.from("crs_courses").select("id,name,headline,brand_id,match_word,stay_minutes,sort_order,apply_from,apply_to,shukyaku_brands(name),crs_dishes(seq,name,note),crs_media_listings(media,media_course_id)").eq("store_id", storeId).eq("status", "active").order("sort_order"),
+    sb.from("crs_courses").select("id,family_id,name,headline,brand_id,match_word,stay_minutes,sort_order,apply_from,apply_to,shukyaku_brands(name),crs_dishes(seq,name,note),crs_media_listings(media,media_course_id)").eq("store_id", storeId).eq("status", "active").order("sort_order"),
     sb.from("flr_course_names").select("name_key,course_id").eq("store_id", storeId),
     sb.from("crs_media_accounts").select("id,media,brand_id").eq("store_id", storeId).eq("is_active", true),
   ]);
@@ -104,7 +110,7 @@ async function book(sb: Sb, storeId: string, date: string): Promise<Book> {
       titles.set(key, titles.has(key) && titles.get(key) !== c.id ? null : c.id); // 同じ題名が2つのコースにあるときは決めない
     }
   }
-  return { courses, titles, learned: new Map(rows(ln).map((x) => [x.name_key, x.course_id])) };
+  return { courses, titles, learned: new Map(rows(ln).map((x) => [x.name_key, sameCourse(x.course_id, rows(cs), courses)])) };
 }
 
 const VISIT = "id,rsv_ref,table_no,party,label,course_id,course_name,stay_minutes,planned_at,started_at,ended_at,flr_items(seq,name,note,qty,memo,served_at)";

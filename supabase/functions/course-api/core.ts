@@ -155,7 +155,7 @@ const jobView = (j: any) => j && ({
 });
 // 入れ終わって確かめられた仕事は、「入れた」の記録を1回だけ残す
 async function applyJob(sb: Sb, j: any) {
-  if (!j || j.kind !== "update" || j.status !== "done" || j.result?.verified !== true || j.applied_at) return;
+  if (!j || !j.course_id || j.kind !== "update" || j.status !== "done" || j.result?.verified !== true || j.applied_at) return;
   const mine = ck(await sb.from("crs_push_jobs").update({ applied_at: nowIso() }).eq("id", j.id).is("applied_at", null).select("id")) as any[];
   if (!mine.length) return;
   try {
@@ -715,6 +715,11 @@ export async function handle(sb: Sb, caller: Caller, b: any): Promise<any> {
       const all = c.storeIds.length ? ck(await sb.from("crs_courses").select("*").in("store_id", c.storeIds).order("sort_order").order("created_at")) as any[] : [];
       const courses = all.filter((k) => ids.includes(k.store_id));
       const cids = courses.map((k) => k.id);
+      // 決まった日に入れた分など、画面を開いていない間に終わった仕事の「入れた」記録を、先に付ける（1回に30件まで）
+      if (cids.length) {
+        const left = ck(await sb.from("crs_push_jobs").select("*").eq("kind", "update").eq("status", "done").is("applied_at", null).in("course_id", cids).order("created_at").limit(30)) as any[];
+        await Promise.all(left.map((j) => applyJob(sb, j).catch(() => {})));
+      }
       const [dishes, listings, logs] = await Promise.all([
         byCourse(sb, "crs_dishes", "course_id,seq,name,note", cids, "seq"),
         byCourse(sb, "crs_media_listings", "*", cids, "media"),

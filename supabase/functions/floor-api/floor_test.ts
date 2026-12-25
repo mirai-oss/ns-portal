@@ -1,6 +1,6 @@
 // deno-lint-ignore-file no-explicit-any
 import { assertEquals as eq, assertRejects, assertThrows } from "jsr:@std/assert@1";
-import { brandHint, businessDate, courseText, dishManuals, recipeOut, isCourse, kindOf, plannedAt, flagsOf, handle, matchCourse, nameKey, pressedAt, surname, seatsOf } from "./core.ts";
+import { brandHint, businessDate, courseText, dishManuals, recipeOut, isCourse, kindOf, plannedAt, flagsOf, handle, matchCourse, nameKey, pressedAt, surname, seatsOf, sameCourse } from "./core.ts";
 
 const D = (n: number, p = "皿") => Array.from({ length: n }, (_, i) => ({ seq: i + 1, name: p + i, note: "" }));
 const C = (id: string, name: string, w: string, n: number, brand = "a", p = "皿") => ({ id, name, match_word: w, brand_id: brand, dishes: D(n, p) });
@@ -174,4 +174,12 @@ Deno.test("台数とメモ", async () => {
   await go({ qty: null }); eq(f.log.pop(), ["flr_items", "update", { qty: null }]);
   await go({ all: true, qty: 3, memo: "全部には付けない" }); eq(f.log.pop(), ["flr_items", "update", { qty: 3 }]);
   await assertRejects(() => go({ qty: 0 })); await assertRejects(() => go({ qty: 1.5 }));
+});
+
+Deno.test("時期で内容が替わったコースは、前に覚えた答えをその日の行に読み替える", () => {
+  const all = [{ id: "dec", family_id: "f" }, { id: "jan", family_id: "f" }, { id: "x", family_id: "g" }];
+  eq(sameCourse("dec", all, [all[1], all[2]]), "jan");
+  eq(sameCourse("dec", all, [all[0], all[2]]), "dec");
+  eq(sameCourse(null, all, all), null); // 「コースではない」と覚えた分は、そのまま
+  eq(sameCourse("gone", all, all), "gone");
 });
