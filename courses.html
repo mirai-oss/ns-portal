@@ -1235,7 +1235,7 @@ function loginModal(){
       ${env?`<p class="sub">全店共通の ID です（お店のパソコンの設定にあり、社内情報管理にはまだありません）。</p>`:""}
       ${a?`<p>つないだ先: ${esc(c.shop.name||a.storeName)}（${esc(c.shop.extId)}）・台帳のコース ${a.courses}個</p>`:""}
       ${free.map(s=>`<div class="tr row"><b>${esc(s.name||"（名前なし）")}</b><span class="sub">${esc(s.extId)}</span><button class="btn sm" data-x="${esc(s.extId)}">このお店につなぐ</button></div>`).join("")}
-      <div class="row">${l&&c.state!=="failed"&&!running(l.job)?`<button class="btn sec sm" id="ld-ck">確かめる</button>`:""}${a?`<button class="btn sec sm" id="ld-im">コースを取り込む</button><button class="btn bad sm" id="ld-un">外す</button>`:l&&!env?`<button class="btn bad sm" id="ld-rm">使うのをやめる</button>`:""}</div>
+      <div class="row">${l&&c.state!=="failed"&&!running(l.job)?`<button class="btn sec sm" id="ld-ck">確かめる</button>`:""}${l&&!env&&c.state==="failed"&&!running(l.job)?`<button class="btn sec sm" id="ld-ag">もう一度確かめる</button>`:""}${a?`<button class="btn sec sm" id="ld-im">コースを取り込む</button><button class="btn bad sm" id="ld-un">外す</button>`:l&&!env?`<button class="btn bad sm" id="ld-rm">使うのをやめる</button>`:""}</div>
       ${mine.length?`<h3>お店が決まっていない登録から選ぶ</h3>${mine.map(x=>`<div class="tr row"><span>${esc(x.service)}・ID ${esc(x.idHint||"なし")}</span><button class="btn sec sm" data-tie="${esc(x.id)}">このお店の物にする</button></div>`).join("")}`:""}
       ${canType?`<h3>${isNew?"ID とパスワードを登録する":"ID とパスワードを直す"}</h3>${isNew?"":`<p class="sub">変えないほうは、空のままにします。</p>`}<div class="fgrid">
         <div><label class="f" for="ld-id">ID</label><input id="ld-id" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="200"></div>
@@ -1246,6 +1246,7 @@ function loginModal(){
     const q=id=>d.m.querySelector("#"+id),done=()=>{d.close();reload();},on=(id,f)=>{if(q(id))q(id).onclick=f;};
     all("[data-x]",d.m).forEach(b=>b.onclick=async()=>{if(await linkUnit(b,u,c,l.shops.find(s=>s.extId===b.dataset.x))){d.close();after();}});
     all("[data-tie]",d.m).forEach(b=>b.onclick=async()=>{const x=mine.find(y=>y.id===b.dataset.tie);if(!await act(b,"info_tie",{credentialId:x.id,...who},"このお店の登録にしました"))return;if(x.usable&&x.ready)await act(null,"login_link",{credentialIds:[x.id]},"ログインできるか確かめています");done();});
+    on("ld-ag",async e=>{if(!confirm(`今の ID とパスワードのまま、もう一度だけ ${c.name} にログインしてみます。\n何度も間違えると、${c.name}に止められることがあります。よろしいですか？`))return;if(await act(e.target,"login_check",{id:l.id,again:true},"確かめています"))done();});
     on("ld-ck",async e=>{if(await act(e.target,"login_check",{id:l.id},"確かめています"))done();});
     on("ld-im",()=>{d.close();close();pickStore(u.storeId);importModal(a.id);});
     on("ld-un",async e=>{if(confirm("このお店を外します。台帳のコースは消えません。よろしいですか？")&&await act(e.target,"account_unlink",{accountId:a.id},"外しました")){d.close();after();}});

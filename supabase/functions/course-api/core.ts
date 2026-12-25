@@ -1060,8 +1060,12 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<any> {
       adminOnly(c);
       const l = await needLogin(sb, c, b.id);
       if (l.status === "failed") {
-        if (l.source !== "env") bad(loginFailed);
-        // お店のパソコンの ID は画面で入れ直せないので、押したときだけもう一度試す
+        // もう一度試すのは、人が注意を見て押したときだけ。続けて間違えると媒体に止められるので、1時間に3回まで
+        if (l.source !== "env") {
+          if (b.again !== true) bad(loginFailed);
+          const past = ck(await sb.from("crs_push_jobs").select("id,created_at").eq("login_id", l.id).eq("kind", "discover").eq("error_kind", "auth_expired").order("created_at", { ascending: false }).limit(3)) as any[];
+          if (past.length === 3 && Date.now() - Date.parse(past[2].created_at) < 36e5) bad("続けて3回ログインできなかったので、いったん止めています。媒体に止められないよう、1時間ほどあけるか、ID とパスワードを直してください");
+        }
         ck(await sb.from("crs_media_logins").update({ status: "new", last_error_kind: null }).eq("id", l.id));
       }
       const id = await addJob(sb, { account_id: null, login_id: l.id, kind: "discover", created_by: c.id });

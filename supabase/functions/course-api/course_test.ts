@@ -478,8 +478,17 @@ Deno.test("ログイン: ID とパスワードは返事・監査に出ない。�
   eq((await handle(sb, admin, { action: "push_status", jobId: t.crs_push_jobs[0].id })).kind, "discover");
   t.crs_media_logins[0].status = "failed";
   await rejects(() => handle(sb, admin, { action: "login_check", id: saved.id }), 400);
-  Object.assign(t.crs_media_logins[0], { source: "env" });
-  t.crs_push_jobs[0].status = "failed";
+  // 注意を見て押したら、もう一度だけ試せる。1時間に3回間違えたら止める
+  const j0 = t.crs_push_jobs[0], ago = (m: number) => new Date(Date.now() - m * 6e4).toISOString(), miss = (m: number) => ({ id: crypto.randomUUID(), kind: "discover", login_id: saved.id, status: "failed", error_kind: "auth_expired", created_at: ago(m) });
+  Object.assign(j0, { status: "failed", error_kind: "auth_expired", created_at: ago(5) });
+  t.crs_push_jobs.push(miss(20), miss(50));
+  await rejects(() => handle(sb, admin, { action: "login_check", id: saved.id, again: true }), 400);
+  t.crs_push_jobs.at(-1)!.created_at = ago(70);
+  await rejects(() => handle(sb, tencho, { action: "login_check", id: saved.id, again: true }), 403);
+  await handle(sb, admin, { action: "login_check", id: saved.id, again: true });
+  eq([t.crs_media_logins[0].status, t.crs_push_jobs.filter((j) => j.status === "queued" || !j.status).length], ["new", 1]);
+  t.crs_push_jobs.splice(1);
+  Object.assign(t.crs_media_logins[0], { source: "env", status: "failed" });
   await handle(sb, admin, { action: "login_check", id: saved.id });
   eq(t.crs_media_logins[0].status, "new");
 });
