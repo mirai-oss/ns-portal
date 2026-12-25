@@ -130,6 +130,7 @@ img.photo{display:block;max-width:220px;border-radius:6px;margin:6px 0}
 .seg.tight{display:flex;margin-bottom:8px}
 .seg button.zero{opacity:.45}
 .todo{padding:6px 12px;border-left:3px solid var(--warn-fill)}
+.out{padding:10px 12px;border-left:3px solid var(--warn-fill)}.out .ot{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:flex-start;border-top:1px solid var(--line);padding:8px 0;margin-top:8px}.out .ot>div:first-child{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
 .lnk{border:0;background:none;font:inherit;color:var(--accent);text-align:left;width:100%;cursor:pointer;overflow-wrap:anywhere;padding:4px 0}
 .bulk{display:grid;grid-template-columns:minmax(0,1fr) 120px 110px;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
 .bulk span{overflow-wrap:anywhere}.bulk input,.bulk select{width:100%}
@@ -362,11 +363,11 @@ const TODO_KIND={new:"新しく入れる",change:"直す",remove:"取り下げ�
 function drawList(){
   const mine=LIST.courses.filter(c=>c.store_id===SID),xs=mine.filter(c=>c.phase===FILTER),todos=LIST.todos?.[SID]||[];
   if(FILTER==="past")xs.sort((a,b)=>String(b.apply_to||"").localeCompare(String(a.apply_to||"")));else xs.sort(byMedia);
-  $("list").innerHTML=`<div id="jobs"></div>${LIST.admin?`<div class="row" style="justify-content:flex-end;margin-bottom:8px"><button class="btn sec sm" id="bulk">時期の切り替えをまとめて作る</button></div>`:""}
+  $("list").innerHTML=`<div id="jobs"></div>${outsideHtml()}${LIST.admin?`<div class="row" style="justify-content:flex-end;margin-bottom:8px"><button class="btn sec sm" id="bulk">時期の切り替えをまとめて作る</button></div>`:""}
     ${todos.length?`<div class="card todo"><button class="lnk" id="todo-t" aria-expanded="${TODO_OPEN}"><b>媒体に入れる作業 ${todos.length}件</b>（${TODO_OPEN?"閉じる":"開く"}）</button>${TODO_OPEN?todos.map((t,i)=>`<button class="lnk" data-todo="${i}">${esc(t.name)}・${mediaName(t.media)}・${TODO_KIND[t.kind]}${t.due?`（${md(t.due)}から）`:""}</button>`).join(""):""}</div>`:""}
     <div class="seg tight" role="group" aria-label="時期">${Object.entries(PHASE_NAME).map(([k,n])=>{const num=mine.filter(c=>c.phase===k).length;return `<button data-ph="${k}" class="${FILTER===k?"on":""} ${num?"":"zero"}">${n} ${num}</button>`;}).join("")}</div>
     <div class="row" style="align-items:flex-start">${lookSeg()}<span class="grow"></span>${LIST.admin&&FILTER==="now"&&xs.length?`<button class="btn sec sm" id="sort-open">並べ替える</button>`:""}</div>${xs.length?listHtml(xs):`<div class="card">${mine.length?`「${PHASE_NAME[FILTER]}」のコースはありません。`:"このお店のコースは、まだありません。"}</div>`}`;
-  drawJobs();
+  drawJobs();wireOutside();
   all("[data-look]",$("list")).forEach(b=>b.onclick=()=>setLook(b.dataset.look));
   all("[data-ph]",$("list")).forEach(b=>b.onclick=()=>{FILTER=b.dataset.ph;drawList();});
   all("[data-id]",$("list")).forEach(b=>b.onclick=()=>{if(guard())openCourse(b.dataset.id);});
@@ -374,6 +375,66 @@ function drawList(){
   if($("todo-t"))$("todo-t").onclick=()=>{TODO_OPEN=!TODO_OPEN;drawList();};
   if($("sort-open"))$("sort-open").onclick=sortModal;
   if($("bulk"))$("bulk").onclick=()=>{if(guard())bulkModal();};
+}
+/* ---- 媒体の画面で直接変わったこと（毎朝の自動の読み取りで気づく） ---- */
+const outs=()=>LIST.admin?LIST.outside?.[SID]||[]:[];
+const accName=id=>{const xs=curStore()?.media_accounts||[],a=xs.find(x=>x.id===id);return a&&xs.filter(x=>x.media===a.media).length>1?`（${a.name}）`:"";};
+const OUT_SAY={changed:o=>`「${o.items.map(i=>i.label).join("・")}」が、${mediaName(o.media)}の画面で直接直されています`,stopped:o=>`${mediaName(o.media)}で、掲載が止まっています`,
+  gone:o=>`${mediaName(o.media)}から、コースが無くなっています`,back:o=>`出していないはずなのに、${mediaName(o.media)}に載っています`};
+function outsideHtml(){
+  const xs=outs(),old=LIST.admin?pushAccounts().filter(a=>a.readAt&&Date.now()-Date.parse(a.readAt)>50*36e5):[];
+  if(!xs.length&&!old.length)return "";
+  return `<div class="card out"><b>媒体の画面で変わったこと ${xs.length||""}</b>
+    ${xs.map((o,i)=>o.kind==="unknown"?`<div class="ot"><div><b>${mediaName(o.media)}${esc(accName(o.accountId))}に、管理システムに無いコースが${o.rows.length}個あります</b>
+        <details><summary>コースの名前を見る</summary>${o.rows.map(r=>`<p>${esc(r.title||"番号 "+r.no)}</p>`).join("")}</details></div><div class="row"><button class="btn sm" data-oi="${i}">取り込む</button><button class="btn sec sm" data-oh="${i}">知らせなくてよい</button></div></div>`
+      :`<div class="ot"><div><b>${esc(o.name)}</b><br>${esc(OUT_SAY[o.kind](o))}</div><div class="row"><button class="btn sm" data-oo="${i}">${o.kind==="back"?"コースを開く":"見て決める"}</button></div></div>`).join("")}
+    ${old.map(a=>`<div class="ot"><div>${mediaName(a.media)}${esc(accName(a.id))}を、${esc(fmtD(a.readAt))}から読めていません。「媒体のログイン」を確かめてください</div></div>`).join("")}
+    <p class="sub" style="margin:8px 0 0">毎朝10時半ごろに、食べログとぐるなびを自動で読んで比べています（読むだけで、媒体は変えません）</p></div>`;
+}
+function wireOutside(){
+  const xs=outs(),box=$("list");
+  all("[data-oi]",box).forEach(b=>b.onclick=()=>{if(guard())importModal(xs[b.dataset.oi].accountId);});
+  all("[data-oh]",box).forEach(b=>b.onclick=async()=>{const o=xs[b.dataset.oh];
+    if(!confirm(`この${o.rows.length}個のコースを、もう知らせません。\n取り込みたくなったら、「媒体から取り込む」からいつでも入れられます。よろしいですか？`))return;
+    if(await act(b,"unknown_hide",{accountId:o.accountId,nos:o.rows.map(r=>r.no)},"この知らせは、もう出しません"))refreshAll();});
+  all("[data-oo]",box).forEach(b=>b.onclick=()=>{const o=xs[b.dataset.oo];if(!guard())return;if(o.kind==="back"){TAB="media";MEDIA=o.media;openCourse(o.courseId);}else outsideModal(o);});
+}
+function outsideModal(o){
+  const n=mediaName(o.media),done=async()=>{close();await refreshAll();};
+  if(o.kind!=="changed"){
+    const {m,close:shut}=modal(`<h2>${esc(o.name)}</h2><p>${esc(OUT_SAY[o.kind](o))}。どうしますか？</p>
+      <div class="it"><b>もう載せない</b><p class="sub">管理システムでも、このコースは「${n}には出さない」にします。</p><button class="btn" id="ou-stop">${n}には出さない設定にする</button></div>
+      <div class="it"><b>また載せたい</b><p class="sub">${o.kind==="gone"?`${n}の画面でコースを作り直してから、「媒体から取り込む」で、このコースに結んでください。`:`${n}の画面で「掲載」に戻してください。次に読んだときに、この知らせは消えます。`}</p></div>`);
+    m.querySelector("#ou-stop").onclick=async e=>{if(await act(e.target,"outside_apply",{id:o.courseId,media:o.media,mode:"stop"},"出さない設定にしました")){shut();refreshAll();}};
+    return;
+  }
+  const canBase=o.items.some(i=>i.base),ready=!!LIST.pushReady?.[o.media];
+  const {m,close}=modal(`<h2>${esc(o.name)}</h2><p>${n}の画面で、直接直されています。どちらに合わせますか？</p>
+    ${o.items.map(i=>`<div class="it"><label class="ck"><input type="checkbox" data-k="${esc(i.key)}" checked><b>${esc(i.label)}</b></label>
+      <div class="cmp"><div><span class="sub">前に入れた内容</span><div class="txt">${esc(i.was||"（空）")}</div></div><div><span class="sub">今の${n}（直された内容）</span><div class="txt">${esc(i.now||"（空）")}</div></div></div>
+      ${i.ledger.trim()!==i.was.trim()?`<p class="sub">管理システムは、今こうなっています</p><div class="txt">${esc(i.ledger||"（空）")}</div>`:""}
+      ${canBase&&!i.base?`<p class="sub">この項目は、${n}だけの内容として取り込みます</p>`:""}</div>`).join("")}
+    <h3>A. 直された内容を、管理システムに取り込む</h3>
+    ${canBase?`<p><button class="btn" id="ou-base">取り込んで、ほかの媒体にも使う</button><br><span class="sub">コースの元の内容を直します。ほかの媒体は「変更あり」になり、「まとめて反映」で入れられます。</span></p>`:""}
+    <p><button class="btn ${canBase?"sec":""}" id="ou-media">${n}だけの内容として取り込む</button><br><span class="sub">ほかの媒体は変わりません。</span></p>
+    <h3>B. 管理システムの内容に戻す</h3>
+    ${ready?`<p><button class="btn sec" id="ou-back">${n}を、管理システムの内容に戻す</button><br><span class="sub">${n}のページが変わります。</span></p>`:`<p class="sub">${n}への自動入力は、まだ使えません（準備中）。${n}の画面で直してください。</p>`}`);
+  const keys=()=>all("[data-k]",m).filter(x=>x.checked).map(x=>x.dataset.k);
+  const take=mode=>async e=>{
+    const ks=keys();if(!ks.length){flash(false,"項目を選んでください");return;}
+    if(await act(e.target,"outside_apply",{id:o.courseId,media:o.media,mode,keys:ks,expected:Object.fromEntries(o.items.filter(i=>ks.includes(i.key)).map(i=>[i.key,i.now]))},"取り込みました"))await done();
+  };
+  if(canBase)m.querySelector("#ou-base").onclick=take("base");
+  m.querySelector("#ou-media").onclick=take("media");
+  if(ready)m.querySelector("#ou-back").onclick=async e=>{
+    const r=await call("current_get",{id:o.courseId,media:o.media}),ks=keys();
+    if(!r.ok){flash(false,r.body?.error||"読み込めませんでした");return;}
+    const xs=r.body.items.filter(x=>ks.includes(x.key)&&x.differs),can=xs.filter(x=>x.writable),not=xs.filter(x=>!x.writable);
+    if(r.body.blockers.length){flash(false,"先にコースを直してください。"+r.body.blockers.join("／"));return;}
+    if(!can.length){flash(false,xs.length?`${n}の画面で直す項目だけです`:"管理システムと同じ内容です。A で取り込んでください");return;}
+    if(!confirm(`お店: ${curStore().name}\nコース: ${o.name}\n戻す項目: ${can.map(x=>x.label).join("、")}${not.length?`\n（${not.map(x=>x.label).join("、")} は、${n}の画面で直してください）`:""}\n\n${n}に出ている内容が、すぐに変わります。よろしいですか？`))return;
+    if(await act(e.target,"push_request",{id:o.courseId,media:o.media,keys:can.map(x=>x.key),expected:Object.fromEntries(can.map(x=>[x.key,x.current])),sig:r.body.sig}))await done();
+  };
 }
 function setEdit(course,dishes){E={course,dishes};ORIG=JSON.stringify(E);PV=null;}
 function newCourse(){
@@ -839,7 +900,8 @@ async function loadCompare(){
   drawCompare(box,r.body);
 }
 // 「今の媒体」と「台帳」を左右に並べる1項目（比べる画面と、まとめて反映で使う）
-const diffHtml=(x,n,pick,on=true)=>`<div class="it">${pick?`<label class="ck"><input type="checkbox" data-k="${esc(x.key)}" ${on?"checked":""}><b>${esc(x.label)}</b></label>`:`<div><b>${esc(x.label)}</b>${x.writable?"":` <span class="tag">${n}の画面で直す項目</span>`}</div>`}
+const outTag=(x,n)=>x.outside?`<p style="margin:4px 0"><span class="tag warn">${n}の画面で直接直されています</span></p>`:"";
+const diffHtml=(x,n,pick,on=true)=>`<div class="it">${pick?`<label class="ck"><input type="checkbox" data-k="${esc(x.key)}" ${on?"checked":""}><b>${esc(x.label)}</b></label>`:`<div><b>${esc(x.label)}</b>${x.writable?"":` <span class="tag">${n}の画面で直す項目</span>`}</div>`}${outTag(x,n)}
   <div class="cmp"><div><span class="sub">今の${n}</span><div class="txt">${esc(x.current||"（空）")}</div></div><div><span class="sub">台帳</span><div class="txt">${esc(x.ledger||"（空）")}</div></div></div></div>`;
 function drawCompare(box,d){
   const my=String(++CGEN);box.dataset.gen=my;const media=MEDIA,n=mediaName(media);
@@ -976,7 +1038,7 @@ function pushAllModal(){
   const sid=SID,store=curStore();if(!sid){flash(false,"お店を選んでください");return;}
   const ready=k=>!!LIST.pushReady?.[k];
   let media=MEDIA_TABS.map(x=>x[0]).find(ready)||"",data=null,gen=0,timer;
-  const PROG=new Map(),OFF=new Set(); // PROG=コースごとの進み具合。OFF=チェックを外した物
+  const PROG=new Map(),OFF=new Set(),SAW=new Set(); // PROG=コースごとの進み具合。OFF=チェックを外した物
   const {m}=modal(`<h2>まとめて反映</h2><p>台帳と違うところを、まとめて媒体に入れます。</p>
     <div class="seg tight" role="group" aria-label="媒体">${MEDIA_TABS.map(([k,n])=>`<button data-pm="${k}" class="${media===k?"on":""}" ${ready(k)?"":"disabled"}>${n}${ready(k)?"":"（準備中）"}</button>`).join("")}</div><div id="pa-body"></div>`);
   const body=m.querySelector("#pa-body"),alive=my=>m.isConnected&&my===gen;
@@ -987,7 +1049,7 @@ function pushAllModal(){
     if(p.error)return ng(p.error);
     if(p.status==="queued")return `<p><span class="tag">待っている</span></p>`;
     if(p.status==="running")return `<p><span class="tag warn">入れている</span></p>`;
-    if(p.status==="done")return p.verified?`<p><span class="tag on">入れて確かめた</span></p>`:ng(`${n}の画面が思った通りになっていません。${n}の画面で確かめてください`);
+    if(p.status==="done")return p.verified?`<p><span class="tag on">${p.kind==="photo"?"写真を":""}入れて確かめた</span></p>`:ng(`${n}の画面が思った通りになっていません。${n}の画面で確かめてください`);
     return p.status==="failed"?ng(jobErr(p.errorKind,n)):`<p><span class="tag">やめました</span></p>`;
   };
   const poll=()=>{
@@ -998,7 +1060,7 @@ function pushAllModal(){
         if(!alive(my))return;if(!running(p))continue;
         const r=await call("push_status",{jobId:p.id});if(!alive(my))return;
         if(!r.ok)continue;
-        PROG.set(id,r.body);const box=body.querySelector(`[data-row="${CSS.escape(id)}"] [data-prog]`);if(box)box.innerHTML=progHtml(r.body);
+        PROG.set(id,r.body);const box=body.querySelector(`[data-prog="${CSS.escape(id)}"]`);if(box)box.innerHTML=progHtml(r.body);
       }
       if([...PROG.values()].some(running))poll();else refreshAll();
     },POLL);
@@ -1009,17 +1071,23 @@ function pushAllModal(){
     body.innerHTML=`<p>読み込み中…</p>`;
     const r=await call("bulk_get",{storeId:sid,media});if(!alive(my))return;
     if(!r.ok){body.innerHTML=`<div class="note bad">${esc(r.body?.error||"読み込めませんでした")}</div>`;return;}
-    data=r.body;PROG.clear();for(const row of data.rows)if(row.job)PROG.set(row.courseId,row.job);
+    data=r.body;PROG.clear();
+    for(const row of data.rows){
+      if(row.job)PROG.set(row.courseId,row.job);if(row.photoJob)PROG.set(row.courseId+"/photo",row.photoJob);
+      for(const x of row.diffs)if(x.outside&&!SAW.has(`${row.courseId}/${x.key}`)){SAW.add(`${row.courseId}/${x.key}`);OFF.add(`${row.courseId}/${x.key}`);} // 人が直した所を、知らないうちに上書きしない
+    }
     draw();poll();
   };
   const draw=()=>{
     const n=mediaName(media);
     body.innerHTML=`<div class="row"><span class="sub">${data.readAt?`${n}を読んだ日時: ${esc(fmtD(data.readAt))}`:`${n}は、まだ読んでいません`}</span>${accounts().length?`<button class="btn sec sm" id="pa-read">読み直す</button>`:""}</div>
       ${data.rows.map(row=>{
-        const p=PROG.get(row.courseId),why=row.blockers.length?row.blockers.join("／"):row.diffs.some(x=>x.writable)?"":`${n}の画面で直す項目だけです`,can=data.pushReady&&!why&&!p;
-        return `<div class="pa" data-row="${esc(row.courseId)}"><label class="ck">${can?`<input type="checkbox" data-course="${esc(row.courseId)}" ${OFF.has(row.courseId)?"":"checked"}>`:""}${thumb(row.photo,"")}<span><b>${esc(row.name)}</b><br><span class="sub">違う項目: ${row.diffs.map(x=>esc(x.label)).join("、")}</span></span></label>
-          ${row.listed===false?`<p><span class="tag warn">${n}では掲載していません</span></p>`:""}${why&&!p?`<div class="note bad">選べません。${esc(why)}</div>`:""}<div data-prog>${progHtml(p)}</div>
-          <details><summary>今の${n}と台帳を比べる</summary>${row.diffs.map(x=>diffHtml(x,n,can&&x.writable,!OFF.has(`${row.courseId}/${x.key}`))).join("")}</details></div>`;
+        const p=PROG.get(row.courseId),q=PROG.get(row.courseId+"/photo"),ph=row.photoPush,why=!row.diffs.length?"":row.blockers.length?row.blockers.join("／"):row.diffs.some(x=>x.writable)?"":`${n}の画面で直す項目だけです`,can=data.pushReady&&!!row.diffs.length&&!why&&!p,pic=data.pushReady&&!!ph&&!q;
+        return `<div class="pa" data-row="${esc(row.courseId)}"><label class="ck">${can||pic?`<input type="checkbox" data-course="${esc(row.courseId)}" ${OFF.has(row.courseId)?"":"checked"}>`:""}${thumb(row.photo,"")}<span><b>${esc(row.name)}</b><br><span class="sub">違う項目: ${[...row.diffs.map(x=>esc(x.label)),...(ph||q?["写真"]:[])].join("、")||"なし"}</span></span></label>
+          ${row.diffs.some(x=>x.outside)?`<p><span class="tag warn">${n}の画面で直接直された項目があります</span> <span class="sub">初めは外してあります（${row.diffs.filter(x=>x.outside).map(x=>esc(x.label)).join("、")}）。入れると、管理システムの内容に戻ります</span></p>`:""}
+          ${row.listed===false?`<p><span class="tag warn">${n}では掲載していません</span></p>`:""}${why&&!p?`<div class="note bad">選べません。${esc(why)}</div>`:""}<div data-prog="${esc(row.courseId)}">${progHtml(p)}</div><div data-prog="${esc(row.courseId)}/photo">${progHtml(q)}</div>
+          ${pic?`<div class="it"><label class="ck"><input type="checkbox" data-pic="1" ${OFF.has(row.courseId+"/photo")?"":"checked"}><b>写真も入れる</b></label><div class="cmp"><div><span class="sub">今の${n}</span>${thumb(ph.seen,`今の${n}の写真`)}</div><div><span class="sub">入れる写真</span>${thumb(row.photo,"入れる写真")}</div></div></div>`:""}
+          ${row.diffs.length?`<details><summary>今の${n}と台帳を比べる</summary>${row.diffs.map(x=>diffHtml(x,n,can&&x.writable,!OFF.has(`${row.courseId}/${x.key}`))).join("")}</details>`:""}</div>`;
       }).join("")||`<p style="margin-top:10px">${data.same?"違うところのあるコースはありません。":"比べられるコースがありません。"}</p>`}
       ${data.same?`<p class="sub">違いの無いコース: ${data.same}個</p>`:""}
       ${data.skipped.length?`<div class="pa-more"><details><summary>比べていないコース ${data.skipped.length}個</summary>${data.skipped.map(x=>`<p>${esc(x.name)}<br><span class="sub">${esc(x.reason)}</span></p>`).join("")}</details></div>`:""}
@@ -1028,16 +1096,26 @@ function pushAllModal(){
     const picked=()=>els.flatMap(el=>{
       const c=el.querySelector("[data-course]");if(!c?.checked)return [];
       const row=data.rows.find(r=>r.courseId===el.dataset.row),keys=all("[data-k]",el).filter(x=>x.checked).map(x=>x.dataset.k);
-      return keys.length?[{courseId:row.courseId,keys,sig:row.sig,expected:Object.fromEntries(row.diffs.filter(x=>keys.includes(x.key)).map(x=>[x.key,x.current]))}]:[];
+      const pic=!!el.querySelector("[data-pic]")?.checked,photo=pic?{photo:{photoId:row.photoPush.photo.id,expected:row.photoPush.seen}}:{};
+      return keys.length||pic?[{courseId:row.courseId,keys,sig:row.sig,expected:Object.fromEntries(row.diffs.filter(x=>keys.includes(x.key)).map(x=>[x.key,x.current])),...photo}]:[];
     });
     const count=()=>{if(!go)return;const num=picked().length;go.textContent=`選んだ${num}コースを${n}に入れる`;go.disabled=!num||num>30;};
-    els.forEach(el=>all("input",el).forEach(x=>x.onchange=()=>{const key=x.dataset.course||`${el.dataset.row}/${x.dataset.k}`;x.checked?OFF.delete(key):OFF.add(key);count();}));
+    els.forEach(el=>all("input",el).forEach(x=>x.onchange=()=>{const key=x.dataset.course||`${el.dataset.row}/${x.dataset.k||"photo"}`;x.checked?OFF.delete(key):OFF.add(key);count();}));
     count();
     if(go)go.onclick=async()=>{
-      const items=picked(),names=items.map(i=>data.rows.find(r=>r.courseId===i.courseId).name);
-      if(!confirm(`お店: ${store.name}\nコース: ${names.join("、")}\n\n${n}に出ている内容が、すぐに変わります。よろしいですか？`))return;
-      const res=await act(go,"bulk_push",{storeId:sid,media,items});if(!res)return;
-      for(const x of res.results)PROG.set(x.courseId,x.jobId?{id:x.jobId,status:"queued"}:{error:x.error});
+      const items=picked(),rowOf=i=>data.rows.find(r=>r.courseId===i.courseId),pics=items.filter(i=>i.photo);
+      if(!confirm(`お店: ${store.name}\nコース: ${items.map(i=>rowOf(i).name+(i.photo?i.keys.length?"（写真も）":"（写真だけ）":"")).join("、")}\n${pics.length?`\n写真は、${n}の「料理写真」に足して公開し、コースの写真にします（今の写真は消えません）。`:""}\n${n}に出ている内容が、すぐに変わります。よろしいですか？`))return;
+      go.disabled=true;
+      for(const i of pics){ // 切り抜きをまだ直していない写真は、今見えている形で保存してから
+        const ph=rowOf(i).photoPush;if(ph.saved)continue;
+        try{if(await act(null,"photo_crop_save",{photoId:ph.photo.id,media,...ph.crop,data:cropData(await loadImg(ph.photo.url),media,ph.crop)}))ph.saved=true;}catch(e){flash(false,e.message||"写真を読めませんでした");}
+        if(!ph.saved){count();return;}
+      }
+      const res=await act(go,"bulk_push",{storeId:sid,media,items});if(!res){count();return;}
+      for(const x of res.results){
+        if(x.jobId||x.error)PROG.set(x.courseId,x.jobId?{id:x.jobId,status:"queued"}:{error:x.error});
+        if(x.photoJobId||x.photoError)PROG.set(x.courseId+"/photo",x.photoJobId?{id:x.photoJobId,kind:"photo",status:"queued"}:{error:"写真: "+x.photoError});
+      }
       loadList().then(drawList);
       if(m.isConnected){draw();poll();}
     };
@@ -1243,7 +1321,14 @@ async function demoInit(){
   for(const [id,media] of [["c1","tabelog"],["c1","hotpepper"],["c4","tabelog"],["c2","tabelog"]])demoCall("mark_published",{id,media,mediaCourseId:media!=="tabelog"?"":{c1:"1001",c2:"1002",c4:"1003"}[id]});
   DM.current.a4["1003"]={fields:demoFields("c4",{description:"食べログに今出ている、古い説明の見本です。",__order:"2",__photo:"",__badges:"",__tags:"掲載中|コース料理"}),listed:true,read_at:new Date().toISOString()};
   DM.current.a4["1001"]={fields:demoFields("c1",{description:"食べログに今出ている、古い説明の見本です。",precaution:"2名様から承ります。",__order:"1",__photo:"",__badges:"",__tags:"掲載中|コース料理|ネット予約"}),listed:true,read_at:new Date().toISOString()};
+  DM.current.a4["1001"].read_at=new Date(Date.now()+1000).toISOString();DM.current.a4["1001"].fields.real_price="5800";
+  DM.current.a4["1009"]={fields:demoFields("c2",{title:"【新春コース】2H飲み放題 見本の新しいコース",__order:"3",__photo:"",__badges:"",__tags:"掲載中|コース料理"}),listed:true,read_at:new Date().toISOString()};
   DM.current.a4["1002"]={fields:demoFields("c2",{__order:"0",__photo:"",__badges:"おすすめ|人気No.1",__tags:"掲載中|コース料理|ネット予約"}),listed:true,read_at:new Date().toISOString()};
+}
+// 媒体で直接変わったこと（見本）
+function demoOutside(drinkOf,listingsOf,t){
+  const accounts=DM.stores.flatMap(s=>(s.media_accounts||[]).map(a=>({...a,store_id:s.id,brand_id:a.brandId})));
+  return FM.outsideView(DM.courses,accounts,{rowsOf:id=>Object.entries(DM.current[id]||{}).map(([no,r])=>({...r,media_course_id:no})),listingsOf,dishesOf:id=>DM.dishes[id]||[],drinkOf},t);
 }
 // 作り物の料理の絵（見本）
 function demoPicture(color,w,h){
@@ -1376,7 +1461,7 @@ function demoCall(action,x){
   if(action.startsWith("photo_"))return demoPhotos(x,action,ok);
   const accountFor=(c,m)=>DM.stores.find(s=>s.id===c.store_id)?.media_accounts?.find(a=>a.media===m&&(!c.brand_id||a.brandId===c.brand_id));
   switch(action){
-    case "list":return ok({jobs:demoJobs(),admin:true,pushReady:{tabelog:true,gnavi:false},stores:DM.stores,drinks:DM.drinks.map(d=>({...d,courses:[...new Map(DM.courses.filter(c=>c.drink_plan_id===d.id).map(c=>[c.family_id,{id:c.id,name:c.name,storeName:DM.stores.find(s=>s.id===c.store_id).name}])).values()]})),
+    case "list":return ok({jobs:demoJobs(),admin:true,outside:demoOutside(drink,listings,t),pushReady:{tabelog:true,gnavi:false},stores:DM.stores,drinks:DM.drinks.map(d=>({...d,courses:[...new Map(DM.courses.filter(c=>c.drink_plan_id===d.id).map(c=>[c.family_id,{id:c.id,name:c.name,storeName:DM.stores.find(s=>s.id===c.store_id).name}])).values()]})),
       ...FM.listView(DM.courses,{dishesOf:id=>DM.dishes[id]||[],drinkOf:drink,listingsOf:listings,brandsOf:()=>DM.brands,logs:DM.logs,
         nowOf:(m,c,l)=>{const r=m==="tabelog"&&l?.media_course_id?DM.current.a4[l.media_course_id]:null,j=DM.jobs.find(j=>j.kind==="sort"&&running(j)),i=j?j.order.indexOf(l?.media_course_id):-1;
           return r?(i<0?r:{...r,fields:{...r.fields,__order:String(i)}}):null;},photosOf:c=>DM.photos.filter(p=>p.family_id===c.family_id)},t)});
@@ -1439,7 +1524,7 @@ function demoCall(action,x){
       if(!account)return ok({...base,reason:`この看板の${n}は、まだ登録されていません`});
       if(!row)return ok({...base,reason:no?`このコースの${n}の内容は、まだ読んでいません`:`${n}のコースの番号がありません。下の番号を入れて「入れ終わった」を押すか、「媒体から取り込む」を使ってください`});
       const now=ops.values(row.fields,row.listed);
-      return ok({...base,reason:null,readAt:row.read_at,listed:row.listed,items:xs.filter(i=>Object.hasOwn(now,i.key)).map(i=>({key:i.key,label:i.label,ledger:String(i.value??""),differs:!FM.sameText(i.value,now[i.key]),writable:ops.writable(i.key),current:ops.writable(i.key)?String(row.fields[i.key]??""):now[i.key]}))});}
+      return ok({...base,reason:null,readAt:row.read_at,listed:row.listed,items:xs.filter(i=>Object.hasOwn(now,i.key)).map(i=>({key:i.key,label:i.label,ledger:String(i.value??""),differs:!FM.sameText(i.value,now[i.key]),outside:(FM.outsideOf(media,xs,l,row,row.read_at)?.items||[]).some(z=>z.key===i.key),writable:ops.writable(i.key),current:ops.writable(i.key)?String(row.fields[i.key]??""):now[i.key]}))});}
     case "bulk_get":{
       const rows=[],skipped=[];let same=0,readAt=null;
       for(const c of DM.courses.filter(c=>c.store_id===x.storeId&&FM.phaseOf(c,t)==="now")){
@@ -1449,13 +1534,22 @@ function demoCall(action,x){
         if(d.reason){skip(d.accountId&&!d.mediaCourseId?`${mediaName(x.media)}のコースの番号がありません`:d.reason);continue;}
         if(!readAt||d.readAt<readAt)readAt=d.readAt;
         const diffs=d.items.filter(i=>i.differs),working=d.job?.kind==="update"&&running(d.job);
-        if(!diffs.length&&!working){same++;continue;}
+        const row=DM.current.a4[d.mediaCourseId],photoJob=DM.jobs.find(j=>j.kind==="photo"&&j.courseId===c.id&&running(j))||null,top=FM.photosFor(x.media,DM.photos.filter(p=>p.family_id===c.family_id))[0];
+        const photoPush=top&&!photoJob&&!(row.sentPhoto&&row.sentPhoto===top.saved?.outUrl)?{photo:top.photo,crop:top.crop,saved:!!top.saved?.outUrl,seen:""}:null;
+        if(!diffs.length&&!working&&!photoPush&&!photoJob){same++;continue;}
         const own=FM.photosFor(x.media,DM.photos.filter(p=>p.family_id===c.family_id))[0];
-        rows.push({courseId:c.id,name:c.name,photo:own?own.saved?.outUrl||own.photo.url:null,listed:d.listed,sig:d.sig,blockers:d.blockers,diffs,job:working?d.job:null});
+        rows.push({courseId:c.id,name:c.name,photo:own?own.saved?.outUrl||own.photo.url:null,listed:d.listed,sig:d.sig,blockers:d.blockers,diffs,job:working?d.job:null,photoPush,photoJob});
       }
       return ok({pushReady:x.media==="tabelog",readAt,rows,skipped,same});}
-    case "bulk_push":return ok({results:x.items.map(it=>{const r=demoCall("push_request",{id:it.courseId,media:x.media,keys:it.keys,expected:it.expected,sig:it.sig});
-      return r.ok?{courseId:it.courseId,jobId:r.body.jobId}:{courseId:it.courseId,error:r.body.error};})});
+    case "bulk_push":return ok({results:x.items.map(it=>{const out={courseId:it.courseId};
+      if(it.keys.length){const r=demoCall("push_request",{id:it.courseId,media:x.media,keys:it.keys,expected:it.expected,sig:it.sig});if(r.ok)out.jobId=r.body.jobId;else out.error=r.body.error;}
+      if(it.photo)out.photoJobId=demoCall("photo_push",{courseId:it.courseId,photoId:it.photo.photoId}).body.jobId;return out;})});
+    case "unknown_hide":{const a=DM.stores.flatMap(s=>s.media_accounts||[]).find(a=>a.id===x.accountId);a.hidden_nos=[...(a.hidden_nos||[]),...x.nos];return ok({ok:true});}
+    case "outside_apply":{const l=listing(course.id,x.media),row=DM.current[accountFor(course,x.media).id][l.media_course_id];
+      if(x.mode==="stop"){for(const k of family(course))Object.assign(put(k.id,x.media),{enabled:false,published_snapshot:null,removed_at:new Date().toISOString()});return ok({ok:true});}
+      const fix=x.mode==="base"?FM.baseFix(x.media,course,DM.dishes[course.id]||[],drink(course),l,row,x.keys):{fields:{},keys:[]};Object.assign(course,fix.fields);
+      for(const k of x.keys)if(fix.keys.includes(k))delete l.overrides[k];else l.overrides[k]=x.expected[k];
+      for(const k of family(course)){const z=listing(k.id,x.media);if(z)z.published_snapshot={...z.published_snapshot,...x.expected};}return ok({ok:true});}
     case "sort_get":{
       const store=DM.stores.find(s=>s.media_accounts?.some(a=>a.id===x.accountId)),xs=Object.entries(DM.current[x.accountId]||{}).filter(([,r])=>r.listed).sort((a,b)=>Number(a[1].fields.__order)-Number(b[1].fields.__order));
       const courseOf=no=>DM.courses.find(c=>c.store_id===store.id&&listing(c.id,"tabelog")?.media_course_id===no);

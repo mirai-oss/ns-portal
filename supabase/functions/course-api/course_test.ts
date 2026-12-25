@@ -818,3 +818,64 @@ Deno.test("写真を入れる: 1枚目の切り抜きだけ。上げた番号が
   eq(t.crs_media_listings.filter((l: any) => l.course_id === id).length, 1); // 文の「入れた」記録は変えない
   Deno.env.delete("TABELOG_PUSH");
 });
+
+// ---- 第10段: 媒体で直接変わったこと・写真もまとめて ----
+Deno.test("媒体で直接直された所: 記録の後に読んだ値だけを見る。元の内容に入れる・その媒体だけに入れる・出さないにする", async () => {
+  const { sb, t, admin, tencho, id, fields } = await pushWorld();
+  const row = t.crs_media_current[0], L = () => t.crs_media_listings.find((l) => l.course_id === id);
+  const course = () => t.crs_courses.find((k) => k.id === id), later = "2099-01-01T00:00:00Z";
+  await handle(sb, admin, { action: "mark_published", id, media: "tabelog", mediaCourseId: NO, sig: (await handle(sb, admin, { action: "preview", id, media: "tabelog" })).sig });
+  const same = fieldsOf({ ...UME }, DISHES, DRINK_ROW);
+  const out = async () => (await handle(sb, admin, { action: "list" })).outside[S1] ?? [];
+  Object.assign(row, { fields: { ...same, description: "直した説明", real_price: "9999", content: "まったく違う中身" }, listed: true, read_at: "2000-01-01T00:00:00Z" });
+  eq(await out(), []); // 入れる前に読んだ値では、何も言わない
+  row.read_at = later;
+  const o = (await out())[0];
+  eq([o.kind, o.items.map((i: any) => [i.key, i.base]).sort()], ["changed", [["content", false], ["description", true], ["real_price", true]]]);
+  eq((await handle(sb, tencho, { action: "list" })).outside, {});
+  const go = (x: any, who = admin) => handle(sb, who, { action: "outside_apply", id, media: "tabelog", ...x });
+  await rejects(() => go({ mode: "base", keys: ["description"], expected: { description: "直した説明" } }, tencho), 403);
+  await rejects(() => go({ mode: "base", keys: ["description"], expected: { description: "見ていた値と違う" } }), 409);
+  await rejects(() => go({ mode: "stop" }), 409);
+  await go({ mode: "base", keys: ["description", "content"], expected: { description: "直した説明", content: "まったく違う中身" } });
+  eq([course().description, L().overrides.description, L().overrides.content], ["直した説明", undefined, "まったく違う中身"]);
+  await go({ mode: "media", keys: ["real_price"], expected: { real_price: "9999" } });
+  eq([course().price_in, L().overrides.real_price], [UME.price_in, "9999"]);
+  eq(await out(), []);
+  eq((await handle(sb, admin, { action: "current_get", id, media: "tabelog" })).items.filter((i: any) => i.differs), []);
+  // 台帳に無いコース → 知らせない
+  t.crs_media_current.push({ account_id: ACC, media_course_id: "888", fields: { ...same, title: "新しいコース" }, listed: true, read_at: later });
+  eq((await out()).map((x: any) => [x.kind, x.rows]), [["unknown", [{ no: "888", title: "新しいコース" }]]]);
+  await rejects(() => handle(sb, tencho, { action: "unknown_hide", accountId: ACC, nos: ["888"] }), 403);
+  await handle(sb, admin, { action: "unknown_hide", accountId: ACC, nos: ["888"] });
+  eq(await out(), []);
+  // 掲載が止まった・無くなった → 出さない設定にする → まだ載っていたら知らせる
+  row.listed = false;
+  eq((await out())[0].kind, "stopped");
+  t.crs_media_current.splice(0, 1);
+  eq((await out())[0].kind, "gone");
+  await go({ mode: "stop" });
+  eq([L().enabled, L().published_snapshot, await out()], [false, null, []]);
+  t.crs_media_current.push({ ...row, listed: true });
+  eq((await out())[0].kind, "back");
+  void fields;
+});
+Deno.test("まとめて反映: 写真も一緒に入れる。文に違いが無くても、写真だけで出る。自動の読み取りは進み具合に出さない", async () => {
+  const { sb, t, admin, id, fields } = await pushWorld();
+  Deno.env.set("TABELOG_PUSH", "on");
+  t.crs_media_current[0].fields = { ...fieldsOf({ ...UME }, DISHES, DRINK_ROW), __photo: "https://tblg.k-img.com/a.jpg" };
+  const photoId = (await handle(sb, admin, { action: "photo_add", courseId: id, data: jpeg(1600, 1200), width: 1600, height: 1200 })).id;
+  const get = async () => (await handle(sb, admin, { action: "bulk_get", storeId: S1, media: "tabelog" })).rows.find((r: any) => r.courseId === id);
+  const r = await get();
+  eq([r.photoPush.photo.id, r.photoPush.saved, r.photoPush.seen, r.photoJob], [photoId, false, "https://tblg.k-img.com/a.jpg", null]);
+  const push = (x: any) => handle(sb, admin, { action: "bulk_push", storeId: S1, media: "tabelog", items: [{ courseId: id, keys: [], sig: r.sig, expected: {}, photo: { photoId, expected: r.photoPush.seen }, ...x }] });
+  const ng = (await push({})).results[0];
+  eq([!!ng.photoError, ng.photoJobId, ng.error], [true, undefined, undefined]); // 切り抜きがまだ
+  await handle(sb, admin, { action: "photo_crop_save", photoId, media: "tabelog", ...initialCrop("tabelog", 1600, 1200), data: jpeg(1000, 1000) });
+  const ok = (await push({})).results[0], g = await get();
+  eq([!!ok.photoJobId, ok.jobId, g.photoPush, g.photoJob.id], [true, undefined, null, ok.photoJobId]);
+  t.crs_push_jobs.push({ id: U(70), account_id: ACC, kind: "read", status: "queued", created_by: null, created_at: "2099-01-01T00:00:00Z" });
+  eq((await handle(sb, admin, { action: "jobs_get", storeId: S1 })).jobs.map((j: any) => j.kind), ["photo"]);
+  void fields;
+  Deno.env.delete("TABELOG_PUSH");
+});

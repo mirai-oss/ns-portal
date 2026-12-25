@@ -541,6 +541,65 @@ export const MEDIA_OPS = {
 // コース名を比べるとき（空白と全角半角の違いは無視）
 export const nameKey = (s) => String(s ?? "").normalize("NFKC").replace(/\s+/g, "");
 
+// ---- 媒体で直接変わったこと（最後に入れた・取り込んだときの記録と、媒体から読んだ今の値を比べる）----
+// changed = 直されている／stopped = 掲載が止まっている／gone = コースが無くなった／back = 出していないはずなのに載っている
+// row: 読んだ今の値（無ければ null）、readAt: その看板を読んだ日時。記録より前に読んだ値では、何も言わない
+export function outsideOf(media, items, listing, row, readAt) {
+  const time = (v) => Date.parse(v ?? "") || 0;
+  if (!listing?.media_course_id) return null;
+  if (!listing.published_snapshot || listing.removed_at) return row?.listed && listing.removed_at && time(row.read_at) > time(listing.removed_at) ? { kind: "back", items: [] } : null;
+  if (listing.enabled === false || time(row?.read_at ?? readAt) <= time(listing.published_at)) return null;
+  if (!row) return { kind: "gone", items: [] };
+  if (!row.listed) return { kind: "stopped", items: [] };
+  const now = MEDIA_OPS[media].values(row.fields, row.listed), was = listing.published_snapshot;
+  const xs = items.filter((i) => Object.hasOwn(now, i.key) && Object.hasOwn(was, i.key) && !sameText(was[i.key], now[i.key]))
+    .map((i) => ({ key: i.key, label: i.label, was: text(was[i.key]), now: now[i.key], ledger: text(i.value) }));
+  return xs.length ? { kind: "changed", items: xs } : null;
+}
+// 媒体の直しを、台帳の元の内容（全部の媒体のもと）に入れる形にする。元の1〜3欄を変えるだけで媒体と同じになる項目だけ
+const BASE_FIELDS = [["price_in"], ["list_price_in"], ["description"], ["caution"], ["question"], ["min_people"], ["max_people"], ["name"], ["headline"], ["prefix"], ["top_note"], ["dishes_note"], ["name", "headline", "prefix"]];
+export function baseFix(media, course, dishes, drink, listing, row, keys) {
+  const now = MEDIA_OPS[media].values(row.fields, row.listed), read = MEDIA_OPS[media].parse(row.fields, row.listed, []).course;
+  const bare = { ...(listing ?? {}), overrides: Object.fromEntries(Object.entries(listing?.overrides ?? {}).filter(([k]) => !keys.includes(k))) };
+  const fits = (patch) => { const xs = preview(media, { ...course, ...patch }, dishes, drink, bare); return keys.filter((k) => sameText(xs.find((i) => i.key === k)?.value, now[k])); };
+  let fields = {};
+  for (const k of keys) {
+    if (fits(fields).includes(k)) continue;
+    for (const fs of BASE_FIELDS) {
+      const patch = { ...fields, ...Object.fromEntries(fs.filter((f) => read[f] !== null && read[f] !== undefined).map((f) => [f, read[f]])) };
+      if (fits(patch).includes(k)) { fields = patch; break; }
+    }
+  }
+  return { fields, keys: fits(fields) };
+}
+// お店ごとの知らせ（サーバーと見本で同じものを使う）。accounts は DB の列の名前（id, media, store_id, brand_id, hidden_nos）
+export function outsideView(courses, accounts, { rowsOf, listingsOf, dishesOf, drinkOf }, today) {
+  const out = {}, put = (storeId, x) => (out[storeId] ??= []).push(x);
+  for (const a of accounts) {
+    const rows = rowsOf(a.id);
+    if (!rows.length || !MEDIA_OPS[a.media]) continue;
+    const alone = accounts.filter((z) => z.store_id === a.store_id && z.media === a.media).length === 1;
+    const mine = courses.filter((c) => c.store_id === a.store_id && ((c.brand_id ?? null) === (a.brand_id ?? null) || (!c.brand_id && alone)));
+    const readAt = rows.reduce((m, r) => r.read_at < m ? r.read_at : m, rows[0].read_at), seen = new Set(), known = new Set();
+    const at = (c) => ["now", "next", "past", "draft"].indexOf(phaseOf(c, today));
+    for (const c of [...mine].sort((x, y) => at(x) - at(y))) {
+      const listing = listingsOf(c.id).find((l) => l.media === a.media), no = listing?.media_course_id;
+      if (!no) continue;
+      known.add(no);
+      if (seen.has(no)) continue;
+      seen.add(no); // 時期違いは、いま載せている内容だけを見る
+      const row = rows.find((r) => r.media_course_id === no) ?? null, dishes = dishesOf(c.id), drink = drinkOf(c);
+      const o = outsideOf(a.media, preview(a.media, c, dishes, drink, listing), listing, row, readAt);
+      if (!o || (o.kind !== "back" && phaseOf(c, today) !== "now")) continue;
+      const base = o.kind === "changed" ? baseFix(a.media, c, dishes, drink, listing, row, o.items.map((i) => i.key)).keys : [];
+      put(a.store_id, { kind: o.kind, courseId: c.id, name: c.name, media: a.media, accountId: a.id, items: o.items.map((i) => ({ ...i, base: base.includes(i.key) })) });
+    }
+    const news = rows.filter((r) => r.listed && !known.has(r.media_course_id) && !(a.hidden_nos ?? []).includes(r.media_course_id));
+    if (news.length) put(a.store_id, { kind: "unknown", accountId: a.id, media: a.media, rows: news.map((r) => ({ no: r.media_course_id, title: text(r.fields?.[MEDIA_OPS[a.media].titleKey]) })) });
+  }
+  return out;
+}
+
 // ---- 写真の決まり（媒体ごと。ここだけで持つ）----
 // rw:rh = 形、w×h = 出す大きさ、minW×minH = これより小さいと使えない（0 は決まりなし）、maxBytes = 容量、count = コースに何枚、caption = 説明の字数（0 は無し）
 // confirmed: false = 形と出す大きさは仮の値。確かめてあるのは、食べログの最小370・500KB・JPEG と、ぐるなびの10枚・10MB・30字だけ
