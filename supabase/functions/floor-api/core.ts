@@ -25,10 +25,31 @@ export function pressedAt(v: any, now: Date): string {
   return t < now.getTime() - 2 * 864e5 ? bad("古すぎる記録なので、保存できませんでした") : new Date(t).toISOString();
 }
 
+// 手で足す「これから」の時刻。今日の営業日の中だけ
+export function plannedAt(v: any, now: Date): string {
+  const t = Date.parse(String(v ?? ""));
+  return Number.isFinite(t) && businessDate(new Date(t)) === businessDate(now) ? new Date(t).toISOString() : bad("来店の時刻は、今日の営業時間の中で入れてください");
+}
+
 /* ---- 予約 ---- */
 export const surname = (v: any): string | null => { const p = String(v ?? "").trim().split(/[\s　]+/).filter(Boolean); return p.length >= 2 ? p[0].slice(0, 12) : null; };
 export const nameKey = (v: any): string => String(v ?? "").normalize("NFKC").replace(/\s+/g, "").slice(0, 200);
-const SEAT = /^お?席のみ/;
+const SEAT = /席のみ/;
+// 予約に書かれたコース。食べログのネット予約は「コース」欄、ホットペッパー・ぐるなび・電話などは「メニュー」欄に短い書き方で入る（例: 【日和3h/4980/8品】×1）
+export const courseText = (r: any): string => (String(r.course ?? "").trim() || String(r.menu ?? "").trim()).replace(/\s*[×x]\s*\d+\s*(?=$|[,、\n])/g, "").trim();
+// 1つの店に看板が2つあるときの手がかり（予約属性。例: HP匠味・TL匠味・LP鶏・うお：食べログ）
+export const brandHint = (attr: any, courses: any[]): string | null => {
+  const a = String(attr ?? "").normalize("NFKC"), k = ["匠味", "鶏", "うお", "黒"].find((w) => a.includes(w));
+  return (k && courses.find((c) => String(c.brand ?? "").includes(k))?.brand_id) || null;
+};
+const reEsc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// match_word（例: 日和コース）がそのまま入っているか、短い書き方（<竹>・【日和3h】）で入っているか
+const hasWord = (key: string, word: string) => {
+  const w = nameKey(word); if (!w) return false;
+  if (key.includes(w)) return true;
+  const b = w.replace(/コース$/, ""); if (!b || b === w) return false;
+  return new RegExp(`[<【(「\\[]${reEsc(b)}(?=[>】)」\\]]|\\d)|${reEsc(b)}\\d{1,2}[hHH]`).test(key);
+};
 const FLAGS: [string, RegExp][] = [["アレルギー", /アレルギ|ｱﾚﾙｷﾞ|allerg/i], ["食べられない物", /苦手|食べられ|食べれな|NG|抜き|不可/i], ["記念日", /誕生|記念|お祝い|バースデ|birthday/i], ["お子様", /子供|子ども|お子|ベビー|幼児/], ["車いす", /車椅子|車いす/]];
 export const flagsOf = (...xs: any[]): string[] => { const s = xs.map((x) => String(x ?? "")).join("\n").normalize("NFKC"); return FLAGS.filter(([, re]) => re.test(s)).map(([n]) => n); };
 export const refOf = (r: any): Promise<string> => sha256Hex(`${r.source}|${r.store_account}|${r.reservation_key}`);
@@ -36,7 +57,7 @@ export const refOf = (r: any): Promise<string> => sha256Hex(`${r.source}|${r.sto
 export type Book = { courses: any[]; titles: Map<string, string | null>; learned: Map<string, string | null> };
 const dishKey = (c: any) => JSON.stringify(c.dishes.map((d: any) => nameKey(d.name)));
 // 予約に書かれたコース名 → 台帳のコース。1つに決まらなければ現場で選ぶ（ask）
-export function matchCourse(raw: any, k: Book): { course_id: string | null; match: string; count_differs: boolean } {
+export function matchCourse(raw: any, k: Book, brand: string | null = null): { course_id: string | null; match: string; count_differs: boolean } {
   const key = nameKey(raw), out = (id: string | null, match: string) => {
     const c = id && k.courses.find((x) => x.id === id), n = /全?(\d{1,2})品/.exec(key)?.[1];
     return { course_id: c ? id : null, match, count_differs: !!(c && n && c.dishes.length && Number(n) !== c.dishes.length) };
@@ -46,10 +67,19 @@ export function matchCourse(raw: any, k: Book): { course_id: string | null; matc
   if (k.learned.has(key) && usable(k.learned.get(key))) return out(k.learned.get(key)!, "known");
   if (SEAT.test(key)) return out(null, "seat_only");
   const t = k.titles.get(key); if (t && usable(t)) return out(t, "title");
-  const hit = k.courses.filter((c) => nameKey(c.match_word) && key.includes(nameKey(c.match_word)));
+  const every = k.courses.filter((c) => hasWord(key, c.match_word)), own = brand ? every.filter((c) => c.brand_id === brand) : [];
+  const hit = own.length ? own : every;
   const longest = Math.max(0, ...hit.map((c) => nameKey(c.match_word).length)), best = hit.filter((c) => nameKey(c.match_word).length === longest);
   if (best.length && best.every((c) => dishKey(c) === dishKey(best[0]))) return out(best[0].id, "word");
   return out(null, best.length ? "ask" : "none");
+}
+
+// 画面に並べるのはコースだけ。コースらしい言葉があるのに決められない予約（unknown）と、何も書かれていない予約（blank）は、見落とさないように分けて返す
+export function kindOf(tx: string, channel: any, m: { course_id: string | null; match: string }, courses: any[]): "course" | "unknown" | "blank" | "other" {
+  if (m.course_id) return courses.find((c) => c.id === m.course_id)?.dishes.length ? "course" : "other";
+  if (m.match === "known" || m.match === "seat_only") return "other";
+  if (!tx) return /ウォークイン|フリー/.test(String(channel ?? "")) ? "other" : "blank";
+  return m.match === "ask" || /コース|\d品|食べ飲み|食べ放題|\d{4}食|\dh\d{4}/i.test(nameKey(tx)) ? "unknown" : "other";
 }
 
 async function book(sb: Sb, storeId: string, date: string): Promise<Book> {
@@ -71,14 +101,14 @@ async function book(sb: Sb, storeId: string, date: string): Promise<Book> {
   return { courses, titles, learned: new Map(rows(ln).map((x) => [x.name_key, x.course_id])) };
 }
 
-const VISIT = "id,rsv_ref,table_no,party,label,course_id,course_name,stay_minutes,started_at,ended_at,flr_items(seq,name,note,served_at)";
+const VISIT = "id,rsv_ref,table_no,party,label,course_id,course_name,stay_minutes,planned_at,started_at,ended_at,flr_items(seq,name,note,served_at)";
 const visitOut = (v: any) => ({ id: v.id, reservation_id: v.rsv_ref, table_no: v.table_no, party: v.party, label: v.label, course_id: v.course_id, course_name: v.course_name, stay_minutes: v.stay_minutes,
-  status: v.ended_at ? "done" : "serving", started_at: v.started_at, ended_at: v.ended_at, items: (v.flr_items ?? []).sort((a: any, b: any) => a.seq - b.seq) });
+  status: v.ended_at ? "done" : v.started_at ? "serving" : "planned", planned_at: v.planned_at, started_at: v.started_at, ended_at: v.ended_at, items: (v.flr_items ?? []).sort((a: any, b: any) => a.seq - b.seq) });
 async function oneVisit(sb: Sb, storeId: string, id: string) {
   const v = rows(await sb.from("flr_visits").select(VISIT).eq("id", id).eq("store_id", storeId))[0];
   return v ? visitOut(v) : bad("その席は見つかりません。画面を新しくします", "conflict", 409);
 }
-const RSV = "source,store_account,reservation_key,visit_time,stay_duration_min,party_size,child_count,status_normalized,table_no,course,menu,attribute,tag,memo,customer_name,imported_at";
+const RSV = "source,store_account,reservation_key,visit_time,stay_duration_min,party_size,child_count,status_normalized,table_no,course,menu,attribute,tag,memo,customer_name,imported_at,channel_normalized";
 const reservations = async (sb: Sb, storeId: string, date: string) => rows(await sb.from("rsv_reservations").select(RSV).eq("store_id", storeId).eq("visit_date", date).in("source", ["tabelog_note", "dinii"]).order("visit_time").limit(1000));
 
 /* ---- だれが使っているか ---- */
@@ -118,39 +148,48 @@ export async function handle(sb: Sb, b: any, caller: () => Promise<Caller>, now 
   const party = (v: any) => { if (v === null || v === undefined || v === "") return null; const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= 500 ? n : bad("人数は 1〜500 で入れてください"); };
   const course = (v: any) => v ? uuid(v, "コース") : null;
   const date = businessDate(now);
+  // 予約に書かれたコース名の答えを覚える（取り込み直しで予約が消えていたら、何もしない）
+  const learn = async (ref: string, day: string, cid: string | null) => {
+    for (const x of await reservations(sb, store, day)) {
+      const key = nameKey(courseText(x)); if (await refOf(x) !== ref) continue;
+      if (key && !SEAT.test(key)) rows(await sb.from("flr_course_names").upsert({ store_id: store, name_key: key, course_id: cid, updated_at: now.toISOString() }));
+      return;
+    }
+  };
 
   switch (b.action) {
     case "day": {
       const [rs, vs, k] = await Promise.all([
         reservations(sb, store, date),
-        sb.from("flr_visits").select(VISIT).eq("store_id", store).or(`visit_date.eq.${date},ended_at.is.null`).gte("visit_date", new Date(Date.parse(date) - 2 * 864e5).toISOString().slice(0, 10)).order("started_at").then(rows),
+        sb.from("flr_visits").select(VISIT + ",visit_date").eq("store_id", store).or(`visit_date.eq.${date},ended_at.is.null`).gte("visit_date", new Date(Date.parse(date) - 2 * 864e5).toISOString().slice(0, 10)).order("started_at").then(rows),
         book(sb, store, date),
       ]);
-      const byRef = new Map(vs.map((v) => [v.rsv_ref, v.id]));
+      const live = vs.filter((v) => v.started_at || v.visit_date === date); // 前の日の「これから」は出さない
+      const byRef = new Map(live.map((v) => [v.rsv_ref, v.id]));
       const list = await Promise.all(rs.map(async (r) => {
-        const id = await refOf(r), m = matchCourse(r.course, k);
-        return { id, time: String(r.visit_time ?? "").slice(0, 5), stay_min: r.stay_duration_min, table_no: r.table_no ?? "", party: r.party_size, child: r.child_count, name: surname(r.customer_name), course_text: r.course ?? "", ...m,
-          flags: flagsOf(r.memo, r.attribute, r.tag, r.menu), has_memo: !!String(r.memo ?? "").trim(),
+        const id = await refOf(r), tx = courseText(r), m = matchCourse(tx, k, brandHint(r.attribute, k.courses));
+        return { id, time: String(r.visit_time ?? "").slice(0, 5), stay_min: r.stay_duration_min, table_no: r.table_no ?? "", party: r.party_size, child: r.child_count, name: surname(r.customer_name), course_text: tx, ...m, kind: kindOf(tx, r.channel_normalized, m, k.courses), channel: r.channel_normalized ?? "",
+          flags: flagsOf(r.memo, r.tag), has_memo: !!String(r.memo ?? "").trim(),
           status: /^cancelled/.test(r.status_normalized ?? "") ? "cancelled" : r.status_normalized === "visited" ? "visited" : "upcoming", visit_id: byRef.get(id) ?? null };
       }));
-      return { date, now: now.toISOString(), imported_at: rs.map((r) => r.imported_at).sort().pop() ?? null, reservations: list, visits: vs.map(visitOut),
-        courses: k.courses.map((c) => ({ id: c.id, name: c.name, headline: c.headline, brand: c.brand, dishes: c.dishes, stay_minutes: c.stay_minutes })) };
+      return { date, now: now.toISOString(), imported_at: rs.map((r) => r.imported_at).sort().pop() ?? null, reservations: list, visits: live.map(visitOut),
+        courses: k.courses.filter((c) => c.dishes.length).map((c) => ({ id: c.id, name: c.name, headline: c.headline, brand: c.brand, dishes: c.dishes, stay_minutes: c.stay_minutes })) };
     }
     case "start": {
-      const at = pressedAt(b.at, now), ref = b.reservation_id ? String(b.reservation_id) : null, table = text(b.table_no, 60), cid = course(b.course_id), day = businessDate(new Date(at));
-      let r: any = null;
-      if (ref) {
-        if (!/^[0-9a-f]{64}$/.test(ref)) bad("予約が正しくありません");
-        for (const x of await reservations(sb, store, day)) if (await refOf(x) === ref) r = x; // 取り込み直しで消えた予約でも、席は始められる（台帳に残す）
-      } else if (!table) bad("卓番を入れてください");
-      const id = rpc(await sb.rpc("flr_start", { p_id: uuid(b.id, "席"), p_store: store, p_date: day, p_ref: ref, p_table: table, p_party: party(b.party), p_label: text(b.label, 60), p_course: cid, p_at: at, p_user: a.user, p_device: a.device }));
-      if (b.learn === true && r && nameKey(r.course) && !SEAT.test(nameKey(r.course))) rows(await sb.from("flr_course_names").upsert({ store_id: store, name_key: nameKey(r.course), course_id: cid, updated_at: now.toISOString() }));
+      const at = b.at ? pressedAt(b.at, now) : null, ref = b.reservation_id ? String(b.reservation_id) : null, table = text(b.table_no, 60), cid = course(b.course_id) ?? bad("コースを選んでください");
+      const planned = at || ref ? null : plannedAt(b.planned_at, now), day = at ? businessDate(new Date(at)) : date;
+      if (ref) { if (!/^[0-9a-f]{64}$/.test(ref)) bad("予約が正しくありません"); } else if (!table) bad("卓番を入れてください");
+      const id = rpc(await sb.rpc("flr_put", { p_id: uuid(b.id, "席"), p_store: store, p_date: day, p_ref: ref, p_table: table, p_party: party(b.party), p_label: text(b.label, 60), p_course: cid, p_at: at, p_planned: planned, p_user: a.user, p_device: a.device }));
+      if (b.learn === true && ref) await learn(ref, day, cid);
       return { visit: await oneVisit(sb, store, id) };
     }
+    case "not_course":
+      await learn(String(b.reservation_id ?? ""), date, null);
+      return { ok: true };
     case "serve": {
       const id = visit(), seq = Number(b.seq), on = b.on === true;
       if (!Number.isInteger(seq)) bad("料理が正しくありません");
-      await oneVisit(sb, store, id);
+      if ((await oneVisit(sb, store, id)).status === "planned") bad("先に「始める」を押してください", "conflict", 409);
       let q = sb.from("flr_items").update(on ? { served_at: pressedAt(b.at, now), served_by_user: a.user, served_by_device: a.device } : { served_at: null, served_by_user: null, served_by_device: null }).eq("visit_id", id).eq("seq", seq);
       if (on) q = q.is("served_at", null); // 2回押されても、最初の時刻を残す
       rows(await q.select("seq"));
@@ -158,7 +197,7 @@ export async function handle(sb: Sb, b: any, caller: () => Promise<Caller>, now 
     }
     case "finish": {
       const id = visit(), on = b.on === true;
-      await oneVisit(sb, store, id);
+      if ((await oneVisit(sb, store, id)).status === "planned") bad("先に「始める」を押してください", "conflict", 409);
       let q = sb.from("flr_visits").update({ ended_at: on ? pressedAt(b.at, now) : null, updated_at: now.toISOString() }).eq("id", id).eq("store_id", store);
       if (on) q = q.is("ended_at", null);
       rows(await q.select("id"));
@@ -170,7 +209,8 @@ export async function handle(sb: Sb, b: any, caller: () => Promise<Caller>, now 
       if ("table_no" in b) set.table_no = text(b.table_no, 60) || bad("卓番を入れてください");
       if ("party" in b) set.party = party(b.party);
       if ("label" in b) set.label = text(b.label, 60);
-      if ("course_id" in b && !rpc(await sb.rpc("flr_set_course", { p_visit: id, p_store: store, p_course: course(b.course_id) }))) bad("料理を出したあとは、コースを変えられません。出した印を戻してから変えてください", "conflict", 409);
+      if ("planned_at" in b) set.planned_at = plannedAt(b.planned_at, now);
+      if ("course_id" in b && !rpc(await sb.rpc("flr_set_course", { p_visit: id, p_store: store, p_course: course(b.course_id) ?? bad("コースを選んでください") }))) bad("料理を出したあとは、コースを変えられません。出した印を戻してから変えてください", "conflict", 409);
       rows(await sb.from("flr_visits").update(set).eq("id", id).eq("store_id", store).select("id"));
       return { visit: await oneVisit(sb, store, id) };
     }

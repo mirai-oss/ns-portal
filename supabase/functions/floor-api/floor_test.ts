@@ -1,6 +1,6 @@
 // deno-lint-ignore-file no-explicit-any
 import { assertEquals as eq, assertRejects, assertThrows } from "jsr:@std/assert@1";
-import { businessDate, flagsOf, handle, matchCourse, nameKey, pressedAt, surname } from "./core.ts";
+import { brandHint, businessDate, courseText, kindOf, plannedAt, flagsOf, handle, matchCourse, nameKey, pressedAt, surname } from "./core.ts";
 
 const D = (n: number, p = "皿") => Array.from({ length: n }, (_, i) => ({ seq: i + 1, name: p + i, note: "" }));
 const C = (id: string, name: string, w: string, n: number, brand = "a", p = "皿") => ({ id, name, match_word: w, brand_id: brand, dishes: D(n, p) });
@@ -59,7 +59,7 @@ const nobody = () => Promise.reject(new Error("ログインの確認まで来て
 Deno.test("ほかの店・登録の外れた端末・端末からの登録操作は断る", async () => {
   const kind = async (p: Promise<any>) => { try { await p; return "ok"; } catch (e) { return (e as any).code; } };
   const dev = { flr_devices: [{ id: "d", store_id: ST, label: "1号", last_seen_at: new Date().toISOString(), stores: { is_active: true } }] }, key = "a".repeat(64);
-  for (const action of ["day", "start", "serve", "finish", "edit", "remove", "device_list", "device_new", "device_revoke"]) {
+  for (const action of ["day", "start", "serve", "finish", "edit", "remove", "not_course", "device_list", "device_new", "device_revoke"]) {
     eq(await kind(handle(fake({}).sb, { action, store_id: OT }, user([ST]))), "forbidden", action);
     eq(await kind(handle(fake(dev).sb, { action, store_id: OT, device: key }, nobody)), "forbidden", action);
   }
@@ -74,4 +74,37 @@ Deno.test("端末の登録: 数字そのものは残さず、ハッシュだけ�
   eq(/^\d{8}$/.test(r.code), true);
   eq(JSON.stringify(f.log).includes(r.code), false);
   eq(f.log[0][2].pair_hash.length, 64);
+});
+
+Deno.test("メニュー欄の短い書き方", () => {
+  const k = book({ courses: [C("take", "竹コース", "竹コース", 7), C("nichi", "日和コース", "日和コース", 8), C("toku", "得コース", "得コース", 5)] });
+  const m = (menu: string) => matchCourse(courseText({ course: "", menu }), k);
+  eq(m("＜竹＞2H 全7品 5500円(税込6050)×1"), { course_id: "take", match: "word", count_differs: false });
+  eq(m("新：芝ホル【日和3h/4980/8品】刺身3種、ねぎま×1").course_id, "nichi");
+  eq(m("【席のみ】×1").match, "seat_only");
+  eq(m("お席のみ　15%OFF　※他クーポン・コース併用不可×2").match, "seat_only");
+  eq(m("【お得】2H飲み放題×1").match, "none"); // 「得」が入っているだけでは決めない
+  eq(m("松竹梅の飲み比べ×1").match, "none");
+  eq(courseText({ course: " 竹コース ", menu: "【席のみ】×1" }), "竹コース"); // コース欄があればそちら
+  eq(courseText({ menu: "A×1, B×2" }), "A, B");
+});
+Deno.test("看板の手がかり", () => {
+  const cs = [{ ...C("a", "日和コース", "日和コース", 7, "tk"), brand: "匠味 川崎店" }, { ...C("b", "日和コース", "日和コース", 7, "tr", "別"), brand: "鶏武者 川崎店" }], k = book({ courses: cs });
+  eq([brandHint("HP匠味", cs), brandHint("LP鶏", cs), brandHint("", cs)], ["tk", "tr", null]);
+  eq([matchCourse("【日和3h】", k, "tr").course_id, matchCourse("【日和3h】", k, null).match], ["b", "ask"]);
+});
+
+Deno.test("並べるのはコースだけ。空の予約とコースらしい予約は落とさない", () => {
+  const k = book({ courses: [C("take", "竹コース", "竹コース", 7), C("nomi", "飲み放題プラン", "飲み放題プラン", 0)] });
+  const f = (tx: string, ch = "電話予約", kk = k) => kindOf(tx, ch, matchCourse(tx, kk), kk.courses);
+  eq([f("【竹コース】7品"), f("2H飲み放題プラン2000円"), f("お席のみ"), f("会計15%")], ["course", "other", "other", "other"]);
+  eq([f("年末【定番コース】8品/3h"), f("【年末食べ飲み4950】2hもつ鍋"), f("小柴3h4980"), f("【3850食】2hもつ鍋付き")], ["unknown", "unknown", "unknown", "unknown"]);
+  eq([f(""), f("", "ウォークイン")], ["blank", "other"]);
+  eq(f("【定番コース】", "電話予約", book({ learned: new Map([[nameKey("【定番コース】"), null]]) })), "other");
+});
+Deno.test("これからの時刻は、今日の営業日の中だけ", () => {
+  const now = new Date("2026-12-25T08:00:00Z"); // 17:00
+  eq(plannedAt("2026-12-25T10:00:00Z", now), "2026-12-25T10:00:00.000Z");
+  eq(plannedAt("2026-12-25T16:00:00Z", now), "2026-12-25T16:00:00.000Z"); // 26日 1:00 はまだ今日の営業
+  assertThrows(() => plannedAt("2026-12-26T10:00:00Z", now)); assertThrows(() => plannedAt(null, now));
 });

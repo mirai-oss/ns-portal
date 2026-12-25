@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="席ごとの提供">
 <title>現場の画面 — N-Styleグループ</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231a73e8'/><path d='M9 10h14M9 16h14M9 22h9' stroke='white' stroke-width='3' stroke-linecap='round' fill='none'/></svg>">
 <style>
@@ -72,8 +74,9 @@ select.store{font-weight:600}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px;min-width:0;overflow-wrap:anywhere}
 #serving .card{margin:0}
 .card.gone{border-color:var(--bad)}
-.head{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
-.table{font-size:34px;font-weight:700;line-height:1.15}
+.head{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;position:relative;padding-right:52px;min-height:44px}
+.table{font-size:34px;font-weight:700;line-height:1.15;min-width:0;overflow-wrap:anywhere}
+.table.long{font-size:24px}
 .table.no{font-size:24px;color:var(--muted)}
 .time{font-size:18px;font-weight:700}
 .time.late{color:var(--bad);background:var(--bad-soft);border-radius:4px;padding:0 6px}
@@ -82,7 +85,7 @@ select.store{font-weight:600}
 .card>.btn{width:100%;margin-top:8px}
 .meta{display:flex;flex-wrap:wrap;gap:2px 10px;color:var(--muted);align-items:center}
 .meta .warn{color:var(--warn);font-weight:700}.meta .bad{color:var(--bad);font-weight:700}
-.more{margin-left:auto;align-self:center;min-width:48px;min-height:44px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font:inherit;font-size:20px;cursor:pointer}
+.more{position:absolute;right:0;top:0;width:46px;min-height:44px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font:inherit;font-size:20px;cursor:pointer}
 .dishes{list-style:none;margin-top:6px}
 .dish{display:flex;gap:8px;align-items:center;width:100%;min-height:48px;padding:4px 6px;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
 .dish .mark{flex:none;width:24px;height:24px;border:2px solid var(--line);border-radius:4px;display:flex;align-items:center;justify-content:center;font-weight:700}
@@ -94,13 +97,26 @@ select.store{font-weight:600}
 .dish.next{font-weight:700;font-size:17px;background:var(--accent-soft)}
 .dish.next .mark{border-color:var(--accent)}
 .mini{display:flex;gap:8px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin-bottom:6px}
-.mini b{font-size:24px;line-height:1.2;min-width:36px;overflow-wrap:anywhere}
+.mini b{font-size:24px;line-height:1.2;min-width:36px;max-width:50%;overflow-wrap:anywhere}
 .mini span{flex:1;min-width:0;color:var(--muted);line-height:1.3}
 .mini .btn{padding:4px 10px}
 .mini.x b{text-decoration:line-through;color:var(--muted)}
 .empty{color:var(--muted);padding:16px 4px}
+.fold{margin-bottom:8px;min-width:0}
+.fold>button{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;min-height:44px;padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.fold>button span:last-child{flex:none;white-space:nowrap}
+.fold.thin>button{background:none;color:var(--muted)}
+.fr{border:1px solid var(--line);border-top:0;background:var(--card);padding:8px 10px;overflow-wrap:anywhere}
+.fr b{font-size:24px;margin:0 8px}
+.fr .btn{width:100%;margin-top:6px}
+.was{color:var(--warn);font-weight:700}
+.pick.on{border-color:var(--accent);background:var(--accent-soft);outline:1px solid var(--accent)}
+.foot{position:sticky;bottom:0;background:var(--card);padding:10px 0 4px;margin-top:8px;display:flex;gap:8px;flex-wrap:wrap}
+.foot .btn{flex:1 1 140px}
+label.rd{display:flex;gap:10px;align-items:center;min-height:44px;cursor:pointer}
+label.rd input{width:22px;height:22px;min-height:0;flex:none}
 .nextv{flex:1;min-height:0;overflow-y:auto;padding:10px 10px 80px}
-.nx{display:grid;grid-template-columns:minmax(72px,auto) minmax(0,1fr) auto auto;gap:14px;align-items:center;max-width:900px;margin:0 auto 8px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;overflow-wrap:anywhere}
+.nx{display:grid;grid-template-columns:minmax(72px,max-content) minmax(0,1fr) auto auto;gap:14px;align-items:center;max-width:900px;margin:0 auto 8px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;overflow-wrap:anywhere}
 .nx .dn{font-size:20px;font-weight:700}
 .nx .wt{font-size:20px;text-align:right;white-space:nowrap}
 .nx .btn{min-height:56px;min-width:96px}
@@ -218,18 +234,22 @@ function apply(d,op){
   const res=id=>d.reservations.find(r=>r.id===id);
   if(a==="start"){
     const r=b.reservation_id&&res(b.reservation_id);
-    if(!v&&!(b.reservation_id&&d.visits.some(x=>x.reservation_id===b.reservation_id)))
-      d.visits.push({id:b.id,reservation_id:b.reservation_id,table_no:b.table_no,party:b.party,label:b.label,course_id:b.course_id,course_name:courseName(d,b.course_id),status:"serving",started_at:b.at,ended_at:null,items:itemsOf(d,b.course_id)});
-    if(r){if(r.status!=="cancelled")r.status="visited";r.visit_id=r.visit_id||b.id}
+    const x=v||(b.reservation_id&&d.visits.find(x=>x.reservation_id===b.reservation_id));
+    if(!x)d.visits.push({id:b.id,reservation_id:b.reservation_id,table_no:b.table_no,party:b.party,label:b.label,course_id:b.course_id,course_name:courseName(d,b.course_id),status:b.at?"serving":"planned",planned_at:b.planned_at||null,started_at:b.at||null,ended_at:null,items:itemsOf(d,b.course_id)});
+    else if(b.at&&x.status==="planned"){x.status="serving";x.started_at=b.at}
+    if(r)r.visit_id=(x||{}).id||b.id;
+  }else if(a==="not_course"){
+    const r=res(b.reservation_id);if(!r)return;
+    for(const y of d.reservations)if(y===r||r.course_text&&y.course_text===r.course_text){y.kind="other";y.course_id=null}
   }else if(!v)return;
-  else if(a==="serve"){const it=v.items.find(i=>i.seq===b.seq);if(it)it.served_at=b.on?(it.served_at||b.at):null}
-  else if(a==="finish"){v.status=b.on?"done":"serving";v.ended_at=b.on?b.at:null}
+  else if(a==="serve"){const it=v.status!=="planned"&&v.items.find(i=>i.seq===b.seq);if(it)it.served_at=b.on?(it.served_at||b.at):null}
+  else if(a==="finish"){if(v.status==="planned")return;v.status=b.on?"done":"serving";v.ended_at=b.on?b.at:null}
   else if(a==="edit"){
-    for(const k of ["table_no","party","label"])if(k in b)v[k]=b[k];
-    if("course_id" in b&&b.course_id!==v.course_id){v.course_id=b.course_id;v.course_name=courseName(d,b.course_id);v.items=itemsOf(d,b.course_id)}
+    for(const k of ["table_no","party","label","planned_at"])if(k in b)v[k]=b[k];
+    if("course_id" in b&&b.course_id!==v.course_id){v.course_id=b.course_id;v.course_name=courseName(d,b.course_id);v.items=itemsOf(d,b.course_id);delete v.stay_minutes}
   }else if(a==="remove"){
     d.visits.splice(d.visits.indexOf(v),1);
-    const r=v.reservation_id&&res(v.reservation_id);if(r){if(r.status!=="cancelled")r.status="upcoming";r.visit_id=null}
+    const r=v.reservation_id&&res(v.reservation_id);if(r)r.visit_id=null;
   }
 }
 function shown(){
@@ -238,10 +258,13 @@ function shown(){
   for(const o of allOps())if(o.body.store_id===storeId&&o.date===d.date)apply(d,o);
   return d;
 }
-function push(action,body){
+/* 別の iPad が先に置いた席があったときの、こちらの番号→あちらの番号 */
+const alias=new Map();
+function push(action,body,extra){
   if(!day)return;
+  for(const f of ["id","visit_id"])if(alias.has(body[f]))body[f]=alias.get(body[f]);
   const k=Q_PRE+storeId+":"+day.date,a=qRead(k);
-  a.push({qid:uuid(),n:Date.now()*100+(seqNo++%100),date:day.date,action,body:{store_id:storeId,...body}});
+  a.push({qid:uuid(),n:Date.now()*100+(seqNo++%100),date:day.date,action,body:{store_id:storeId,...body},...extra});
   qWrite(k,a);
   if(mem.has(k))flash(false,"この iPad に保存できません。この画面は閉じないでください");
   render();flush();
@@ -257,19 +280,27 @@ async function flush(force){
       const drop=ids=>qWrite(op.key,qRead(op.key).filter(o=>!ids(o)));
       if(r.ok){
         net="ok";delay=0;lastOk=now();sent++;
-        /* 別の iPad が先に始めていたら、その席の番号に付け替える */
+        /* 別の iPad が先に置いていたら、その席の番号に付け替える（始める前の置き直し・その後の料理も） */
         const real=op.action==="start"&&r.body.visit?.id;
+        let again=null;
         if(real&&real!==op.body.id){
-          qWrite(op.key,qRead(op.key).map(o=>{if(o.body.visit_id===op.body.id)o.body.visit_id=real;return o}));
+          const old=op.body.id;alias.set(old,real);
+          qWrite(op.key,qRead(op.key).map(o=>{for(const f of ["id","visit_id"])if(o.qid!==op.qid&&o.body[f]===old)o.body[f]=real;return o}));
+          /* 始める前に変えた内容は、あちらの席には上書きされないので、変更として送り直す */
+          if(!op.body.at&&op.changed?.length){
+            if(r.body.visit.status==="planned")again={action:"edit",body:{store_id:op.body.store_id,visit_id:real,...Object.fromEntries(op.changed.map(f=>[f,op.body[f]]))}};
+            else flash(false,"ほかの端末で先に始まっていたので、変更は入っていません");
+          }
           op.body={...op.body,id:real};
         }
+        if(again){qWrite(op.key,qRead(op.key).map(o=>o.qid===op.qid?{...o,...again}:o));render();continue}
         drop(o=>o.qid===op.qid);
         acked.push({op,t:Date.now()});
         if(day&&day.date===op.date&&op.body.store_id===storeId)apply(day,op);
         render();
       }else if([400,403,409].includes(r.status)){
         const vid=op.action==="start"?op.body.id:null;
-        drop(o=>o.qid===op.qid||(vid&&o.body.visit_id===vid));
+        drop(o=>o.qid===op.qid||(vid&&(o.body.visit_id===vid||o.body.id===vid)));
         flash(false,r.body?.error||"この操作は反映できませんでした");sent++;render();
       }else if(r.status===401){authLost(r.body?.code);return;}
       else{
@@ -356,7 +387,7 @@ function shell(){
   ${many?`<select class="store" id="store" aria-label="お店">${me.stores.map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</select>`:`<span class="store">${esc(me.stores[0].name)}</span>`}
   <span class="date" id="date"></span>
   <div class="seg" role="group" aria-label="見え方"><button data-view="seats" class="on">席ごと</button><button data-view="next">次に出す料理</button></div>
-  <button class="btn" id="add">席を足す</button>
+  <button class="btn" id="add">コースを足す</button>
   <div class="net" id="net" role="status"></div>
   ${me.can_manage?`<button class="btn sec" id="devs">端末の登録</button>`:""}
   </header><div class="banner" id="banner"></div>
@@ -382,26 +413,41 @@ function patch(box,list){
   });
   old.forEach(e=>e.remove());
 }
-const tableHtml=t=>t?`<span class="table">${esc(t)}</span>`:`<span class="table no">卓未定</span>`;
+const tableHtml=t=>t?`<span class="table${String(t).length>5?" long":""}">${esc(t)}</span>`:`<span class="table no">卓未定</span>`;
 const people=(p,c)=>p?`${p}名${c?`（子${c}）`:""}`:"";
-const needPick=r=>r.match!=="seat_only"&&(r.match==="ask"||r.match==="none"||!r.course_id);
+const hasCourse=(d,id)=>d.courses.some(c=>c.id===id);
+const was=(r,table)=>r&&r.table_no&&table&&r.table_no!==table?`<span class="was">予約帳では ${esc(r.table_no)}</span>`:"";
+const moreBtn=(a,id)=>`<button class="more" data-a="${a}" data-id="${esc(id)}" aria-label="卓番・人数・コースの変更">…</button>`;
+const bookTags=r=>r?(r.flags||[]).map(f=>`<span class="tag bad">${esc(f)}</span>`).join("")+(r.has_memo?`<span class="tag">メモあり（予約帳で確認）</span>`:""):"";
+const isLate=t=>now()-t>15*60000;
 function upCard(d,r){
-  const late=now()-resTs(d.date,r.time)>15*60000;
-  const cn=courseName(d,r.course_id)||r.course_text||(r.match==="seat_only"?"席のみ":"コース未定");
-  return `<article class="card"><div class="head"><span class="time${late?" late":""}">${esc(r.time)}</span>${tableHtml(r.table_no)}<span>${esc(people(r.party,r.child))}</span><span>${r.name?esc(r.name)+" 様":""}</span></div>
-  <div class="course">${esc(cn)}</div><div class="tags">${(r.flags||[]).map(f=>`<span class="tag bad">${esc(f)}</span>`).join("")}${r.match!=="seat_only"&&(r.match==="ask"||r.match==="none")?`<span class="tag warn">コースを選ぶ</span>`:""}${r.count_differs?`<span class="tag warn">品数が予約と違います</span>`:""}${r.has_memo?`<span class="tag">メモあり（予約帳で確認）</span>`:""}</div>
+  const cn=courseName(d,r.course_id)||r.course_text||"コース未定";
+  return `<article class="card" data-res="${esc(r.id)}"><div class="head"><span class="time${isLate(resTs(d.date,r.time))?" late":""}">${esc(r.time)}</span>${tableHtml(r.table_no)}<span>${esc(people(r.party,r.child))}</span><span>${r.name?esc(r.name)+" 様":""}</span>${moreBtn("rmenu",r.id)}</div>
+  <div class="course">${esc(cn)}</div><div class="tags">${hasCourse(d,r.course_id)?"":`<span class="tag warn">コースを選ぶ</span>`}${r.count_differs?`<span class="tag warn">品数が予約と違います</span>`:""}${bookTags(r)}</div>
   <button class="btn" data-a="start" data-id="${esc(r.id)}">始める</button></article>`;
+}
+function planCard(d,v,r,t){
+  const gone=r?.status==="cancelled";
+  return `<article class="card${gone?" gone":""}" data-visit="${esc(v.id)}"><div class="head"><span class="time${isLate(t)?" late":""}">${esc(r?r.time:hm(v.planned_at))}</span>${tableHtml(v.table_no)}<span>${esc(people(v.party,r&&v.party===r.party?r.child:0))}</span><span>${esc(guest(d,v))}</span>${moreBtn("pmenu",v.id)}</div>
+  ${was(r,v.table_no)}<div class="course">${esc(v.course_name)}</div><div class="tags">${gone?`<span class="tag bad">予約が取り消されています</span>`:""}${r?"":`<span class="tag">手で足した席</span>`}${bookTags(r)}</div>
+  <button class="btn" data-a="pstart" data-id="${esc(v.id)}">始める</button></article>`;
+}
+/* コースではない予約は、たたんでおく（開いた状態は読み直しても変えない） */
+const folded={blank:false,other:false};
+function fold(kind,title,list){
+  const open=folded[kind];
+  return `<section class="fold${kind==="other"?" thin":""}" data-fold="${kind}"><button data-a="fold" data-id="${kind}" aria-expanded="${open}"><span>${title} ${list.length}件</span><span>${open?"閉じる":"開く"}</span></button>${open?list.map(r=>`<div class="fr" data-res="${esc(r.id)}"><div>${esc(r.time)}<b>${esc(r.table_no||"卓未定")}</b>${esc(people(r.party,r.child))}</div><div class="sub">${esc([r.channel,r.course_text].filter(Boolean).join("・"))}</div><button class="btn sec" data-a="choose" data-id="${esc(r.id)}">コースを選ぶ</button></div>`).join(""):""}</section>`;
 }
 // お客様の名字は席の記録に残さず、予約から見せるだけ
 const guest=(d,v)=>{const r=v.reservation_id&&d.reservations.find(x=>x.id===v.reservation_id);return r?(r.name?r.name+" 様":""):v.label};
 function servCard(d,v){
-  const r=d.reservations.find(r=>r.id===v.reservation_id),stay=d.courses.find(c=>c.id===v.course_id)?.stay_minutes||r?.stay_min;
+  const r=d.reservations.find(r=>r.id===v.reservation_id),stay=v.stay_minutes||d.courses.find(c=>c.id===v.course_id)?.stay_minutes||r?.stay_min;
   const el=mins(v.started_at),n=v.items.length,out=v.items.filter(i=>i.served_at).length,next=v.items.find(i=>!i.served_at);
   const left=stay?stay-el:null;
   const gone=r?.status==="cancelled";
   return `<article class="card${gone?" gone":""}"><div class="head">${tableHtml(v.table_no)}<span>${esc(people(v.party))}</span><span>${esc(guest(d,v))}</span><button class="more" data-a="menu" data-id="${esc(v.id)}" aria-label="卓番・人数・コースの変更、取り消し">…</button></div>
   <div class="meta"><span>${el}分</span>${n?`<span>${out}/${n}品</span>`:""}${left===null?"":`<span class="${left<0?"bad":left<=10?"warn":""}">${left<0?`時間超過 ${-left}分`:`残り ${left}分`}</span>`}</div>
-  <div class="course">${esc(v.course_name||"コースなし")}</div>
+  ${was(r,v.table_no)}<div class="course">${esc(v.course_name)}</div>
   <div class="tags">${gone?`<span class="tag bad">予約が取り消されています</span>`:""}${(r?.flags||[]).map(f=>`<span class="tag bad">${esc(f)}</span>`).join("")}${r?.has_memo?`<span class="tag">メモあり（予約帳で確認）</span>`:""}</div>
   ${n?`<ol class="dishes">${v.items.map(i=>`<li><button class="dish${i.served_at?" done":i===next?" next":""}" data-a="dish" data-id="${esc(v.id)}" data-seq="${esc(i.seq)}" aria-pressed="${!!i.served_at}"><span class="mark">${i.served_at?"✓":""}</span><span class="nm">${esc(i.name)}${i.note?`<small>${esc(i.note)}</small>`:""}</span><span class="at">${hm(i.served_at)}</span></button></li>`).join("")}</ol>`:""}
   <button class="btn${next?" sec":""}" data-a="finish" data-id="${esc(v.id)}">終わりにする</button></article>`;
@@ -415,15 +461,22 @@ function render(){
   const d=shown();
   if(!d){$("date").textContent="";patch($("serving"),[["none",`<p class="empty">読み込み中…</p>`]]);return}
   $("date").textContent=jst(new Date(d.date+"T12:00:00+09:00"),{month:"numeric",day:"numeric",weekday:"short"});
-  const up=d.reservations.filter(r=>r.status==="upcoming"&&!d.visits.some(v=>v.reservation_id===r.id)).sort((a,b)=>resTs(d.date,a.time)-resTs(d.date,b.time));
+  const resOf=v=>v.reservation_id&&d.reservations.find(r=>r.id===v.reservation_id);
+  const free=d.reservations.filter(r=>!d.visits.some(v=>v.reservation_id===r.id)).sort((a,b)=>resTs(d.date,a.time)-resTs(d.date,b.time));
+  const kind=r=>r.kind||"unknown",waiting=free.filter(r=>r.status==="upcoming");
+  const up=[...waiting.filter(r=>kind(r)==="course"||kind(r)==="unknown").map(r=>({k:r.id,t:resTs(d.date,r.time),html:upCard(d,r)})),
+    ...d.visits.filter(v=>v.status==="planned").map(v=>{const r=resOf(v),t=r?resTs(d.date,r.time):Date.parse(v.planned_at);return {k:v.id,t,html:planCard(d,v,r,t)}})].sort((a,b)=>a.t-b.t);
+  const blank=waiting.filter(r=>kind(r)==="blank"),other=waiting.filter(r=>kind(r)==="other");
   const serv=d.visits.filter(v=>v.status==="serving").sort((a,b)=>a.started_at.localeCompare(b.started_at));
   const done=d.visits.filter(v=>v.status==="done").sort((a,b)=>String(b.ended_at).localeCompare(String(a.ended_at)));
-  const cancelled=d.reservations.filter(r=>r.status==="cancelled"&&!d.visits.some(v=>v.reservation_id===r.id));
+  const cancelled=free.filter(r=>r.status==="cancelled"&&kind(r)==="course");
   const counts={upcoming:["これから",up.length],serving:["提供中",serv.length],done:["終わり",done.length]};
   patch($("tabs"),Object.entries(counts).map(([k,[t,n]])=>[k,`<button class="${tab===k?"on":""}" data-tab="${k}">${t} ${n}</button>`]));
   for(const [c,k] of [["c-up","upcoming"],["c-serv","serving"],["c-done","done"]]){$(c).classList.toggle("on",tab===k);$(c).querySelector("h3").textContent=counts[k].join(" ")}
   const empty=t=>[["none",`<p class="empty">${t}</p>`]];
-  patch($("upcoming"),up.length?up.map(r=>[r.id,upCard(d,r)]):empty("これからの予約はありません"));
+  patch($("upcoming"),[...(blank.length?[["blank",fold("blank","コースが書かれていない予約",blank)]]:[]),
+    ...(up.length?up.map(x=>[x.k,x.html]):[["none",`<p class="empty">これからのコースはありません</p>`]]),
+    ...(other.length?[["other",fold("other","コース以外の予約",other)]]:[])]);
   patch($("serving"),serv.length?serv.map(v=>[v.id,servCard(d,v)]):empty("提供中の席はありません"));
   const rows=[...done.map(v=>[v.id,`<div class="mini"><b>${esc(v.table_no||"—")}</b><span>${esc(people(v.party))}<br>${hm(v.ended_at)} 終了</span><button class="btn sec" data-a="back" data-id="${esc(v.id)}">戻す</button></div>`]),
     ...cancelled.map(r=>[r.id,`<div class="mini x"><b>${esc(r.table_no||"—")}</b><span>${esc(r.time)} ${esc(r.name||"")}<br>取り消し</span></div>`])];
@@ -457,35 +510,80 @@ function confirmBox(title,sub,yes,fn){
   const m=modal(`<h2>${esc(title)}</h2>${sub?`<p>${esc(sub)}</p>`:""}<div class="row end"><button class="btn sec" data-close>やめる</button><button class="btn" data-yes>${esc(yes)}</button></div>`);
   m.querySelector("[data-yes]").onclick=()=>{m.close();fn()};
 }
-const courseOptions=(d,sel)=>`<option value="">コースなし（席のみ）</option>`+d.courses.map(c=>`<option value="${esc(c.id)}"${c.id===sel?" selected":""}>${esc(c.name)}${c.brand?`（${esc(c.brand)}）`:""}</option>`).join("");
+const courseOptions=(d,sel)=>(hasCourse(d,sel)?"":`<option value="">選んでください</option>`)+d.courses.map(c=>`<option value="${esc(c.id)}"${c.id===sel?" selected":""}>${esc(c.name)}${c.brand?`（${esc(c.brand)}）`:""}</option>`).join("");
 const partyOf=s=>{const n=parseInt(String(s).normalize("NFKC"),10);return n>0&&n<1000?n:null};
 
 /* ---- 操作 ---- */
+/* まだ席の無い予約を、置く（at=null）か始める */
+function putRes(id,x,at,extra){
+  const d=shown(),r=d?.reservations.find(r=>r.id===id);
+  if(!r||d.visits.some(v=>v.reservation_id===id))return flash(false,"この予約はもう席があります。画面を確かめてください");
+  if(at)tab="serving";
+  push("start",{id:uuid(),reservation_id:id,table_no:x.table,party:x.party,label:"",course_id:x.course,learn:!!x.learn,at,planned_at:null},extra);
+}
 function startRes(id){
   const d=shown(),r=d?.reservations.find(r=>r.id===id);
-  if(!r||r.status!=="upcoming"||d.visits.some(v=>v.reservation_id===id))return;
-  const go=(courseId,table,learn)=>{
-    const d=shown(),x=d?.reservations.find(x=>x.id===id);
-    if(!x||d.visits.some(v=>v.reservation_id===id))return flash(false,"この予約はもう始まっています");
-    tab="serving";
-    push("start",{id:uuid(),reservation_id:id,table_no:table,party:x.party||null,label:"",course_id:courseId,learn,at:iso()});
-  };
-  const pick=needPick(r);
-  if(!pick&&r.table_no)return go(r.match==="seat_only"?null:r.course_id,r.table_no,false);
-  const m=modal(`<h2>${r.table_no?esc(r.table_no)+" 卓":esc(r.time)+" の席"}を始める</h2>
+  if(!r||d.visits.some(v=>v.reservation_id===id))return;
+  if(hasCourse(d,r.course_id)&&r.table_no)return putRes(id,{table:r.table_no,party:r.party||null,course:r.course_id},iso());
+  pickCourse(id);
+}
+function pickCourse(id){
+  const d=shown(),r=d?.reservations.find(r=>r.id===id);
+  if(!r||d.visits.some(v=>v.reservation_id===id))return;
+  let cid=hasCourse(d,r.course_id)?r.course_id:null;
+  const m=modal(`<h2>${esc(r.time)} ${r.table_no?esc(r.table_no)+" 卓":"の席"}のコース</h2>
+  ${r.course_text?`<p class="sub">予約に書かれた言葉: ${esc(r.course_text)}</p>`:""}
   ${r.table_no?"":`<label class="f" for="st">卓番</label><input id="st" class="full" maxlength="60" autocomplete="off">`}
-  ${pick?`${r.course_text?`<p class="sub">予約のコース名: ${esc(r.course_text)}</p>`:""}<p style="margin-top:8px">コースを選ぶと始まります</p>
-  ${d.courses.map(c=>`<button class="pick" data-c="${esc(c.id)}"><b>${esc(c.name)}</b><span class="sub">${esc([c.brand,c.headline,c.dishes.length+"品"].filter(Boolean).join("・"))}</span></button>`).join("")}
-  <button class="pick" data-c=""><b>コースなし（席のみ）</b></button>`:`<div class="row end"><button class="btn" data-c="${esc(r.match==="seat_only"?"":r.course_id)}">始める</button></div>`}`);
+  ${d.courses.map(c=>`<button class="pick${c.id===cid?" on":""}" data-c="${esc(c.id)}" aria-pressed="${c.id===cid}"><b>${esc(c.name)}</b><span class="sub">${esc([c.brand,c.headline,c.dishes.length+"品"].filter(Boolean).join("・"))}</span></button>`).join("")}
+  <div class="foot">${(r.kind||"unknown")==="unknown"&&r.course_text?`<button class="btn sec" data-not>コースではない</button>`:""}<button class="btn sec" data-go="plan"${cid?"":" disabled"}>決めるだけ</button><button class="btn" data-go="start"${cid?"":" disabled"}>決めて始める</button></div>`);
   m.addEventListener("click",e=>{
-    const b=e.target.closest("[data-c]");if(!b)return;
+    const c=e.target.closest("[data-c]");
+    if(c){cid=c.dataset.c;all("[data-c]",m).forEach(b=>{b.classList.toggle("on",b===c);b.setAttribute("aria-pressed",b===c)});all("[data-go]",m).forEach(b=>b.disabled=false);return}
+    if(e.target.closest("[data-not]")){m.close();return push("not_course",{reservation_id:id})}
+    const go=e.target.closest("[data-go]");if(!go||!cid||!m.isConnected)return;
     const t=m.querySelector("#st");let table=r.table_no;
     if(t){table=t.value.trim();if(!table){flash(false,"卓番を入れてください");t.focus();return}}
-    m.close();go(b.dataset.c||null,table,pick);
+    m.close();putRes(id,{table,party:r.party||null,course:cid,learn:!!r.course_text},go.dataset.go==="start"?iso():null);
   });
 }
+function startPlan(id){
+  const v=findV(id);if(!v||v.status!=="planned")return;
+  tab="serving";
+  push("start",{id:v.id,reservation_id:v.reservation_id,table_no:v.table_no,party:v.party,label:v.label,course_id:v.course_id,learn:false,at:iso(),planned_at:v.planned_at});
+}
+/* これからの札の「…」。rid=まだ席の無い予約 / vid=置いた席 */
+function upMenu(rid,vid){
+  const d=shown();if(!d)return;
+  const v=vid&&d.visits.find(v=>v.id===vid&&v.status==="planned");
+  const r=d.reservations.find(r=>r.id===(vid?v?.reservation_id:rid));
+  if(vid?!v:!r||d.visits.some(x=>x.reservation_id===rid))return;
+  const cur=v?{table:v.table_no,party:v.party,course:v.course_id}:{table:r.table_no,party:r.party||null,course:hasCourse(d,r.course_id)?r.course_id:null};
+  const time=v&&!r?hm(v.planned_at):null;
+  const m=modal(`<h2>始める前の変更</h2><form>
+  <label class="f" for="et">卓番</label><input id="et" class="full" maxlength="60" required autocomplete="off" value="${esc(cur.table)}">
+  ${r&&r.table_no?`<p class="sub">予約帳では ${esc(r.table_no)}</p>`:""}
+  <label class="f" for="ep">人数</label><input id="ep" class="full" type="number" inputmode="numeric" min="1" max="500" value="${esc(cur.party)}">
+  <label class="f" for="ec">コース</label><select id="ec" class="full" required>${courseOptions(d,cur.course)}</select>
+  ${time===null?"":`<label class="f" for="em">来店の時刻</label><input id="em" class="full" type="time" required value="${esc(time)}">`}
+  <div class="row end">${v?`<button class="btn bad" type="button" id="rm" style="margin-right:auto">${r?"予約帳のとおりに戻す":"取り消す"}</button>`:""}<button class="btn" type="submit">保存</button></div></form>`);
+  const q=s=>m.querySelector(s);
+  q("form").onsubmit=e=>{
+    e.preventDefault();if(!m.isConnected)return;
+    const t=q("#et").value.trim(),p=partyOf(q("#ep").value),c=q("#ec").value;if(!t||!c)return;
+    const b={};
+    if(t!==cur.table)b.table_no=t;
+    if(p!==cur.party)b.party=p;
+    if(c!==cur.course)b.course_id=c;
+    if(time!==null&&q("#em").value&&q("#em").value!==time)b.planned_at=new Date(resTs(day.date,q("#em").value)).toISOString();
+    m.close();if(!Object.keys(b).length)return;
+    if(!v)return putRes(rid,{table:t,party:p,course:c},null,{changed:Object.keys(b)});
+    if(findV(vid)?.status!=="planned")return flash(false,"この席はもう始まったか、無くなりました");
+    push("edit",{visit_id:vid,...b});
+  };
+  if(v)q("#rm").onclick=()=>{m.close();confirmBox(r?"予約帳のとおりに戻しますか":"この席を取り消しますか",r?"iPad で変えた卓番・人数・コースは消えます":"",r?"戻す":"取り消す",()=>{if(findV(vid)?.status==="planned")push("remove",{visit_id:vid})})};
+}
 function serve(vid,seq,on){push("serve",{visit_id:vid,seq,on,at:iso()})}
-const findV=id=>shown()?.visits.find(v=>v.id===id);
+const findV=id=>shown()?.visits.find(v=>v.id===(alias.get(id)||id));
 function finishSeat(id){
   const v=findV(id);if(!v||v.status!=="serving")return;
   const left=v.items.filter(i=>!i.served_at).length,go=()=>{if(findV(id)?.status==="serving")push("finish",{visit_id:id,on:true,at:iso()})};
@@ -507,25 +605,30 @@ function menu(id){
     if(!t)return;
     if(t!==v.table_no)b.table_no=t;
     if(p!==v.party)b.party=p;
-    if(!out&&c!==v.course_id)b.course_id=c;
+    if(!out&&c&&c!==v.course_id)b.course_id=c;
     m.close();if(Object.keys(b).length)push("edit",{visit_id:id,...b});
   };
   q("#rm").onclick=()=>{m.close();confirmBox("この席を取り消しますか","間違えて始めたときに使います。予約は「これから」に戻ります","取り消す",()=>{if(findV(id))push("remove",{visit_id:id})})};
 }
 function addSeat(){
   const d=shown();if(!d)return;
-  const m=modal(`<h2>席を足す</h2><form>
+  const next=hm(Math.ceil((now()+60000)/18e5)*18e5);
+  const m=modal(`<h2>コースを足す</h2><form>
   <label class="f" for="at">卓番（必須）</label><input id="at" class="full" maxlength="60" required autocomplete="off">
   <label class="f" for="ap">人数</label><input id="ap" class="full" type="number" inputmode="numeric" min="1" max="500">
-  <label class="f" for="ac">コース</label><select id="ac" class="full">${courseOptions(d,null)}</select>
+  <label class="f" for="ac">コース（必須）</label><select id="ac" class="full" required>${courseOptions(d,null)}</select>
   <label class="f" for="al">ひとこと</label><input id="al" class="full" maxlength="40" autocomplete="off">
   <p class="sub">お客様の名前や電話番号は書かないでください</p>
+  <label class="rd"><input type="radio" name="aw" value="now" checked>いま始める</label>
+  <label class="rd"><input type="radio" name="aw" value="plan">時刻を決めて これからに入れる</label>
+  <div id="aw" hidden><label class="f" for="am">来店の時刻</label><input id="am" class="full" type="time" value="${next}"></div>
   <div class="row end"><button class="btn sec" type="button" data-close>やめる</button><button class="btn" type="submit">足して始める</button></div></form>`);
-  const q=s=>m.querySelector(s);
+  const q=s=>m.querySelector(s),plan=()=>q('[name=aw][value=plan]').checked;
+  all("[name=aw]",m).forEach(x=>x.onchange=()=>{q("#aw").hidden=!plan();q("#am").required=plan();q("[type=submit]").textContent=plan()?"これからに入れる":"足して始める"});
   q("form").onsubmit=e=>{
-    e.preventDefault();const t=q("#at").value.trim();if(!t||!m.isConnected||!day)return;
-    m.close();view="seats";tab="serving";
-    push("start",{id:uuid(),reservation_id:null,table_no:t,party:partyOf(q("#ap").value),label:q("#al").value.trim(),course_id:q("#ac").value||null,learn:false,at:iso()});
+    e.preventDefault();const t=q("#at").value.trim(),c=q("#ac").value;if(!t||!c||!m.isConnected||!day||plan()&&!q("#am").value)return;
+    const later=plan();m.close();view="seats";tab=later?"upcoming":"serving";
+    push("start",{id:uuid(),reservation_id:null,table_no:t,party:partyOf(q("#ap").value),label:q("#al").value.trim(),course_id:c,learn:false,at:later?null:iso(),planned_at:later?new Date(resTs(day.date,q("#am").value)).toISOString():null});
   };
   q("#at").focus();
 }
@@ -561,6 +664,11 @@ $("app").addEventListener("click",e=>{
   const {a,id}=b.dataset,seq=Number(b.dataset.seq),k=a+id+(b.dataset.seq||""),n=Date.now();
   if(n-(tapped.get(k)||0)<700)return;tapped.set(k,n);
   if(a==="start")startRes(id);
+  else if(a==="pstart")startPlan(id);
+  else if(a==="choose")pickCourse(id);
+  else if(a==="rmenu")upMenu(id);
+  else if(a==="pmenu")upMenu(null,id);
+  else if(a==="fold"){folded[id]=!folded[id];tapped.delete(k);render()}
   else if(a==="finish")finishSeat(id);
   else if(a==="menu")menu(id);
   else if(a==="back"){if(findV(id)?.status==="done"){tab="serving";push("finish",{visit_id:id,on:false,at:iso()})}}
@@ -599,20 +707,28 @@ function demoInit(){
     course("c2","極みコース","特別な日に",150,["前菜三種","刺身五点","炙り牛","天ぷら","すき焼き","うどん","甘味"]),
     course("c3","気軽コース","",90,["枝豆","サラダ","唐揚げ","焼きそば","アイス"]),
     course("c4","鍋コース","冬だけ",null,["漬物","だし巻き","寄せ鍋","追加の野菜","雑炊"])];
-  const r=(id,m,table,party,name,cid,x={})=>({id,time:at(m),stay_min:120,table_no:table,party,child:0,name,course_text:cid?courses.find(c=>c.id===cid).name:"",course_id:cid,match:cid?"known":"none",count_differs:false,flags:[],has_memo:false,status:"upcoming",visit_id:null,...x});
+  const r=(id,m,table,party,name,cid,x={})=>({id,time:at(m),stay_min:120,table_no:table,party,child:0,name,course_text:cid?courses.find(c=>c.id===cid).name:"",course_id:cid,match:cid?"known":"none",kind:cid?"course":"blank",channel:"食べログ",count_differs:false,flags:[],has_memo:false,status:"upcoming",visit_id:null,...x});
+  const seat={kind:"other",match:"seat_only",course_text:"席のみ"};
   const d={date,now:ago(0),imported_at:ago(3),courses,reservations:[
     r("r1",-25,"3",4,"佐藤","c1",{has_memo:true}),
     r("r2",10,"5",2,"鈴木","c2",{flags:["アレルギー"],has_memo:true}),
-    r("r3",30,"8",6,"高橋",null,{match:"ask",course_text:"歓迎会おまかせ",child:2}),
+    r("r3",30,"8",6,"高橋",null,{match:"ask",kind:"unknown",course_text:"歓迎会おまかせコース",child:2}),
     r("r4",45,"2",3,"田中","c3",{count_differs:true,flags:["記念日"]}),
-    r("r5",60,"11",2,"伊藤",null,{match:"seat_only"}),
+    r("r5",60,"11",2,"伊藤",null,seat),
     r("r6",90,"12",5,"渡辺","c4"),
     r("r7",60,"6",4,"山本","c1",{status:"cancelled"}),
     r("r8",-48,"1",4,"中村","c1",{status:"visited",visit_id:"v1",flags:["アレルギー"]}),
     r("r9",-112,"7",2,"小林","c2",{status:"visited",visit_id:"v2"}),
-    r("r10",120,"4",8,"加藤","c2")],visits:[]};
-  const v=(id,rid,table,party,label,cid,min,served)=>({id,reservation_id:rid,table_no:table,party,label,course_id:cid,course_name:courseName(d,cid),status:"serving",started_at:ago(min),ended_at:null,items:itemsOf(d,cid).map((x,i)=>({...x,served_at:i<served?ago(min-4-i*Math.floor((min-10)/8)):null}))});
-  d.visits=[v("v1","r8","1",4,"中村 様","c1",48,3),v("v2","r9","7",2,"小林 様","c2",112,5),v("v3",null,"10",3,"飛び込み","c3",14,1)];
+    r("r10",120,"はなれ6, はなれ7",8,"加藤","c2"),
+    r("b1",40,"9",2,"吉田",null,{channel:"電話"}),
+    r("b2",75,"13",3,"山田",null,{channel:"ホットペッパー"}),
+    r("o1",50,"15",2,"松本",null,{...seat,course_text:"2時間飲み放題",channel:"ぐるなび"}),
+    r("o2",80,"16",1,null,null,{kind:"other",channel:"ウォークイン"})],visits:[]};
+  const v=(id,rid,table,party,label,cid,min,served)=>({id,reservation_id:rid,table_no:table,party,label,course_id:cid,course_name:courseName(d,cid),status:"serving",planned_at:null,started_at:ago(min),ended_at:null,items:itemsOf(d,cid).map((x,i)=>({...x,served_at:i<served?ago(min-4-i*Math.floor((min-10)/8)):null}))});
+  const plan=(id,rid,table,party,label,cid,m)=>({...v(id,rid,table,party,label,cid,0,0),status:"planned",started_at:null,planned_at:m===null?null:new Date(Math.round((t+m*60000)/300000)*300000).toISOString()});
+  d.visits=[v("v1","r8","1",4,"","c1",48,3),v("v2","r9","7",2,"","c2",112,5),v("v3",null,"10",3,"飛び込み","c3",14,1),
+    plan("p1",null,"17",4,"二次会","c3",70),plan("p2","r6","14",5,"","c4",null)];
+  d.reservations.find(x=>x.id==="r6").visit_id="p2";
   demoState={offline:false,day:d,store:{id:"s1",name:"見本の店"},devices:[{id:"d1",label:"厨房の iPad",paired:true,last_seen_at:ago(2),expires_at:null}]};
   window.__floorDemo=demoState;
 }
@@ -622,6 +738,7 @@ async function demoCall(action,x){
   if(s.offline)return {ok:false,status:0,body:{error:"通信できませんでした。電波を確かめてください"}};
   if(action==="me")return ok({kind:"user",stores:[s.store],can_manage:true});
   if(action==="day")return ok({...s.day,now:new Date().toISOString()});
+  if(action==="start"){const e=x.reservation_id&&s.day.visits.find(v=>v.reservation_id===x.reservation_id);if(e&&e.id!==x.id){if(x.at&&e.status==="planned"){e.status="serving";e.started_at=x.at}return ok({visit:e})}}
   if(action==="device_list")return ok({devices:s.devices});
   if(action==="device_new"){s.devices.push({id:uuid(),label:x.label,paired:false,last_seen_at:null,expires_at:null});return ok({code:"12345678",expires_at:new Date(Date.now()+600000).toISOString()})}
   if(action==="device_revoke"){s.devices=s.devices.filter(d=>d.id!==x.id);return ok({ok:true})}
