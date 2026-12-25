@@ -130,6 +130,7 @@ img.photo{display:block;max-width:220px;border-radius:6px;margin:6px 0}
 .seg.tight{display:flex;margin-bottom:8px}
 .seg button.zero{opacity:.45}
 .todo{padding:6px 12px;border-left:3px solid var(--warn-fill)}
+.todo.calm{border-left-color:var(--line)}.todo p{margin:4px 0 8px}
 .out{padding:10px 12px;border-left:3px solid var(--warn-fill)}.out .ot{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:flex-start;border-top:1px solid var(--line);padding:8px 0;margin-top:8px}.out .ot>div:first-child{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
 .lnk{border:0;background:none;font:inherit;color:var(--accent);text-align:left;width:100%;cursor:pointer;overflow-wrap:anywhere;padding:4px 0}
 .bulk{display:grid;grid-template-columns:minmax(0,1fr) 120px 110px;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
@@ -224,7 +225,7 @@ const MEDIA_TABS=[["tabelog","食べログ"],["hotpepper","ホットペッパー
 const usesHere=()=>(LIST.uses||[]).filter(u=>u.storeId===SID);
 const tabs=()=>{const xs=MEDIA_TABS.filter(([k])=>usesHere().some(u=>u.media===k&&u.state!=="off")||LIST.courses.some(c=>c.store_id===SID&&c.cards[k]?.no));return xs.length?xs:MEDIA_TABS.slice(0,1);};
 const mediaName=k=>MEDIA_TABS.find(m=>m[0]===k)[1];
-const mediaTag=(k,s)=>`<span class="tag ${s==="反映済み"||s==="次の内容を反映済み"?"on":s==="変更あり"?"warn":s==="取り下げが必要"?"bad":""}">${mediaName(k)} ${esc(s)}</span>`;
+const mediaTag=(k,s)=>`<span class="tag ${s==="反映済み"||s==="次の内容を反映済み"||s==="自動で入る"?"on":s==="変更あり"?"warn":s==="取り下げが必要"?"bad":""}">${mediaName(k)} ${esc(s)}</span>`;
 const PHASE_NAME={now:"いま載せている",next:"これから",past:"過去",draft:"下書き"},PHASE_SHORT={now:"いま",next:"これから",past:"過去",draft:"下書き"};
 const today=()=>new Date(Date.now()+9*36e5).toISOString().slice(0,10); // 日本の今日
 const md=d=>(d.slice(0,4)<today().slice(0,4)?d.slice(0,4)+"/":"")+Number(d.slice(5,7))+"/"+Number(d.slice(8,10));
@@ -294,7 +295,7 @@ function cardHtml(c){
   const period=[c.apply_from&&c.apply_from>today()?md(c.apply_from)+"から":"",c.apply_to?md(c.apply_to)+"まで":""].filter(Boolean);
   const only=tabs().filter(([k])=>c.enabled[k]);
   const need=c.phase==="draft"?[]:c.need.filter(k=>c.phase!=="past"||c.media[k]==="取り下げが必要");
-  const calm=c.phase==="draft"||c.phase==="past"?"":Object.values(c.media).every(v=>v==="未記録"||v==="出さない")?"媒体の記録はまだありません":"媒体はすべて反映済み";
+  const calm=c.phase==="draft"||c.phase==="past"?"":Object.values(c.media).every(v=>v==="未記録"||v==="出さない")?"媒体の記録はまだありません":Object.keys(c.autoOn||{}).length?`${md(Object.values(c.autoOn)[0])}に自動で入ります`:"媒体はすべて反映済み";
   const x=c.cards[LOOK];
   return `<button class="item shop ${E?.course.id===c.id?"on":""}" data-id="${esc(c.id)}">${thumb(x.photo||x.nowPhoto,"")}<span>
     <span class="row" style="gap:4px">${marks(c,LOOK)}</span><b>${esc(x.title||c.name)}</b><span>${esc(yen(c.price_in))}（税込） / ${c.dishCount}品</span>${x.no?`<span class="sub">　番号 ${esc(x.no)}</span>`:""}
@@ -365,12 +366,20 @@ function listHtml(xs){
     ${on.map(cardHtml).join("")}${off.length?`<p class="sub" style="margin:10px 0 6px">${name}には出さないコース</p>${off.map(cardHtml).join("")}`:""}`;
 }
 const TODO_KIND={new:"新しく入れる",change:"直す",remove:"取り下げる"};
+// 人がやる作業と、日にちの予約で自動で入る分は、分けて出す
+function todoHtml(todos){
+  const by=(xs,f)=>[...Map.groupBy(xs,f)],hand=todos.filter(t=>t.kind!=="auto"),auto=todos.filter(t=>t.kind==="auto");
+  const line=t=>`<button class="lnk" data-todo="${todos.indexOf(t)}">${esc(t.name)}・${TODO_KIND[t.kind]||"自動で入る"}${t.due&&t.kind!=="auto"?`（${md(t.due)}から）`:""}</button>`;
+  const how=m=>m==="retty"?"自動では入れられません。Rettyの画面で直して、「入れ終わった」を押してください":m==="hotpepper"?"下書きまで自動で入ります。最後の「公開」は、人が押します":LIST.pushReady?.[m]?"コースを開いて、「今の内容と比べる」から入れられます":`${mediaName(m)}の画面で直してください`;
+  return (hand.length?`<div class="card todo"><button class="lnk" id="todo-t" aria-expanded="${TODO_OPEN}"><b>人がやる作業 ${hand.length}件</b>（${TODO_OPEN?"閉じる":"開く"}）</button>${TODO_OPEN?by(hand,t=>t.media).map(([m,xs])=>`<div><b>${mediaName(m)} ${xs.length}件</b><p class="sub">${how(m)}</p>${xs.map(line).join("")}</div>`).join(""):""}</div>`:"")
+    +by(auto,t=>t.due).map(([d,xs])=>`<details class="card todo calm"><summary>${md(d)}に自動で入る分 ${xs.length}件（何もしなくて大丈夫です）</summary>${by(xs,t=>t.media).map(([m,ys])=>`<p><b>${mediaName(m)} ${ys.length}件</b></p>${ys.map(line).join("")}`).join("")}</details>`).join("");
+}
 function drawList(){
   if(!tabs().some(([k])=>k===LOOK))LOOK=tabs()[0][0];if(!tabs().some(([k])=>k===MEDIA))MEDIA=tabs()[0][0]; // このお店に無い媒体の見え方は、1つ目の媒体に戻す
   const mine=LIST.courses.filter(c=>c.store_id===SID),xs=mine.filter(c=>c.phase===FILTER),todos=LIST.todos?.[SID]||[];
   if(FILTER==="past")xs.sort((a,b)=>String(b.apply_to||"").localeCompare(String(a.apply_to||"")));else xs.sort(byMedia);
   $("list").innerHTML=`<div id="jobs"></div>${outsideHtml()}${LIST.admin?`<div class="row" style="justify-content:flex-end;margin-bottom:8px"><button class="btn sec sm" id="bulk">時期の切り替えをまとめて作る</button></div>`:""}
-    ${todos.length?`<div class="card todo"><button class="lnk" id="todo-t" aria-expanded="${TODO_OPEN}"><b>媒体に入れる作業 ${todos.length}件</b>（${TODO_OPEN?"閉じる":"開く"}）</button>${TODO_OPEN?todos.map((t,i)=>`<button class="lnk" data-todo="${i}">${esc(t.name)}・${mediaName(t.media)}・${TODO_KIND[t.kind]}${t.due?`（${md(t.due)}から）`:""}</button>`).join(""):""}</div>`:""}
+    ${todoHtml(todos)}
     <div class="seg tight" role="group" aria-label="時期">${Object.entries(PHASE_NAME).map(([k,n])=>{const num=mine.filter(c=>c.phase===k).length;return `<button data-ph="${k}" class="${FILTER===k?"on":""} ${num?"":"zero"}">${n} ${num}</button>`;}).join("")}</div>
     <div class="row" style="align-items:flex-start">${lookSeg()}<span class="grow"></span>${LIST.admin&&FILTER==="now"&&xs.length?`<button class="btn sec sm" id="sort-open">並べ替える</button>`:""}</div>${xs.length?listHtml(xs):`<div class="card">${mine.length?`「${PHASE_NAME[FILTER]}」のコースはありません。`:"このお店のコースは、まだありません。"}</div>`}`;
   drawJobs();wireOutside();

@@ -2,7 +2,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { callerOf, GbpError } from "../_shared/gbp.ts";
 import { photoHash, handle } from "./core.ts";
-import { linkPlan, mediaUse, MEDIA_OPS, cardOf, loginBoard, checkCrop, cropNote, initialCrop, outSize, PHOTO, photosFor, allWarnings, blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, gnaviValues, listView, mediaOverrides, parseGnavi, parseTabelog, phaseOf, preview, sameText, stateOf, tabelogOverrides, taxOut, todosOf, warnings } from "./formats.ts";
+import { autoOn, notCourse, outsideView, linkPlan, mediaUse, MEDIA_OPS, cardOf, loginBoard, checkCrop, cropNote, initialCrop, outSize, PHOTO, photosFor, allWarnings, blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, gnaviValues, listView, mediaOverrides, parseGnavi, parseTabelog, phaseOf, preview, sameText, stateOf, tabelogOverrides, taxOut, todosOf, warnings } from "./formats.ts";
 
 const eq = (a: unknown, b: unknown) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} != ${JSON.stringify(b)}`); };
 const rejects = async (f: () => Promise<unknown>, status: number) => {
@@ -1009,4 +1009,23 @@ Deno.test("まとめて結ぶ: 値段の合う方に結ぶ・2本目と料理の
 Deno.test("飾りだけの【】の後ろから、コースの名前を取り出す", () => {
   const name = (title: string) => (parseTabelog as any)({ title, real_price: "5000", content: "", description: "" }, true, []).course.name;
   eq(["【忘年会に◎3時間飲み放題付】黒コース◆もつ鍋など7品", "【忘年会に◎】【光月コース】もつ鍋", "【梅コース】キジ焼き丼"].map(name), ["黒コース", "光月コース", "梅コース"]);
+});
+
+Deno.test("作業: 日にちの予約で全部直る物は「自動で入る」。1か所でも残れば人の作業。期間で自分から終わる物は取り下げに出さない", () => {
+  const c = (id: string, o: any = {}) => ({ id, store_id: "s", brand_id: "b", name: id, status: "active", price_in: 1000, sort_order: 0, description: "1月の文", caution: "", ...o });
+  const now = (k: any, was: any) => Object.fromEntries(preview("gnavi", k, [], null, null)!.map((i: any) => [i.key, was[i.key] ?? i.value]));
+  const n = c("n", { apply_from: "2027-01-01" }), old = c("old", { apply_to: "2026-12-31" }), gone = c("gone", { apply_to: "2026-12-20" });
+  const ls: any = {
+    n: { course_id: "n", media: "gnavi", media_course_id: "1", published_at: "x", published_snapshot: now(n, { COURSE_EXP: "12月の文", NOTICE05: "残す" }), overrides: { NOTICE05: "残す" } },
+    gone: { course_id: "gone", media: "gnavi", media_course_id: "2", published_at: "x", published_snapshot: { ...now(gone, {}), periodEnd: "2026-12-20" } },
+  };
+  const see = (changes: any) => { const v = listView([n, gone], { dishesOf: () => [], drinkOf: () => null, listingsOf: (id: string) => ls[id] ? [ls[id]] : [], brandsOf: () => [], logs: [], nowOf: () => null, photosOf: () => [], planOf: (_m: string, k: any) => k.id === "n" ? { run_on: "2027-01-01", changes } : null } as any, "2026-12-25") as any;
+    return [v.todos.s.map((t: any) => `${t.courseId} ${t.kind} ${t.due}`), v.courses[0].need]; };
+  eq(see({ COURSE_EXP: "1月の文" }), [["n auto 2027-01-01"], []]);
+  eq(see({ COURSE_EXP: "ほかの文" }), [["n change 2027-01-01"], ["gnavi"]]);
+  eq([autoOn([], { changes: {} } as any), autoOn([{ key: "a", value: "", changed: true }], null as any), old.id], [null, null, "old"]);
+});
+Deno.test("コースではない物: 席のみ・デザートプレート・飲み放題だけ。料理のある食べ飲み放題はコース", () => {
+  eq(["【席のみ予約】2名様～", "お祝いに最適なデザートプレート♪", "【2時間飲み放題】47都道府県日本酒〈全110種類〉", "忘年会に◎【単品飲み放題】◆当日利用OK"].map(notCourse), [true, true, true, true]);
+  eq(["【梅コース】120分飲み放題付", "【二次会食べ飲み放題】2時間", "【王道もつ鍋+焼き鳥】2H飲み放題付全8品", "お刺身5種盛り+3時間飲み放題"].map(notCourse), [false, false, false, false]);
 });

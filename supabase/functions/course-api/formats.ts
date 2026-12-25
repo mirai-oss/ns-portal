@@ -200,7 +200,7 @@ export function preview(media, course, dishes, drink, listing) {
   for (const [key, v] of Object.entries(snap ?? {})) {
     if (!v || !BOX.test(key) || items.some((x) => x.key === key)) continue;
     const [label, group] = goneLabel(key);
-    items.push(f(key, label, "", null, false, { group, fixed: true }));
+    items.push(f(key, label, "", null, false, { group, fixed: !over[key] })); // この媒体だけの文として残してある欄は、消す物に数えない
   }
   return items.map((it) => {
     const auto = text(it.value);
@@ -243,6 +243,17 @@ export function stateOf(media, course, dishes, drink, listing, { today = "", fam
   return preview(media, course, dishes, drink, listing).some((x) => x.changed) ? "変更あり" : "反映済み";
 }
 
+// 日にちの予約（1/1 に自動で入る等）が、違う所を全部直してくれるなら、その日。1か所でも残るなら null（人の手がいる）
+export function autoOn(items, plan) {
+  const xs = items.filter((i) => i.changed);
+  return plan && xs.length && xs.every((i) => Object.hasOwn(plan.changes ?? {}, i.key) && sameText(plan.changes[i.key], i.value)) ? plan.run_on : null;
+}
+// 媒体に入れた掲載期間が過ぎている（媒体の側で自動で終わるので、取り下げなくてよい）
+const END_KEY = { tabelog: "expired_on", gnavi: "periodEnd", hotpepper: "receiptEnd", retty: "publish_to" };
+const endedItself = (media, listing, today) => { const d = String(listing?.published_snapshot?.[END_KEY[media]] ?? ""); return /^\d{4}-\d\d-\d\d$/.test(d) && d < today; };
+// コースではない物（席のみ・デザートプレート・飲み放題だけ）。料理の提供があるものだけをコースとする
+export const notCourse = (title) => /席のみ|デザートプレート/.test(title) || (/飲み放題/.test(title) && !/コース|食べ飲み|食べ放題|全\d+品|[+＋]\s*\d*(時間|分)?飲み放題/.test(title));
+
 const addDays = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 // その店の「媒体に入れる作業」。courses は { id, name, family_id, status, apply_from, apply_to, media: {媒体: 状態} }
 // recorded: その店で、1度でも記録がある媒体（使い始めていない媒体の「未記録」は作業に出さない）
@@ -256,15 +267,15 @@ export function todosOf(courses, recorded, today) {
       if (isLive(family, today) || family.reduce((a, k) => end(k) > end(a) ? k : a) !== c) continue;
     }
     for (const [media, s] of Object.entries(c.media)) {
-      const kind = s === "取り下げが必要" ? "remove" : phase === "past" ? null : s === "変更あり" ? "change" : s === "未記録" && recorded.includes(media) ? "new" : null;
-      if (kind) out.push({ courseId: c.id, name: c.name, media, kind, due: phase === "next" ? c.apply_from : null });
+      const kind = s === "自動で入る" ? "auto" : s === "取り下げが必要" ? (c.selfEnd?.[media] ? null : "remove") : phase === "past" ? null : s === "変更あり" ? "change" : s === "未記録" && recorded.includes(media) ? "new" : null;
+      if (kind) out.push({ courseId: c.id, name: c.name, media, kind, due: c.autoOn?.[media] ?? (phase === "next" ? c.apply_from : null) });
     }
   }
   return out;
 }
 
 // 一覧の中身（サーバーと見本で同じものを使う）。courses は、見える店の内容の全部
-export function listView(courses, { dishesOf, drinkOf, listingsOf, brandsOf, logs, nowOf, photosOf }, today) {
+export function listView(courses, { dishesOf, drinkOf, listingsOf, brandsOf, logs, nowOf, photosOf, planOf = (_m, _c, _l) => null }, today) {
   // お店ではなく看板ごとに見る（同じお店でも、看板によって出している媒体が違う）
   const recorded = {}, unitOf = (c) => `${c.store_id}|${c.brand_id ?? ""}`, units = new Map(courses.map((c) => [c.id, unitOf(c)]));
   for (const c of courses) {
@@ -273,8 +284,13 @@ export function listView(courses, { dishesOf, drinkOf, listingsOf, brandsOf, log
   }
   const views = courses.map((c) => {
     const dishes = dishesOf(c.id), ls = listingsOf(c.id), drink = drinkOf(c), family = familyOf(courses, c);
-    const state = Object.fromEntries(Object.keys(MEDIA).map((m) => [m, stateOf(m, c, dishes, drink, ls.find((l) => l.media === m), { today, family, logs })]));
+    const state = Object.fromEntries(Object.keys(MEDIA).map((m) => [m, stateOf(m, c, dishes, drink, ls.find((l) => l.media === m), { today, family, logs })])), auto = {};
+    for (const m of Object.keys(state)) if (state[m] === "変更あり") {
+      const l = ls.find((x) => x.media === m), plan = planOf(m, c, l), on = plan && autoOn(preview(m, c, dishes, drink, l), plan);
+      if (on) { state[m] = "自動で入る"; auto[m] = on; }
+    }
     return {
+      autoOn: auto, selfEnd: Object.fromEntries(ls.map((l) => [l.media, endedItself(l.media, l, today)])),
       id: c.id, store_id: c.store_id, family_id: familyId(c), name: c.name, headline: c.headline, prefix: c.prefix, price_in: c.price_in,
       status: c.status, version: c.version, apply_from: c.apply_from ?? null, apply_to: c.apply_to ?? null, phase: phaseOf(c, today),
       dishCount: dishes.length, media: state, sort_order: c.sort_order ?? 0, net: !!c.net_reservation, drinkMinutes: drink?.minutes ?? null,
@@ -756,7 +772,7 @@ export function baseFix(media, course, dishes, drink, listing, row, keys) {
   return { fields, keys: fits(fields) };
 }
 // お店ごとの知らせ（サーバーと見本で同じものを使う）。accounts は DB の列の名前（id, media, store_id, brand_id, hidden_nos）
-export function outsideView(courses, accounts, { rowsOf, listingsOf, dishesOf, drinkOf }, today) {
+export function outsideView(courses, accounts, { rowsOf, listingsOf, dishesOf, drinkOf, willShow = (_a, _no) => false }, today) {
   const out = {}, put = (storeId, x) => (out[storeId] ??= []).push(x);
   for (const a of accounts) {
     const rows = rowsOf(a.id);
@@ -773,11 +789,12 @@ export function outsideView(courses, accounts, { rowsOf, listingsOf, dishesOf, d
       seen.add(no); // 時期違いは、いま載せている内容だけを見る
       const row = rows.find((r) => r.media_course_id === no) ?? null, dishes = dishesOf(c.id), drink = drinkOf(c);
       const o = outsideOf(a.media, preview(a.media, c, dishes, drink, listing), listing, row, readAt);
+      if (o?.kind === "stopped" && willShow(a.id, no)) continue; // 載せる予約が入っている
       if (!o || (o.kind !== "back" && phaseOf(c, today) !== "now")) continue;
       const base = o.kind === "changed" ? baseFix(a.media, c, dishes, drink, listing, row, o.items.map((i) => i.key)).keys : [];
       put(a.store_id, { kind: o.kind, courseId: c.id, name: c.name, media: a.media, accountId: a.id, items: o.items.map((i) => ({ ...i, base: base.includes(i.key) })) });
     }
-    const news = rows.filter((r) => r.listed && !known.has(r.media_course_id) && !(a.hidden_nos ?? []).includes(r.media_course_id));
+    const news = rows.filter((r) => r.listed && !known.has(r.media_course_id) && !(a.hidden_nos ?? []).includes(r.media_course_id) && !notCourse(text(r.fields?.[MEDIA_OPS[a.media].titleKey])));
     if (news.length) put(a.store_id, { kind: "unknown", accountId: a.id, media: a.media, rows: news.map((r) => ({ no: r.media_course_id, title: text(r.fields?.[MEDIA_OPS[a.media].titleKey]) })) });
   }
   return out;

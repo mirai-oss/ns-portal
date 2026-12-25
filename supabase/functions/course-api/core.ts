@@ -737,7 +737,10 @@ export async function handle(sb: Sb, caller: Caller, b: any): Promise<any> {
       const crops = photos.length ? ck(await sb.from("crs_photo_crops").select("*").in("photo_id", photos.map((p) => p.id))) as any[] : [];
       const jobs = await recentJobs(sb, accounts);
       const accountOf = (m: string, k: any) => accounts.find((a) => a.media === m && a.store_id === k.store_id && (a.brand_id ?? null) === (k.brand_id ?? null));
+      // 日にちの予約（1/1 に自動で入る分）。人がやる作業とは分けて出す
+      const plans = accounts.length ? ck(await sb.from("crs_scheduled_changes").select("run_on,account_id,kind,media_course_id,changes").in("account_id", accounts.map((a) => a.id)).is("queued_at", null)) as any[] : [];
       const view = listView(courses, {
+        planOf: (m: string, k: any, l: any) => l?.media_course_id ? plans.find((p) => p.kind === "update" && p.account_id === accountOf(m, k)?.id && p.media_course_id === l.media_course_id) ?? null : null,
         nowOf: (m: string, k: any, l: any) => {
           const r = l?.media_course_id ? current.find((z) => z.account_id === accountOf(m, k)?.id && z.media_course_id === l.media_course_id) : null;
           const to = r ? orderAhead(jobs, r.account_id)?.[r.media_course_id] : undefined; // 並べ替えの途中は、これからの順で見せる
@@ -753,6 +756,7 @@ export async function handle(sb: Sb, caller: Caller, b: any): Promise<any> {
       const outside = c.admin ? outsideView(courses, accounts, {
         rowsOf: (id: string) => current.filter((r) => r.account_id === id), listingsOf: (id: string) => listings.filter((z) => z.course_id === id),
         dishesOf: (id: string) => dishes.filter((z) => z.course_id === id), drinkOf: (k: any) => drinks.find((z) => z.id === k.drink_plan_id) ?? null,
+        willShow: (id: string, no: string) => plans.some((p) => p.kind === "sort" && p.account_id === id && p.changes?.publish === true && (p.changes.order ?? []).includes(no)),
       }, today()) : {};
       const uses = await usesOf(sb, c, x, accounts, current);
       const readOf = (id: string) => current.reduce((m: string | null, r) => r.account_id === id && (!m || r.read_at < m) ? r.read_at : m, null);
