@@ -3956,8 +3956,8 @@ function filteredMails(){
    ============================================================ */
 let WAITING_PAYMENT_COUNT=0;
 async function loadWaitingPaymentCount(){
-  const r=await authed(`/rest/v1/invoices?invoice_status=eq.waiting_payment&select=id`);
-  WAITING_PAYMENT_COUNT=(r.ok&&Array.isArray(r.body))?r.body.length:0;
+  const r=await authed(`/rest/v1/invoices?invoice_status=eq.waiting_payment&select=id,corporation_id`);
+  WAITING_PAYMENT_COUNT=(r.ok&&Array.isArray(r.body))?nsCorpFilterRows_(r.body).length:0;   // 2026-12-26: 選んだ法人の分だけ
 }
 // 2026-09-15新規：ユーザー要望「自動取込が成功したのに気づかず、仕訳を切り忘れるのが嫌」に
 // 対応。売上入金（ar_receivables）のうち「まだMF仕訳を作っていない入金予定」件数を
@@ -10376,11 +10376,13 @@ function unifiedWireRowActions(u){
 async function transferFetchData(){
   // 2026-09-05追加：本部タスク自動作成時に「請求情報で選んだ対象法人」を使うため、
   // 法人一覧（CORP_STORE_CACHE）をここでも確実に取得しておく
+  // 2026-12-26 担当C案: 上の法人の切り替えで選んだ法人の分だけにする（サーバー側で絞り、念のため画面側でも絞る）。以前は全法人の振込が混ざっていた
+  const nsq=(NSCORP.embedded&&NSCORP.mode==="corp"&&NSCORP.corporation_id)?(NSCORP.unsetOnly?"&corporation_id=is.null":`&corporation_id=eq.${NSCORP.corporation_id}`):"";
   const [r]=await Promise.all([
-    authed(`/rest/v1/invoices?mf_journal_id=not.is.null&payment_status=in.(wait,csv,processing)&select=*,vendor:vendors(name)&order=due_date.asc.nullslast&limit=300`),
+    authed(`/rest/v1/invoices?mf_journal_id=not.is.null&payment_status=in.(wait,csv,processing)${nsq}&select=*,vendor:vendors(name)&order=due_date.asc.nullslast&limit=300`),
     ensureCorpStoreCache(),
   ]);
-  const rows=(r.ok&&Array.isArray(r.body))?r.body:[];
+  const rows=nsCorpFilterRows_((r.ok&&Array.isArray(r.body))?r.body:[]);
   const vendorIds=[...new Set(rows.map(r2=>r2.vendor_id).filter(Boolean))];
   let accountsByVendor=new Map();
   if(vendorIds.length){
@@ -10488,11 +10490,11 @@ function transferBodyHtml(){
         <div style="font-size:12px;color:var(--muted);margin-bottom:10px">合計金額：<b style="color:var(--ink)">${yen(filtered.reduce((s,r)=>s+(Number(r.amount)||0),0))}</b>　／　口座変更未承認：<b style="${blockedCount?"color:var(--red,var(--accent))":"color:var(--ink)"}">${blockedCount}件</b></div>
         <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:10px">
           <div><label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px">法人で絞り込み</label>
-            <select id="transfer-corp-filter" style="max-width:220px">
+            ${(NSCORP.embedded&&NSCORP.mode==="corp")?`<div style="font-size:13px;padding:6px 0">${esc(NSCORP.name||"")}${NSCORP.unsetOnly?"（法人未設定の分）":""}<span class="meta" style="font-size:11px;margin-left:6px">上の法人の切り替えで選んでいます</span></div>`:`<select id="transfer-corp-filter" style="max-width:220px">
               <option value="" ${!TRANSFERS_STATE.corpFilter?"selected":""}>すべての法人（${TRANSFERS_STATE.rows.length}件）</option>
               ${corporations.map(c=>`<option value="${esc(c.id)}" ${TRANSFERS_STATE.corpFilter===c.id?"selected":""}>${esc(c.name)}（${corpCounts.get(c.id)||0}件）</option>`).join("")}
               ${corpCounts.get("__unset__")?`<option value="__unset__" ${TRANSFERS_STATE.corpFilter==="__unset__"?"selected":""}>（法人未設定）（${corpCounts.get("__unset__")}件）</option>`:""}
-            </select>
+            </select>`}
           </div>
           <div><label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px">支払方法で絞り込み</label>
             <select id="transfer-method-filter" style="max-width:220px">
@@ -10520,7 +10522,7 @@ function transferBodyHtml(){
       </div>`;
 }
 function transferWireBody(u){
-  $("transfer-corp-filter").onchange=()=>{ TRANSFERS_STATE.corpFilter=$("transfer-corp-filter").value; unifiedRender(u); };
+  if($("transfer-corp-filter")) $("transfer-corp-filter").onchange=()=>{ TRANSFERS_STATE.corpFilter=$("transfer-corp-filter").value; unifiedRender(u); };
   if($("transfer-method-filter")) $("transfer-method-filter").onchange=()=>{ TRANSFERS_STATE.methodFilter=$("transfer-method-filter").value; unifiedRender(u); };
   $("transfer-schedule-filter").onchange=()=>{ TRANSFERS_STATE.scheduleFilter=$("transfer-schedule-filter").value; unifiedRender(u); };
   document.querySelectorAll(".transfer-check").forEach(el=>el.onchange=()=>{
@@ -10549,6 +10551,16 @@ function transferRender(u){
     </section>`;
   if($("transfers-back-unified")) $("transfers-back-unified").onclick=()=>{ TAB="unified"; pushNav(); renderTabBody(u); };
   transferWireBody(u);
+}
+// 2026-12-26 担当C案: 振込データの出力・振込済みへの一括変更・支払いの照合は、1つの法人の分だけ。法人が混ざる・選んでいる法人と違う分があるときは止める
+function transferCorpGuard_(rows,what){
+  const ids=[...new Set(rows.map(r=>r.corporation_id||"__unset__"))];
+  if(ids.length>1){ alert(`選んだ請求書に複数の法人（${[...new Set(rows.map(r=>transferCorpName(r)))].join("・")}）が混ざっています。\n${what}は、法人ごとに分けて行ってください（振込元の口座と依頼人名が食い違うおそれがあります）。`); return false; }
+  if(NSCORP.embedded&&NSCORP.mode==="corp"&&NSCORP.corporation_id&&ids.length){
+    const okSame=NSCORP.unsetOnly?ids[0]==="__unset__":ids[0]===NSCORP.corporation_id;
+    if(!okSame){ alert(`選んだ請求書は、今表示している法人（${NSCORP.name||""}）の分ではありません。画面を開き直してください。`); return false; }
+  }
+  return true;
 }
 function rows_for_transfer_selection(){
   return TRANSFERS_STATE.rows.filter(r=>TRANSFERS_STATE.selected.has(r.id));
@@ -10579,7 +10591,7 @@ async function transferExportCsv(u){
   // 実際の振込元（銀行口座）と依頼人名が食い違ったCSVになってしまう。複数法人が混ざっている
   // ときは、そのまま進めてよいか必ず確認する（法人フィルタで絞り込んでから出す運用を促す）
   const distinctCorps=[...new Set(withAccount.map(r=>transferCorpName(r)))];
-  if(distinctCorps.length>1&&!confirm(`選択した請求書に複数の法人（${distinctCorps.join("・")}）が混ざっています。\nPayPay銀行CSVは振込依頼人名を1つしか指定できないため、法人ごとに分けて出力することを推奨します。\n\nこのまま全法人まとめて1つのCSVとして出力しますか？（キャンセルすると、上の「法人で絞り込み」から1法人ずつ選び直せます）`)) return;
+  if(!transferCorpGuard_(withAccount,"PayPay銀行CSV（振込データ）の出力")) return;   // 2026-12-26: 確認だけで通れた混在出力をやめ、1法人ずつにする
   const remitterName=paypayRemitterName(); // 2026-09-04追加：PayPay銀行が振込依頼人名を必須としていたため確認する
   if(remitterName===null) return; // キャンセル
   // 2026-09-05追加：ユーザー要望「当日振り込みができないので振込予定日を表示・本部タスクを
@@ -10888,6 +10900,7 @@ async function payMarkRows_(list){
 async function transferMarkPaid(u){
   const selected=rows_for_transfer_selection();
   if(!selected.length){ $("transfer-msg").textContent="対象を選択してください"; return; }
+  if(!transferCorpGuard_(selected,"振込済みへの変更")) return;
   if(!(await dupGuard_(selected.map(r=>r.id),"振込済みに"))) return;
   const list=await payConfirmDialog_(selected.map(r=>({id:r.id,name:(r.vendor&&r.vendor.name)||r.vendor_name,amount:Number(r.amount)||0,fee:payFeeOf_(r)})),"振込済み");
   if(!list) return;
