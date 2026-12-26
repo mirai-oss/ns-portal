@@ -1,7 +1,7 @@
 name: スマレジ勤怠の取り直し（過去日の打刻修正の反映）
 
 # 2026-12-25 担当D: これまで日次取込の中で当月分を1回で取り直していたが、Edge の応答の上限（150秒）で毎日打ち切られ、
-#   しかもワークフローは成功扱いで気づけなかった。→ 別の流れに分けて、契約ごと・5日ずつ呼び、失敗は失敗にして Slack へ知らせる。
+#   しかもワークフローは成功扱いで気づけなかった。→ 別の流れに分けて、契約ごと・3日ずつ呼び、失敗は失敗にして Slack へ知らせる。
 #   日次取込の流れを失敗にしない（後ろに続く所属の同期を止めないため）。
 # 手で取り直すとき: Actions → 本workflow → Run workflow（開始日・終了日を入れる。dry_run=true なら何も書かない）
 on:
@@ -36,7 +36,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: 取り直し（契約ごと・5日ずつ）
+      - name: 取り直し（契約ごと・3日ずつ）
         env:
           SR_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           DATE_FROM: ${{ github.event.inputs.date_from }}

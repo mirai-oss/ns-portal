@@ -1,8 +1,10 @@
-// スマレジ勤怠の「取り直し」（過去の日の打刻修正を反映する）。契約ごと・5日ずつに分けて smaregi-attendance-sync を呼ぶ。
+// スマレジ勤怠の「取り直し」（過去の日の打刻修正を反映する）。契約ごと・3日ずつに分けて smaregi-attendance-sync を呼ぶ。
 // 1回でまとめて呼ぶと、Edge の応答の上限（150秒）で打ち切られて途中までになるため（2026-12-25 担当D）。
 // ★このリポジトリは公開。応答の中身（氏名・スタッフID・契約ID）はログに出さない。件数だけを出す。
 const BASE = "https://uuvsxzhpxtghojoubjcc.supabase.co";
-export const CHUNK_DAYS = 5;
+// 2026-12-26: 5日だと本番の書き込みで150秒を超えた（人の多い契約の5日分で約150〜180秒）ため3日に。
+// 試し(dry_run)は書き込まないので、時間の見積もりには使えない。
+export const CHUNK_DAYS = 3;
 const TIMEOUT_STATUS = [408, 504, 546];
 export const rateLimited = (res) => [...(res?.errors || []), res?.supplementFirstError || ""].some((e) => /API error \([^)]*\): 429|results API 429/.test(String(e)));
 
@@ -17,7 +19,7 @@ const parse = (s) => {
 };
 export const todayJst = (now = Date.now()) => ymd(new Date(now + 9 * 3600e3));
 
-// 期間を「月をまたがない・最大 CHUNK_DAYS 日」に分ける。端数が1日だけ残るときは前のかたまりに足す。
+// 期間を「月をまたがない・最大 CHUNK_DAYS 日」に分ける（端数は1日だけでも別のかたまり。足すと150秒を超えうる）。
 export function chunks(from, to, size = CHUNK_DAYS) {
   const out = [];
   let cur = parse(from);
@@ -26,7 +28,7 @@ export function chunks(from, to, size = CHUNK_DAYS) {
     const monthEnd = new Date(Date.UTC(cur.getUTCFullYear(), cur.getUTCMonth() + 1, 0));
     const last = monthEnd < end ? monthEnd : end;
     let stop = new Date(cur.getTime() + (size - 1) * 86400e3);
-    if (stop >= last || (last - stop) / 86400e3 <= 1) stop = last;
+    if (stop > last) stop = last;
     out.push([ymd(cur), ymd(stop)]);
     cur = new Date(stop.getTime() + 86400e3);
   }
