@@ -39,7 +39,7 @@ export function hoursSame(want: Band[], now: Band[]): boolean {
   return DAYS.every(([d]) => {
     if (d !== "prehol") return eq(on(want, d), on(now, d));
     const a = on(want, d), b = on(now, d);
-    return !a.length || (b.length ? eq(a, b) : eq(a, on(want, "mon")));
+    return !a.length || (b.length ? eq(a, b) : a.every((x) => on(want, "mon").some((y) => eq([x], [y])))); // 媒体に祝前日の行が無く、平日の時間のどれかと同じなら、違いにしない
   });
 }
 const HM = /^([01]\d|2\d):[0-5]\d$/;
