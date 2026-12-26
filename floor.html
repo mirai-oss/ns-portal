@@ -179,6 +179,7 @@ label.rd input{width:22px;height:22px;min-height:0;flex:none}
 #c-done{grid-column:1;grid-row:2;max-height:28vh}
 #c-serv{grid-column:2;grid-row:1/3}
 .top{gap:6px}
+.top:has(#curl){flex-wrap:wrap}
 .top .btn{padding:4px 9px}
 .seg button{padding:0 7px}
 .store{max-width:130px}
@@ -395,7 +396,8 @@ async function load(){
 }
 function selectStore(id){
   storeId=id;ls.set(STORE_KEY,id);loadNo++;
-  const c=ls.json(DAY_PRE+id);day=c?.day||null;offset=c?.offset||0;lastOk=c?.lastOk||0;
+  const c=ls.json(DAY_PRE+id),same=c?.day?.date===bizDate(Date.now()+(c?.offset||0)); // 前の営業日の控えは出さない
+  day=same?c.day:null;offset=c?.offset||0;lastOk=same?c.lastOk||0:0;
   all("#upcoming,#serving,#done,#nextv").forEach(e=>e.textContent="");
   render();return load();
 }
@@ -448,7 +450,7 @@ function shell(){
   <button class="btn" id="add">コースを足す</button>
   <button class="btn sec" id="book">商品マニュアル</button>
   <div class="net" id="net" role="status"></div>
-  ${me.can_manage?`<button class="btn sec" id="devs">端末の登録</button>`:""}
+  ${me.can_manage?`${ls.get(DEV_KEY)?"":`<button class="btn sec" id="curl">iPadで開くURLをコピー</button>`}<button class="btn sec" id="devs">端末の登録</button>`:""}
   </header><div class="banner" id="banner"></div>
   <div class="total" id="total"></div>
   <nav class="tabs" id="tabs"></nav>
@@ -462,6 +464,7 @@ function shell(){
   $("add").onclick=addSeat;
   $("book").onclick=()=>book();
   if($("devs"))$("devs").onclick=devices;
+  if($("curl"))$("curl").onclick=copyUrl;
 }
 
 /* ---- 描く（変わった札だけ差し替える。位置や入力は壊さない） ---- */
@@ -828,9 +831,16 @@ async function book(openId){
   const same=JSON.stringify(data)===JSON.stringify(r.body);data=r.body;ls.put(key,data);
   if(!same){word=box.querySelector("#bq")?.value??word;const on=document.activeElement?.id==="bq";draw();if(on)box.querySelector("#bq")?.focus()}
 }
+/* iPad の Safari で開くアドレス（ポータルの中の印は付けない） */
+const IPAD_URL=location.origin+location.pathname;
+async function copyUrl(){
+  let ok=true;
+  try{await navigator.clipboard.writeText(IPAD_URL)}catch(e){const a=document.createElement("textarea");a.value=IPAD_URL;a.style.cssText="position:fixed;opacity:0";document.body.appendChild(a);a.select();ok=document.execCommand("copy");a.remove()}
+  flash(ok,ok?"iPadで開くURLをコピーしました":"コピーできませんでした。「端末の登録」に出ているURLを長押ししてください");
+}
 async function devices(){
   const sid=storeId;
-  const m=modal(`<h2>端末の登録</h2><div id="dl"><p class="sub">読み込み中…</p></div>
+  const m=modal(`<h2>端末の登録</h2><p class="sub">iPad の Safari で、このURLを開きます</p><div class="row" style="margin-bottom:12px"><span style="flex:1;min-width:0;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all">${esc(IPAD_URL)}</span><button class="btn sec" type="button" id="du">URLをコピー</button></div><div id="dl"><p class="sub">読み込み中…</p></div>
   <form><label class="f" for="dn">新しい iPad の名前（例: 厨房の iPad）</label><div class="row"><input id="dn" maxlength="30" required autocomplete="off" style="flex:1"><button class="btn" type="submit">新しい iPad を足す</button></div>
   ${me.can_all?`<label class="rd"><input type="radio" name="da" value="all" checked>あなたが管理するお店を、切り替えて見られる</label><label class="rd"><input type="radio" name="da" value="one">${esc(me.stores.find(s=>s.id===sid)?.name||"このお店")} だけ</label>`:""}</form><div id="dc"></div>`);
   const q=s=>m.querySelector(s),when=t=>t?jst(new Date(t),{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",hour12:false}):"まだ";
@@ -844,6 +854,7 @@ async function devices(){
     const b=e.target.closest("[data-rv]");if(!b)return;
     confirmBox(`「${b.dataset.l}」を外しますか`,"その iPad はこの画面を使えなくなります","外す",async()=>{const r=await call("device_revoke",{store_id:sid,id:b.dataset.rv});if(!r.ok)fail(r);list()});
   });
+  q("#du").onclick=copyUrl;
   q("form").onsubmit=async e=>{
     e.preventDefault();const label=q("#dn").value.trim(),btn=e.target.querySelector("button");if(!label||btn.disabled)return;
     btn.disabled=true;const r=await call("device_new",{store_id:sid,label,all:!!q("[name=da][value=all]")?.checked});btn.disabled=false;
@@ -884,6 +895,7 @@ let wake=null;
 async function keepAwake(){if(!navigator.wakeLock||wake||document.visibilityState!=="visible")return;try{wake=await navigator.wakeLock.request("screen");wake.addEventListener("release",()=>wake=null)}catch(e){}}
 addEventListener("pointerdown",keepAwake);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){keepAwake();load();flush(true)}});
+addEventListener("pageshow",e=>{if(e.persisted){load();flush(true)}});
 addEventListener("online",()=>{delay=0;flush(true);load()});
 addEventListener("offline",status);
 /* 開いたままの iPad にも、直した画面を届ける。10分ごとに見て、だれも触っていないときだけ開き直す（送っていない操作は残る） */
@@ -899,9 +911,11 @@ async function newVersion(){
 newVersion();setInterval(newVersion,600000);
 if(!DEMO)navigator.storage?.persist?.().catch(()=>{});
 setInterval(()=>{if(document.visibilityState==="visible")load()},20000);
-let rolled=0;
+let rolled=0,beat=Date.now();
 setInterval(()=>{
+  const slept=Date.now()-beat>30000;beat=Date.now();
   if(mode!=="main")return;
+  if(slept){load();flush(true)} // iPad が眠っていた・別のアプリを見ていたあと、戻ったらすぐ読み直す
   if(day&&day.date!==bizDate(now())&&Date.now()-rolled>10000){rolled=Date.now();load()}
   if(document.visibilityState==="visible")render();
 },5000);

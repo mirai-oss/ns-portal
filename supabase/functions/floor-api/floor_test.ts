@@ -1,6 +1,6 @@
 // deno-lint-ignore-file no-explicit-any
 import { assertEquals as eq, assertRejects, assertThrows } from "jsr:@std/assert@1";
-import { brandHint, businessDate, courseText, dishManuals, recipeOut, isCourse, kindOf, plannedAt, flagsOf, handle, matchCourse, nameKey, pressedAt, surname, seatsOf, sameCourse } from "./core.ts";
+import { brandHint, businessDate, courseText, dishManuals, recipeOut, isCourse, kindOf, plannedAt, flagsOf, handle, matchCourse, nameKey, onBoard, pressedAt, surname, seatsOf, sameCourse } from "./core.ts";
 
 const D = (n: number, p = "皿") => Array.from({ length: n }, (_, i) => ({ seq: i + 1, name: p + i, note: "" }));
 const C = (id: string, name: string, w: string, n: number, brand = "a", p = "皿") => ({ id, name, match_word: w, brand_id: brand, dishes: D(n, p) });
@@ -182,4 +182,13 @@ Deno.test("時期で内容が替わったコースは、前に覚えた答えを
   eq(sameCourse("dec", all, [all[0], all[2]]), "dec");
   eq(sameCourse(null, all, all), null); // 「コースではない」と覚えた分は、そのまま
   eq(sameCourse("gone", all, all), "gone");
+});
+
+Deno.test("前の日の席は、押し忘れても次の日に出さない。朝5時をまたいで続く席だけ残す", () => {
+  const now = new Date("2026-12-25T20:10:00Z"); // 26日 5:10
+  const v = (visit_date: string, started_at: string | null) => onBoard({ visit_date, started_at }, "2026-12-26", now);
+  eq(v("2026-12-26", null), true);
+  eq(v("2026-12-25", "2026-12-25T17:00:00Z"), true); // 26日 2:00 に始めた
+  eq(v("2026-12-25", "2026-12-25T10:00:00Z"), false); // 25日 19:00 に始めた
+  eq(v("2026-12-25", null), false);
 });

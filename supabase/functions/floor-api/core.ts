@@ -17,6 +17,8 @@ function rpc(r: { data: any; error: any }): any {
 }
 
 /* ---- 日と時刻 ---- */
+// 画面に出す席: 今の営業日の分。朝5時をまたいで続いている席だけは、始めてから6時間まで残す（「終わりにする」の押し忘れを、次の日に出さない）
+export const onBoard = (v: { visit_date: string; started_at: string | null }, date: string, now: Date): boolean => v.visit_date === date || (!!v.started_at && now.getTime() - Date.parse(v.started_at) < 6 * 36e5);
 export const businessDate = (now: Date): string => new Date(now.getTime() + 4 * 36e5).toISOString().slice(0, 10); // 日本時間の朝5時で切り替わる
 // 端末が押した時刻。電波が切れて後から届く分を考え、2日前まで・今より先は今にする
 export function pressedAt(v: any, now: Date): string {
@@ -241,7 +243,7 @@ export async function handle(sb: Sb, b: any, caller: () => Promise<Caller>, now 
         seats(sb, store, date, now),
         Promise.all([recipes(sb, store), recipeLinks(sb, store)]).then(([m, l]) => dishManuals(m, l)).catch(() => ({})), // 写真が出せなくても、提供の画面は止めない
       ]);
-      const live = vs.filter((v) => v.started_at || v.visit_date === date); // 前の日の「これから」は出さない
+      const live = vs.filter((v) => onBoard(v, date, now));
       const byRef = new Map(live.map((v) => [v.rsv_ref, v.id]));
       const list = await Promise.all(rs.map(async (r) => {
         const id = await refOf(r), tx = courseText(r), m = matchCourse(tx, k, brandHint(r.attribute, k.courses));
