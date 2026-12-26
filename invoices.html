@@ -4313,12 +4313,12 @@ async function renderAutomationTab(u){
     authed(`/rest/v1/hq_tasks?task_category=not.is.null&exception_reason=is.null&status=neq.done&deleted_at=is.null&select=*&order=due_date.asc.nullslast&limit=50`),
     authed(`/rest/v1/import_status_today?kind=in.(${ACCOUNTING_IMPORT_KINDS})&select=*`),
   ]);
-  AUTOMATION_STATE.runs=(runsR.ok&&Array.isArray(runsR.body))?runsR.body:[];
+  AUTOMATION_STATE.runs=((runsR.ok&&Array.isArray(runsR.body))?runsR.body:[]).filter(r=>intakeJobShown_(r.job));   // 2026-12-26: 名前が別の法人のジョブだけ出さない
   // 2026-12-26 担当C案: 本部タスクは法人が付いているので、選んだ法人の分（法人が空のものは共通として残す）だけにする
   const autoTaskCorp_=t=>!(NSCORP.embedded&&NSCORP.mode==="corp"&&NSCORP.corporation_id)||!t.corporation_id||t.corporation_id===NSCORP.corporation_id;
   AUTOMATION_STATE.exceptionTasks=((excR.ok&&Array.isArray(excR.body))?excR.body:[]).filter(autoTaskCorp_);
   AUTOMATION_STATE.manualTasks=((manR.ok&&Array.isArray(manR.body))?manR.body:[]).filter(autoTaskCorp_);
-  AUTOMATION_STATE.statusToday=(statusR.ok&&Array.isArray(statusR.body))?statusR.body:[];
+  AUTOMATION_STATE.statusToday=((statusR.ok&&Array.isArray(statusR.body))?statusR.body:[]).filter(x=>!x.job||intakeJobShown_(x.job));
   // イベント履歴用に、要確認タスクのactivityログも取得（担当Eのhq_create_exception_task/
   // hq_resolve_exception_task呼び出し時に自動で記録される。無ければ空のまま）
   let activity=[];
@@ -11983,9 +11983,20 @@ let INTAKE_POLL=null;
 // 月次ジョブの予定表と実行履歴を取得して監視状態（monthly）まで計算する。会計ダッシュボードの
 // 「未取得」KPIとも共用。判定ロジックはMac mini側のLarkアラート（ns-daily-import/lib/monthly-overdue-alert.js）
 // と同一（画面の「未取得」とLarkアラートの対象が食い違わないように両方を揃えて保守すること）
+// 2026-12-26 担当C案(v3): 取り込みジョブ（import_schedule / import_runs）には法人の列が無い。法人は名前の文字ではなく corp_code で比べる。
+// corporations（12/26 読み取り）: livegate / sk / nstyle / toho。NSCORP.corp_code と同じ値。
+// ① 隠すのは、ジョブの名前そのものが1法人の口座・契約を表すものだけ（末尾が -nstyle / -toho）。選んだ法人と違えば出さない
+const INTAKE_JOB_HIDE_CORP_={"dinii-payment-nstyle":"nstyle","paypay-merchant-deposit-nstyle":"nstyle","smbc-card-deposit-toho":"toho"};
+// ② 隠さず印だけ付けるもの: 取り込んだ先の法人が1つに偏っているが、ジョブの設定は法人を持たない（ロケットナウ＝売上入金22行すべて toho）
+const INTAKE_JOB_MARK_={"rocketnow-sales":"主にトーホー","rocketnow-settlement":"主にトーホー","rocketnow-settlement-history":"主にトーホー"};
+// 無印の paypay-merchant-deposit（表示名トーホー）・smbc-card-deposit（表示名N-Style）は、設定に法人の印が無いので隠さない（確かめた結果は README）
+function intakeJobShown_(job){
+  if(!(NSCORP.embedded&&NSCORP.mode==="corp"&&NSCORP.corp_code)) return true;
+  const c=INTAKE_JOB_HIDE_CORP_[job]; return !c||c===NSCORP.corp_code;
+}
 async function intakeLoadMonthly(){
   const sR=await authed(`/rest/v1/import_schedule?frequency=eq.monthly&active=eq.true&kind=in.(${ACCOUNTING_MONTHLY_KINDS})&select=*&order=label`);
-  const schedule=(sR.ok&&Array.isArray(sR.body))?sR.body:[];
+  const schedule=((sR.ok&&Array.isArray(sR.body))?sR.body:[]).filter(x=>intakeJobShown_(x.job)).map(x=>INTAKE_JOB_MARK_[x.job]?{...x,label:`${x.label}〔${INTAKE_JOB_MARK_[x.job]}〕`}:x);
   let runs=[];
   if(schedule.length){
     const rR=await authed(`/rest/v1/import_runs?job=in.(${schedule.map(x=>x.job).join(",")})&select=*&order=started_at.desc&limit=100`);
@@ -12222,6 +12233,7 @@ function intakeRender(u){
         <button class="mail-chip ${sub==="overdue"?"active":""}" data-intake-subtab="overdue">${overdueN?`⚠️ 未取得（${overdueN}）`:"未取得"}</button>
         <button class="mail-chip" id="intake-open-history">📋 取込履歴</button>
       </div>
+      ${(NSCORP.embedded&&NSCORP.mode==="corp")?`<div class="card" style="margin-bottom:10px;padding:8px 12px;font-size:13px;border-left:3px solid var(--m-amber,#d97706)">取り込みジョブは法人ごとに分かれていないものが多く、ほとんどを全法人分として出しています（選んでいる法人：${esc(NSCORP.name||"")}）。名前に法人が付いたジョブだけ、別の法人の分を出していません。「主にトーホー」の印は、取り込んだ先がほぼトーホーのものです。</div>`:""}
       ${sub==="overdue"?intakeOverdueHtml():intakeAutoHtml()}
     </section>`;
   if($("intake-open-history")) $("intake-open-history").onclick=()=>{ TAB="history"; pushNav(); renderTabBody(u); };
