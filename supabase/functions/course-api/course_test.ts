@@ -932,7 +932,7 @@ const RETTY = {
   contents: "このコースが選ばれる理由\n・【お刺身】も\n・食べ応え\n・満足感\n\n1. 季節の前菜\n◎旬の味覚。\n\n2. お刺身3種盛り合わせ\n◎旬の鮮魚。\n\n3. 〆のおうどん\n\n＜飲み放題内容＞\n【麦酒】\n■中生ジョッキ",
   reserve_minimum_time: "3", persons_min: "", persons_max: "", all_you_can_drink: "on", all_you_can_drink__label: "あり", web_entry: "off", web_entry__label: "ネット予約不可 （お店ページ上に表示するのみ）", publish_from: "2026-12-01", publish_to: "",
 };
-Deno.test("Retty: 番号の付いた料理と、その説明を分ける。飲み放題だけのコースは料理0品。書ける欄は無い", () => {
+Deno.test("Retty: 番号の付いた料理と、その説明を分ける。飲み放題だけのコースは料理0品。書ける欄は6つだけ", () => {
   const R = MEDIA_OPS.retty, p = R.parse(RETTY, true, []);
   eq([p.course.name, p.course.price_in, p.course.list_price_in, p.course.stay_minutes, p.course.net_reservation, p.course.starts_on, p.course.caution], ["定番コース", 5000, 6000, 180, false, "2026-12-01", "※注意"]);
   eq(p.dishes, [{ name: "季節の前菜", note: "旬の味覚。" }, { name: "お刺身3種盛り合わせ", note: "旬の鮮魚。" }, { name: "〆のおうどん", note: "" }]);
@@ -941,7 +941,7 @@ Deno.test("Retty: 番号の付いた料理と、その説明を分ける。飲�
   eq(preview("retty", p.course, p.dishes, p.drink, { overrides: o })!.filter((i: any) => i.key in now && !sameText(i.value, now[i.key])), []);
   const n = R.parse({ ...RETTY, course_name: "【120分】単品飲み放題◆当日OK♪", contents: "■別途お通し代金+1人2品オーダー制になります。\n\n【飲み放題内容】\n【麦酒】\n■中生" }, true, []);
   eq([n.course.name, n.dishes, n.drink!.minutes, n.drink!.body], ["単品飲み放題", [], 120, "【麦酒】\n■中生"]);
-  eq([Object.keys(RETTY).some((k) => R.writable(k)), countChars("retty", "あ\nab")], [false, 5]);
+  eq([Object.keys(RETTY).filter((k) => R.writable(k)).sort().join(), countChars("retty", "あ\nab")], ["appeal_point,contents,course_name,notes,original_price,price", 5]);
 });
 Deno.test("媒体の未記録は、看板ごとに数える（同じお店の、出していない看板には出さない）", () => {
   const c = (id: string, brand_id: string) => ({ id, store_id: "s", brand_id, name: id, status: "active", price_in: 1000, sort_order: 0 });

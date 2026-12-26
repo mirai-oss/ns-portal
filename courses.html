@@ -370,7 +370,7 @@ const TODO_KIND={new:"新しく入れる",change:"直す",remove:"取り下げ�
 function todoHtml(todos){
   const by=(xs,f)=>[...Map.groupBy(xs,f)],hand=todos.filter(t=>t.kind!=="auto"),auto=todos.filter(t=>t.kind==="auto");
   const line=t=>`<button class="lnk" data-todo="${todos.indexOf(t)}">${esc(t.name)}・${TODO_KIND[t.kind]||"自動で入る"}${t.due&&t.kind!=="auto"?`（${md(t.due)}から）`:""}</button>`;
-  const how=m=>m==="retty"?"自動では入れられません。Rettyの画面で直して、「入れ終わった」を押してください":m==="hotpepper"?"下書きまで自動で入ります。最後の「公開」は、人が押します":LIST.pushReady?.[m]?"コースを開いて、「今の内容と比べる」から入れられます":`${mediaName(m)}の画面で直してください`;
+  const how=m=>m==="hotpepper"?"下書きまで自動で入ります。最後の「公開」は、人が押します":LIST.pushReady?.[m]?"コースを開いて、「今の内容と比べる」から入れられます":`${mediaName(m)}の画面で直してください`;
   return (hand.length?`<div class="card todo"><button class="lnk" id="todo-t" aria-expanded="${TODO_OPEN}"><b>人がやる作業 ${hand.length}件</b>（${TODO_OPEN?"閉じる":"開く"}）</button>${TODO_OPEN?by(hand,t=>t.media).map(([m,xs])=>`<div><b>${mediaName(m)} ${xs.length}件</b><p class="sub">${how(m)}</p>${xs.map(line).join("")}</div>`).join(""):""}</div>`:"")
     +by(auto,t=>t.due).map(([d,xs])=>`<details class="card todo calm"><summary>${md(d)}に自動で入る分 ${xs.length}件（何もしなくて大丈夫です）</summary>${by(xs,t=>t.media).map(([m,ys])=>`<p><b>${mediaName(m)} ${ys.length}件</b></p>${ys.map(line).join("")}`).join("")}</details>`).join("");
 }
@@ -799,7 +799,7 @@ function itemsHtml(items){
   return out.join("");
 }
 const HELP={hotpepper:`<div class="note">コースの特徴（個室・座敷など）と受付の締切は、この画面では扱いません（ホットペッパーの画面の今の値のままにしてください）。<br>入れたあとは「下書き保存する」→「編集内容の公開」まで進まないと、お客様には見えません。</div>`,
-  retty:`<div class="note">Retty は、いまは読むだけです。変えるときは、下の文をコピーして、Retty の編集画面で入れてください。</div>`};
+  retty:`<div class="note">Retty に自動で入れられるのは、コースの名前・値段・アピールポイント・コース内容・注意事項です。写真・人数・席の時間・掲載期間・並び順は、下の「コピー」を使って、Retty の編集画面で直してください。</div>`};
 function editLink(no){
   if(MEDIA==="hotpepper")return ["https://www.cms.hotpepper.jp/CLN/draft/courseInfoList/","ホットペッパーのコース一覧を開く"];
   const n=/^\d+$/.test(no)?no:"";

@@ -110,7 +110,7 @@ async function record(sb: Sb, course: any, media: string, snapshot: Record<strin
 }
 
 // ---- 媒体の読み書き（お店のパソコンに頼む）----
-const PUSH_ENV: Record<string, string> = { tabelog: "TABELOG_PUSH", gnavi: "GNAVI_PUSH", hotpepper: "HOTPEPPER_PUSH", retty: "RETTY_PUSH" }; // Retty は、いまは読むだけ（書ける欄が無い）
+const PUSH_ENV: Record<string, string> = { tabelog: "TABELOG_PUSH", gnavi: "GNAVI_PUSH", hotpepper: "HOTPEPPER_PUSH", retty: "RETTY_PUSH" };
 const NO = /^[A-Za-z0-9_-]{1,40}$/; // 媒体のコースの番号（ホットペッパーは d03 の形）
 const pushReady = (media: string) => Deno.env.get(PUSH_ENV[media]) === "on";
 const mediaName = (media: string) => (MEDIA as any)[media].name as string;

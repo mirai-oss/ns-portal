@@ -625,7 +625,7 @@ export function parseHotpepper(fields, listed = true, plans = Array(0)) {
     drink,
   };
 }
-// ---- Retty の今の値（読むだけ）----
+// ---- Retty の今の値 ----
 export function rettyValues(fields, listed) {
   const out = {};
   for (const k of ["course_name", "appeal_point", "contents", "notes"]) if (fields[k] !== undefined) out[k] = text(fields[k]);
@@ -645,12 +645,13 @@ export function parseRetty(fields, listed = true, plans = Array(0)) {
   const stay_minutes = hours >= 1 && hours <= 3.5 && Number.isInteger(hours * 2) ? hours * 60 : null;
   return { ...p, course: { ...p.course, net_reservation: v.web_entry !== "受け付けない", stay_minutes } };
 }
+const RETTY_WRITABLE = ["course_name", "price", "original_price", "appeal_point", "contents", "notes"]; // お店のパソコンの lib/media/retty.js の writable と同じ
 // 読み書きできる媒体ごとの違い
 export const MEDIA_OPS = {
   tabelog: { values: tabelogValues, parse: parseTabelog, writable: (k) => TABELOG_WRITABLE.includes(k), titleKey: "title" },
   gnavi: { values: gnaviValues, parse: parseGnavi, writable: (k) => GNAVI_WRITE.test(k), titleKey: "COURSE_NAME" },
   hotpepper: { values: hotpepperValues, parse: parseHotpepper, writable: (k) => HOTPEPPER_WRITE.test(k), titleKey: "courseName" },
-  retty: { values: rettyValues, parse: parseRetty, writable: (_k) => false, titleKey: "course_name" },
+  retty: { values: rettyValues, parse: parseRetty, writable: (k) => RETTY_WRITABLE.includes(k), titleKey: "course_name" },
 };
 // コース名を比べるとき（空白と全角半角の違いは無視）
 export const nameKey = (s) => String(s ?? "").normalize("NFKC").replace(/\s+/g, "");
