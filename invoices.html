@@ -10891,6 +10891,17 @@ function payConfirmDialog_(rows,label){
 // 1件ずつ「支払済み」にする。戻り値=登録できなかった理由の一覧
 async function payMarkRows_(list){
   const nowIso=new Date().toISOString(); const failed=[];
+  // 2026-12-26 担当C案: 振込済み・入金済みにする前に、法人を確かめる（売上一覧の入金済み・支払いの照合・振込一覧のどこから来ても同じ）。
+  // 上の法人の切り替えで選んでいる法人と違う請求書は、更新しない。確かめられなかったときも更新しない（安全側）
+  if(NSCORP.embedded&&NSCORP.mode==="corp"&&NSCORP.corporation_id&&list.length){
+    const gr=await authed(`/rest/v1/invoices?id=in.(${list.map(x=>x.id).join(",")})&select=id,corporation_id`);
+    if(!gr.ok||!Array.isArray(gr.body)) return list.map(x=>({id:x.id,error:"法人を確かめられませんでした。もう一度お試しください"}));
+    const corpOf=new Map(gr.body.map(r=>[r.id,r.corporation_id||null]));
+    const okSame=id=>NSCORP.unsetOnly?!corpOf.get(id):corpOf.get(id)===NSCORP.corporation_id;
+    const bad=list.filter(x=>!corpOf.has(x.id)||!okSame(x.id));
+    bad.forEach(x=>failed.push({id:x.id,error:`今表示している法人（${NSCORP.name||""}）の請求書ではないため、更新しませんでした`}));
+    list=list.filter(x=>!bad.includes(x));
+  }
   for(const x of list){
     const r=await authed(`/rest/v1/invoices?id=eq.${x.id}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({payment_status:"paid",paid_at:nowIso,paid_by:ME.id,paid_amount:x.paid_amount,paid_diff_reason:x.paid_diff_reason})});
     if(!r.ok) failed.push({id:x.id,error:(r.body&&r.body.message)||`HTTP ${r.status}`});
