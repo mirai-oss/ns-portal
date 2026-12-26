@@ -1,20 +1,21 @@
+// deno-lint-ignore-file no-explicit-any
 // 店舗情報: 共通の情報から「媒体に出したい内容」を作り、今出ている内容と比べる（2026-12-26）。どこにも書き込まない。
-// how: auto=自分たちの画面で直せる欄／request=媒体の画面から変更依頼を送る欄／contact=担当営業に頼む欄（2026-12-26 に各媒体の画面で確認）
+// how: auto=保存すると、お店のパソコンが自動で直す欄／later=自分たちで直せるが、自動はまだの欄／request=媒体の画面から変更依頼を送る欄／contact=担当営業に頼む欄（2026-12-26 に各媒体の画面で確認）
 export type Band = { days: string[]; open: string; close: string; food: string; drink: string; name: string };
 export type Shop = {
   official_name: string; kana: string; postal_code: string; address: string; building: string; tel: string;
   access: string; hours: Band[]; holiday: string; hours_note: string; site_url: string;
 };
 export type Own = { name: string; name_before: string; name_after: string; access: string };
-export type How = "auto" | "request" | "contact";
+export type How = "auto" | "later" | "request" | "contact";
 export type Item = { key: string; label: string; how: How; want: string; now: string | null; state: "same" | "diff" | "unset" | "unread" };
 
 export const DAYS: [string, string][] = [["mon", "月"], ["tue", "火"], ["wed", "水"], ["thu", "木"], ["fri", "金"], ["sat", "土"], ["sun", "日"], ["hol", "祝日"], ["prehol", "祝前日"]];
 export const MEDIA: Record<string, { name: string; fields: Record<string, How> }> = {
   tabelog: { name: "食べログ", fields: { name: "request", address: "request", tel: "request", hours: "auto", access: "auto", site_url: "auto" } },
-  hotpepper: { name: "ホットペッパー", fields: { name: "contact", name_before: "auto", address: "contact", tel: "contact", hours: "auto", access: "auto", site_url: "auto" } },
-  gnavi: { name: "ぐるなび", fields: { name: "contact", name_before: "auto", name_after: "auto", address: "contact", tel: "contact", hours: "auto", access: "auto" } },
-  retty: { name: "Retty", fields: { name: "auto", address: "auto", tel: "auto", hours: "auto" } },
+  hotpepper: { name: "ホットペッパー", fields: { name: "contact", name_before: "later", address: "contact", tel: "contact", hours: "later", access: "later", site_url: "later" } },
+  gnavi: { name: "ぐるなび", fields: { name: "contact", name_before: "later", name_after: "later", address: "contact", tel: "contact", hours: "auto", access: "later" } },
+  retty: { name: "Retty", fields: { name: "request", address: "request", tel: "request", hours: "auto" } },
 };
 export const LABEL: Record<string, string> = { name: "店名", name_before: "店名の上に出る言葉", name_after: "店名の下に出る言葉", address: "住所", tel: "電話番号", hours: "営業時間", access: "駅からの行き方", site_url: "ホームページ" };
 export const EMPTY_OWN: Own = { name: "", name_before: "", name_after: "", access: "" };
@@ -85,4 +86,26 @@ export function letterOf(media: string, shop: Shop, items: Item[]): string {
   if (!xs.length) return "";
   return [`${MEDIA[media].name} ご担当者様`, "", "いつもお世話になっております。", `「${shop.official_name}」の掲載内容について、次のとおり変更をお願いいたします。`, "",
     ...xs.flatMap((i) => [`■ ${i.label}`, `今の掲載：${i.now || "（なし）"}`, `変更後：${i.want}`, ""]), "お手数をおかけしますが、よろしくお願いいたします。"].join("\n");
+}
+
+// 媒体に入れる中身。自動で直せて、登録と違う項目だけ。expected は「媒体が今この内容なら直してよい」（違っていたら、お店のパソコンは何もしない）
+export function pushOf(media: string, shop: Shop, own: Own, now: Record<string, unknown> | null) {
+  const keys = compare(media, shop, own, now).filter((i) => i.how === "auto" && i.state === "diff").map((i) => i.key);
+  if (!now || !keys.length) return null;
+  const want = wantOf(media, shop, own);
+  return { changes: Object.fromEntries(keys.map((k) => [k, k === "hours" ? hoursFor(media, shop) : want[k]])), expected: Object.fromEntries(keys.map((k) => [k, [now[k]]])) };
+}
+const KIND: Record<string, string> = {
+  changed: "媒体の方で、先に内容が変わっていました。今の内容を見て、よければもう一度入れてください",
+  auth_expired: "ログインできませんでした。社内情報管理の ID・パスワードを確かめてください",
+  human_check: "媒体の画面で、人の確認が必要です",
+  unknown: "入ったかどうかを確かめられませんでした。媒体の画面を見てください",
+  timeout: "媒体の画面が開ききりませんでした。もう一度入れてください",
+};
+// いちばん新しい「直す仕事」の様子
+export function jobView(j: any) {
+  if (!j) return null;
+  const labels = Object.keys(j.changes ?? {}).map((k) => LABEL[k] ?? k), off = j.status === "done" && j.result?.verified === false;
+  return { state: off ? "failed" : j.status as string, keys: Object.keys(j.changes ?? {}), labels, at: j.finished_at ?? j.started_at ?? j.created_at,
+    message: off ? "入れましたが、一部が登録した内容と同じになりませんでした。下の違いを確かめてください" : j.status === "failed" ? KIND[j.error_kind] ?? String(j.error ?? "うまくいきませんでした") : "" };
 }

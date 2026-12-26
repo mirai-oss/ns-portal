@@ -1,4 +1,4 @@
-// 店舗情報の操作（2026-12-26）。POST { action, ... }。action: list / get / save
+// 店舗情報の操作（2026-12-26）。POST { action, ... }。action: list / get / save（push:true で媒体にも入れる）/ push / read
 // 中身は core.ts、媒体ごとの違いは media.ts。
 // デプロイ: npx supabase functions deploy shop-api --no-verify-jwt --project-ref uuvsxzhpxtghojoubjcc --yes
 // deno-lint-ignore-file no-explicit-any

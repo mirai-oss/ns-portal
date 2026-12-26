@@ -2,7 +2,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { assert, assertEquals, assertRejects, assertThrows } from "jsr:@std/assert@1";
 import { cleanHours, cleanOwn, cleanShop, handle } from "./core.ts";
-import { compare, EMPTY_OWN, flat, hoursSame, hoursText, letterOf, nameNote } from "./media.ts";
+import { compare, EMPTY_OWN, flat, hoursSame, hoursText, jobView, letterOf, nameNote, pushOf } from "./media.ts";
 
 const WD = ["mon", "tue", "wed", "thu", "fri"], band = (days: string[], open: string, close: string, food = "", drink = "") => ({ days, open, close, food, drink, name: "" });
 const SHOP = cleanShop({ official_name: "見本の店 本店", address: "東京都港区見本1-2-3", building: "見本ビル 2F", tel: "03-0000-0000", site_url: "https://example.com/", hours: [band(WD, "11:30", "14:00"), band(WD, "16:00", "24:00", "23:00")] });
@@ -62,10 +62,10 @@ function fake(rpcReturn: any = 2) {
     stores: [{ id: "s1", name: "一号", corporation_id: "k1", is_active: true, sort_order: 1 }, { id: "s2", name: "二号", corporation_id: "k2", is_active: true, sort_order: 2 }],
     shukyaku_brands: [{ id: B1, store_id: "s1", name: "見本", customer_name: "見本の店", sort_order: 0, is_active: true }, { id: B2, store_id: "s2", name: "別", customer_name: "別の店", sort_order: 0, is_active: true }],
     shp_shops: [{ brand_id: B1, ...SHOP, version: 1, updated_at: "2026-12-26T00:00:00Z" }], shp_media: [], shp_current: [{ brand_id: B1, media: "tabelog", fields: { name: "ちがう" }, read_at: "2026-12-26T00:00:00Z" }],
-    crs_media_unused: [{ brand_id: B1, media: "hotpepper", used: false }], shp_log: [], users: [], corporations: [], store_corporation_assignments: [], store_corporations: [],
+    crs_media_unused: [{ brand_id: B1, media: "hotpepper", used: false }], shp_log: [], users: [], crs_media_accounts: [{ id: "a1", brand_id: B1, media: "tabelog", is_active: true }, { id: "a2", brand_id: B1, media: "gnavi", is_active: true }, { id: "a9", brand_id: B2, media: "tabelog", is_active: true }], crs_push_jobs: [{ account_id: "a1", kind: "shop_update", status: "failed", changes: { hours: [] }, error_kind: "changed" }], corporations: [], store_corporation_assignments: [], store_corporations: [],
   }, calls: any[] = [];
-  const from = (t: string) => { let rows = [...(T[t] ?? [])]; const q: any = { select: () => q, order: () => q, limit: () => q, eq: (k: string, v: any) => { rows = rows.filter((r) => r[k] === v); return q; }, in: (k: string, v: any[]) => { rows = rows.filter((r) => v.includes(r[k])); return q; }, is: () => q, not: () => q, lte: () => q, or: () => q, gte: () => q, then: (f: any) => f({ data: rows, error: null }) }; return q; };
-  return { sb: { from, rpc: (n: string, a: any) => { calls.push([n, a]); return Promise.resolve({ data: rpcReturn, error: null }); } } as any, calls };
+  const from = (t: string) => { let rows = [...(T[t] ?? [])]; const q: any = { select: () => q, order: () => q, limit: () => q, eq: (k: string, v: any) => { rows = rows.filter((r) => r[k] === v); return q; }, in: (k: string, v: any[]) => { rows = rows.filter((r) => v.includes(r[k])); return q; }, is: () => q, not: () => q, lte: () => q, neq: () => q, or: () => q, gte: () => q, then: (f: any) => f({ data: rows, error: null }) }; return q; };
+  return { sb: { from, rpc: (n: string, a: any) => { calls.push([n, a]); return Promise.resolve({ data: rpcReturn, error: null }); } } as any, calls, T };
 }
 const who = (admin: boolean) => ({ id: "u1", admin, master: false, storeIds: ["s1"], corpIds: admin ? ["k1"] : [] });
 Deno.test("自分の店だけが見える。載せていない媒体は出ない", async () => {
@@ -81,4 +81,24 @@ Deno.test("保存は本部・社長だけ。先に直されていたら断る。
   assertEquals([f.calls[0][0], f.calls[0][1].p_user, f.calls[0][1].p_media.gnavi], ["shp_save", "u1", { name: "焼鳥 見本の店 本店", name_before: "", name_after: "", access: "" }]);
   await assertRejects(() => handle(fake(null).sb, who(true), b), Error, "先に直しました");
   await assertRejects(() => handle(f.sb, who(true), { ...b, brandId: B2 }), Error, "操作できません");
+});
+
+Deno.test("媒体に入れる中身: 自動で直せて、違う項目だけ。空の登録・読んでいない媒体・ホットペッパーは入れない", () => {
+  const now = { name: "ちがう", hours: [], access: "駅から3分", site_url: "https://old.example/" };
+  assertEquals(pushOf("tabelog", SHOP, EMPTY_OWN, now), { changes: { hours: SHOP.hours, site_url: "https://example.com/" }, expected: { hours: [[]], site_url: ["https://old.example/"] } });
+  assertEquals(pushOf("tabelog", SHOP, EMPTY_OWN, null), null); assertEquals(pushOf("hotpepper", SHOP, EMPTY_OWN, now), null);
+  assertEquals(Object.keys(pushOf("retty", SHOP, EMPTY_OWN, { ...now, tel: "1", address: "x" })!.changes), ["hours"]);
+  assertEquals([jobView({ status: "done", result: { verified: false }, changes: { access: "x" } })!.state, jobView({ status: "done", result: { verified: true }, changes: {} })!.state, jobView(null)], ["failed", "done", null]);
+});
+Deno.test("保存して媒体に入れる: 自分の看板の分だけ、違う媒体だけ。店長は頼めない", async () => {
+  const f = fake(); (f as any).sb.from("x");
+  const r: any = await handle(f.sb, who(true), { action: "save", brandId: B1, version: 1, shop: SHOP, media: {}, push: true });
+  const p = f.calls.filter((x) => x[0] === "shp_push"); // にせの今の内容は店名だけなので、自動で直せる違いは無い
+  assertEquals([p.length, r.pushed], [0, []]);
+  assertEquals(r.media.find((m: any) => m.media === "tabelog").job.state, "failed"); assert(r.media.find((m: any) => m.media === "tabelog").job.message.includes("先に内容が変わって")); assertEquals(r.media.find((m: any) => m.media === "retty").linked, false);
+  const g = fake(); g.T.shp_current = [{ brand_id: B1, media: "tabelog", fields: { site_url: "https://old.example/" }, read_at: "2026-12-26T00:00:00Z" }];
+  const r2: any = await handle(g.sb, who(true), { action: "push", brandId: B1 });
+  assertEquals(g.calls.map((x) => [x[0], x[1].p_user, x[1].p_items]), [["shp_push", "u1", [{ account_id: "a1", changes: { site_url: "https://example.com/" }, expected: { site_url: ["https://old.example/"] } }]]]); assertEquals(r2.pushed, ["食べログ"]);
+  for (const action of ["push", "read"]) await assertRejects(() => handle(g.sb, who(false), { action, brandId: B1 }), Error, "社長・本部だけ");
+  await handle(g.sb, who(true), { action: "read", brandId: B1 }); assertEquals(g.calls.at(-1), ["shp_request_read", { p_accounts: ["a1", "a2"], p_user: "u1" }]);
 });

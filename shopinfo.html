@@ -47,15 +47,15 @@ label.ck{display:flex;gap:8px;align-items:center;min-height:44px;cursor:pointer}
 .modal{position:relative;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:18px;max-width:620px;width:100%;min-width:0;box-shadow:0 8px 30px rgba(0,0,0,.18)}
 .modal h2{padding-right:44px;min-height:30px}
 .modal .x{position:absolute;top:8px;right:8px;width:44px;height:44px;border:0;background:none;color:var(--muted);font-size:20px;cursor:pointer}
-.content{max-width:1300px;margin:0 auto;padding:18px 24px 90px}
+.content{max-width:1000px;margin:0 auto;padding:18px 24px 90px}
 .embed .ph h1{display:none}
 .ph{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
-.cols{display:grid;grid-template-columns:280px minmax(0,1fr);gap:14px;align-items:start}
-.cols>*{min-width:0}
-.item{display:block;width:100%;min-height:44px;text-align:left;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px;cursor:pointer}
-.item.on{border-color:var(--accent);background:var(--accent-soft)}
-.item b{display:block;overflow-wrap:anywhere}
-.item .sub{display:block}
+.shop{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin-bottom:14px}
+.shop label{display:flex;gap:10px;align-items:center;font-weight:700;min-width:0;max-width:100%}
+.shop select{font:inherit;font-size:16px;min-height:44px;min-width:0;width:420px;max-width:100%;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);padding:4px 8px}
+.prog{border:1px solid var(--line);border-left:3px solid var(--accent);background:var(--card);border-radius:6px;padding:4px 12px;margin-bottom:12px}
+.prog.bad{border-left-color:var(--bad)}
+.prog .row{min-height:44px}
 .fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:0 12px}
 .md{border-top:1px solid var(--line);padding:4px 0 8px;margin-top:10px}
 .band{border:1px solid var(--line);border-radius:8px;padding:8px 10px 10px;margin:8px 0}
@@ -71,13 +71,10 @@ label.ck{display:flex;gap:8px;align-items:center;min-height:44px;cursor:pointer}
 .now{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-top:4px;font-size:13px}
 summary{cursor:pointer;min-height:44px;line-height:44px}
 .logs li{list-style:none;border-top:1px solid var(--line);padding:6px 0;overflow-wrap:anywhere}
-.pick{display:none}
 @media(max-width:759px){
-#list .item{display:none}
-.pick{display:grid;gap:4px;font-weight:700}
-.pick select{width:100%;min-width:0;min-height:44px;font-size:16px}
+.shop label{display:grid;gap:4px;width:100%}
+.shop select{width:100%}
 .content{padding:12px 12px 90px}
-.cols{grid-template-columns:minmax(0,1fr)}
 .cmp{grid-template-columns:minmax(0,1fr)}
 }
 </style>
@@ -119,7 +116,7 @@ const fmtD=s=>s?new Date(s).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo",month:
 
 /* ---- 入力の直し（画面に依らない関数） ---- */
 const DAYS=[["mon","月"],["tue","火"],["wed","水"],["thu","木"],["fri","金"],["sat","土"],["sun","日"],["hol","祝日"],["prehol","祝前日"]];
-const HOW={auto:"自分たちで直せる",request:"変更依頼を送る",contact:"担当営業に頼む"};
+const HOW={auto:"自動で直せる",later:"自動はこれから",request:"変更依頼を送る",contact:"担当営業に頼む"};
 const STATE={same:["on","同じ"],diff:["bad","違う"],unset:["","未登録（比べません）"],unread:["warn","まだ読んでいません"]};
 function fixTime(v){
   const s=String(v??"").normalize("NFKC").replace(/\s+/g,"").replace(/時/g,":").replace(/分$/,"");
@@ -157,28 +154,66 @@ async function boot(){
   if(!r.ok){$("app").innerHTML=`<div class="content"><div class="card"><h1>店舗情報</h1><p>${esc(r.status===401?"ポータルにログインしてから開いてください。":r.body?.error||"読み込めませんでした")}</p></div></div>`;return;}
   let saved="";try{saved=localStorage.getItem("shp_shop")||""}catch(e){}
   $("app").innerHTML=`<main class="content"><div class="ph"><h1>店舗情報</h1>${DEMO?`<span class="tag warn">見本（どこにも送りません）</span>`:""}</div>
-    <div class="cols"><nav id="list" aria-label="お店の一覧"></nav><div id="detail"></div></div></main>`;
+    <div class="shop" id="list"></div><div id="detail"></div></main>`;
   const id=visShops().some(s=>s.brandId===saved)?saved:visShops()[0]?.brandId||"";
   if(id)openShop(id);else{drawList();$("detail").innerHTML=`<div class="card">表示できるお店がありません。</div>`;}
   if(EMBED&&window.parent!==window)window.parent.postMessage({type:"ns-active-corp-request"},location.origin);
 }
 
-/* ---- お店の一覧 ---- */
-function shopTag(s){
-  if(!s.saved)return `<span class="tag warn">未登録</span>`;
-  const n=s.media.reduce((a,m)=>a+m.diff,0);
-  if(n)return `<span class="tag bad">違い ${n}</span>`;
-  return s.media.some(m=>m.read)?`<span class="tag on">違いなし</span>`:`<span class="tag">まだ読んでいません</span>`;
-}
+/* ---- お店を選ぶ ---- */
+const shopWord=x=>{const n=x.media.reduce((t,m)=>t+m.diff,0);return !x.saved?"未登録":n?`違い ${n}`:x.media.some(m=>m.read)?"違いなし":"まだ読んでいません";};
 function drawList(){
   const box=$("list");if(!box)return;
-  const focused=box.contains(document.activeElement)?document.activeElement.dataset.id:"";
-  const plain=x=>{const n=x.media.reduce((t,m)=>t+m.diff,0);return !x.saved?"未登録":n?`違い ${n}`:x.media.some(m=>m.read)?"違いなし":"まだ読んでいません";};
-  box.innerHTML=`<label class="pick">お店<select id="shop-pick">${visShops().map(s=>`<option value="${esc(s.brandId)}" ${s.brandId===BID?"selected":""}>${esc(s.name)}（${plain(s)}）</option>`).join("")}</select></label>`+visShops().map(s=>`<button type="button" class="item ${s.brandId===BID?"on":""}" data-id="${esc(s.brandId)}" ${s.brandId===BID?'aria-current="true"':""}><b>${esc(s.name)}</b>${shopTag(s)}${s.empty.length?`<span class="sub">未入力: ${esc(s.empty.join("、"))}</span>`:""}</button>`).join("");
+  const had=document.activeElement?.id==="shop-pick",s=visShops().find(x=>x.brandId===BID);
+  box.innerHTML=`<label for="shop-pick">お店<select id="shop-pick">${visShops().map(x=>`<option value="${esc(x.brandId)}" ${x.brandId===BID?"selected":""}>${esc(x.name)}（${shopWord(x)}）</option>`).join("")}</select></label>${s?.empty.length?`<span class="sub">未入力: ${esc(s.empty.join("、"))}</span>`:""}`;
   $("shop-pick").onchange=e=>{if(!guard()){e.target.value=BID;return;}openShop(e.target.value);};
-  all("[data-id]",box).forEach(b=>{if(b.dataset.id===focused)b.focus();b.onclick=()=>{
-    if(b.dataset.id!==BID){if(!guard())return;openShop(b.dataset.id);}
-  };});
+  if(had)$("shop-pick").focus();
+}
+
+/* ---- 媒体に入れている様子（変更中 → 完了） ---- */
+const busyJob=m=>m.job&&["queued","running"].includes(m.job.state);
+const anyBusy=()=>!!D&&D.media.some(busyJob);
+let POLL=0,POLLS=0,READING="";
+function drawProg(){
+  const box=$("prog");if(!box)return;
+  const xs=D.media.filter(m=>m.job&&(busyJob(m)||m.job.state==="failed"||Date.now()-new Date(m.job.at)<864e5));
+  if(!xs.length&&!READING){box.innerHTML="";return;}
+  const h=+new Date().toLocaleString("en-GB",{timeZone:"Asia/Tokyo",hour:"2-digit",hour12:false}),mi=new Date().getMinutes(),quiet=anyBusy()&&(h>=6&&(h<9||(h===9&&mi<30)));
+  box.innerHTML=`<div class="prog ${xs.some(m=>m.job.state==="failed")?"bad":""}">${READING?`<div class="row"><b>媒体の今の内容を読み直しています</b><span class="sub">数分かかります</span></div>`:""}${xs.map(m=>`<div class="row"><b>${esc(m.name)}</b>${busyJob(m)?`<span class="tag warn">変更中</span>`:m.job.state==="failed"?`<span class="tag bad">入っていません</span>`:`<span class="tag on">完了</span>`}<span class="grow sub">${esc(m.job.labels.join("、"))}${m.job.state==="done"?`　${esc(fmtD(m.job.at))}`:""}${m.job.message?`<br>${esc(m.job.message)}`:""}</span>${m.job.state==="failed"&&D.canEdit&&m.items.some(i=>i.how==="auto"&&i.state==="diff")?`<button type="button" class="btn sec" data-again="${esc(m.media)}">もう一度入れる</button>`:""}</div>`).join("")}
+    ${anyBusy()?`<p class="sub" style="padding-bottom:6px">${quiet?"朝6時から9時半は予約の取り込みのため休んでいます。9時半を過ぎると入ります。":"ふつう3分から5分で入ります。この画面は閉じてもかまいません。"}</p>`:""}</div>`;
+  all("[data-again]",box).forEach(b=>b.onclick=()=>pushNow(b.dataset.again,b));
+}
+function watch(){ // 変更中の間だけ、ときどき様子を見る。書いている途中の文には触らない
+  clearTimeout(POLL);if(!D||!(anyBusy()||READING))return;
+  if(POLLS>150){if(READING){READING="";drawProg();}return;}
+  const seq=SEQ,id=BID;
+  POLL=setTimeout(async()=>{
+    POLLS++;const r=await call("get",{brandId:id});
+    if(seq!==SEQ||id!==BID||!D)return;
+    if(r.ok)refreshMedia(r.body);
+    watch();
+  },DEMO?700:8000);
+}
+function refreshMedia(b){
+  const was=anyBusy();
+  if(READING&&b.media.filter(m=>m.linked&&m.media!=="hotpepper").every(m=>new Date(m.readAt||0)>new Date(READING)))READING="";
+  D.media=b.media;if(!dirty()&&b.version===D.version)D.logs=b.logs;
+  tabsCount();drawProg();if(VIEW==="diff")paneDiff();
+  if(was&&!anyBusy()){loadList();const bad=D.media.some(m=>m.job?.state==="failed");flash(!bad,bad?"入っていない媒体があります":"媒体に入りました");}
+}
+async function pushNow(media,btn){
+  if(dirty()){flash(false,"先に保存してください");return;}
+  const seq=SEQ;if(btn)btn.disabled=true;
+  const r=await call("push",{brandId:BID,media});if(seq!==SEQ)return;
+  if(!r.ok){flash(false,r.body?.error||"うまくいきませんでした");if(btn)btn.disabled=false;return;}
+  flash(true,r.body.pushed.length?`${r.body.pushed.join("、")}を直しています`:"自動で入れられる違いはありません");
+  POLLS=0;refreshMedia(r.body);watch();
+}
+async function readNow(btn){
+  const seq=SEQ,at=new Date().toISOString();btn.disabled=true;
+  const r=await call("read",{brandId:BID});if(seq!==SEQ)return;
+  if(!r.ok){flash(false,r.body?.error||"うまくいきませんでした");btn.disabled=false;return;}
+  READING=at;POLLS=0;refreshMedia(r.body);watch();
 }
 
 /* ---- お店を開く ---- */
@@ -190,22 +225,24 @@ function take(body){
 }
 async function openShop(id){flash(true,"");
   const seq=++SEQ;
-  BID=id;D=null;E=null;ERR="";CONFLICT=false;OPEN.clear();
+  BID=id;D=null;E=null;ERR="";CONFLICT=false;OPEN.clear();READING="";POLLS=0;clearTimeout(POLL);
   try{localStorage.setItem("shp_shop",id)}catch(e){}
   drawList();drawDetail();
   const r=await call("get",{brandId:id});
   if(seq!==SEQ)return; // 別のお店を押したあとに返った内容は使わない
   if(r.ok)take(r.body);else ERR=r.body?.error||"読み込めませんでした";
-  drawDetail();
+  drawDetail();watch();
 }
+const diffWord=()=>{const n=D.media.reduce((a,m)=>a+m.diff,0);return `媒体との違い${D.version&&n?`（${n}）`:""}`;};
+const tabsCount=()=>{const b=document.querySelector('[data-view="diff"]');if(b)b.textContent=diffWord();};
 function drawDetail(){
   const box=$("detail");if(!box)return;
   if(ERR){box.innerHTML=`<div class="card"><p>${esc(ERR)}</p><button type="button" class="btn sec" id="retry">読み直す</button></div>`;$("retry").onclick=()=>openShop(BID);return;}
   if(!D){box.innerHTML=`<div class="card">読み込み中…</div>`;return;}
-  const n=D.media.reduce((a,m)=>a+m.diff,0);
-  box.innerHTML=`<div class="row" style="margin-bottom:4px"><h2 class="grow" style="margin:0">${esc(D.storeName)}</h2>${D.updatedAt?`<span class="sub">最後に直した日時 ${esc(fmtD(D.updatedAt))}</span>`:`<span class="tag warn">未登録</span>`}</div>
-    <div class="tabs">${[["edit","登録する内容"],["diff",`媒体との違い${D.version&&n?`（${n}）`:""}`]].map(([k,l])=>`<button type="button" data-view="${k}" class="${VIEW===k?"on":""}" aria-pressed="${VIEW===k}">${esc(l)}</button>`).join("")}</div>
-    <div id="conflict"></div><div id="pane"></div>`;
+  box.innerHTML=`<div class="row" style="margin-bottom:4px"><span class="grow"></span>${D.updatedAt?`<span class="sub">最後に直した日時 ${esc(fmtD(D.updatedAt))}</span>`:`<span class="tag warn">未登録</span>`}</div>
+    <div class="tabs">${[["edit","登録する内容"],["diff",diffWord()]].map(([k,l])=>`<button type="button" data-view="${k}" class="${VIEW===k?"on":""}" aria-pressed="${VIEW===k}">${esc(l)}</button>`).join("")}</div>
+    <div id="conflict"></div><div id="prog"></div><div id="pane"></div>`;
+  drawProg();
   all("[data-view]",box).forEach(b=>b.onclick=()=>{VIEW=b.dataset.view;drawDetail();box.querySelector(`[data-view="${VIEW}"]`).focus();});
   if(CONFLICT)showConflict();
   (VIEW==="edit"?paneEdit:paneDiff)();
@@ -270,7 +307,7 @@ function paneEdit(){
     <p id="site-link">${site?`<a href="${esc(s.site_url)}" target="_blank" rel="noopener noreferrer">開いて確かめる</a>`:""}</p>
   </div>
   </fieldset>
-  ${can?`<div class="save row"><button type="button" class="btn" id="save">保存</button><span class="sub" id="state"></span></div>`:""}
+  ${can?`<div class="save row"><button type="button" class="btn" id="save">保存して媒体に入れる</button><button type="button" class="btn sec" id="save-only">保存だけ</button><span class="sub" id="state"></span></div><p class="sub">「保存して媒体に入れる」を押すと、登録した内容と違う所が自動で直ります（食べログの営業時間・行き方・ホームページ、ぐるなびとRettyの営業時間）。空の項目には触りません。</p>`:""}
   <details class="card" data-open="logs" ${OPEN.has("logs")?"open":""}><summary>直した記録</summary>
     ${D.logs.length?`<ul class="logs">${D.logs.map(l=>`<li>${esc(fmtD(l.at))}　${esc(l.by||"（名前なし）")}<div class="sub">${esc(l.labels.join("、")||"変わった項目はありません")}</div></li>`).join("")}</ul>`:`<p class="sub">まだ記録はありません。</p>`}
   </details>`;
@@ -279,7 +316,7 @@ function paneEdit(){
 function state(){
   const b=$("save");if(!b)return;
   const d=dirty();
-  b.disabled=SAVING===BID||(!d&&D.version>0);
+  b.disabled=$("save-only").disabled=SAVING===BID||(!d&&D.version>0);
   $("state").textContent=SAVING===BID?"保存しています…":d?"保存していない変更があります":D.version?"":"まだ登録していません";
 }
 function setVal(k,v){
@@ -314,25 +351,26 @@ function wireEdit(){
   });
   all("[data-del]",pane).forEach(x=>x.onclick=()=>{E.shop.hours.splice(+x.dataset.del,1);redraw("#add-band");});
   if($("add-band"))$("add-band").onclick=()=>{E.shop.hours.push({days:[],name:"",open:"",close:"",food:"",drink:""});redraw(`[data-band="${E.shop.hours.length-1}"]`);};
-  if($("save"))$("save").onclick=save;
+  if($("save")){$("save").onclick=()=>save(true);$("save-only").onclick=()=>save(false);}
 }
-async function save(){
+async function save(push){
   // 打ったまま保存を押しても、同じように直してから送る
   E.shop.postal_code=fixPostal(E.shop.postal_code);E.shop.tel=fixTel(E.shop.tel);
   for(const b of E.shop.hours)for(const k of ["open","close","food","drink"])b[k]=fixTime(b[k]);
-  const seq=SEQ,id=BID,body={brandId:id,version:D.version,shop:E.shop,media:E.media};
+  const seq=SEQ,id=BID,body={brandId:id,version:D.version,shop:E.shop,media:E.media,push};
   SAVING=id;flash(true,"");redraw();
   let r;try{r=await call("save",JSON.parse(JSON.stringify(body)));}finally{SAVING="";}
-  if(r.ok){flash(true,"保存しました。媒体にはまだ入っていません");loadList();}
+  if(r.ok){flash(true,!push?"保存しました。媒体にはまだ入っていません":r.body.pushed.length?`保存しました。${r.body.pushed.join("、")}を直しています`:"保存しました。自動で入れられる違いはありません");loadList();}
   else flash(false,r.body?.error||"うまくいきませんでした");
   if(seq!==SEQ){if(id===BID)openShop(id);return;}
   if(r.ok)take(r.body);else if(r.body?.code==="conflict")CONFLICT=true;
-  drawDetail();
+  drawDetail();POLLS=0;watch();
+  if(r.ok&&r.body.pushed?.length)$("app").scrollIntoView();
 }
 
 /* ---- 媒体との違い ---- */
-function itemHtml(i){
-  const [cls,label]=STATE[i.state]||["",i.state];
+function itemHtml(i,m){
+  const [cls,label]=i.state==="diff"&&busyJob(m)&&m.job.keys.includes(i.key)?["warn","変更中"]:STATE[i.state]||["",i.state];
   return `<div class="it ${i.state==="diff"?"diff":""}"><div class="row"><h3 class="grow">${esc(i.label)}</h3><span class="tag ${cls}">${esc(label)}</span><span class="tag">${esc(HOW[i.how]||"")}</span></div>
     <div class="cmp"><div><div class="sub">登録した内容</div><div class="txt">${esc(i.want||"（未登録）")}</div></div>
     <div><div class="sub">媒体に今出ている内容</div><div class="txt">${esc(i.now===null?"（まだ読んでいません）":i.now||"（なし）")}</div></div></div></div>`;
@@ -344,14 +382,16 @@ function mediaHtml(m){
   return `<div class="card"><div class="row"><h2 class="grow" style="margin:0">${esc(m.name)}</h2>${m.diff?`<span class="tag bad">違い ${Number(m.diff)}</span>`:""}</div>
     <p class="sub">${m.readAt?`${esc(fmtD(m.readAt))} に読んだ内容です`:"まだ読んでいません"}</p>
     ${m.letter?`<button type="button" class="btn sec" data-letter="${esc(m.media)}" style="margin:6px 0">担当営業への依頼文をコピー</button>`:""}
-    ${xs.map(itemHtml).join("")||`<p class="sub">${esc(none)}</p>`}</div>`;
+    ${xs.map(i=>itemHtml(i,m)).join("")||`<p class="sub">${esc(none)}</p>`}</div>`;
 }
 function paneDiff(){
-  const p=$("pane"),head=`<div class="note">媒体への反映は準備中です。今は、違いを確かめるところまでできます。</div>`;
+  const p=$("pane"),can=D.media.some(m=>!busyJob(m)&&m.linked&&m.items.some(i=>i.how==="auto"&&i.state==="diff")),head=D.canEdit&&D.version?`<div class="row" style="margin-bottom:12px">${can?`<button type="button" class="btn" id="push">自動で直せる違いを媒体に入れる</button>`:""}<button type="button" class="btn sec" id="read" ${READING?"disabled":""}>媒体の今の内容を読み直す</button></div>`:"";
   if(!D.version){p.innerHTML=head+`<div class="card">まだ登録していません。「登録する内容」で保存すると、違いが分かります。</div>`;return;}
   p.innerHTML=`${head}${dirty()?`<div class="note">保存していない変更は、まだここに出ていません。</div>`:""}
     <label class="ck"><input type="checkbox" id="only" ${ONLY?"checked":""}>違う所だけ見る</label>
     ${D.media.map(mediaHtml).join("")||`<div class="card">載せている媒体がありません。</div>`}`;
+  if($("push"))$("push").onclick=e=>pushNow(null,e.target);
+  if($("read"))$("read").onclick=e=>readNow(e.target);
   $("only").onchange=e=>{ONLY=e.target.checked;drawDetail();$("only").focus();};
   all("[data-letter]",p).forEach(b=>b.onclick=()=>{
     const m=D.media.find(x=>x.media===b.dataset.letter);
@@ -365,9 +405,9 @@ let demoCall;
 function demoInit(){
   const NAMES={tabelog:"食べログ",hotpepper:"ホットペッパー",gnavi:"ぐるなび",retty:"Retty"};
   const FIELDS={tabelog:{name:"request",address:"request",tel:"request",hours:"auto",access:"auto",site_url:"auto"},
-    hotpepper:{name:"contact",name_before:"auto",address:"contact",tel:"contact",hours:"auto",access:"auto",site_url:"auto"},
-    gnavi:{name:"contact",name_before:"auto",name_after:"auto",address:"contact",tel:"contact",hours:"auto",access:"auto"},
-    retty:{name:"auto",address:"auto",tel:"auto",hours:"auto"}};
+    hotpepper:{name:"contact",name_before:"later",address:"contact",tel:"contact",hours:"later",access:"later",site_url:"later"},
+    gnavi:{name:"contact",name_before:"later",name_after:"later",address:"contact",tel:"contact",hours:"auto",access:"later"},
+    retty:{name:"request",address:"request",tel:"request",hours:"auto"}};
   const LABEL={name:"店名",name_before:"店名の上に出る言葉",name_after:"店名の下に出る言葉",address:"住所",tel:"電話番号",hours:"営業時間",access:"駅からの行き方",site_url:"ホームページ"};
   const SHOP={official_name:"正式な店名",kana:"ふりがな",postal_code:"郵便番号",address:"住所",building:"ビル名・階",tel:"電話番号",access:"駅からの行き方",holiday:"定休日",hours_note:"営業時間の補足",site_url:"ホームページ"};
   const copy=x=>JSON.parse(JSON.stringify(x));
@@ -391,10 +431,14 @@ function demoInit(){
     const o=sh.own[m],w=want(m,sh.shop,o),cur=sh.now[m];
     const items=Object.entries(FIELDS[m]).map(([key,how])=>{const now=cur&&Object.hasOwn(cur,key)?String(cur[key]):null;return {key,label:LABEL[key],how,want:w[key],now,state:!w[key]?"unset":now===null?"unread":flat(key,w[key])===flat(key,now)?"same":"diff"};});
     const xs=items.filter(i=>i.how==="contact"&&i.state==="diff");
-    return {media:m,name:NAMES[m],own:copy(o),note:nameNote(sh.shop.official_name,o.name),readAt:cur?at:null,items,diff:items.filter(i=>i.state==="diff").length,
+    return {media:m,name:NAMES[m],own:copy(o),note:nameNote(sh.shop.official_name,o.name),readAt:cur?sh.read||at:null,linked:true,job:sh.jobs?.[m]?jobOf(sh,m):null,items,diff:items.filter(i=>i.state==="diff").length,
       letter:xs.length?[`${NAMES[m]} ご担当者様`,"","いつもお世話になっております。",`「${sh.shop.official_name}」の掲載内容について、次のとおり変更をお願いいたします。`,"",...xs.flatMap(i=>[`■ ${i.label}`,`今の掲載：${i.now||"（なし）"}`,`変更後：${i.want}`,""]),"お手数をおかけしますが、よろしくお願いいたします。"].join("\n"):""};
   });
-  const got=sh=>copy({canEdit:true,brandId:sh.brandId,storeName:sh.storeName,version:sh.version,updatedAt:sh.updatedAt,shop:sh.shop,media:view(sh),logs:sh.logs});
+  // 見本: 頼んでから少したつと、媒体の今の内容が登録と同じになる
+  const jobOf=(sh,m)=>{const j=sh.jobs[m],w=want(m,sh.shop,sh.own[m]);if(j.state==="running"&&Date.now()-j.t>1800){j.state="done";j.at=new Date().toISOString();for(const k of j.keys)sh.now[m][k]=w[k];}return {state:j.state,keys:j.keys,labels:j.keys.map(k=>LABEL[k]),at:j.at,message:""};};
+  const pushDemo=(sh,only)=>{const out=[];for(const v of view(sh)){if(only&&v.media!==only)continue;const keys=v.items.filter(i=>i.how==="auto"&&i.state==="diff").map(i=>i.key);if(!keys.length)continue;sh.jobs={...sh.jobs,[v.media]:{state:"running",keys,t:Date.now(),at:new Date().toISOString()}};out.push(v.name);}return out;};
+  let pushed=[];
+  const got=sh=>copy({pushed,canEdit:true,brandId:sh.brandId,storeName:sh.storeName,version:sh.version,updatedAt:sh.updatedAt,shop:sh.shop,media:(view(sh),view(sh)),logs:sh.logs});
   const err=(status,error,code)=>({ok:false,status,body:{error,code}});
   demoCall=async(action,x)=>{
     if(action==="list")return {ok:true,status:200,body:{canEdit:true,shops:shops.map(sh=>({brandId:sh.brandId,storeId:sh.brandId,corporationId:sh.corporationId,name:sh.shop.official_name,saved:sh.version>0,
@@ -402,11 +446,12 @@ function demoInit(){
       media:sh.version?view(sh).map(m=>({media:m.media,name:m.name,diff:m.diff,read:!!m.readAt})):[]}))}};
     const sh=shops.find(s=>s.brandId===x.brandId);
     if(!sh)return err(403,"このお店は操作できません");
+    pushed=[];if(action==="push")pushed=pushDemo(sh,x.media);if(action==="read")setTimeout(()=>{sh.read=new Date().toISOString();},900);
     if(action==="save"){
       if(x.version!==sh.version)return err(409,"ほかの人が先に直しました。読み直してから、もう一度直してください","conflict");
       if(!x.shop.official_name.trim())return err(400,"正式な店名を入れてください");
       const labels=Object.keys(SHOP).filter(k=>sh.shop[k]!==x.shop[k]).map(k=>SHOP[k]).concat(JSON.stringify(sh.shop.hours)!==JSON.stringify(x.shop.hours)?["営業時間"]:[],Object.entries(x.media).some(([m,o])=>JSON.stringify(sh.own[m])!==JSON.stringify(o))?["媒体ごとの店名など"]:[]);
-      sh.shop=copy(x.shop);Object.assign(sh.own,copy(x.media));sh.version++;sh.updatedAt=new Date().toISOString();sh.logs.unshift({at:sh.updatedAt,by:"見本の担当者",labels});
+      sh.shop=copy(x.shop);Object.assign(sh.own,copy(x.media));sh.version++;sh.updatedAt=new Date().toISOString();sh.logs.unshift({at:sh.updatedAt,by:"見本の担当者",labels});if(x.push)pushed=pushDemo(sh,null);
     }
     return {ok:true,status:200,body:got(sh)};
   };
