@@ -4287,6 +4287,11 @@ async function renderTabBody(u){
   else if(TAB==="settings") await renderSettingsTab(u);
   else if(TAB==="receivableSoon") await renderReceivableTab(u);
   else if(TAB==="automationSoon") await renderAutomationTab(u);
+  // 2026-12-26 担当C案: 法人では絞れない画面（受信トレイ・履歴・送信済み・対象外・重要・自動化）は、全法人分が入っていることを画面に出す
+  if(NSCORP.embedded&&NSCORP.mode==="corp"&&["inbox","history","sent","notApplicable","important","automationSoon"].includes(TAB)){
+    const tb2=$("tabbody");
+    if(tb2) tb2.insertAdjacentHTML("afterbegin",`<div class="card" style="margin-bottom:10px;padding:8px 12px;font-size:13px;border-left:3px solid var(--m-amber,#d97706)">この画面には<b>全法人の分</b>が入っています（選んでいる法人：${esc(NSCORP.name||"")}）。メールや取り込みの記録は、どの法人の物かが決まる前のものを含むため、法人では絞れません。法人ごとに見るときは「請求書」「振込一覧」「売上入金」を使ってください。</div>`);
+  }
 }
 
 /* ============================================================
@@ -4309,8 +4314,10 @@ async function renderAutomationTab(u){
     authed(`/rest/v1/import_status_today?kind=in.(${ACCOUNTING_IMPORT_KINDS})&select=*`),
   ]);
   AUTOMATION_STATE.runs=(runsR.ok&&Array.isArray(runsR.body))?runsR.body:[];
-  AUTOMATION_STATE.exceptionTasks=(excR.ok&&Array.isArray(excR.body))?excR.body:[];
-  AUTOMATION_STATE.manualTasks=(manR.ok&&Array.isArray(manR.body))?manR.body:[];
+  // 2026-12-26 担当C案: 本部タスクは法人が付いているので、選んだ法人の分（法人が空のものは共通として残す）だけにする
+  const autoTaskCorp_=t=>!(NSCORP.embedded&&NSCORP.mode==="corp"&&NSCORP.corporation_id)||!t.corporation_id||t.corporation_id===NSCORP.corporation_id;
+  AUTOMATION_STATE.exceptionTasks=((excR.ok&&Array.isArray(excR.body))?excR.body:[]).filter(autoTaskCorp_);
+  AUTOMATION_STATE.manualTasks=((manR.ok&&Array.isArray(manR.body))?manR.body:[]).filter(autoTaskCorp_);
   AUTOMATION_STATE.statusToday=(statusR.ok&&Array.isArray(statusR.body))?statusR.body:[];
   // イベント履歴用に、要確認タスクのactivityログも取得（担当Eのhq_create_exception_task/
   // hq_resolve_exception_task呼び出し時に自動で記録される。無ければ空のまま）
@@ -10379,7 +10386,7 @@ async function transferFetchData(){
   // 2026-12-26 担当C案: 上の法人の切り替えで選んだ法人の分だけにする（サーバー側で絞り、念のため画面側でも絞る）。以前は全法人の振込が混ざっていた
   const nsq=(NSCORP.embedded&&NSCORP.mode==="corp"&&NSCORP.corporation_id)?(NSCORP.unsetOnly?"&corporation_id=is.null":`&corporation_id=eq.${NSCORP.corporation_id}`):"";
   const [r]=await Promise.all([
-    authed(`/rest/v1/invoices?mf_journal_id=not.is.null&payment_status=in.(wait,csv,processing)${nsq}&select=*,vendor:vendors(name)&order=due_date.asc.nullslast&limit=300`),
+    authed(`/rest/v1/invoices?mf_journal_id=not.is.null&payment_status=in.(wait,csv,processing)${nsq}&select=*,vendor:vendors(name),invoice_stores(store_id)&order=due_date.asc.nullslast&limit=300`),
     ensureCorpStoreCache(),
   ]);
   const rows=nsCorpFilterRows_((r.ok&&Array.isArray(r.body))?r.body:[]);
@@ -10438,7 +10445,7 @@ function transferRowHtml(r){
     <td><input type="checkbox" class="transfer-check" data-id="${r.id}" ${TRANSFERS_STATE.selected.has(r.id)?"checked":""} ${blocked||!acc||missingCodes?"disabled":""} ${missingCodes?'title="銀行コード・支店コードが未登録のため選択できません。詳細から編集してください"':""}></td>
     <td>${methodCell}</td>
     <td>${fmtD(r.due_date)}</td>
-    <td>${esc(corpName)}</td>
+    <td>${esc(corpName)}${(()=>{ const o=transferOtherCorpOfStores_(r); return o?`<div><span class="invoice-status err" style="font-size:10px" title="請求書の法人と、請求書に付いた店の運営法人が違います。宛名・店のどちらが正しいか確認してください">店は${esc(o)}</span></div>`:""; })()}</td>
     <td>${esc((r.vendor&&r.vendor.name)||r.vendor_name||"—")}</td>
     <td>${yen(r.amount)}</td>
     ${bankCellsHtml}
@@ -10453,6 +10460,15 @@ function transferRowHtml(r){
 function transferCorpName(r){
   const c=(CORP_STORE_CACHE&&CORP_STORE_CACHE.corporations||[]).find(x=>x.id===r.corporation_id);
   return (c&&c.name)||(r.corporation_id?"—":"（未設定）");
+}
+// 2026-12-26 担当C案: 請求書の法人と、請求書に付いた店（店の欄・複数店）の運営法人が違うとき、その法人名を返す（無ければ空）。請求書の宛名の法人と店の運営法人が食い違う印
+function transferOtherCorpOfStores_(r){
+  if(!r.corporation_id) return "";
+  const sids=new Set([r.store_id,...((r.invoice_stores||[]).map(x=>x.store_id))].filter(Boolean));
+  const date=String(r.target_year_month||r.due_date||"").slice(0,10)||new Date().toISOString().slice(0,10);
+  const stores=(CORP_STORE_CACHE&&CORP_STORE_CACHE.stores)||[]; const names=new Set();
+  for(const id of sids){ const s=stores.find(x=>x.id===id); if(!s||s.name==="本部") continue; const cid=storeCorpOn_(s,date); if(cid&&cid!==r.corporation_id){ const c=(CORP_STORE_CACHE.corporations||[]).find(x=>x.id===cid); names.add((c&&c.name)||"他の法人"); } }
+  return [...names].join("・");
 }
 // 2026-09-05追加：ユーザー要望「振込予約済み・未対応などプルダウンで絞り込めるように」に対応。
 // 振込予定日（transfer_scheduled_date）の有無で絞り込むだけのシンプルな絞り込み。
@@ -11652,7 +11668,7 @@ async function renderAccountingDashboardTab(u){
   // 🧾請求書一覧（renderUnifiedInvoiceTab）と全く同じ対象定義（メール起点は種類=請求書のみ・
   // アップロード等は全て対象）。ここが違うと「請求書一覧は7件・ダッシュボードは6件」のような
   // 不整合（指示書§36が最も懸念している事態）が起きるため、意図的に同じフィルタにしている
-  DASH_STATE.allRows=(r.body||[]).filter(row=>!row.email||!row.email.mail_kind||row.email.mail_kind==="invoice");
+  DASH_STATE.allRows=nsCorpFilterRows_((r.body||[]).filter(row=>!row.email||!row.email.mail_kind||row.email.mail_kind==="invoice"));   // 2026-12-26: 選んだ法人の分だけ
   DASH_STATE.error=null;
   if(!DASH_STATE.yearMonth) DASH_STATE.yearMonth=dashYmDefault();
   const arRows=(arR.ok&&Array.isArray(arR.body))?arR.body:[];
