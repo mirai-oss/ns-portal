@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>店舗情報 — N-Styleグループ ポータル</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231a73e8'/><path d='M9 10h14M9 16h14M9 22h9' stroke='white' stroke-width='3' stroke-linecap='round' fill='none'/></svg>">
+<style>
+:root{color-scheme:light dark;--bg:#f4f1eb;--card:#fff;--ink:#231f1a;--muted:#756d65;--line:#e4ddd4;--accent:#1a73e8;--on-accent:#fff;--accent-soft:#e8f0fe;--warn:#b45309;--warn-soft:#fff4e5;--warn-fill:#e8870e;--bad:#c62828;--bad-soft:#fdecec;--soft:#faf8f4}
+@media(prefers-color-scheme:dark){:root{--bg:#211d18;--card:#2b2620;--ink:#f2ede6;--muted:#b3aa9f;--line:#433c33;--accent:#7fb0f8;--on-accent:#0d1117;--accent-soft:#22304a;--warn:#f0b05a;--warn-soft:#382a15;--warn-fill:#c9791a;--bad:#f28b82;--bad-soft:#3d2221;--soft:#332d26}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.6;font-variant-numeric:tabular-nums}
+a{color:var(--accent);overflow-wrap:anywhere}
+h1{font-size:19px}h2{font-size:14.5px;margin-bottom:8px}h3{font-size:13.5px;margin:12px 0 6px}
+.grow{flex:1 1 auto}.sub{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin-bottom:12px;min-width:0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:4px 14px;font:inherit;font-size:13.5px;font-weight:600;color:var(--on-accent);background:var(--accent);border:1px solid var(--accent);border-radius:6px;cursor:pointer;text-decoration:none}
+.btn.sec{background:var(--card);color:var(--ink);border-color:var(--line);font-weight:500}
+.btn.bad{background:var(--card);color:var(--bad);border-color:var(--line);font-weight:500}
+.btn:disabled{opacity:.45;cursor:default}
+input,textarea{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);max-width:100%;min-width:0;width:100%}
+input{min-height:44px;padding:4px 10px}
+input::placeholder,textarea::placeholder{color:var(--muted)}
+textarea{min-height:100px;padding:8px 10px;resize:vertical}
+input:disabled,textarea:disabled{background:var(--soft)}
+input[type=checkbox]{width:22px;height:22px;min-height:0;flex:none;accent-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+fieldset{border:0;min-width:0}
+label.f{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:11px 0 3px}
+label.ck{display:flex;gap:8px;align-items:center;min-height:44px;cursor:pointer}
+.tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line);margin-bottom:12px}
+.tabs button{border:0;border-bottom:2px solid transparent;background:none;color:var(--muted);font:inherit;min-height:44px;padding:0 12px;white-space:nowrap;cursor:pointer}
+.tabs button.on{color:var(--accent);border-color:var(--accent);font-weight:600}
+.tag{display:inline-block;font-size:11.5px;line-height:20px;border-radius:4px;padding:0 7px;border:1px solid var(--line);color:var(--muted);background:var(--soft);white-space:nowrap}
+.tag.on{color:var(--accent);background:var(--accent-soft);border-color:transparent}
+.tag.warn{color:var(--warn);background:var(--warn-soft);border-color:transparent}
+.tag.bad{color:var(--bad);background:var(--bad-soft);border-color:transparent}
+.note{border:1px solid var(--line);border-left:3px solid var(--warn-fill);background:var(--card);border-radius:6px;padding:9px 12px;margin-bottom:12px;font-size:13px;overflow-wrap:anywhere}
+.note.bad{border-left-color:var(--bad);color:var(--bad)}
+.note.in{margin:6px 0 0}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:80px;z-index:30;width:max-content;max-width:calc(100% - 24px);display:flex;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:6px;padding:6px 8px 6px 14px;box-shadow:0 4px 16px rgba(0,0,0,.14)}
+.toast.bad{border-left-color:var(--bad);color:var(--bad)}
+.toast button{border:0;background:none;color:var(--muted);width:44px;height:44px;flex:none;cursor:pointer}
+.txt{white-space:pre-wrap;overflow-wrap:anywhere}
+.mbg{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:flex-start;justify-content:center;padding:20px 12px;overflow:auto;z-index:20}
+.modal{position:relative;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:18px;max-width:620px;width:100%;min-width:0;box-shadow:0 8px 30px rgba(0,0,0,.18)}
+.modal h2{padding-right:44px;min-height:30px}
+.modal .x{position:absolute;top:8px;right:8px;width:44px;height:44px;border:0;background:none;color:var(--muted);font-size:20px;cursor:pointer}
+.content{max-width:1300px;margin:0 auto;padding:18px 24px 90px}
+.embed .ph h1{display:none}
+.ph{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.cols{display:grid;grid-template-columns:280px minmax(0,1fr);gap:14px;align-items:start}
+.cols>*{min-width:0}
+.item{display:block;width:100%;min-height:44px;text-align:left;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px;cursor:pointer}
+.item.on{border-color:var(--accent);background:var(--accent-soft)}
+.item b{display:block;overflow-wrap:anywhere}
+.item .sub{display:block}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:0 12px}
+.md{border-top:1px solid var(--line);padding:4px 0 8px;margin-top:10px}
+.band{border:1px solid var(--line);border-radius:8px;padding:8px 10px 10px;margin:8px 0}
+.days{display:flex;flex-wrap:wrap;gap:0 14px}
+.save{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 0;margin-top:12px;z-index:5}
+.it{border-top:1px solid var(--line);padding:12px 0}
+.it h3{margin:0 0 4px}
+.it.diff{border-left:3px solid var(--warn-fill);padding-left:10px}
+.cmp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:4px}
+.cmp>div{min-width:0}
+.cmp .txt{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+.it.diff .cmp>div+div .txt{background:var(--warn-soft)}
+.now{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-top:4px;font-size:13px}
+summary{cursor:pointer;min-height:44px;line-height:44px}
+.logs li{list-style:none;border-top:1px solid var(--line);padding:6px 0;overflow-wrap:anywhere}
+.pick{display:none}
+@media(max-width:759px){
+#list .item{display:none}
+.pick{display:grid;gap:4px;font-weight:700}
+.pick select{width:100%;min-width:0;min-height:44px;font-size:16px}
+.content{padding:12px 12px 90px}
+.cols{grid-template-columns:minmax(0,1fr)}
+.cmp{grid-template-columns:minmax(0,1fr)}
+}
+</style>
+</head>
+<body>
+<div id="app"><p style="padding:20px">読み込み中…</p></div>
+<div id="toast" aria-live="polite"></div>
+<script>
+/* 認証・セッションは shukyaku.html 等と同一実装（nsportal_session_v1 の形式は変更しない） */
+const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
+const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
+const LS_KEY="nsportal_session_v1";
+const Q=new URLSearchParams(location.search),EMBED=Q.get("embed")==="1",DEMO=Q.get("demo")==="1";
+if(EMBED)document.documentElement.classList.add("embed");
+const $=id=>document.getElementById(id);
+const all=(sel,root)=>[...(root||document).querySelectorAll(sel)];
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const sess={get:()=>{try{return JSON.parse(localStorage.getItem(LS_KEY))}catch(e){return null}},set:v=>localStorage.setItem(LS_KEY,JSON.stringify(v)),clear:()=>localStorage.removeItem(LS_KEY)};
+async function api(path,opt={},token){
+  let r;try{r=await fetch(SUPA_URL+path,{...opt,headers:{"apikey":SUPA_KEY,"Content-Type":"application/json",...(token?{"Authorization":"Bearer "+token}:{}),...(opt.headers||{})}});}catch(e){return {ok:false,status:0,body:{error:"通信できませんでした。電波を確かめてください"}}}
+  let body=null;const tx=await r.text();try{body=tx?JSON.parse(tx):null}catch(e){}
+  return {ok:r.ok,status:r.status,body};
+}
+async function refresh(){const s=sess.get();if(!s?.rt)return false;const r=await api("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:s.rt})});if(!r.ok){if(r.status)sess.clear();return false}sess.set({at:r.body.access_token,rt:r.body.refresh_token,uid:r.body.user.id});return true;}
+async function authed(path,opt){const s=sess.get();if(!s)return {ok:false,status:401,body:null};let r=await api(path,opt,s.at);if(r.status===401&&await refresh())r=await api(path,opt,sess.get().at);return r;}
+const call=async(action,x={})=>DEMO?demoCall(action,x):authed("/functions/v1/shop-api",{method:"POST",body:JSON.stringify({action,...x})});
+
+/* ---- 小さな部品 ---- */
+let toastTimer;
+function flash(ok,m){const t=$("toast");clearTimeout(toastTimer);if(!m){t.innerHTML="";return;}t.innerHTML=`<div class="toast ${ok?"":"bad"}" role="${ok?"status":"alert"}"><span>${esc(m)}</span><button aria-label="閉じる">×</button></div>`;t.querySelector("button").onclick=()=>flash(true,"");if(ok)toastTimer=setTimeout(()=>flash(true,""),4500);}
+function modal(html){const m=document.createElement("div");m.className="mbg";m.innerHTML=`<div class="modal" role="dialog" aria-modal="true"><button class="x" data-close aria-label="閉じる">×</button>${html}</div>`;document.body.appendChild(m);
+  const close=()=>{m.remove();removeEventListener("keydown",key);},key=e=>{if(e.key==="Escape"&&m===all(".mbg").pop())close();};
+  addEventListener("keydown",key);m.onclick=e=>{if(e.target===m)close()};all("[data-close]",m).forEach(b=>b.onclick=close);m.querySelector("[data-close]").focus();return {m,close};}
+async function copyText(t){
+  try{await navigator.clipboard.writeText(t);}catch(e){const a=document.createElement("textarea");a.value=t;a.style.cssText="position:fixed;opacity:0";document.body.appendChild(a);a.select();const ok=document.execCommand("copy");a.remove();if(!ok){prompt("コピーできませんでした。下の文字を選んでコピーしてください",t);return;}}
+  flash(true,"コピーしました");
+}
+const fmtD=s=>s?new Date(s).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"}):"";
+
+/* ---- 入力の直し（画面に依らない関数） ---- */
+const DAYS=[["mon","月"],["tue","火"],["wed","水"],["thu","木"],["fri","金"],["sat","土"],["sun","日"],["hol","祝日"],["prehol","祝前日"]];
+const HOW={auto:"自分たちで直せる",request:"変更依頼を送る",contact:"担当営業に頼む"};
+const STATE={same:["on","同じ"],diff:["bad","違う"],unset:["","未登録（比べません）"],unread:["warn","まだ読んでいません"]};
+function fixTime(v){
+  const s=String(v??"").normalize("NFKC").replace(/\s+/g,"").replace(/時/g,":").replace(/分$/,"");
+  let m;
+  if((m=s.match(/^(\d{1,2}):(\d{2})?$/))||(m=s.match(/^(\d{1,2})(\d{2})$/))||(m=s.match(/^(\d{1,2})$/)))return `${m[1].padStart(2,"0")}:${m[2]||"00"}`;
+  return s;
+}
+const dashes=v=>String(v??"").normalize("NFKC").replace(/[‐‑‒–—―−ー]/g,"-").replace(/\s+/g,"");
+function fixPostal(v){const s=dashes(v).replace(/〒/g,""),m=s.match(/^(\d{3})-?(\d{4})$/);return m?`${m[1]}-${m[2]}`:s;}
+const fixTel=v=>dashes(v);
+const nameFlat=v=>String(v??"").normalize("NFKC").toLowerCase().replace(/\s+/g,"");
+const nameNote=(official,name)=>!name||!official||nameFlat(name).includes(nameFlat(official))?"":`正式な店名「${official}」が、そのままの形で入っていません`;
+
+/* ---- 状態 ---- */
+let LIST=null,BID="",D=null,E=null,ORIG="",VIEW="edit",ONLY=true,SEQ=0,PC=null,CONFLICT=false,SAVING="",ERR="";
+const OPEN=new Set(); // 開いたままにするまとまり
+const dirty=()=>!!E&&JSON.stringify(E)!==ORIG;
+window.nsUnsaved=dirty; // ポータルで別の項目へ移るときに確かめるため
+addEventListener("beforeunload",e=>{if(dirty()){e.preventDefault();e.returnValue="";}});
+const guard=()=>!dirty()||confirm("保存していない変更があります。捨ててもよいですか？");
+const visShops=()=>{const c=PC?.mode==="corp"?PC.corporation_id:"",hit=LIST.shops.filter(s=>s.corporationId===c);return hit.length?hit:LIST.shops;};
+
+if(EMBED&&window.parent!==window)addEventListener("message",e=>{
+  if(e.origin!==location.origin||e.data?.type!=="ns-active-corp")return;
+  const prev=PC;PC=e.data.corp;
+  if(!LIST)return;
+  const xs=visShops();
+  if(xs.length&&!xs.some(s=>s.brandId===BID)){if(!guard()){PC=prev;return;}openShop(xs[0].brandId);}else drawList();
+});
+
+async function loadList(){const r=await call("list");if(r.ok){LIST=r.body;if($("list"))drawList();}else flash(false,r.body?.error||"読み込めませんでした");return r;}
+async function boot(){
+  if(DEMO)demoInit();
+  const r=await loadList();
+  if(!r.ok){$("app").innerHTML=`<div class="content"><div class="card"><h1>店舗情報</h1><p>${esc(r.status===401?"ポータルにログインしてから開いてください。":r.body?.error||"読み込めませんでした")}</p></div></div>`;return;}
+  let saved="";try{saved=localStorage.getItem("shp_shop")||""}catch(e){}
+  $("app").innerHTML=`<main class="content"><div class="ph"><h1>店舗情報</h1>${DEMO?`<span class="tag warn">見本（どこにも送りません）</span>`:""}</div>
+    <div class="cols"><nav id="list" aria-label="お店の一覧"></nav><div id="detail"></div></div></main>`;
+  const id=visShops().some(s=>s.brandId===saved)?saved:visShops()[0]?.brandId||"";
+  if(id)openShop(id);else{drawList();$("detail").innerHTML=`<div class="card">表示できるお店がありません。</div>`;}
+  if(EMBED&&window.parent!==window)window.parent.postMessage({type:"ns-active-corp-request"},location.origin);
+}
+
+/* ---- お店の一覧 ---- */
+function shopTag(s){
+  if(!s.saved)return `<span class="tag warn">未登録</span>`;
+  const n=s.media.reduce((a,m)=>a+m.diff,0);
+  if(n)return `<span class="tag bad">違い ${n}</span>`;
+  return s.media.some(m=>m.read)?`<span class="tag on">違いなし</span>`:`<span class="tag">まだ読んでいません</span>`;
+}
+function drawList(){
+  const box=$("list");if(!box)return;
+  const focused=box.contains(document.activeElement)?document.activeElement.dataset.id:"";
+  const plain=x=>{const n=x.media.reduce((t,m)=>t+m.diff,0);return !x.saved?"未登録":n?`違い ${n}`:x.media.some(m=>m.read)?"違いなし":"まだ読んでいません";};
+  box.innerHTML=`<label class="pick">お店<select id="shop-pick">${visShops().map(s=>`<option value="${esc(s.brandId)}" ${s.brandId===BID?"selected":""}>${esc(s.name)}（${plain(s)}）</option>`).join("")}</select></label>`+visShops().map(s=>`<button type="button" class="item ${s.brandId===BID?"on":""}" data-id="${esc(s.brandId)}" ${s.brandId===BID?'aria-current="true"':""}><b>${esc(s.name)}</b>${shopTag(s)}${s.empty.length?`<span class="sub">未入力: ${esc(s.empty.join("、"))}</span>`:""}</button>`).join("");
+  $("shop-pick").onchange=e=>{if(!guard()){e.target.value=BID;return;}openShop(e.target.value);};
+  all("[data-id]",box).forEach(b=>{if(b.dataset.id===focused)b.focus();b.onclick=()=>{
+    if(b.dataset.id!==BID){if(!guard())return;openShop(b.dataset.id);}
+  };});
+}
+
+/* ---- お店を開く ---- */
+function take(body){
+  D=body;
+  E={shop:{...body.shop,hours:body.shop.hours.map(b=>({days:[...b.days],name:b.name||"",open:b.open||"",close:b.close||"",food:b.food||"",drink:b.drink||""}))},
+    media:Object.fromEntries(body.media.map(m=>[m.media,{name:m.own.name||"",name_before:m.own.name_before||"",name_after:m.own.name_after||"",access:m.own.access||""}]))};
+  ORIG=JSON.stringify(E);CONFLICT=false;
+}
+async function openShop(id){flash(true,"");
+  const seq=++SEQ;
+  BID=id;D=null;E=null;ERR="";CONFLICT=false;OPEN.clear();
+  try{localStorage.setItem("shp_shop",id)}catch(e){}
+  drawList();drawDetail();
+  const r=await call("get",{brandId:id});
+  if(seq!==SEQ)return; // 別のお店を押したあとに返った内容は使わない
+  if(r.ok)take(r.body);else ERR=r.body?.error||"読み込めませんでした";
+  drawDetail();
+}
+function drawDetail(){
+  const box=$("detail");if(!box)return;
+  if(ERR){box.innerHTML=`<div class="card"><p>${esc(ERR)}</p><button type="button" class="btn sec" id="retry">読み直す</button></div>`;$("retry").onclick=()=>openShop(BID);return;}
+  if(!D){box.innerHTML=`<div class="card">読み込み中…</div>`;return;}
+  const n=D.media.reduce((a,m)=>a+m.diff,0);
+  box.innerHTML=`<div class="row" style="margin-bottom:4px"><h2 class="grow" style="margin:0">${esc(D.storeName)}</h2>${D.updatedAt?`<span class="sub">最後に直した日時 ${esc(fmtD(D.updatedAt))}</span>`:`<span class="tag warn">未登録</span>`}</div>
+    <div class="tabs">${[["edit","登録する内容"],["diff",`媒体との違い${D.version&&n?`（${n}）`:""}`]].map(([k,l])=>`<button type="button" data-view="${k}" class="${VIEW===k?"on":""}" aria-pressed="${VIEW===k}">${esc(l)}</button>`).join("")}</div>
+    <div id="conflict"></div><div id="pane"></div>`;
+  all("[data-view]",box).forEach(b=>b.onclick=()=>{VIEW=b.dataset.view;drawDetail();box.querySelector(`[data-view="${VIEW}"]`).focus();});
+  if(CONFLICT)showConflict();
+  (VIEW==="edit"?paneEdit:paneDiff)();
+}
+function showConflict(){
+  CONFLICT=true;const d=$("conflict");if(!d)return;
+  d.innerHTML=`<div class="note bad row" role="alert"><span class="grow">ほかの人が先に直しました。今の画面に書いた文は残っています。必要な所を控えてから、読み直してください。</span><button type="button" class="btn sec" id="reload">読み直す</button></div>`;
+  $("reload").onclick=()=>{if(!guard())return;openShop(BID);loadList();};
+}
+
+/* ---- 登録する内容 ---- */
+const inp=(id,k,label,v,max,x="")=>`<div><label class="f" for="${id}">${esc(label)}</label><input type="text" id="${id}" data-k="${esc(k)}" value="${esc(v)}" maxlength="${max}" ${x}></div>`;
+const area=(id,k,label,v,max,x="")=>`<div><label class="f" for="${id}">${esc(label)}</label><textarea id="${id}" data-k="${esc(k)}" maxlength="${max}" ${x}>${esc(v)}</textarea></div>`;
+const left=(k,v,max)=>`<div class="sub" data-left="${esc(k)}">あと${max-v.length}字</div>`;
+const has=(m,key)=>m.items.some(i=>i.key===key);
+const namePh=()=>E.shop.official_name?`空なら「${E.shop.official_name}」を使います`:"空なら、正式な店名を使います";
+function bandHtml(b,i){
+  return `<div class="band" role="group" aria-label="営業時間の${i+1}行目"><b>${i+1}行目</b>
+    <div class="days">${DAYS.map(([d,l])=>`<label class="ck"><input type="checkbox" data-band="${i}" data-day="${d}" ${b.days.includes(d)?"checked":""}>${l}</label>`).join("")}</div>
+    <div class="row"><button type="button" class="btn sec" data-set="${i}" data-days="mon,tue,wed,thu,fri">平日</button><button type="button" class="btn sec" data-set="${i}" data-days="sat,sun,hol">土日祝</button></div>
+    <div class="fgrid">${inp(`h${i}name`,`h.${i}.name`,"名前（昼・夜など）",b.name,20)}
+    ${[["open","開店"],["close","閉店"],["food","料理のラストオーダー"],["drink","飲み物のラストオーダー"]].map(([k,l])=>inp(`h${i}${k}`,`h.${i}.${k}`,l,b[k],8,`inputmode="numeric" data-fix="time" placeholder="${k==="open"?"16:00":k==="close"?"23:00":""}"`)).join("")}</div>
+    <div class="row" style="margin-top:8px"><span class="grow"></span><button type="button" class="btn bad" data-del="${i}">この行を消す</button></div></div>`;
+}
+function paneEdit(){
+  const s=E.shop,can=D.canEdit;
+  const acc=D.media.filter(m=>has(m,"access")),nAcc=acc.filter(m=>E.media[m.media].access).length;
+  const site=/^https?:\/\/[^\s"'<>]+$/.test(s.site_url);
+  $("pane").innerHTML=`${can?"":`<div class="note">見るだけの画面です。直せるのは社長と本部の人だけです。</div>`}
+  <fieldset id="form" ${!can||SAVING===BID?"disabled":""}>
+  <div class="card"><h2>店名</h2>
+    <div class="fgrid">${inp("f-official","shop.official_name","正式な店名",s.official_name,100)}${inp("f-kana","shop.kana","ふりがな",s.kana,150)}</div>
+    <h3>媒体ごとの店名</h3>
+    ${D.media.map(m=>{const o=E.media[m.media],note=nameNote(s.official_name,o.name);return `<div class="md"><h3>${esc(m.name)}</h3>
+      ${inp(`m-${m.media}-name`,`own.${m.media}.name`,`${m.name}の店名`,o.name,100,`data-nameph placeholder="${esc(namePh())}"`)}
+      <div data-note="${esc(m.media)}">${note?`<div class="note in">${esc(note)}</div>`:""}</div>
+      <div class="fgrid">${has(m,"name_before")?inp(`m-${m.media}-before`,`own.${m.media}.name_before`,"店名の上に出る言葉",o.name_before,100):""}${has(m,"name_after")?inp(`m-${m.media}-after`,`own.${m.media}.name_after`,"店名の下に出る言葉",o.name_after,100):""}</div></div>`;}).join("")||`<p class="sub">載せている媒体がありません。</p>`}
+  </div>
+  <div class="card"><h2>住所と電話</h2>
+    <div class="fgrid">${inp("f-postal","shop.postal_code","郵便番号",s.postal_code,8,`inputmode="numeric" data-fix="postal" placeholder="108-0023"`)}${inp("f-tel","shop.tel","電話番号",s.tel,13,`inputmode="tel" data-fix="tel" placeholder="03-1234-5678"`)}</div>
+    ${inp("f-address","shop.address","住所（都道府県から番地まで）",s.address,150)}
+    ${inp("f-building","shop.building","ビル名と階",s.building,100)}
+  </div>
+  <div class="card"><h2>営業時間</h2>
+    <p class="sub">夜 0 時を過ぎるときは 25:00 のように入れます。「1600」と打つと 16:00 になります。</p>
+    <p class="sub">祝前日を選んだ行が無いときは、「その曜日と同じ」という意味です。</p>
+    ${s.hours.map(bandHtml).join("")||`<p class="sub" style="margin-top:8px">まだ入っていません。</p>`}
+    ${s.hours.length<20?`<button type="button" class="btn sec" id="add-band" style="margin-top:8px">営業時間の行を足す</button>`:""}
+    ${inp("f-holiday","shop.holiday","定休日",s.holiday,100)}
+    ${area("f-hnote","shop.hours_note","営業時間の補足",s.hours_note,200)}
+  </div>
+  <div class="card"><h2>駅からの行き方</h2>
+    <p class="sub">空のままなら、媒体の今の文はそのままにします。</p>
+    ${area("f-access","shop.access","全部の媒体で使う文",s.access,200)}${left("shop.access",s.access,200)}
+    ${acc.length?`<details data-open="access" ${OPEN.has("access")?"open":""}><summary>媒体ごとに文を変える${nAcc?`（${nAcc}件は別の文）`:""}</summary>
+      ${acc.map(m=>{const v=E.media[m.media].access,k=`own.${m.media}.access`,now=m.items.find(i=>i.key==="access").now;return `<div class="md">
+        ${area(`m-${m.media}-access`,k,`${m.name}の文（空なら上の文を使います）`,v,200)}${left(k,v,200)}
+        <div class="sub" style="margin-top:6px">${esc(m.name)}に今出ている文（参考）</div><div class="now txt">${esc(now===null?"まだ読んでいません":now||"（なし）")}</div></div>`;}).join("")}</details>`:""}
+  </div>
+  <div class="card"><h2>ホームページ</h2>
+    ${inp("f-site","shop.site_url","アドレス（https:// から始まる形）",s.site_url,128,`inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://"`)}
+    <p id="site-link">${site?`<a href="${esc(s.site_url)}" target="_blank" rel="noopener noreferrer">開いて確かめる</a>`:""}</p>
+  </div>
+  </fieldset>
+  ${can?`<div class="save row"><button type="button" class="btn" id="save">保存</button><span class="sub" id="state"></span></div>`:""}
+  <details class="card" data-open="logs" ${OPEN.has("logs")?"open":""}><summary>直した記録</summary>
+    ${D.logs.length?`<ul class="logs">${D.logs.map(l=>`<li>${esc(fmtD(l.at))}　${esc(l.by||"（名前なし）")}<div class="sub">${esc(l.labels.join("、")||"変わった項目はありません")}</div></li>`).join("")}</ul>`:`<p class="sub">まだ記録はありません。</p>`}
+  </details>`;
+  wireEdit();state();
+}
+function state(){
+  const b=$("save");if(!b)return;
+  const d=dirty();
+  b.disabled=SAVING===BID||(!d&&D.version>0);
+  $("state").textContent=SAVING===BID?"保存しています…":d?"保存していない変更があります":D.version?"":"まだ登録していません";
+}
+function setVal(k,v){
+  const p=k.split(".");
+  if(p[0]==="shop")E.shop[p[1]]=v;else if(p[0]==="own")E.media[p[1]][p[2]]=v;else E.shop.hours[+p[1]][p[2]]=v;
+}
+function redraw(focus){drawDetail();if(focus)document.querySelector(focus)?.focus();}
+function wireEdit(){
+  const pane=$("pane");
+  all("[data-open]",pane).forEach(d=>d.ontoggle=()=>{if(d.open)OPEN.add(d.dataset.open);else OPEN.delete(d.dataset.open);});
+  all("[data-k]",pane).forEach(el=>{
+    const k=el.dataset.k;
+    const sync=()=>{
+      setVal(k,el.value);
+      const rest=pane.querySelector(`[data-left="${k}"]`);if(rest)rest.textContent=`あと${el.maxLength-el.value.length}字`;
+      if(k==="shop.official_name")all("[data-nameph]",pane).forEach(x=>x.placeholder=namePh());
+      if(k==="shop.official_name"||/^own\.\w+\.name$/.test(k))all("[data-note]",pane).forEach(x=>{const n=nameNote(E.shop.official_name,E.media[x.dataset.note].name);x.innerHTML=n?`<div class="note in">${esc(n)}</div>`:"";});
+      if(k==="shop.site_url")$("site-link").innerHTML=/^https?:\/\/[^\s"'<>]+$/.test(el.value)?`<a href="${esc(el.value)}" target="_blank" rel="noopener noreferrer">開いて確かめる</a>`:"";
+      state();
+    };
+    el.oninput=sync;
+    const fix={time:fixTime,postal:fixPostal,tel:fixTel}[el.dataset.fix];
+    if(fix)el.onchange=()=>{el.value=fix(el.value);sync();};
+  });
+  all("[data-day]",pane).forEach(c=>c.onchange=()=>{
+    const b=E.shop.hours[+c.dataset.band];
+    b.days=DAYS.map(d=>d[0]).filter(d=>d===c.dataset.day?c.checked:b.days.includes(d));state();
+  });
+  all("[data-set]",pane).forEach(x=>x.onclick=()=>{
+    const i=+x.dataset.set,days=x.dataset.days.split(",");E.shop.hours[i].days=days;
+    all(`[data-band="${i}"]`,pane).forEach(c=>c.checked=days.includes(c.dataset.day));state();
+  });
+  all("[data-del]",pane).forEach(x=>x.onclick=()=>{E.shop.hours.splice(+x.dataset.del,1);redraw("#add-band");});
+  if($("add-band"))$("add-band").onclick=()=>{E.shop.hours.push({days:[],name:"",open:"",close:"",food:"",drink:""});redraw(`[data-band="${E.shop.hours.length-1}"]`);};
+  if($("save"))$("save").onclick=save;
+}
+async function save(){
+  // 打ったまま保存を押しても、同じように直してから送る
+  E.shop.postal_code=fixPostal(E.shop.postal_code);E.shop.tel=fixTel(E.shop.tel);
+  for(const b of E.shop.hours)for(const k of ["open","close","food","drink"])b[k]=fixTime(b[k]);
+  const seq=SEQ,id=BID,body={brandId:id,version:D.version,shop:E.shop,media:E.media};
+  SAVING=id;flash(true,"");redraw();
+  let r;try{r=await call("save",JSON.parse(JSON.stringify(body)));}finally{SAVING="";}
+  if(r.ok){flash(true,"保存しました。媒体にはまだ入っていません");loadList();}
+  else flash(false,r.body?.error||"うまくいきませんでした");
+  if(seq!==SEQ){if(id===BID)openShop(id);return;}
+  if(r.ok)take(r.body);else if(r.body?.code==="conflict")CONFLICT=true;
+  drawDetail();
+}
+
+/* ---- 媒体との違い ---- */
+function itemHtml(i){
+  const [cls,label]=STATE[i.state]||["",i.state];
+  return `<div class="it ${i.state==="diff"?"diff":""}"><div class="row"><h3 class="grow">${esc(i.label)}</h3><span class="tag ${cls}">${esc(label)}</span><span class="tag">${esc(HOW[i.how]||"")}</span></div>
+    <div class="cmp"><div><div class="sub">登録した内容</div><div class="txt">${esc(i.want||"（未登録）")}</div></div>
+    <div><div class="sub">媒体に今出ている内容</div><div class="txt">${esc(i.now===null?"（まだ読んでいません）":i.now||"（なし）")}</div></div></div></div>`;
+}
+function mediaHtml(m){
+  const xs=ONLY?m.items.filter(i=>i.state==="diff"):m.items;
+  const unread=m.items.some(i=>i.state==="unread");
+  const none=!m.readAt?"まだ読んでいないので、比べていません。":unread?"読めた所に違いはありません。まだ読んでいない項目があります。":"違う所はありません。";
+  return `<div class="card"><div class="row"><h2 class="grow" style="margin:0">${esc(m.name)}</h2>${m.diff?`<span class="tag bad">違い ${Number(m.diff)}</span>`:""}</div>
+    <p class="sub">${m.readAt?`${esc(fmtD(m.readAt))} に読んだ内容です`:"まだ読んでいません"}</p>
+    ${m.letter?`<button type="button" class="btn sec" data-letter="${esc(m.media)}" style="margin:6px 0">担当営業への依頼文をコピー</button>`:""}
+    ${xs.map(itemHtml).join("")||`<p class="sub">${esc(none)}</p>`}</div>`;
+}
+function paneDiff(){
+  const p=$("pane"),head=`<div class="note">媒体への反映は準備中です。今は、違いを確かめるところまでできます。</div>`;
+  if(!D.version){p.innerHTML=head+`<div class="card">まだ登録していません。「登録する内容」で保存すると、違いが分かります。</div>`;return;}
+  p.innerHTML=`${head}${dirty()?`<div class="note">保存していない変更は、まだここに出ていません。</div>`:""}
+    <label class="ck"><input type="checkbox" id="only" ${ONLY?"checked":""}>違う所だけ見る</label>
+    ${D.media.map(mediaHtml).join("")||`<div class="card">載せている媒体がありません。</div>`}`;
+  $("only").onchange=e=>{ONLY=e.target.checked;drawDetail();$("only").focus();};
+  all("[data-letter]",p).forEach(b=>b.onclick=()=>{
+    const m=D.media.find(x=>x.media===b.dataset.letter);
+    const x=modal(`<h2>${esc(m.name)}の担当営業への依頼文</h2><div class="now txt">${esc(m.letter)}</div><div class="row" style="margin-top:12px"><button type="button" class="btn" data-copy>コピー</button><button type="button" class="btn sec" data-close>閉じる</button></div>`);
+    x.m.querySelector("[data-copy]").onclick=()=>copyText(m.letter);
+  });
+}
+
+/* ---- 見本（?demo=1）。どこへも通信しない ---- */
+let demoCall;
+function demoInit(){
+  const NAMES={tabelog:"食べログ",hotpepper:"ホットペッパー",gnavi:"ぐるなび",retty:"Retty"};
+  const FIELDS={tabelog:{name:"request",address:"request",tel:"request",hours:"auto",access:"auto",site_url:"auto"},
+    hotpepper:{name:"contact",name_before:"auto",address:"contact",tel:"contact",hours:"auto",access:"auto",site_url:"auto"},
+    gnavi:{name:"contact",name_before:"auto",name_after:"auto",address:"contact",tel:"contact",hours:"auto",access:"auto"},
+    retty:{name:"auto",address:"auto",tel:"auto",hours:"auto"}};
+  const LABEL={name:"店名",name_before:"店名の上に出る言葉",name_after:"店名の下に出る言葉",address:"住所",tel:"電話番号",hours:"営業時間",access:"駅からの行き方",site_url:"ホームページ"};
+  const SHOP={official_name:"正式な店名",kana:"ふりがな",postal_code:"郵便番号",address:"住所",building:"ビル名・階",tel:"電話番号",access:"駅からの行き方",holiday:"定休日",hours_note:"営業時間の補足",site_url:"ホームページ"};
+  const copy=x=>JSON.parse(JSON.stringify(x));
+  const hoursText=bands=>{const out=[];for(const [k,l] of DAYS){const t=bands.filter(b=>b.days.includes(k)).sort((a,b)=>a.open.localeCompare(b.open)).map(b=>`${b.open}〜${b.close}${b.food?`（料理L.O. ${b.food}${b.drink?`・飲み物L.O. ${b.drink}`:""}）`:b.drink?`（飲み物L.O. ${b.drink}）`:""}`).join("、");if(!t)continue;const hit=out.find(o=>o.t===t);if(hit)hit.l.push(l);else out.push({l:[l],t});}return out.map(o=>`${o.l.join("・")} ${o.t}`).join("\n");};
+  const flat=(k,v)=>k==="tel"?dashes(v).replace(/\D/g,""):k==="site_url"?String(v).replace(/^https?:\/\//,"").replace(/^www\./,"").replace(/\/+$/,""):nameFlat(v);
+  const shopOf=(name,extra)=>({official_name:name,kana:"",postal_code:"",address:"",building:"",tel:"",access:"",hours:[],holiday:"",hours_note:"",site_url:"",...extra});
+  const full=name=>shopOf(name,{kana:"みほんのみせ",postal_code:"000-0000",address:"東京都見本区見本町1-2-3",building:"見本ビル2階",tel:"03-0000-0000",access:"見本駅の東口を出て、まっすぐ歩いて3分です。",
+    hours:[{days:["mon","tue","wed","thu","fri"],name:"夜",open:"17:00",close:"25:00",food:"24:00",drink:"24:30"},{days:["sat","sun","hol"],name:"",open:"16:00",close:"23:00",food:"22:00",drink:"22:30"}],holiday:"年末年始",site_url:"https://example.com/mihon"});
+  const want=(m,s,o)=>({name:o.name||s.official_name,name_before:o.name_before,name_after:o.name_after,address:[s.address,s.building].filter(Boolean).join(" "),tel:s.tel,hours:hoursText(s.hours),access:o.access||s.access,site_url:s.site_url});
+  const none=()=>({name:"",name_before:"",name_after:"",access:""});
+  const at="2026-12-26T07:40:00Z";
+  const make=(brandId,storeName,corporationId,version,shop)=>({brandId,storeName,corporationId,version,updatedAt:version?at:null,shop,logs:version?[{at,by:"見本の担当者",labels:["電話番号","営業時間"]}]:[],
+    own:Object.fromEntries(Object.keys(FIELDS).map(m=>[m,none()])),now:{}});
+  const shops=[make("demo-1","見本の店 本店","demo-corp-a",1,full("見本の店 本店")),make("demo-2","見本の店 駅前","demo-corp-a",1,full("見本の店 駅前")),make("demo-3","見本の店 別館","demo-corp-b",0,shopOf("見本の店 別館"))];
+  shops[0].own.hotpepper.name_before="個室のある見本の居酒屋";shops[0].own.tabelog.name="個室居酒屋 見本の店 本店";
+  for(const sh of shops.slice(0,2))for(const m of Object.keys(FIELDS)){const w=want(m,sh.shop,sh.own[m]);sh.now[m]=Object.fromEntries(Object.keys(FIELDS[m]).map(k=>[k,w[k]]));}
+  Object.assign(shops[0].now.tabelog,{tel:"03-0000-0001",access:"見本駅から歩いて5分"});
+  Object.assign(shops[0].now.hotpepper,{address:"東京都見本区見本町1-2-3 見本ビル3階",hours:"月・火・水・木・金 17:00〜24:00"});
+  delete shops[0].now.gnavi;
+  const view=sh=>Object.keys(FIELDS).map(m=>{
+    const o=sh.own[m],w=want(m,sh.shop,o),cur=sh.now[m];
+    const items=Object.entries(FIELDS[m]).map(([key,how])=>{const now=cur&&Object.hasOwn(cur,key)?String(cur[key]):null;return {key,label:LABEL[key],how,want:w[key],now,state:!w[key]?"unset":now===null?"unread":flat(key,w[key])===flat(key,now)?"same":"diff"};});
+    const xs=items.filter(i=>i.how==="contact"&&i.state==="diff");
+    return {media:m,name:NAMES[m],own:copy(o),note:nameNote(sh.shop.official_name,o.name),readAt:cur?at:null,items,diff:items.filter(i=>i.state==="diff").length,
+      letter:xs.length?[`${NAMES[m]} ご担当者様`,"","いつもお世話になっております。",`「${sh.shop.official_name}」の掲載内容について、次のとおり変更をお願いいたします。`,"",...xs.flatMap(i=>[`■ ${i.label}`,`今の掲載：${i.now||"（なし）"}`,`変更後：${i.want}`,""]),"お手数をおかけしますが、よろしくお願いいたします。"].join("\n"):""};
+  });
+  const got=sh=>copy({canEdit:true,brandId:sh.brandId,storeName:sh.storeName,version:sh.version,updatedAt:sh.updatedAt,shop:sh.shop,media:view(sh),logs:sh.logs});
+  const err=(status,error,code)=>({ok:false,status,body:{error,code}});
+  demoCall=async(action,x)=>{
+    if(action==="list")return {ok:true,status:200,body:{canEdit:true,shops:shops.map(sh=>({brandId:sh.brandId,storeId:sh.brandId,corporationId:sh.corporationId,name:sh.shop.official_name,saved:sh.version>0,
+      empty:["address","tel","access","site_url"].filter(k=>!sh.version||!sh.shop[k]).map(k=>SHOP[k]).concat(sh.version&&sh.shop.hours.length?[]:["営業時間"]),
+      media:sh.version?view(sh).map(m=>({media:m.media,name:m.name,diff:m.diff,read:!!m.readAt})):[]}))}};
+    const sh=shops.find(s=>s.brandId===x.brandId);
+    if(!sh)return err(403,"このお店は操作できません");
+    if(action==="save"){
+      if(x.version!==sh.version)return err(409,"ほかの人が先に直しました。読み直してから、もう一度直してください","conflict");
+      if(!x.shop.official_name.trim())return err(400,"正式な店名を入れてください");
+      const labels=Object.keys(SHOP).filter(k=>sh.shop[k]!==x.shop[k]).map(k=>SHOP[k]).concat(JSON.stringify(sh.shop.hours)!==JSON.stringify(x.shop.hours)?["営業時間"]:[],Object.entries(x.media).some(([m,o])=>JSON.stringify(sh.own[m])!==JSON.stringify(o))?["媒体ごとの店名など"]:[]);
+      sh.shop=copy(x.shop);Object.assign(sh.own,copy(x.media));sh.version++;sh.updatedAt=new Date().toISOString();sh.logs.unshift({at:sh.updatedAt,by:"見本の担当者",labels});
+    }
+    return {ok:true,status:200,body:got(sh)};
+  };
+}
+boot();
+</script>
+</body>
+</html>
