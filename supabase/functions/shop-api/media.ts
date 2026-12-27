@@ -26,7 +26,7 @@ export const MEDIA: Record<string, { name: string; fields: Record<string, How> }
   gnavi: { name: "ぐるなび", fields: { name: "contact", name_before: "later", name_after: "later", address: "contact", tel: "contact", hours: "auto", access: "later", pr_title: TEXT_HOW.gnavi, pr_body: TEXT_HOW.gnavi } },
   retty: { name: "Retty", fields: { name: "request", address: "request", tel: "request", hours: "auto", pr_title: TEXT_HOW.retty, pr_body: TEXT_HOW.retty } },
 };
-export const LABEL: Record<string, string> = { name: "店名", name_before: "店名の上に出る言葉", name_after: "店名の下に出る言葉", address: "住所", tel: "電話番号", hours: "営業時間", access: "駅からの行き方", site_url: "ホームページ", pr_title: "紹介文の見出し", pr_body: "紹介文", coupons: "クーポン" };
+export const LABEL: Record<string, string> = { name: "店名", name_before: "店名の上に出る言葉", name_after: "店名の下に出る言葉", address: "住所", tel: "電話番号", hours: "営業時間", access: "駅からの行き方", site_url: "ホームページ", pr_title: "紹介文の見出し", pr_body: "紹介文", coupons: "クーポン", reserve_note: "予約の注意事項", dress_code: "ドレスコードの欄", cancel_rule: "予約キャンセル規定" };
 export const EMPTY_OWN: Own = { name: "", name_before: "", name_after: "", access: "", pr_title: "", pr_body: "" };
 
 // 時間の帯を、曜日ごとの1行に直す。同じ時間の曜日はまとめる。24時を過ぎる閉店は 25:00 の形
