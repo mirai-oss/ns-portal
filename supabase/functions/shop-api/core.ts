@@ -2,7 +2,7 @@
 // 権限: 見る＝店長（自分の店）・本部・社長（自分の法人）／変える＝本部・社長だけ。判定はすべてここ（サーバー）で行う。
 // deno-lint-ignore-file no-explicit-any
 import { type Caller, GbpError, type Sb, storesWithCorp } from "../_shared/gbp.ts";
-import { type Band, compare, DAYS, EMPTY_OWN, jobView, letterOf, MEDIA, nameNote, okTime, type Own, pushOf, type Shop } from "./media.ts";
+import { type Band, compare, countOf, couponView, DAYS, EMPTY_OWN, jobView, letterOf, MEDIA, nameNote, okTime, type Own, planView, PR, pushOf, type Shop } from "./media.ts";
 
 const isUuid = (v: unknown) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v ?? ""));
 const bad = (msg: string): never => { throw new GbpError(400, msg); };
@@ -48,6 +48,12 @@ export function cleanOwn(p: any): Record<string, Own> {
   for (const [m, x] of Object.entries(p ?? {})) {
     if (!Object.hasOwn(MEDIA, m)) bad("この媒体は準備中です");
     out[m] = Object.fromEntries(OWN.map(([k, label, max]) => [k, text((x as any)?.[k], `${MEDIA[m].name}の${label}`, max)])) as Own;
+    // 紹介文は、送られてきたときだけ（古い画面のまま保存されても、消さない）
+    for (const k of ["pr_title", "pr_body"] as const) if (PR[m] && typeof (x as any)?.[k] === "string") {
+      const [label, lo, hi] = PR[m][k], v = text((x as any)[k], `${MEDIA[m].name}の${label}`, 3000), n = countOf(v);
+      if (v && (n < lo || n > hi)) bad(`${MEDIA[m].name}の${label}は${lo}字から${hi}字までです（今 ${n}字）`);
+      out[m][k] = v;
+    }
   }
   return out;
 }
@@ -55,12 +61,14 @@ export function cleanOwn(p: any): Record<string, Own> {
 const pick = (row: any): Shop => ({ ...Object.fromEntries(TEXT.map(([k]) => [k, row?.[k] ?? ""])), hours: Array.isArray(row?.hours) ? row.hours : [] }) as Shop;
 const inIds = async (sb: Sb, table: string, ids: string[]) => ids.length ? ck(await sb.from(table).select("*").in("brand_id", ids)) as any[] : [];
 // 媒体ごとの見くらべ。「載せていない」と決めた媒体は出さない
-function mediaView(shop: Shop, own: any[], now: any[], off: any[], brandId: string, accounts: any[] = [], jobs: any[] = []) {
+function mediaView(shop: Shop, own: any[], now: any[], off: any[], brandId: string, accounts: any[] = [], jobs: any[] = [], plans: any[] = []) {
+  const today = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
   return Object.keys(MEDIA).filter((m) => !off.some((o) => o.brand_id === brandId && o.media === m && o.used === false)).map((m) => {
     const o = own.find((x) => x.brand_id === brandId && x.media === m), cur = now.find((x) => x.brand_id === brandId && x.media === m) ?? null;
-    const mine: Own = o ? { name: o.name, name_before: o.name_before, name_after: o.name_after, access: o.access } : { ...EMPTY_OWN };
+    const mine: Own = o ? { name: o.name, name_before: o.name_before, name_after: o.name_after, access: o.access, pr_title: o.pr_title ?? "", pr_body: o.pr_body ?? "" } : { ...EMPTY_OWN };
     const items = compare(m, shop, mine, cur?.fields ?? null);
-    return { media: m, name: MEDIA[m].name, own: mine, note: nameNote(shop, mine), readAt: cur?.read_at ?? null, items, diff: items.filter((i) => i.state === "diff").length, letter: letterOf(m, shop, items),
+    return { media: m, name: MEDIA[m].name, own: mine, note: nameNote(shop, mine), readAt: cur?.read_at ?? null, items, diff: items.filter((i) => i.state === "diff").length, letter: letterOf(m, shop, items), pr: PR[m] ?? null, coupons: couponView(cur?.fields, today),
+      plans: planView(plans.filter((p) => accounts.some((a) => a.id === p.account_id && a.brand_id === brandId && a.media === m)), cur?.fields),
       linked: accounts.some((a) => a.brand_id === brandId && a.media === m), job: jobView(jobs.find((j) => accounts.some((a) => a.id === j.account_id && a.brand_id === brandId && a.media === m))) };
   });
 }
@@ -116,13 +124,14 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<unknown> {
       const accounts = await accountsOf(sb, brand.id);
       const jobs = accounts.length ? ck(await sb.from("crs_push_jobs").select("account_id,status,changes,result,error,error_kind,created_at,started_at,finished_at").eq("kind", "shop_update").neq("status", "cancelled")
         .in("account_id", accounts.map((a) => a.id)).order("created_at", { ascending: false }).limit(20)) as any[] : [];
+      const plans = accounts.length ? ck(await sb.from("shp_scheduled").select("account_id,run_on,changes,note").is("queued_at", null).in("account_id", accounts.map((a) => a.id)).order("run_on")) as any[] : [];
       const logs = ck(await sb.from("shp_log").select("at,by_user,before,after").eq("brand_id", brand.id).order("at", { ascending: false }).limit(10)) as any[];
       const by = [...new Set(logs.map((l) => l.by_user).filter(Boolean))], names = by.length ? ck(await sb.from("users").select("id,name").in("id", by)) as any[] : [];
       const row = shops[0], shop = row ? pick(row) : { ...pick(null), official_name: brand.customer_name || brand.name };
       return { canEdit: c.admin, brandId: brand.id, storeName: storeOf(brand.store_id).name, pushed, version: row?.version ?? 0, updatedAt: row?.updated_at ?? null, shop,
-        media: mediaView(shop, own, now, off, brand.id, accounts, jobs),
+        media: mediaView(shop, own, now, off, brand.id, accounts, jobs, plans),
         logs: logs.map((l) => ({ at: l.at, by: names.find((n) => n.id === l.by_user)?.name ?? "", labels: TEXT.filter(([k]) => (l.before?.shop?.[k] ?? "") !== (l.after?.shop?.[k] ?? "")).map(([, label]) => label)
-          .concat(JSON.stringify(l.before?.shop?.hours ?? []) !== JSON.stringify(l.after?.shop?.hours ?? []) ? ["営業時間"] : [], JSON.stringify(l.before?.media ?? {}) !== JSON.stringify(l.after?.media ?? {}) ? ["媒体ごとの店名など"] : []) })) };
+          .concat(JSON.stringify(l.before?.shop?.hours ?? []) !== JSON.stringify(l.after?.shop?.hours ?? []) ? ["営業時間"] : [], JSON.stringify(l.before?.media ?? {}) !== JSON.stringify(l.after?.media ?? {}) ? ["媒体ごとの店名・紹介文など"] : []) })) };
     }
     default: return bad("知らない操作です");
   }

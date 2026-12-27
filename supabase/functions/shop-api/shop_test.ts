@@ -2,7 +2,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { assert, assertEquals, assertRejects, assertThrows } from "jsr:@std/assert@1";
 import { cleanHours, cleanOwn, cleanShop, handle } from "./core.ts";
-import { compare, EMPTY_OWN, flat, hoursSame, hoursText, jobView, letterOf, nameNote, pushOf } from "./media.ts";
+import { compare, EMPTY_OWN, flat, hoursSame, hoursText, jobView, letterOf, nameNote, pushOf, couponNotes, planView, yearEnd } from "./media.ts";
 
 const WD = ["mon", "tue", "wed", "thu", "fri"], band = (days: string[], open: string, close: string, food = "", drink = "") => ({ days, open, close, food, drink, name: "" });
 const SHOP = cleanShop({ official_name: "見本の店 本店", address: "東京都港区見本1-2-3", building: "見本ビル 2F", tel: "03-0000-0000", site_url: "https://example.com/", hours: [band(WD, "11:30", "14:00"), band(WD, "16:00", "24:00", "23:00")] });
@@ -36,11 +36,11 @@ Deno.test("見くらべ: 書き方だけの違いは同じ、空の登録は比�
   assertEquals(flat("tel", "０３−００００−００００"), flat("tel", "03-0000-0000"));
   const now = { name: "見本の店　本店", address: "東京都港区見本１−２−３ 見本ビル2F", tel: "03-0000-1111", access: "駅から3分", site_url: "http://www.example.com" };
   const st = Object.fromEntries(compare("tabelog", SHOP, EMPTY_OWN, now).map((i) => [i.key, i.state]));
-  assertEquals(st, { name: "same", address: "same", tel: "diff", hours: "unread", access: "unset", site_url: "same" });
+  assertEquals(st, { name: "same", address: "same", tel: "diff", hours: "unread", access: "unset", site_url: "same", pr_title: "unset", pr_body: "unset" });
   assertEquals(compare("tabelog", SHOP, EMPTY_OWN, { hours: SHOP.hours }).find((i) => i.key === "hours")!.state, "same");
   const dr = { ...SHOP, hours: [band(WD, "16:00", "24:00", "23:00", "23:30")] }, no = { hours: [band(WD, "16:00", "24:00", "23:00")] }, hs = (m: string) => compare(m, dr, EMPTY_OWN, no).find((i) => i.key === "hours")!;
   assertEquals([hs("retty").state, hs("tabelog").state], ["same", "diff"]); assert(!hs("retty").want.includes("飲み物"));
-  assert(compare("retty", SHOP, EMPTY_OWN, null).every((i) => i.state === "unread"));
+  assert(compare("retty", SHOP, EMPTY_OWN, null).every((i) => i.state === (i.key.startsWith("pr_") ? "unset" : "unread"))); // 紹介文は登録が空なので、比べない
 });
 Deno.test("媒体ごとの店名は、共通より優先。正式名がくずれたら知らせる", () => {
   const own = { ...EMPTY_OWN, name: "焼鳥 見本の店 本店", access: "駅前" };
@@ -101,4 +101,20 @@ Deno.test("保存して媒体に入れる: 自分の看板の分だけ、違う�
   assertEquals(g.calls.map((x) => [x[0], x[1].p_user, x[1].p_items]), [["shp_push", "u1", [{ account_id: "a1", changes: { site_url: "https://example.com/" }, expected: { site_url: ["https://old.example/"] } }]]]); assertEquals(r2.pushed, ["食べログ"]);
   for (const action of ["push", "read"]) await assertRejects(() => handle(g.sb, who(false), { action, brandId: B1 }), Error, "社長・本部だけ");
   await handle(g.sb, who(true), { action: "read", brandId: B1 }); assertEquals(g.calls.at(-1), ["shp_request_read", { p_accounts: ["a1", "a2"], p_user: "u1" }]);
+});
+
+Deno.test("紹介文: 媒体ごとの文だけを比べる。送られてこなければ残し、字数を点検する", () => {
+  const own = { ...EMPTY_OWN, pr_title: "駅から3分の店" };
+  const x = Object.fromEntries(compare("tabelog", SHOP, own, { pr_title: "駅から３分の店", pr_body: "今の文" }).map((i) => [i.key, i.state]));
+  assertEquals([x.pr_title, x.pr_body], ["same", "unset"]);
+  assertEquals("pr_title" in cleanOwn({ tabelog: { name: "" } }).tabelog, false);
+  assertEquals(cleanOwn({ tabelog: { pr_title: "あ\r\n".repeat(45), pr_body: "" } }).tabelog.pr_body, "");
+  assertThrows(() => cleanOwn({ tabelog: { pr_title: "あ".repeat(46) } }), Error, "45字まで"); assertThrows(() => cleanOwn({ retty: { pr_title: "あ".repeat(41) } }), Error, "40字まで");
+});
+Deno.test("クーポン: 期限と、年末の言葉の印。予定は読める文にする", () => {
+  const c = { id: "7", no: "1", content: "飲み放題", terms: "", when: "", note: "", until: "2026-12-31", renew: true, shown: true, expired: false };
+  assertEquals(couponNotes(c, "2026-12-27"), []); assertEquals(couponNotes({ ...c, renew: false }, "2026-12-27"), ["もうすぐ期限"]);
+  assertEquals(couponNotes({ ...c, until: "2026年11月9日～2026年11月30日まで", shown: false }, "2026-12-27"), ["期限切れ", "お客様には出ていません"]); assertEquals(couponNotes({ ...c, until: "", renew: false }, "2026-12-27"), []);
+  assertEquals(["12/5~12/30は+550円", "忘年会にも", "お1人様2/12", "２/12から"].map(yearEnd), [true, true, false, false]);
+  assertEquals(planView([{ run_on: "2027-01-01", changes: { coupons: [{ id: "7", set: { note: "" } }], pr_body: "新しい文" } }], { coupons: [c] })[0].lines, [{ label: "クーポン「飲み放題」の備考", to: "" }, { label: "紹介文", to: "新しい文" }]);
 });

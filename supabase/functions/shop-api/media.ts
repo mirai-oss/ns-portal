@@ -6,19 +6,28 @@ export type Shop = {
   official_name: string; kana: string; postal_code: string; address: string; building: string; tel: string;
   access: string; hours: Band[]; holiday: string; hours_note: string; site_url: string;
 };
-export type Own = { name: string; name_before: string; name_after: string; access: string };
+export type Own = { name: string; name_before: string; name_after: string; access: string; pr_title: string; pr_body: string };
 export type How = "auto" | "later" | "request" | "contact";
 export type Item = { key: string; label: string; how: How; want: string; now: string | null; state: "same" | "diff" | "unset" | "unread" };
 
 export const DAYS: [string, string][] = [["mon", "月"], ["tue", "火"], ["wed", "水"], ["thu", "木"], ["fri", "金"], ["sat", "土"], ["sun", "日"], ["hol", "祝日"], ["prehol", "祝前日"]];
-export const MEDIA: Record<string, { name: string; fields: Record<string, How> }> = {
-  tabelog: { name: "食べログ", fields: { name: "request", address: "request", tel: "request", hours: "auto", access: "auto", site_url: "auto" } },
-  hotpepper: { name: "ホットペッパー", fields: { name: "contact", name_before: "later", address: "contact", tel: "contact", hours: "later", access: "later", site_url: "later" } },
-  gnavi: { name: "ぐるなび", fields: { name: "contact", name_before: "later", name_after: "later", address: "contact", tel: "contact", hours: "auto", access: "later" } },
-  retty: { name: "Retty", fields: { name: "request", address: "request", tel: "request", hours: "auto" } },
+// 紹介文: 自動で直すスイッチ。お店のパソコンの SHOP_TEXT_WRITE とそろえる（1店で試してから auto にする）
+const TEXT_HOW: Record<string, How> = { tabelog: "later", retty: "later", gnavi: "later" };
+// 紹介文の欄の、媒体での呼び名と字数（食べログは改行を数えない）
+export const PR: Record<string, { pr_title: [string, number, number]; pr_body: [string, number, number] }> = {
+  tabelog: { pr_title: ["PR文のタイトル", 5, 45], pr_body: ["PR文", 5, 200] },
+  gnavi: { pr_title: ["トップの紹介文（上）", 1, 200], pr_body: ["トップの紹介文（下）", 1, 600] },
+  retty: { pr_title: ["キャッチコピー", 1, 40], pr_body: ["PR文", 1, 1000] },
 };
-export const LABEL: Record<string, string> = { name: "店名", name_before: "店名の上に出る言葉", name_after: "店名の下に出る言葉", address: "住所", tel: "電話番号", hours: "営業時間", access: "駅からの行き方", site_url: "ホームページ" };
-export const EMPTY_OWN: Own = { name: "", name_before: "", name_after: "", access: "" };
+export const countOf = (v: string) => [...String(v).replace(/[\r\n]/g, "")].length;
+export const MEDIA: Record<string, { name: string; fields: Record<string, How> }> = {
+  tabelog: { name: "食べログ", fields: { name: "request", address: "request", tel: "request", hours: "auto", access: "auto", site_url: "auto", pr_title: TEXT_HOW.tabelog, pr_body: TEXT_HOW.tabelog } },
+  hotpepper: { name: "ホットペッパー", fields: { name: "contact", name_before: "later", address: "contact", tel: "contact", hours: "later", access: "later", site_url: "later" } },
+  gnavi: { name: "ぐるなび", fields: { name: "contact", name_before: "later", name_after: "later", address: "contact", tel: "contact", hours: "auto", access: "later", pr_title: TEXT_HOW.gnavi, pr_body: TEXT_HOW.gnavi } },
+  retty: { name: "Retty", fields: { name: "request", address: "request", tel: "request", hours: "auto", pr_title: TEXT_HOW.retty, pr_body: TEXT_HOW.retty } },
+};
+export const LABEL: Record<string, string> = { name: "店名", name_before: "店名の上に出る言葉", name_after: "店名の下に出る言葉", address: "住所", tel: "電話番号", hours: "営業時間", access: "駅からの行き方", site_url: "ホームページ", pr_title: "紹介文の見出し", pr_body: "紹介文", coupons: "クーポン" };
+export const EMPTY_OWN: Own = { name: "", name_before: "", name_after: "", access: "", pr_title: "", pr_body: "" };
 
 // 時間の帯を、曜日ごとの1行に直す。同じ時間の曜日はまとめる。24時を過ぎる閉店は 25:00 の形
 export function hoursText(bands: Band[]): string {
@@ -62,6 +71,7 @@ export function wantOf(media: string, shop: Shop, own: Own): Record<string, stri
     name: own.name || shop.official_name, name_before: own.name_before, name_after: own.name_after,
     address: [shop.address, shop.building].filter(Boolean).join(" "), tel: shop.tel,
     hours: hoursText(hoursFor(media, shop)), access: own.access || shop.access, site_url: shop.site_url,
+    pr_title: own.pr_title ?? "", pr_body: own.pr_body ?? "",
   };
   return Object.fromEntries(Object.keys(MEDIA[media].fields).map((k) => [k, all[k]]));
 }
@@ -72,7 +82,7 @@ export function compare(media: string, shop: Shop, own: Own, now: Record<string,
     const has = !!now && Object.hasOwn(now, key);
     const raw = has ? now![key] : null, cur = !has ? null : key === "hours" && Array.isArray(raw) ? hoursText(raw as Band[]) : String(raw ?? "");
     const state = !want[key] ? "unset" : cur === null ? "unread" : (key === "hours" && Array.isArray(raw) ? hoursSame(hoursFor(media, shop), raw as Band[]) : flat(key, want[key]) === flat(key, cur)) ? "same" : "diff";
-    return { key, label: LABEL[key], how, want: want[key], now: cur, state } as Item;
+    return { key, label: PR[media]?.[key as "pr_title"]?.[0] ?? LABEL[key], how, want: want[key], now: cur, state } as Item;
   });
 }
 // 飾りを付けるときも、正式な店名はくずさない（2026-12-15 社長の決定）。くずれていたら知らせるだけで、保存はできる
@@ -109,3 +119,26 @@ export function jobView(j: any) {
   return { state: off ? "failed" : j.status as string, keys: Object.keys(j.changes ?? {}), labels, at: j.finished_at ?? j.started_at ?? j.created_at,
     message: off ? "入れましたが、一部が登録した内容と同じになりませんでした。下の違いを確かめてください" : j.status === "failed" ? KIND[j.error_kind] ?? String(j.error ?? "うまくいきませんでした") : "" };
 }
+
+// ---- クーポン（見るだけ）と、古くなりそうな文の印 ----
+export type Coupon = { id: string; no: string; content: string; terms: string; when: string; note: string; until: string; renew: boolean; shown: boolean; expired: boolean };
+// 「2026年11月9日～2026年11月30日まで」「2026-12-31」→ 終わりの日
+export function untilDay(v: string): string {
+  const all = [...String(v ?? "").normalize("NFKC").matchAll(/(\d{4})[-年/](\d{1,2})[-月/](\d{1,2})/g)], m = all.at(-1);
+  return m ? `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}` : "";
+}
+// 年末にだけ合う言葉（年が明けたら直す文）
+export const yearEnd = (v: string) => /忘年会|年末|12月|(?<!\d)12\/\d/.test(String(v ?? "").normalize("NFKC"));
+export function couponNotes(c: Coupon, today: string): string[] {
+  const out: string[] = [], end = untilDay(c.until), left = end ? (Date.parse(end) - Date.parse(today)) / 864e5 : null;
+  if (c.expired || (left !== null && left < 0)) out.push("期限切れ");
+  else if (left !== null && left <= 40 && !c.renew) out.push("もうすぐ期限");
+  if (!c.shown) out.push("お客様には出ていません");
+  if (yearEnd([c.content, c.terms, c.when, c.note].join(" "))) out.push("年末の言葉あり");
+  return out;
+}
+export const couponView = (now: any, today: string) => Array.isArray(now?.coupons) ? (now.coupons as Coupon[]).map((c) => ({ ...c, notes: couponNotes(c, today) })) : null;
+// 日付が来たら変わる物を、画面に出す文に
+export const planView = (rows: any[], now: any) => rows.map((p) => ({ on: p.run_on, note: p.note ?? "",
+  lines: Object.entries(p.changes ?? {}).flatMap(([k, v]: [string, any]) => k === "coupons" ? (Array.isArray(v) ? v : []).flatMap((c: any) => Object.entries(c.set ?? {}).map(([f, x]) =>
+    ({ label: `クーポン「${(now?.coupons ?? []).find((y: any) => String(y.id) === String(c.id))?.content ?? c.id}」の${({ content: "内容", terms: "条件", when: "見せるとき", note: "備考" } as Record<string, string>)[f] ?? f}`, to: String(x) }))) : [{ label: LABEL[k] ?? k, to: k === "hours" ? hoursText(v) : String(v) }]) }));
