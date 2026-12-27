@@ -2,7 +2,7 @@
 // 権限: 見る＝店長（自分の店）・本部・社長（自分の法人）／変える＝本部・社長だけ。判定はすべてここ（サーバー）で行う。
 // deno-lint-ignore-file no-explicit-any
 import { type Caller, GbpError, type Sb, storesWithCorp } from "../_shared/gbp.ts";
-import { type Band, compare, countOf, couponView, DAYS, EMPTY_OWN, jobView, letterOf, MEDIA, nameNote, okTime, type Own, planView, PR, pushOf, type Shop } from "./media.ts";
+import { type Band, compare, COUPON_EDIT, countOf, couponPush, couponView, DAYS, EMPTY_OWN, jobView, letterOf, MEDIA, nameNote, okTime, type Own, planView, PR, pushOf, type Shop } from "./media.ts";
 
 const isUuid = (v: unknown) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v ?? ""));
 const bad = (msg: string): never => { throw new GbpError(400, msg); };
@@ -67,10 +67,30 @@ function mediaView(shop: Shop, own: any[], now: any[], off: any[], brandId: stri
     const o = own.find((x) => x.brand_id === brandId && x.media === m), cur = now.find((x) => x.brand_id === brandId && x.media === m) ?? null;
     const mine: Own = o ? { name: o.name, name_before: o.name_before, name_after: o.name_after, access: o.access, pr_title: o.pr_title ?? "", pr_body: o.pr_body ?? "" } : { ...EMPTY_OWN };
     const items = compare(m, shop, mine, cur?.fields ?? null);
-    return { media: m, name: MEDIA[m].name, own: mine, note: nameNote(shop, mine), readAt: cur?.read_at ?? null, items, diff: items.filter((i) => i.state === "diff").length, letter: letterOf(m, shop, items), pr: PR[m] ?? null, coupons: couponView(cur?.fields, today),
+    const ids = accounts.filter((a) => a.brand_id === brandId && a.media === m).map((a) => a.id), open = openJobs(jobs, ids);
+    return { media: m, name: MEDIA[m].name, own: mine, note: nameNote(shop, mine), readAt: cur?.read_at ?? null, items, diff: items.filter((i) => i.state === "diff").length, letter: letterOf(m, shop, items), pr: PR[m] ?? null, coupons: couponView(cur?.fields, today, open), couponEdit: ids.length ? COUPON_EDIT[m] ?? null : null,
       plans: planView(plans.filter((p) => accounts.some((a) => a.id === p.account_id && a.brand_id === brandId && a.media === m)), cur?.fields),
       linked: accounts.some((a) => a.brand_id === brandId && a.media === m), job: jobView(jobs.find((j) => accounts.some((a) => a.id === j.account_id && a.brand_id === brandId && a.media === m))) };
   });
+}
+
+const openJobs = (jobs: any[], ids: string[]) => jobs.filter((j) => ids.includes(j.account_id) && ["queued", "running"].includes(j.status)).reverse(); // 新しい順に来るので、古い順に
+const jobsOf = async (sb: Sb, accounts: any[]) => accounts.length ? ck(await sb.from("crs_push_jobs").select("account_id,status,changes,result,error,error_kind,created_at,started_at,finished_at").eq("kind", "shop_update").neq("status", "cancelled")
+  .in("account_id", accounts.map((a) => a.id)).order("created_at", { ascending: false }).limit(20)) as any[] : [];
+// クーポンを1枚直す（書いてあるのは文だけ。足す・消すは、まだしない）
+async function pushCoupon(sb: Sb, c: Caller, brandId: string, b: any): Promise<string[]> {
+  const media = String(b.media ?? "");
+  if (!Object.hasOwn(COUPON_EDIT, media)) bad("この媒体のクーポンは、まだ画面から直せません");
+  const accounts = await accountsOf(sb, brandId), account = accounts.find((a) => a.media === media);
+  if (!account) bad(`${MEDIA[media].name}と、まだつながっていません`);
+  const [now, jobs] = [await inIds(sb, "shp_current", [brandId]), await jobsOf(sb, [account])];
+  const fields = now.find((x) => x.media === media)?.fields, raw = (fields?.coupons ?? []).find((x: any) => String(x.id) === String(b.couponId));
+  if (!raw) bad("このクーポンが見つかりません。媒体の今の内容を読み直してください");
+  const x = couponPush(media, raw, couponView(fields, "", openJobs(jobs, [account.id]))!.find((y) => String(y.id) === String(b.couponId))!, b.set);
+  if (typeof x === "string") bad(x);
+  if (!x) return [];
+  ck(await sb.rpc("shp_push", { p_items: [{ account_id: account.id, ...x as any, keep: true }], p_user: c.id }));
+  return [MEDIA[media].name];
 }
 
 const accountsOf = async (sb: Sb, brandId: string) => ck(await sb.from("crs_media_accounts").select("id,brand_id,media").eq("brand_id", brandId).eq("is_active", true)) as any[];
@@ -104,13 +124,14 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<unknown> {
           media: row ? mediaView(shop, own, now, off, x.id).map((m) => ({ media: m.media, name: m.name, diff: m.diff, read: !!m.readAt })) : [] };
       }) };
     }
-    case "get": case "save": case "push": case "read": {
+    case "get": case "save": case "push": case "coupon": case "read": {
       const brand = isUuid(b.brandId) ? brands.find((x) => x.id === b.brandId) : null;
       if (!brand) throw new GbpError(403, "このお店は操作できません");
       let pushed: string[] = [];
-      if (b.action === "push" || b.action === "read") {
+      if (b.action === "push" || b.action === "coupon" || b.action === "read") {
         if (!c.admin) throw new GbpError(403, "媒体に入れられるのは、社長・本部だけです");
         if (b.action === "push") pushed = await push(sb, c, brand.id, Object.hasOwn(MEDIA, String(b.media)) ? b.media : null);
+        else if (b.action === "coupon") pushed = await pushCoupon(sb, c, brand.id, b);
         else ck(await sb.rpc("shp_request_read", { p_accounts: (await accountsOf(sb, brand.id)).map((a) => a.id), p_user: c.id }));
       }
       if (b.action === "save") {
@@ -122,8 +143,7 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<unknown> {
       }
       const [shops, own, now, off] = await Promise.all(["shp_shops", "shp_media", "shp_current", "crs_media_unused"].map((t) => inIds(sb, t, [brand.id])));
       const accounts = await accountsOf(sb, brand.id);
-      const jobs = accounts.length ? ck(await sb.from("crs_push_jobs").select("account_id,status,changes,result,error,error_kind,created_at,started_at,finished_at").eq("kind", "shop_update").neq("status", "cancelled")
-        .in("account_id", accounts.map((a) => a.id)).order("created_at", { ascending: false }).limit(20)) as any[] : [];
+      const jobs = await jobsOf(sb, accounts);
       const plans = accounts.length ? ck(await sb.from("shp_scheduled").select("account_id,run_on,changes,note").is("queued_at", null).in("account_id", accounts.map((a) => a.id)).order("run_on")) as any[] : [];
       const logs = ck(await sb.from("shp_log").select("at,by_user,before,after").eq("brand_id", brand.id).order("at", { ascending: false }).limit(10)) as any[];
       const by = [...new Set(logs.map((l) => l.by_user).filter(Boolean))], names = by.length ? ck(await sb.from("users").select("id,name").in("id", by)) as any[] : [];

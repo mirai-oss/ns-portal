@@ -2,7 +2,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { assert, assertEquals, assertRejects, assertThrows } from "jsr:@std/assert@1";
 import { cleanHours, cleanOwn, cleanShop, handle } from "./core.ts";
-import { compare, EMPTY_OWN, flat, hoursSame, hoursText, jobView, letterOf, nameNote, pushOf, couponNotes, planView, yearEnd } from "./media.ts";
+import { compare, EMPTY_OWN, flat, hoursSame, hoursText, jobView, letterOf, nameNote, pushOf, couponNotes, planView, yearEnd, couponPush, couponView } from "./media.ts";
 
 const WD = ["mon", "tue", "wed", "thu", "fri"], band = (days: string[], open: string, close: string, food = "", drink = "") => ({ days, open, close, food, drink, name: "" });
 const SHOP = cleanShop({ official_name: "見本の店 本店", address: "東京都港区見本1-2-3", building: "見本ビル 2F", tel: "03-0000-0000", site_url: "https://example.com/", hours: [band(WD, "11:30", "14:00"), band(WD, "16:00", "24:00", "23:00")] });
@@ -116,5 +116,21 @@ Deno.test("クーポン: 期限と、年末の言葉の印。予定は読める�
   assertEquals(couponNotes(c, "2026-12-27"), []); assertEquals(couponNotes({ ...c, renew: false }, "2026-12-27"), ["もうすぐ期限"]);
   assertEquals(couponNotes({ ...c, until: "2026年11月9日～2026年11月30日まで", shown: false }, "2026-12-27"), ["期限切れ", "お客様には出ていません"]); assertEquals(couponNotes({ ...c, until: "", renew: false }, "2026-12-27"), []);
   assertEquals(["12/5~12/30は+550円", "忘年会にも", "お1人様2/12", "２/12から"].map(yearEnd), [true, true, false, false]);
-  assertEquals(planView([{ run_on: "2027-01-01", changes: { coupons: [{ id: "7", set: { note: "" } }], pr_body: "新しい文" } }], { coupons: [c] })[0].lines, [{ label: "クーポン「飲み放題」の備考", to: "" }, { label: "紹介文", to: "新しい文" }]);
+  assertEquals(planView([{ run_on: "2027-01-01", changes: { coupons: [{ id: "7", set: { note: "" } }], pr_body: "新しい文" } }], { coupons: [c] })[0].lines, [{ key: "coupon.7.note", label: "クーポン「飲み放題」の備考", to: "" }, { key: "pr_body", label: "紹介文", to: "新しい文" }]);
+});
+
+Deno.test("クーポンを直す: 変わった欄だけ頼む。字数・改行・空の内容は断る。入るまでは直した文を見せる", async () => {
+  const c = { id: "7", no: "1", content: "飲み放題", terms: "2名から", when: "予約時", note: "12/30まで", until: "", renew: false, shown: true, expired: false };
+  assertEquals(couponPush("tabelog", c, c, { content: "飲み放題", terms: "2名から", note: "" }), { changes: { coupons: [{ id: "7", set: { note: "" } }] }, expected: { coupons: [[{ id: "7", set: { note: "12/30まで" } }]] } });
+  assertEquals(couponPush("tabelog", c, c, { ...c }), null);
+  for (const [set, m] of [[{ content: " " }, "入れて"], [{ note: "あ".repeat(81) }, "80字まで"], [{ terms: "a\nb" }, "改行"]] as [any, string][]) assert(String(couponPush("tabelog", c, c, set)).includes(m));
+  const v = couponView({ coupons: [c] }, "2026-12-27", [{ changes: { coupons: [{ id: "7", set: { note: "一" } }] } }, { changes: { coupons: [{ id: "7", set: { note: "二" } }] } }])![0];
+  assertEquals([v.note, v.busy, v.terms], ["二", true, "2名から"]);
+  assertEquals((couponPush("tabelog", c, v, { note: "12/30まで" }) as any).changes.coupons[0].set, { note: "12/30まで" }); // 待っている直しを元に戻すのも、直し
+  const f = fake(); f.T.shp_current = [{ brand_id: B1, media: "tabelog", fields: { coupons: [c] }, read_at: "2026-12-26T00:00:00Z" }];
+  const b = { action: "coupon", brandId: B1, media: "tabelog", couponId: "7", set: { note: "" } };
+  const r: any = await handle(f.sb, who(true), b);
+  assertEquals([r.pushed, f.calls[0][0], f.calls[0][1].p_items[0].account_id, f.calls[0][1].p_items[0].keep], [["食べログ"], "shp_push", "a1", true]);
+  await assertRejects(() => handle(f.sb, who(false), b), Error, "社長・本部だけ"); await assertRejects(() => handle(f.sb, who(true), { ...b, media: "gnavi" }), Error, "まだ画面から"); await assertRejects(() => handle(f.sb, who(true), { ...b, couponId: "8" }), Error, "見つかりません");
+  await assertRejects(() => handle(f.sb, who(true), { ...b, brandId: B2 }), Error, "操作できません"); assertEquals(f.calls.length, 1);
 });

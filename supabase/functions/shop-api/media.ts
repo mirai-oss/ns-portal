@@ -12,7 +12,7 @@ export type Item = { key: string; label: string; how: How; want: string; now: st
 
 export const DAYS: [string, string][] = [["mon", "月"], ["tue", "火"], ["wed", "水"], ["thu", "木"], ["fri", "金"], ["sat", "土"], ["sun", "日"], ["hol", "祝日"], ["prehol", "祝前日"]];
 // 紹介文: 自動で直すスイッチ。お店のパソコンの SHOP_TEXT_WRITE とそろえる（1店で試してから auto にする）
-const TEXT_HOW: Record<string, How> = { tabelog: "later", retty: "later", gnavi: "later" };
+const TEXT_HOW: Record<string, How> = { tabelog: "auto", retty: "later", gnavi: "later" };
 // 紹介文の欄の、媒体での呼び名と字数（食べログは改行を数えない）
 export const PR: Record<string, { pr_title: [string, number, number]; pr_body: [string, number, number] }> = {
   tabelog: { pr_title: ["PR文のタイトル", 5, 45], pr_body: ["PR文", 5, 200] },
@@ -120,7 +120,7 @@ export function jobView(j: any) {
     message: off ? "入れましたが、一部が登録した内容と同じになりませんでした。下の違いを確かめてください" : j.status === "failed" ? KIND[j.error_kind] ?? String(j.error ?? "うまくいきませんでした") : "" };
 }
 
-// ---- クーポン（見るだけ）と、古くなりそうな文の印 ----
+// ---- クーポンと、古くなりそうな文の印 ----
 export type Coupon = { id: string; no: string; content: string; terms: string; when: string; note: string; until: string; renew: boolean; shown: boolean; expired: boolean };
 // 「2026年11月9日～2026年11月30日まで」「2026-12-31」→ 終わりの日
 export function untilDay(v: string): string {
@@ -137,8 +137,30 @@ export function couponNotes(c: Coupon, today: string): string[] {
   if (yearEnd([c.content, c.terms, c.when, c.note].join(" "))) out.push("年末の言葉あり");
   return out;
 }
-export const couponView = (now: any, today: string) => Array.isArray(now?.coupons) ? (now.coupons as Coupon[]).map((c) => ({ ...c, notes: couponNotes(c, today) })) : null;
+// 直せる欄と字数（食べログの画面の上限）。直せるのは、書いてある媒体だけ
+export const COUPON_EDIT: Record<string, Record<string, [string, number]>> = { tabelog: { content: ["クーポンの内容", 80], terms: ["使える条件", 120], when: ["見せるとき", 80], note: ["備考", 80] } };
+type Fix = { id: string; set: Record<string, string> };
+const fixesOf = (j: any, id: string): Record<string, string> => ((Array.isArray(j?.changes?.coupons) ? j.changes.coupons : []) as Fix[]).find((x) => String(x.id) === id)?.set ?? {};
+// open = 待っている・入れている仕事（古い順）。直した内容をすぐ見せて、入り終わるまで busy の印を付ける
+export const couponView = (now: any, today: string, open: any[] = []) => Array.isArray(now?.coupons) ? (now.coupons as Coupon[]).map((c) => {
+  const set = Object.assign({}, ...open.map((j) => fixesOf(j, String(c.id)))), x = { ...c, ...set };
+  return { ...x, notes: couponNotes(x, today), busy: Object.keys(set).length > 0 };
+}) : null;
+// 画面に書いた4つの欄 → 直す頼み方。変わった欄だけ。seen = 画面に出している内容、raw = 媒体から読んだ内容
+export function couponPush(media: string, raw: Coupon, seen: Coupon, set: any): { changes: any; expected: any } | string | null {
+  const fields = COUPON_EDIT[media], out: Record<string, string> = {};
+  for (const [k, [label, max]] of Object.entries(fields)) {
+    if (typeof set?.[k] !== "string") continue;
+    const v = set[k].trim();
+    if (/[\r\n]/.test(v)) return `${label}は、改行を入れられません`;
+    if ([...v].length > max) return `${label}は${max}字までです（今 ${[...v].length}字）`;
+    if (k === "content" && !v) return `${label}を入れてください`;
+    if (v !== String((seen as any)[k] ?? "")) out[k] = v;
+  }
+  if (!Object.keys(out).length) return null;
+  return { changes: { coupons: [{ id: String(raw.id), set: out }] }, expected: { coupons: [[{ id: String(raw.id), set: Object.fromEntries(Object.keys(out).map((k) => [k, String((raw as any)[k] ?? "")])) }]] } };
+}
 // 日付が来たら変わる物を、画面に出す文に
 export const planView = (rows: any[], now: any) => rows.map((p) => ({ on: p.run_on, note: p.note ?? "",
-  lines: Object.entries(p.changes ?? {}).flatMap(([k, v]: [string, any]) => k === "coupons" ? (Array.isArray(v) ? v : []).flatMap((c: any) => Object.entries(c.set ?? {}).map(([f, x]) =>
-    ({ label: `クーポン「${(now?.coupons ?? []).find((y: any) => String(y.id) === String(c.id))?.content ?? c.id}」の${({ content: "内容", terms: "条件", when: "見せるとき", note: "備考" } as Record<string, string>)[f] ?? f}`, to: String(x) }))) : [{ label: LABEL[k] ?? k, to: k === "hours" ? hoursText(v) : String(v) }]) }));
+  lines: Object.entries(p.changes ?? {}).flatMap(([k, v]: [string, any]): { key: string; label: string; to: string }[] => k === "coupons" ? (Array.isArray(v) ? v : []).flatMap((c: any) => Object.entries(c.set ?? {}).map(([f, x]) =>
+    ({ key: `coupon.${c.id}.${f}`, label: `クーポン「${(now?.coupons ?? []).find((y: any) => String(y.id) === String(c.id))?.content ?? c.id}」の${({ content: "内容", terms: "条件", when: "見せるとき", note: "備考" } as Record<string, string>)[f] ?? f}`, to: String(x) }))) : [{ key: k, label: LABEL[k] ?? k, to: k === "hours" ? hoursText(v) : String(v) }]) }));
