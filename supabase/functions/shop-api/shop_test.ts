@@ -2,9 +2,9 @@
 // deno-lint-ignore-file no-explicit-any
 import { assert, assertEquals, assertRejects, assertThrows } from "jsr:@std/assert@1";
 import { cleanHours, cleanOwn, cleanShop, handle } from "./core.ts";
-import { COUPON, guessU, linkOwn, look, pairUp } from "../../../media-fields.js";
+import { COUPON, emptyU, guessPicks, guessU, linkOwn, look, pairUp, pickLost, pickVals } from "../../../media-fields.js";
 import { hoursDiff, hoursStop, MEDIA } from "../../../shop-fields.js";
-import { OPS } from "./coupons.ts";
+import { CAN, OPS } from "./coupons.ts";
 import { compare, EMPTY_OWN, flat, hoursSame, hoursText, jobView, letterOf, nameNote, pushOf, couponNotes, planView, yearEnd, couponPush, couponView } from "./media.ts";
 
 const WD = ["mon", "tue", "wed", "thu", "fri"], band = (days: string[], open: string, close: string, food = "", drink = "") => ({ days, open, close, food, drink, name: "" });
@@ -171,7 +171,7 @@ Deno.test("クーポンの保存: 入れてよい欄だけを頼む。権限・�
   assertEquals(f.calls[1][1].p_items[1], { account_id: "a2", changes: { coupons: [{ id: "7", set: { content: "ぐるなびの新しい文" } }] }, expected: { coupons: [[{ id: "7", set: { content: GNF.content } }]] }, keep: true });
   assertEquals(f.calls[1][1].p_items.slice(0, 1), [{ account_id: "a1", changes: { coupons: [{ id: "7", set: { content: "新しい内容", seat: "利用不可" } }] }, expected: { coupons: [[{ id: "7", set: { content: TBF.content, seat: "利用可" } }]] }, keep: true }]);
   const saved = f.calls[0][1].p_media; assertEquals([saved.tabelog.vals.seat, saved.tabelog.base.seat, saved.gnavi.vals.content], ["利用不可", "利用可", "ぐるなびの新しい文"]);
-  assertEquals([r.media.tabelog.coupons[0].plans, r.media.gnavi.can.includes("until"), r.media.tabelog.can], [[{ on: "2027-01-01", set: { note: "" } }], false, COUPON.tabelog.fields.filter((x: any) => !x.list).map((x: any) => x.k)]);
+  assertEquals([r.media.tabelog.coupons[0].plans, r.media.gnavi.can.includes("until"), r.media.tabelog.can], [[{ on: "2027-01-01", set: { note: "" } }], false, COUPON.tabelog.fields.filter((x: any) => !x.pick || CAN.tabelog.includes(x.k)).map((x: any) => x.k)]);
   const g = mk(); await handle(g.sb, who(true), { ...b, push: false }); assertEquals(g.calls.map((x) => x[0]), ["shp_coupon_save"]);
   for (const [x, who_, m, opt] of [[b, who(false), "社長・本部だけ", {}], [{ ...b, version: 9 }, who(true), "先に直しました", {}], [{ ...b, brandId: B2 }, who(true), "操作できません", {}], [b, who(true), "止めています", { shape: ["増えた"] }], [{ ...b, u: { ...b.u, title: "あ".repeat(81) } }, who(true), "クーポン内容を直して", {}],
     [{ ...b, media: { tabelog: { no: "8" } } }, who(true), "見つかりません", {}], [{ ...b, media: {} }, who(true), "結びついていません", {}], [{ ...b, media: { tabelog: own("tabelog", { show: "へん" }) } }, who(true), "選べない", {}]] as any[]) { const y = mk(opt); await assertRejects(() => handle(y.sb, who_, x), Error, m); assertEquals(y.calls.length, 0); }
@@ -211,6 +211,45 @@ Deno.test("クーポンを新しく作る・消す・並べ替える: 開けた�
     { const g = mk(), z: any = await handle(g.sb, who(true), sort); assertEquals([z.pushed, g.calls.map((x) => x[0]), g.calls[1][1].p_changes, g.calls[1][1].p_expected], [["食べログ"], ["shp_coupon_sort", "shp_coupon_op"], { op: "order", ids: ["2", "1"] }, { ids: ["1", "2"] }]); } // 同じ順の媒体には頼まない
     for (const [o, m] of [[{ ids: ["2", "1"], was: ["2", "1"] }, "先に変わって"], [{ ids: ["2", "2"], was: ["1", "2"] }, "形が正しく"], [{ ids: ["2"], was: ["1", "2"] }, "形が正しく"]] as any[]) { const y = mk(); await assertRejects(() => handle(y.sb, who(true), { ...sort, orders: { tabelog: o } }), Error, m); assertEquals(y.calls, []); }
   } finally { Object.assign(OPS, keep); }
+});
+
+Deno.test("使えるコース: 統一で選ぶと、媒体ごとの番号になる。今の順とコース管理に無いコースは残し、選べないコースは入れない", () => {
+  const [K1, K2, K3] = [1, 2, 3].map((n) => `00000000-0000-4000-8000-00000000000${n}`), it = (id: string, ok = true) => ({ id, name: "c" + id, ok });
+  const px = { courses: [{ key: K1, name: "梅", price: 1, ids: { tabelog: "30", gnavi: "2" } }, { key: K2, name: "竹", price: 1, ids: { tabelog: "4", gnavi: "3" } }, { key: K3, name: "松", price: 1, ids: { gnavi: "9", tabelog: "50" } }], media: { tabelog: [it("30"), it("4"), it("50", false), it("700")], gnavi: ["2", "3", "9", "12"].map((x) => it(x)) } };
+  const u = (...courses: string[]) => ({ ...emptyU(), courses });
+  assertEquals([pickVals(emptyU(), "gnavi", { courses: "9,2" }, px), pickVals(u(K1, K2), "gnavi", { courses: "12,3" }, px), pickVals(u(K1, K2, K3), "tabelog", undefined, px), pickVals(u(), "tabelog", { courses: "30,700" }, px)], ["9,2", "12,3,2", "4,30", "700"]);
+  assertEquals(pickVals(u(K3), "tabelog", { courses: "50" }, px), "50"); // 載せていないコースも、選んであれば残る
+  assertEquals([pickLost(u(K1, K3), "tabelog", undefined, px), pickLost(emptyU(), "tabelog", undefined, px)], [["松"], []]);
+  assertEquals(guessPicks({ tabelog: { courses: "4" }, gnavi: { courses: "3,2" } }, px), { keys: [K1, K2], mixed: true, any: true }); assertEquals(guessPicks({ tabelog: { courses: "4,700" }, gnavi: { courses: "3" } }, px).mixed, false);
+  const row = (own: any, c: string[] | undefined) => ({ u: { ...guessU({ gnavi: GNF }), ...(c ? { courses: c } : {}) }, media: { gnavi: { no: "1", own } } }), now = { ...GNF, courses: "2" };
+  assertEquals(look(row({}, undefined), "gnavi", now, px).ch.includes("courses"), false);
+  const l: any = look(row({}, [K1, K2]), "gnavi", now, px); assertEquals([l.v.courses, l.ch.includes("courses"), l.own.includes("courses")], ["2,3", true, false]);
+  assertEquals(look(row({ courses: "12" }, [K1]), "gnavi", now, px).own.includes("courses"), true);
+  assert(look(row({ courses: "1,2,3,4,5,6" }, undefined), "gnavi", now, px).warn.includes("5つまで"));
+  assertEquals((linkOwn(u(K1, K2), "gnavi", "1", now, px) as any).own.courses, "2"); // 結んだだけでは、媒体は変わらない
+});
+Deno.test("使えるコースの保存: 今月分と来月分は1つ、選べるコースだけ、許した媒体だけ", async () => {
+  const [A, B, C] = ["a", "b", "c"].map((x) => `00000000-0000-4000-8000-0000000000${x}1`), keep = structuredClone(CAN), keepO = structuredClone(OPS);
+  const c = (id: string, name: string, t: string, g: string, x: any = {}) => ({ id, name, price_in: 5500, family_id: null, apply_from: null, apply_to: null, sort_order: 0, brand_id: B1, status: "active", crs_media_listings: [["tabelog", t], ["gnavi", g]].filter((y) => y[1]).map(([media, media_course_id]) => ({ media, media_course_id, removed_at: null })), ...x });
+  const mk = () => { const f = fake(); f.sb.rpc = (n: string, a: any) => { f.calls.push([n, a]); return Promise.resolve({ data: n === "shp_coupon_save" ? { id: C, version: 1 } : true, error: null }); };
+    f.T.crs_push_jobs = []; f.T.shp_coupons = []; f.T.shp_scheduled = []; f.T.crs_courses = [c(B, "1月の梅", "30", "2", { family_id: A, apply_from: "2099-01-01" }), c(A, "梅", "30", "2", { family_id: A, apply_to: "2098-12-31" }), c(C, "終わった", "31", "", { apply_to: "2020-01-01" })];
+    f.T.crs_media_current = [["a1", "30", true, "1"], ["a1", "31", true, "0"], ["a2", "2", true, null], ["a2", "7", true, null]].map(([account_id, media_course_id, listed, net]) => ({ account_id, media_course_id, listed, net, title: "コース" + media_course_id }));
+    f.T.shp_current = ["tabelog", "gnavi"].map((media) => ({ brand_id: B1, media, read_at: "2026-12-28T00:00:00Z", fields: { coupons: [{ id: "7", no: "1", f: media === "gnavi" ? GNF : TBF, courses: media === "gnavi" ? [["course7", "x"]] : [["31", "y"]] }] } })); return f; };
+  try {
+    for (const m of ["tabelog", "gnavi"]) CAN[m] = CAN[m].filter((k) => k !== "courses");
+    const f = mk(), r: any = await handle(f.sb, who(true), { action: "coupons", brandId: B1 });
+    assertEquals([r.picks.courses, r.picks.media.tabelog.map((x: any) => [x.id, x.ok]), r.media.gnavi.coupons[0].now.courses, r.media.tabelog.coupons[0].now.courses], [[{ key: A, name: "梅", price: 5500, ids: { tabelog: "30", gnavi: "2" } }], [["30", true], ["31", false]], "7", "31"]);
+    const u = { ...guessU({ tabelog: TBF, gnavi: GNF }), courses: [A] }, media = Object.fromEntries(["tabelog", "gnavi"].map((m) => [m, { no: "7", own: linkOwn({ ...u, courses: undefined }, m, "7", m === "gnavi" ? GNF : TBF).own }])), save = { action: "couponSave", brandId: B1, version: 0, u, media, push: true };
+    { const y = mk(); await handle(y.sb, who(true), save); assertEquals(y.calls.map((x) => x[0]), ["shp_coupon_save"]); assertEquals(y.calls[0][1].p_u.courses, [A]); } // まだ許していないので、台帳だけ
+    CAN.tabelog.push("courses"); CAN.gnavi.push("courses");
+    { const y = mk(); await handle(y.sb, who(true), save); assertEquals(y.calls[1][1].p_items.map((x: any) => [x.changes.coupons[0].set, x.expected.coupons[0][0].set]), [[{ courses: "30,31" }, { courses: "31" }], [{ courses: "7,2" }, { courses: "7" }]]); }
+    const own = (m: string, v: string) => ({ ...save, media: { [m]: { no: "7", own: { ...media[m].own, courses: v } } } });
+    { const y = mk(); await handle(y.sb, who(true), own("gnavi", "2,7")); assertEquals(y.calls[1][1].p_items[0].changes.coupons[0].set, { courses: "2,7" }); }
+    for (const [b, m] of [[own("gnavi", "99"), "選べないコース"], [own("gnavi", "2,2"), "選べないコース"], [own("gnavi", "x"), "形が正しく"], [{ ...save, u: { ...u, courses: ["x"] } }, "形が正しく"], [{ ...save, u: { ...u, courses: [A, A] } }, "形が正しく"]] as any[]) { const y = mk(); await assertRejects(() => handle(y.sb, who(true), b), Error, m); assertEquals(y.calls, []); }
+    OPS.tabelog = ["new"]; const add = { ...save, media: { tabelog: { no: "", own: {} } }, u: { ...u, terms: ["併用不可"] } };
+    { const y = mk(); await handle(y.sb, who(true), add); assertEquals(y.calls[1][1].p_changes.set.courses, "30"); }
+    CAN.tabelog = CAN.tabelog.filter((k) => k !== "courses"); { const y = mk(); await handle(y.sb, who(true), add); assertEquals(y.calls[1][1].p_changes.set.courses, undefined); }
+  } finally { Object.assign(CAN, keep); Object.assign(OPS, keepO); }
 });
 
 // ---- 画面と同じ決まり（shop-fields.js）----

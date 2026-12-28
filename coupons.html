@@ -28,7 +28,7 @@ input:disabled,textarea:disabled{background:var(--soft)}
 input[type=checkbox]{width:22px;height:22px;min-height:0;flex:none;accent-color:var(--accent)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 fieldset{border:0;min-width:0}
-label.f{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:11px 0 3px}
+label.f,.f-h{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:11px 0 3px}
 label.ck{display:flex;gap:8px;align-items:center;min-height:44px;cursor:pointer}
 .tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line);margin-bottom:12px}
 .tabs button{border:0;border-bottom:2px solid transparent;background:none;color:var(--muted);font:inherit;min-height:44px;padding:0 12px;white-space:nowrap;cursor:pointer}
@@ -108,6 +108,9 @@ input[type=radio]{width:20px;height:20px;min-height:0;flex:none;accent-color:var
 @media(max-width:520px){.so{grid-template-columns:44px minmax(0,1fr)}.so-b{grid-column:2}}
 .cp .right{display:flex;gap:6px;flex-wrap:wrap}
 .shop{margin-bottom:12px}
+.pk{display:grid;grid-template-columns:22px minmax(0,1fr);gap:4px 10px;align-items:start;min-height:44px;padding:10px 0;border-top:1px solid var(--line);cursor:pointer}
+.pk:first-child{border-top:0}.pk>span{overflow-wrap:anywhere}.pk.add>span b{border-bottom:2px solid var(--warn-fill)}.pk.cut>span b{text-decoration:line-through;color:var(--bad)}.pk b{font-weight:500}
+.pks{border:1px solid var(--line);border-radius:6px;padding:0 10px;margin:6px 0;background:var(--card)}
 .embed .ph h1.top{display:none}
 </style>
 </head>
@@ -116,7 +119,8 @@ input[type=radio]{width:20px;height:20px;min-height:0;flex:none;accent-color:var
 <div id="toast" aria-live="polite"></div>
 <script type="module">
 /* クーポン（2026-12-28）: 統一の画面 → 媒体ごとの画面 → 変わる所。媒体の欄の一覧と計算は media-fields.js（サーバーと同じファイル） */
-import {COUPON,TIME,flat,valsOf,look,guessU,linkOwn,emptyU} from "./media-fields.js?v=3";
+import {COUPON,TIME,flat,guessU,emptyU,idsIn,picksOf,pickVals,pickLost,guessPicks,valsOf as vals0,look as look0,linkOwn as link0} from "./media-fields.js?v=4";
+const px=()=>D?.picks,valsOf=(c,m,now)=>vals0(c,m,now,px()),look=(c,m,now)=>look0(c,m,now,px()),linkOwn=(u,m,no,now)=>link0(u,m,no,now,px()); // px = 選べるコース
 /* 認証・セッションは shukyaku.html 等と同一実装（nsportal_session_v1 の形式は変更しない） */
 const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
 const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
@@ -164,7 +168,7 @@ const later=(m,no)=>Object.assign({},cpOf(m,no).now,...cpOf(m,no).plans.map(p=>p
 /* 媒体の1つ分の様子 */
 function stat(c,m){
   const x=c.media[m];if(!x)return {state:"none"};
-  if(!x.no){const l=look(c,m),mk=c.making?.[m]||{busy:false,error:""};return {state:"new",mk,...l,go:can(m,"new")&&!mk.busy?l.ch:[],wait:[]};} // まだその媒体に出していない
+  if(!x.no){const l=look(c,m),mk=c.making?.[m]||{busy:false,error:""};return {state:"new",mk,...l,go:can(m,"new")&&!mk.busy?l.ch:[],wait:l.v.courses&&!D.media[m].can.includes("courses")?["courses"]:[]};} // まだその媒体に出していない
   const cp=cpOf(m,x.no);if(!cp)return {state:"lost"};
   const l=look(c,m,cp.now),ok=D.media[m].can;
   return {state:"on",cp,...l,go:cp.gone.busy?[]:l.ch.filter(k=>ok.includes(k)),wait:l.ch.filter(k=>!ok.includes(k))};
@@ -225,7 +229,7 @@ function drawList(){
       ${D.rows.map(c=>`<button type="button" class="cp" data-id="${esc(c.id)}"><b>${esc(c.u.title)}</b><span class="sub">${c.u.renew?"自動で延長":jd(c.u.until)+"まで"}</span><span class="tags">${MS().map(m=>chip(c,m)).join("")}</span></button>`).join("")||`<p class="sub">まだありません。</p>`}</div>`
       +(L.length?`<div class="card"><h2>まだまとめていないクーポン</h2><p class="sub">媒体の画面で作られた物です。押して保存すると、上の一覧に入ります。</p>${L.map(({m,x})=>`<button type="button" class="cp" data-m="${m}" data-no="${esc(x.id)}"><b>${esc(x.now.content)}</b><span class="sub">${esc(D.media[m].name)}</span></button>`).join("")}</div>`:"")
       +(MS().some(m=>!D.media[m].ready)?`<p class="sub">${MS().filter(m=>!D.media[m].ready).map(m=>esc(D.media[m].name)).join("・")}は、まだ読んでいません。</p>`:"")
-      +`<p class="sub">${add?"使えるコースを変えるのは、まだ準備中です。":"新しいクーポンを作る・消す・並べ替える、使えるコースを変えるのは、まだ準備中です。"}</p>`;
+      +(MS().every(m=>D.media[m].can.includes("courses"))?"":`<p class="sub">使えるコースを変えるのは、まだ準備中です。</p>`);
   }
   $("app").innerHTML=`<main class="content"><div class="ph"><h1 class="top">クーポン</h1>${DEMO?`<span class="tag warn">見本（どこにも送りません）</span>`:""}</div>${pick}${b}</main>`;
   if($("shop-pick"))$("shop-pick").onchange=e=>openShop(e.target.value);
@@ -242,7 +246,9 @@ function back(){if(!guard())return;CUR=null;drawList();watch();}
 /* ---- 直す画面 ---- */
 const u0=()=>JSON.parse(ORIG).u;
 /* 統一の画面を変えたのに、媒体だけの内容なので変わっていない欄 */
-function stale(c,m){const x=c.media[m],o=JSON.parse(ORIG).media[m];if(!x||!o)return [];const a=u0();return COUPON[m].fields.filter(f=>f.from&&!f.auto&&x.own[f.k]!==undefined&&x.own[f.k]===o.own[f.k]&&(f.from(c.u)??"")!==(f.from(a)??"")&&(f.from(c.u)??"")!==x.own[f.k]).map(f=>f.k);}
+function stale(c,m){const x=c.media[m],o=JSON.parse(ORIG).media[m];if(!x||!o)return [];const a=u0();const now=x.no?cpOf(m,x.no)?.now:undefined;return COUPON[m].fields.filter(f=>(f.from||f.pick)&&!f.auto&&x.own[f.k]!==undefined&&x.own[f.k]===o.own[f.k]&&uni(f,c.u,m,now)!==uni(f,a,m,now)&&uni(f,c.u,m,now)!==x.own[f.k]).map(f=>f.k);}
+/* 統一の内容から作った、その媒体の欄の値 */
+function uni(f,u,m,now){return f.pick?pickVals(u,m,now,px()):f.from(u)??"";}
 function drawEdit(){
   const u=CUR.u,ro=D.canEdit?"":"disabled";
   $("app").innerHTML=`<main class="content" style="max-width:1180px"><div class="ph"><button type="button" class="btn sec" id="back">← 一覧へ戻る</button><h2 class="grow" style="margin:0;font-size:19px">${CUR.id||Object.values(CUR.media).some(x=>x.no)?"クーポンを直す":"新しいクーポンを作る"}</h2>${DEMO?`<span class="tag warn">見本</span>`:""}</div>
@@ -255,6 +261,7 @@ function drawEdit(){
     <label class="f">席だけの予約</label><div class="seg">${[["1","使える"],["","使えない"]].map(([k,l])=>`<label><input type="radio" name="seat" value="${k}" ${u.seat===!!k?"checked":""} ${ro}>${l}</label>`).join("")}</div>
     <label class="f">期限</label><div class="seg">${[["1","自動で延ばす"],["","この日まで"]].map(([k,l])=>`<label><input type="radio" name="renew" value="${k}" ${u.renew===!!k?"checked":""} ${ro}>${l}</label>`).join("")}</div>
     <input type="date" id="u-until" aria-label="期限の日" value="${esc(u.until)}" style="max-width:220px" ${u.renew?"hidden":""} ${ro}>
+    <p class="f-h" id="uc-h">使えるコース</p><div id="uc" role="group" aria-labelledby="uc-h"></div>
     <label class="f">お客様に見せる媒体</label><div class="seg" id="ons"></div>
   </section><section class="card" aria-label="媒体ごとの画面"><h2>2. 媒体ごとの画面</h2><div id="media"></div></section></div>
   <div class="save row" id="bar"></div></main>`;
@@ -266,7 +273,24 @@ function drawEdit(){
   all('[name="renew"]').forEach(e=>e.onchange=()=>{u.renew=!!e.value;$("u-until").hidden=u.renew;sync();});
   $("u-until").onchange=e=>{u.until=e.target.value;sync();};
 }
-const sync=()=>{media();ons();bar();};
+const sync=()=>{media();ucourses();ons();bar();};
+/* 使えるコース（統一）: コース管理のコースから選ぶと、媒体ごとの番号に変わる。まだ選んでいなければ、媒体の今の選び方を見せる */
+const yen=n=>n?`${Number(n).toLocaleString("ja-JP")}円`:"";
+const canPick=()=>D.canEdit&&MS().some(m=>D.media[m].can.includes("courses"));
+function ucourses(){
+  const c=CUR,u=c.u,cs=px().courses,box=$("uc"),ms=MS().filter(m=>c.media[m]),nows=Object.fromEntries(ms.filter(m=>c.media[m].no&&cpOf(m,c.media[m].no)).map(m=>[m,cpOf(m,c.media[m].no).now])),g=guessPicks(nows,px()),set=Array.isArray(u.courses),sel=set?u.courses:g.keys,ro=canPick()?"":"disabled";
+  if(!cs.length){box.innerHTML=`<p class="sub">コース管理に、媒体とつながったコースがまだありません。</p>`;return;}
+  const no=k=>ms.filter(m=>set&&sel.includes(k.key)&&!idsIn(pickVals(u,m,nows[m],px())).includes(k.ids[m])).map(m=>D.media[m].name);
+  box.innerHTML=`${!canPick()&&D.canEdit?`<p class="sub">選べるようにするのは、まだ準備中です。</p>`:!set&&g.mixed?`<p class="sub">媒体によって、選んでいるコースが違います。ここで選び直すと、どの媒体も同じになります。</p>`:`<p class="sub">選んだコースが、どの媒体にも入ります。</p>`}
+    <div class="pks">${cs.map(k=>`<label class="pk"><input type="checkbox" data-uc="${esc(k.key)}" ${sel.includes(k.key)?"checked":""} ${ro}><span><b>${esc(k.name)}</b> <span class="sub">${yen(k.price)}</span>${no(k).length?`<br><span class="tag warn">${esc(no(k).join("・"))}では選べません</span>`:""}</span></label>`).join("")}</div>
+    ${ro?"":`<div class="row"><button type="button" class="btn sec" data-ua="1">全部選ぶ</button><button type="button" class="btn sec" data-ua="">全部外す</button>${set&&!u0().courses?`<button type="button" class="lnk" id="uc-undo">選び直すのをやめる</button>`:""}</div>`}`;
+  const mine=set?ms.filter(m=>stat(c,m).own?.includes("courses")).map(m=>D.media[m].name):[];
+  if(mine.length)box.insertAdjacentHTML("beforeend",`<div class="note in">${esc(mine.join("と"))}は、${esc(mine.join("と"))}だけの選び方になっているので、ここで選んでも変わりません。右の「統一の内容に戻す」を押すと、同じになります。</div>`);
+  const put_=keys=>{u.courses=cs.map(k=>k.key).filter(k=>keys.includes(k));sync();};
+  all("[data-uc]",box).forEach(e=>e.onchange=()=>{const k=e.dataset.uc;put_(e.checked?[...sel,k]:sel.filter(x=>x!==k));$("uc").querySelector(`[data-uc="${k}"]`).focus();});
+  all("[data-ua]",box).forEach(e=>e.onclick=()=>{const v=e.dataset.ua;put_(v?cs.map(k=>k.key):[]);$("uc").querySelector(`[data-ua="${v}"]`).focus();});
+  if($("uc-undo"))$("uc-undo").onclick=()=>{delete u.courses;sync();};
+}
 function ons(){
   $("ons").innerHTML=MS().map(m=>{const s=stat(CUR,m),n=can(m,"new"),live=s.state==="on"&&!s.cp.gone.busy,draft=s.state==="new"&&!s.mk.busy,on=s.state==="new"||(s.state==="on"&&s.v.show!=="非表示"),
     say=s.state==="on"?(s.cp.gone.busy?"（消しています）":""):s.state==="new"?(s.mk.busy?"（新しく出しています）":"（新しく出します）"):n?"（まだ出していません）":"（新しく出すのは準備中）";
@@ -293,8 +317,8 @@ function media(){
     box.innerHTML=head+`<p class="sub">${s.state==="lost"?"結んであったクーポンが、媒体に見つかりません。":`${esc(M.name)}のクーポンとは、まだ結びついていません。`}</p>${ed&&xs.length?`<label class="f" for="link">${esc(M.name)}に同じクーポンがあれば、選んでください</label><select id="link"><option value="">選ばない</option>${xs.map(y=>`<option value="${esc(y.id)}">${esc(y.now.content)}</option>`).join("")}</select>`:""}${ed&&can(m,"new")?`<p style="margin-top:12px"><button type="button" class="btn sec" id="put-new">${esc(M.name)}に新しく出す</button></p>`:""}`;
     tabs();if($("put-new"))$("put-new").onclick=()=>{c.media[m]={no:"",own:x?.own||{}};sync();};if($("link"))$("link").onchange=e=>{if(e.target.value){const no=e.target.value;c.media[m]=linkOwn(c.u,m,no,cpOf(m,no).now);sync();}};return;
   }
-  const {v}=s,cp=s.cp||{now:{},courses:[],plans:[],gone:{}},old=stale(c,m),rows=d.fields.filter(f=>f.list?!ONLY:!f.hide?.(v)&&(!ONLY||s.ch.includes(f.k))).map(f=>{
-    if(f.list)return `<div class="fr"><div>${esc(f.label)}</div><div>${fresh?`<div class="sub">コースは、何も選ばないで出します。出したあとに、${esc(M.name)}の画面で選べます（ここで選べるようにするのは準備中です）</div>`:`${cp.courses.length?cp.courses.map(q=>`<div>・${esc(q[1]||q[0])}</div>`).join(""):"選んでいません"}<div class="sub">今の設定のまま変えません。ここで選べるようにするのは準備中です</div>`}</div></div>`;
+  const {v}=s,cp=s.cp||{now:{},courses:[],plans:[],gone:{}},old=stale(c,m),rows=d.fields.filter(f=>!f.hide?.(v)&&(!ONLY||s.ch.includes(f.k))).map(f=>{
+    if(f.pick)return pickRow(f,s,cp,fresh,old);
     const val=v[f.k],was=cp.now[f.k]??"",ch=!fresh&&s.ch.includes(f.k),ng=s.ng.includes(f.k),own=s.own.includes(f.k),n=f.max?d.cnt(val):0,[a,b]=ch?diff(f.date?jd(was):was,f.date?jd(val):val):["",""],auto=f.auto?.(v),can=M.can.includes(f.k),plan=cp.plans.find(p=>f.k in p.set);
     const inp=auto?`<div>${esc(jd(val)||(fresh?"自動で入ります":"なし"))}</div>`:f.opts?`<div class="seg">${(f.opts.includes(val)||!val?f.opts:[...f.opts,val]).map(o=>`<label><input type="radio" name="f-${f.k}" data-f="${f.k}" value="${esc(o)}" ${val===o?"checked":""} ${ed?"":"disabled"}>${esc(o)}</label>`).join("")}</div>`:f.date?`<input type="date" data-f="${f.k}" value="${esc(val)}" style="max-width:220px" aria-label="${esc(f.label)}" ${ed?"":"disabled"}>`:`<input data-f="${f.k}" value="${esc(val)}" aria-label="${esc(f.label)}" ${ed?"":"disabled"}>`;
     return `<div class="fr ${ch?"ch":""} ${ng?"ng":""}" data-row="${f.k}"><div>${esc(f.label)}${f.req?` <span class="tag bad">必須</span>`:""}</div><div>
@@ -307,17 +331,30 @@ function media(){
     ${ed?`<div class="row" style="margin-top:10px">${s.own.length?`<button type="button" class="btn sec" id="same">${esc(M.name)}を、全部統一の内容にそろえる</button>`:""}<button type="button" class="lnk" id="cut" ${fresh&&s.mk.busy?"disabled":""}>${fresh?`${esc(M.name)}には出さない`:"違うクーポンと結びついているので外す"}</button></div>`:""}`;
   tabs();
   $("only").onchange=e=>{ONLY=e.target.checked;media();$("only").focus();};
-  if($("same"))$("same").onclick=()=>{for(const f of d.fields)if(f.from)delete x.own[f.k];sync();};
+  if($("same"))$("same").onclick=()=>{for(const f of d.fields)if(f.from||f.pick)delete x.own[f.k];sync();};
   if($("cut"))$("cut").onclick=()=>{delete c.media[m];sync();};
   all("[data-f]",box).forEach(e=>{const go=()=>{put(m,e.dataset.f,e.value.replace(/\n/g,""));const p=e.selectionStart,k=e.dataset.f,w=ONLY;ONLY=false;media();ONLY=w;const z=box.querySelector(e.type==="radio"?`[data-f="${k}"]:checked`:`[data-f="${k}"]`);z?.focus();try{z.setSelectionRange(p,p);}catch(_){}ons();bar();};
     if(e.type==="radio"||e.type==="date")e.onchange=go;else{e.oncompositionend=go;e.oninput=q=>{if(!q.isComposing)go();};}});
+  all("[data-pk]",box).forEach(e=>e.onchange=()=>{const i=e.dataset.pk,xs=idsIn(s.v.courses),w=ONLY;put(m,"courses",picksOf(m,e.checked?[...xs,i]:xs.filter(q=>q!==i)));ONLY=false;sync();ONLY=w;box.querySelector(`[data-pk="${i}"]`)?.focus();});
   all("[data-reset]",box).forEach(b=>b.onclick=()=>{const f=d.fields.find(q=>q.k===b.dataset.reset);for(const q of d.fields)if(q===f||(f.g&&q.g===f.g))delete x.own[q.k];sync();});
+}
+/* 使えるコース（媒体）。食べログは順番なし、ぐるなびは選んだ順にクーポンに出る */
+function pickRow(f,s,cp,fresh,old){
+  const m=TAB,M=D.media[m],now=idsIn(cp.now.courses),val=idsIn(s.v.courses),opts=px().media[m]||[],ord=!!f.most,ch=!fresh&&s.ch.includes(f.k),own=s.own.includes(f.k),ok=M.can.includes(f.k),ed=D.canEdit&&ok;
+  const nameOf=i=>opts.find(o=>o.id===i)?.name||(cp.courses.find(q=>picksOf(m,[q[0]])===i)||[])[1]||`番号 ${i}`,show=[...new Set([...opts.filter(o=>o.ok).map(o=>o.id),...now,...val])],un=i=>!opts.find(o=>o.id===i)?.ok;
+  const lost=pickLost(CUR.u,m,fresh?undefined:cp.now,px());
+  return `<div class="fr ${ch?"ch":""}" data-row="${f.k}"><div>${esc(f.label)}</div><div>
+    ${ch?`<div class="was">今　${now.length}つ　→　変更後　<b>${val.length}つ</b>${ord&&now.length===val.length&&now.every(i=>val.includes(i))?"（順番だけ変わります）":""}</div>`:""}
+    ${show.length?`<div class="pks">${show.map(i=>{const on=val.includes(i),was=now.includes(i);return `<label class="pk ${!fresh&&on&&!was?"add":!on&&was?"cut":""}"><input type="checkbox" data-pk="${esc(i)}" ${on?"checked":""} ${ed?"":"disabled"}><span><b>${esc(nameOf(i))}</b>${ord&&on?` <span class="tag on">${val.indexOf(i)+1}番目</span>`:""}${!fresh&&on&&!was?` <span class="tag warn">足す</span>`:!on&&was?` <span class="tag bad">外す</span>`:""}${un(i)?` <span class="tag">${esc(M.name)}に載せていないコース</span>`:""}</span></label>`;}).join("")}</div>`:`<p class="sub">選べるコースがありません。</p>`}
+    <div class="row" style="gap:4px 10px;margin-top:2px"><span class="sub" ${ord&&val.length>f.most?`style="color:var(--bad)"`:""}>${ord?`${val.length} / ${f.most}つ。選んだ順に出ます。順番を変えるときは、外して選び直してください`:`${val.length}つ選んでいます`}</span>${own?`<span class="tag">${esc(M.name)}だけの内容</span>${ed?`<button type="button" class="lnk" data-reset="${f.k}">統一の内容に戻す</button>`:""}`:""}${!ok?`<span class="tag warn">まだ自動で入れられない欄</span>`:""}</div>
+    ${lost.length&&!own?`<div class="note in">${esc(lost.map(x=>`「${x}」`).join(""))}は、${esc(M.name)}に載せていないか、ネット予約を受けていないので、選べません。</div>`:""}
+    ${old.includes(f.k)?`<div class="note in">統一の画面で、使えるコースが変わりました。この欄は${esc(M.name)}だけの内容なので、まだ前のままです。</div>`:""}</div></div>`;
 }
 /* 媒体の欄に書いた: 統一の内容と同じなら「その媒体だけの内容」にしない。ひとまとまりの欄（ぐるなびの利用条件）は、まとめて扱う */
 function put(m,k,v){
   const d=COUPON[m],f=d.fields.find(q=>q.k===k),x=CUR.media[m],now=x.no?cpOf(m,x.no).now:undefined,gs=f.g?d.fields.filter(q=>q.g===f.g):[f],cur=valsOf(CUR,m,now);
   for(const q of gs)x.own[q.k]=q.k===k?v:cur[q.k];
-  if(f.from?gs.every(q=>(q.from(CUR.u)??"")===x.own[q.k]):v===(now?now[k]??"":f.def??""))for(const q of gs)delete x.own[q.k];
+  if(f.from||f.pick?gs.every(q=>uni(q,CUR.u,m,now)===x.own[q.k]):v===(now?now[k]??"":f.def??""))for(const q of gs)delete x.own[q.k];
 }
 const tabs=()=>all("[data-tab]").forEach(b=>b.onclick=()=>{TAB=b.dataset.tab;ONLY=false;media();document.querySelector(`[data-tab="${TAB}"]`).focus();});
 function bar(){
@@ -342,7 +379,7 @@ const killable=c=>D.canEdit&&(liveOf(c).some(m=>can(m,"del"))||(!!c.id&&!liveOf(
 function killModal(c){
   const seq=SEQ,on=liveOf(c),draft=!on.length;
   const {m,close,shut}=modal(`<h2>このクーポンを消す</h2><p><b>${esc(c.u.title)}</b></p>${draft?`<p class="sub" style="margin:8px 0">まだどの媒体にも出していないので、管理システムから消えるだけです。</p>`:`<p style="margin-top:8px">消す媒体</p>${on.map(k=>{const {cp}=stat(c,k),ok=can(k,"del")&&!cp.busy&&!cp.gone.busy;
-      return `<label class="ck"><input type="checkbox" data-k="${k}" ${ok?"checked":"disabled"}><span><b>${esc(D.media[k].name)}</b><span class="sub"> ${ok?[cp.courses.length?`使えるコース${cp.courses.length}つとの結びつきも消えます`:"",cp.plans.length?`${md(cp.plans[0].on)}に変わる予定も外れます`:""].filter(Boolean).join("。"):can(k,"del")?"いま変更中なので、終わってから消せます":"消すのは準備中です"}</span></span></label>`;}).join("")}
+      return `<label class="ck"><input type="checkbox" data-k="${k}" ${ok?"checked":"disabled"}><span><b>${esc(D.media[k].name)}</b><span class="sub"> ${ok?[idsIn(cp.now.courses).length?`使えるコース${idsIn(cp.now.courses).length}つとの結びつきも消えます`:"",cp.plans.length?`${md(cp.plans[0].on)}に変わる予定も外れます`:""].filter(Boolean).join("。"):can(k,"del")?"いま変更中なので、終わってから消せます":"消すのは準備中です"}</span></span></label>`;}).join("")}
       <div class="note" style="margin-top:8px">消すと、お客様のページから無くなり、<b>元に戻せません</b>。しばらく出さないだけなら、消さないで「お客様に見せる媒体」のチェックを外してください（あとでまた出せます）。</div>`}
     <div class="row"><button type="button" class="btn bad" id="kill-go"></button><button type="button" class="btn sec" id="kill-no">やめる</button></div>`);
   const go=m.querySelector("#kill-go"),picks=()=>all("[data-k]:checked",m).map(e=>e.dataset.k),mark=()=>{const xs=picks();go.disabled=!draft&&!xs.length;go.textContent=draft?"消す":xs.length?`${xs.map(k=>D.media[k].name).join("と")}から消す`:"媒体を選んでください";};
@@ -403,11 +440,13 @@ function diff(a,b){
 let demoCall;
 function demoInit(){
   const T=(content,terms,note="",x={})=>({show:"表示",host:"通常",content,terms,when:"予約時に要予約。お会計時の提示は不可",seat:"利用可",note,until:"2026-12-31",visit:"来店日も期限まで",renew:"する",...x}),G=(content,cs,x={})=>({show:"表示",kind:"通常クーポン",time:"ランチ&ディナー",content,...Object.fromEntries([1,2,3,4,5].map(i=>["c"+i,cs[i-1]||""])),renew:"自動更新",start:"2026-03-13",until:"2027-01-31",...x});
-  const mk=(id,no,now,courses=[],x={})=>({id:String(id),no:String(no),now,courses,shown:true,expired:false,busy:false,error:"",gone:{busy:false,error:""},plans:[],...x});
-  const S={tabelog:[mk(11,1,T("【飲み放題】2時間飲み放題 通常2,480円→2,178円（税込）","お一人様お通し+2品制/金・土・祝前日は+550円（税込）/他券・他サービス併用不可","12/30までは2時間制"),[["901","単品飲み放題 2時間"]],{plans:[{on:"2027-01-01",set:{note:""}}]}),mk(12,2,T("【お会計から】15%OFF！当日もOK","金・土・祝前日は10%OFF/コース・飲み放題は対象外/割引の上限は5,000円")),mk(13,3,T("【幹事様1名無料】10名様以上のコースご利用で","5,000円以上のコースに限ります/他券・他サービス併用不可","",{host:"幹事専用特典"}))],
-    gnavi:[mk(1,1,G("【飲み放題】2時間 2480円→2178円（税込）",["お一人様お通し＋料理2品制","金土祝前は＋500円","他券・他サービス併用不可","要予約・会計時の提示は不可"])),mk(2,2,G("【お会計から】15%OFF！当日もOK",["金・土・祝前日は10%OFF","コース・飲み放題は対象外","割引の上限は5,000円","要予約・会計時の提示は不可"])),mk(5,3,G("【記念日】メッセージ付きプレートを1つ無料",["2つ目からは+550円（税込）","前日までにご連絡ください"]))]};
+  const mk=(id,no,now,courses=[],x={})=>({id:String(id),no:String(no),now:{courses:courses.map(q=>q[0]).join(","),...now},courses,shown:true,expired:false,busy:false,error:"",gone:{busy:false,error:""},plans:[],...x});
+  const S={tabelog:[mk(11,1,T("【飲み放題】2時間飲み放題 通常2,480円→2,178円（税込）","お一人様お通し+2品制/金・土・祝前日は+550円（税込）/他券・他サービス併用不可","12/30までは2時間制"),[["901","単品飲み放題 2時間"]],{plans:[{on:"2027-01-01",set:{note:""}}]}),mk(12,2,T("【お会計から】15%OFF！当日もOK","金・土・祝前日は10%OFF/コース・飲み放題は対象外/割引の上限は5,000円"),[["902","忘年会に◎梅コース"]]),mk(13,3,T("【幹事様1名無料】10名様以上のコースご利用で","5,000円以上のコースに限ります/他券・他サービス併用不可","",{host:"幹事専用特典"}))],
+    gnavi:[mk(1,1,G("【飲み放題】2時間 2480円→2178円（税込）",["お一人様お通し＋料理2品制","金土祝前は＋500円","他券・他サービス併用不可","要予約・会計時の提示は不可"]),[["6","【期間限定】2H飲み放題プラン"]]),mk(2,2,G("【お会計から】15%OFF！当日もOK",["金・土・祝前日は10%OFF","コース・飲み放題は対象外","割引の上限は5,000円","要予約・会計時の提示は不可"]),[["3","忘年会に◎＜竹コース＞"],["2","忘年会に◎＜梅コース＞"]]),mk(5,3,G("【記念日】メッセージ付きプレートを1つ無料",["2つ目からは+550円（税込）","前日までにご連絡ください"]))]};
+  const KS=[["梅コース",5500,"902","2"],["竹コース",6050,"903","3"],["松コース",6600,"904","4"],["極コース",7700,"905","5"],["本店限定コース",8800,"906","9"],["2H飲み放題プラン",2200,"901","6"],["席のみ予約",0,"","8"]],PK={courses:KS.map(([name,price,t,g],i)=>({key:`00000000-0000-4000-8000-00000000000${i}`,name,price,ids:{...(t?{tabelog:t}:{}),gnavi:g}})),
+    media:{tabelog:[...KS.filter(k=>k[2]).map(k=>({id:k[2],name:`忘年会に◎${k[0]}`,ok:true})),{id:"990",name:"夏の納涼コース",ok:false}],gnavi:[...KS.map(k=>({id:k[3],name:`忘年会に◎＜${k[0]}＞2H飲み放題付`,ok:true})),{id:"12",name:"【WEB限定】女子会プラン",ok:true}]}};
   const OPS=Q.get("ops")==="0"?[]:["new","del","order"],X={tabelog:{n:0,busy:false},gnavi:{n:0,busy:false}},FAIL=Q.get("fail"),later_=(m,f)=>{X[m].n++;setTimeout(()=>{X[m].n--;f();},2000);};
-  const media=()=>({tabelog:{name:"食べログ",readAt:"2026-12-28T01:50:00Z",ready:true,stopped:[],can:["show","host","content","terms","when","seat","note","until","visit","renew"],ops:OPS,sort:{error:"",...X.tabelog},working:X.tabelog.n>0,coupons:copy(S.tabelog)},gnavi:{name:"ぐるなび",readAt:"2026-12-28T01:52:00Z",ready:true,stopped:Q.get("stop")?["増えた欄"]:[],can:Q.get("all")?["content","c1","c2","c3","c4","c5","time","show"]:[],ops:OPS,sort:{error:"",...X.gnavi},working:X.gnavi.n>0,coupons:copy(S.gnavi)}});
+  const media=()=>({tabelog:{name:"食べログ",readAt:"2026-12-28T01:50:00Z",ready:true,stopped:[],can:["show","host","content","terms","when","seat","note","until","visit","renew",...(Q.get("ops")==="0"?[]:["courses"])],ops:OPS,sort:{error:"",...X.tabelog},working:X.tabelog.n>0,coupons:copy(S.tabelog)},gnavi:{name:"ぐるなび",readAt:"2026-12-28T01:52:00Z",ready:true,stopped:Q.get("stop")?["増えた欄"]:[],can:Q.get("all")?["content","c1","c2","c3","c4","c5","time","show",...(Q.get("ops")==="0"?[]:["courses"])]:[],ops:OPS,sort:{error:"",...X.gnavi},working:X.gnavi.n>0,coupons:copy(S.gnavi)}});
   const rows=[];const add=(t,g)=>{const f={};if(t)f.tabelog=Object.assign({},t.now,...t.plans.map(p=>p.set));if(g)f.gnavi=g.now;const r={id:"r"+(rows.length+1),version:1,u:guessU(f),media:{},making:{}};if(t)r.media.tabelog=linkOwn(r.u,"tabelog",t.id,t.now);if(g)r.media.gnavi=linkOwn(r.u,"gnavi",g.id,g.now);rows.push(r);};
   add(S.tabelog[0],S.gnavi[0]);add(S.tabelog[1],S.gnavi[1]);add(S.tabelog[2]);
   demoCall=async(action,x)=>{
@@ -426,7 +465,7 @@ function demoInit(){
       if(x.ids)rows.sort((a,b)=>x.ids.indexOf(a.id)-x.ids.indexOf(b.id));
       for(const m in x.orders||{}){X[m].busy=true;X[m].error="";pushed.push(COUPON[m].name);later_(m,()=>{X[m].busy=false;if(FAIL){X[m].error="媒体の方で、先に順番が変わっていました";return;}S[m].sort((a,b)=>x.orders[m].ids.indexOf(a.id)-x.orders[m].ids.indexOf(b.id));});}
     }
-    return {ok:true,body:{canEdit:!Q.get("see"),brandId:"demo-1",rows:copy(rows),media:media(),pushed}};
+    return {ok:true,body:{canEdit:!Q.get("see"),brandId:"demo-1",picks:copy(PK),rows:copy(rows),media:media(),pushed}};
   };
 }
 boot();

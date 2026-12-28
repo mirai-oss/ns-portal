@@ -1,6 +1,6 @@
 /* 媒体の編集画面の、欄の一覧（2026-12-28）。画面（coupons.html）と、サーバー（shop-api）の両方が、このファイルを使う。
    媒体の画面が変わったら、ここと、お店のパソコンの lib/media/coupon-form.js（欄の控え）を直す。
-   欄: k=名前（coupon-form.js の f と同じ） label=媒体の画面の見出し max=字数 opts=選べる物 date=日付 list=見るだけ g=ひとまとまりで扱う欄
+   欄: k=名前（coupon-form.js の f と同じ） label=媒体の画面の見出し max=字数 opts=選べる物 date=日付 list=見るだけ pick=使えるコース（下の「使えるコース」） g=ひとまとまりで扱う欄
        from=統一の内容 u からの作り方（無い欄は、媒体だけの欄。今の設定のまま） def=新しく作るときの初めの値
    most=登録できる枚数 seen=お客様に見せられる枚数
    台帳の1行: { u, media: { 媒体: { no=媒体のクーポン番号（'' = まだその媒体に出していない）, own=その媒体だけの内容, vals=入れたい内容, base=最後に合っていた内容 } } } */
@@ -24,7 +24,7 @@ export const COUPON = {
     { k: "until", label: "有効期限", req: 1, date: 1, auto: (v) => v.renew === "する", from: (u) => u.until },
     { k: "visit", label: "ネット予約のとき", opts: ["来店日も期限まで", "来店日が期限のあとでもよい"], only: 1, def: "来店日も期限まで" },
     { k: "renew", label: "自動更新", opts: ["する", "しない"], from: (u) => u.renew ? "する" : "しない", hint: "「する」なら、期限が1か月ずつ延びます" },
-    { k: "courses", label: "このクーポンが使えるコース", list: 1 }],
+    { k: "courses", label: "このクーポンが使えるコース", pick: 1 }],
     check: (u, own, v, ch) => ch.length && v.renew === "しない" && v.until < today() ? `期限（${v.until}）が過ぎています。食べログは、過ぎた期限のままでは保存できません。統一の画面の「期限」を「この日まで」にして、先の日付を入れてください。` : "" },
   gnavi: { name: "ぐるなび", cnt: lenHalf, most: 12, seen: 6, fields: [
     { ...SHOW, label: "PC・モバイルへの表示" },
@@ -35,33 +35,57 @@ export const COUPON = {
     { k: "renew", label: "クーポン有効期限", opts: ["自動更新", "期間指定", "表示しない"], from: (u) => u.renew ? "自動更新" : "期間指定", hint: "「自動更新」なら、翌月の末日へ延びます" },
     { k: "start", label: "開始日", date: 1, only: 1, hide: (v) => v.renew !== "期間指定" },
     { k: "until", label: "終了日", date: 1, auto: (v) => v.renew !== "期間指定", hide: (v) => v.renew !== "期間指定", from: (u) => u.until },
-    { k: "courses", label: "コース設定", list: 1 }],
+    { k: "courses", label: "コース設定", pick: 1, most: 5 }],
     check: (u, own, v, ch) => ch.some((k) => /^c\d$/.test(k)) && lines(u).length > 5 && !["c1", "c2", "c3", "c4", "c5"].some((k) => own[k] !== undefined) ? `条件が${lines(u).length}つあります。ぐるなびは5つまでなので、6つ目からは入りません。短くまとめてください。` : ch.includes("start") ? "ぐるなびに新しく出すときは、期限は「自動で延ばす」だけです。「この日まで」は、まだ自動で入れられません。" : "" },
 };
+/* 使えるコース。欄の値は、媒体のコース番号を「,」でつないだ文（お店のパソコンの coupon-form.js の picksOf と同じ形）。
+   統一の内容 u.courses = コース管理のコース（家族の番号 key）の一覧。無ければ「媒体ごとの今の設定のまま」
+   px = { courses: [{ key, name, price, ids: { 媒体: 番号 } }], media: { 媒体: [{ id, name, ok=新しく選べる }] } } */
+export const idsIn = (v) => String(v ?? "").split(",").filter(Boolean);
+export const picksOf = (m, ids) => (m === "tabelog" ? ids.map(String).sort((a, b) => a - b) : ids.map((x) => String(x).replace(/^course/, ""))).join(",");
+export function pickVals(u, m, now, px) {
+  const cur = idsIn(now?.courses);
+  if (!Array.isArray(u.courses) || !px) return cur.join(",");
+  const ok = new Set((px.media[m] ?? []).filter((x) => x.ok).map((x) => x.id)), known = new Set(px.courses.map((c) => c.ids[m]).filter(Boolean));
+  const want = u.courses.map((k) => px.courses.find((c) => c.key === k)?.ids[m]).filter((i) => i && (cur.includes(i) || ok.has(i)));
+  // コース管理に無いコースは、そのまま残す。今の順は変えないで、足す分を後ろに付ける
+  return picksOf(m, [...cur.filter((i) => !known.has(i) || want.includes(i)), ...want.filter((i) => !cur.includes(i))]);
+}
+/* 選んだのに、その媒体では選べないコースの名前 */
+export const pickLost = (u, m, now, px) => Array.isArray(u.courses) && px ? px.courses.filter((c) => u.courses.includes(c.key) && !idsIn(pickVals(u, m, now, px)).includes(c.ids[m])).map((c) => c.name) : [];
+/* 統一の内容でまだ選んでいないときの、媒体の今の選び方。nows = { 媒体: 今の内容 }。媒体どうしで違えば mixed */
+export function guessPicks(nows, px) {
+  const sets = Object.entries(nows).map(([m, now]) => px.courses.filter((c) => c.ids[m] && idsIn(now?.courses).includes(c.ids[m])).map((c) => c.key)), first = sets[0] ?? [];
+  // 片方の媒体に載せていないコースは、違いに数えない
+  const mixed = Object.keys(nows).some((a, i) => Object.keys(nows).some((b, j) => sets[i].some((k) => px.courses.find((c) => c.key === k).ids[b] && !sets[j].includes(k))));
+  return { keys: px.courses.map((c) => c.key).filter((k) => sets.some((x) => x.includes(k))), mixed, any: first.length > 0 };
+}
+
 const fieldsOf = (m) => COUPON[m].fields.filter((f) => !f.list);
 export const emptyU = () => ({ title: "", terms: [], present: "", note: "", time: "both", seat: true, renew: true, until: "", sep: "/" });
 
 /* 入れたい内容。own（媒体だけの内容）→ 統一の内容 → 今の媒体の内容 の順 */
-export function valsOf(row, m, now) {
+export function valsOf(row, m, now, px) {
   const x = row.media[m] || {}, own = x.own || {}, o = {};
   for (const f of fieldsOf(m)) {
     const mine = f.g ? fieldsOf(m).some((q) => q.g === f.g && own[q.k] !== undefined) : own[f.k] !== undefined;
-    o[f.k] = String(mine ? own[f.k] ?? x.vals?.[f.k] ?? now?.[f.k] ?? "" : f.from ? f.from(row.u) ?? "" : now?.[f.k] ?? (now ? "" : f.def ?? ""));
+    o[f.k] = String(mine ? own[f.k] ?? x.vals?.[f.k] ?? now?.[f.k] ?? "" : f.pick ? pickVals(row.u, m, now, px) : f.from ? f.from(row.u) ?? "" : now?.[f.k] ?? (now ? "" : f.def ?? ""));
   }
   for (const f of fieldsOf(m)) if (f.auto?.(o) && now?.[f.k] !== undefined) o[f.k] = now[f.k]; // 自動で延びる期限は、媒体にまかせる
   return o;
 }
 /* now が無い = これから新しく作る。そのときの ch は、入れる欄の全部 */
 /* 媒体の1つ分: 入れたい内容 v・今と違う欄 ch・直さないと入らない欄 ng・その媒体だけの内容になっている欄 own */
-export function look(row, m, now) {
-  const d = COUPON[m], v = valsOf(row, m, now), own = row.media[m]?.own || {}, ch = [], ng = [], mine = [];
+export function look(row, m, now, px) {
+  const d = COUPON[m], v = valsOf(row, m, now, px), own = row.media[m]?.own || {}, ch = [], ng = [], mine = [];
   for (const f of fieldsOf(m)) {
-    if (f.from && valsOf({ ...row, media: { ...row.media, [m]: { ...row.media[m], own: Object.fromEntries(Object.entries(own).filter(([k]) => k !== f.k && !(f.g && fieldsOf(m).find((q) => q.k === k)?.g === f.g))) } } }, m, now)[f.k] !== v[f.k]) mine.push(f.k);
+    if ((f.from || f.pick) && valsOf({ ...row, media: { ...row.media, [m]: { ...row.media[m], own: Object.fromEntries(Object.entries(own).filter(([k]) => k !== f.k && !(f.g && fieldsOf(m).find((q) => q.k === k)?.g === f.g))) } } }, m, now, px)[f.k] !== v[f.k]) mine.push(f.k);
     if (f.hide?.(v)) continue;
     if (now ? flat(now[f.k]) !== flat(v[f.k]) : !f.auto?.(v)) ch.push(f.k);
     if ((f.max && d.cnt(v[f.k]) > f.max) || (f.req && !v[f.k].trim() && (now || !f.auto?.(v)))) ng.push(f.k);
   }
-  return { v, ch, ng, own: mine, warn: d.check ? d.check(row.u, own, v, ch) : "" };
+  const over = fieldsOf(m).find((f) => f.pick && f.most && ch.includes(f.k) && idsIn(v[f.k]).length > f.most);
+  return { v, ch, ng, own: mine, warn: (d.check ? d.check(row.u, own, v, ch) : "") || (over ? `使えるコースが${idsIn(v[over.k]).length}つ選ばれています。${d.name}は${over.most}つまでなので、「${over.label}」で減らしてください。` : "") };
 }
 
 /* 媒体のクーポンから、統一の内容を起こす。食べログがあれば食べログの文、無ければぐるなびの文 */
@@ -73,10 +97,10 @@ export function guessU(f) { // f = { tabelog: {...}, gnavi: {...} }（結びつ�
   return u;
 }
 /* 結んだばかりの媒体: 今の内容が変わらないように、統一の内容と違う欄を「その媒体だけの内容」にする */
-export function linkOwn(u, m, no, now) {
+export function linkOwn(u, m, no, now, px) {
   const x = { no: String(no), own: {}, vals: { ...now }, base: { ...now } }, fs = fieldsOf(m);
   let v; // 2回目は、自動更新か期間指定かが決まったあとの、期限の日付のため
-  for (let n = 0; n < 2; n++) for (const f of (v = valsOf({ u, media: { [m]: x } }, m, now), fs)) if (f.from && now[f.k] !== undefined && v[f.k] !== now[f.k]) for (const q of f.g ? fs.filter((y) => y.g === f.g) : [f]) x.own[q.k] = String(now[q.k] ?? "");
+  for (let n = 0; n < 2; n++) for (const f of (v = valsOf({ u, media: { [m]: x } }, m, now, px), fs)) if ((f.from || f.pick) && now[f.k] !== undefined && v[f.k] !== now[f.k]) for (const q of f.g ? fs.filter((y) => y.g === f.g) : [f]) x.own[q.k] = String(now[q.k] ?? "");
   return x;
 }
 /* 食べログとぐるなびの、同じクーポンの組み合わせを当てる。似ている順に結び、似ていなければ別々にする */
