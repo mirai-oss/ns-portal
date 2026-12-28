@@ -7,6 +7,8 @@ const bad = (msg: string): never => { throw new GbpError(400, msg); };
 const ck = <T>(r: { data: T; error: any }): T => { if (r.error) { console.error("cpn db", r.error.code); throw new GbpError(500, "保存・読み込みに失敗しました"); } return r.data; };
 // 媒体に自動で入れてよい欄。お店のパソコンの SHOP_COUPON_WRITE と合わせる（本物で試して、よければ増やす）。ぐるなびは 12/28 にうお蔵で試して、社長の了解で全店に開けた（期限はまだ）。食べログの文以外の欄は 12/28 に黒霧屋で試して全店に開けた
 export const CAN: Record<string, string[]> = { tabelog: ["show", "host", "content", "terms", "when", "seat", "note", "until", "visit", "renew"], gnavi: ["show", "kind", "time", "content", "c1", "c2", "c3", "c4", "c5"] };
+// 新しく作る（new）・消す（del）・並べ替える（order）を、画面から頼める媒体。お店のパソコンの SHOP_COUPON_OPS と合わせる。本物で試してから開ける
+export const OPS: Record<string, string[]> = { tabelog: [], gnavi: [] };
 const F = (m: string): any[] => (COUPON as any)[m].fields.filter((f: any) => !f.list);
 
 export function cleanU(v: any) {
@@ -36,40 +38,51 @@ async function load(sb: Sb, brandId: string) {
     sb.from("shp_current").select("brand_id,media,fields,read_at").eq("brand_id", brandId)]).then((xs) => (xs as any[]).map((x) => ck<any>(x))) as any[][];
   const ids = accounts.map((a) => a.id);
   const [jobs, plans] = ids.length ? await Promise.all([
-    sb.from("crs_push_jobs").select("account_id,status,changes,result,error,error_kind,created_at,finished_at").eq("kind", "shop_update").neq("status", "cancelled").in("account_id", ids).order("created_at", { ascending: false }).limit(40),
+    sb.from("crs_push_jobs").select("account_id,kind,status,changes,expected,result,error,error_kind,created_at,finished_at").in("kind", ["shop_update", "shop_coupon"]).neq("status", "cancelled").in("account_id", ids).order("created_at", { ascending: false }).limit(60),
     sb.from("shp_scheduled").select("account_id,run_on,changes").is("queued_at", null).in("account_id", ids).order("run_on")]).then((xs) => (xs as any[]).map((x) => ck<any>(x))) as any[][] : [[], []];
   const media: Record<string, any> = {};
   for (const m of Object.keys(COUPON)) {
     const a = accounts.find((x) => x.media === m); if (!a) continue;
     const cur = current.find((x) => x.media === m), list = Array.isArray(cur?.fields?.coupons) ? cur.fields.coupons : null;
     media[m] = { account: a.id, readAt: cur?.read_at ?? null, ready: !!list && list.every((c: any) => c.f), shape: Array.isArray(cur?.fields?.coupon_shape) ? cur.fields.coupon_shape : [], list: list ?? [],
-      jobs: jobs.filter((j) => j.account_id === a.id && Array.isArray(j.changes?.coupons)), plans: plans.filter((p) => p.account_id === a.id && Array.isArray(p.changes?.coupons)) };
+      jobs: jobs.filter((j) => j.account_id === a.id && j.kind === "shop_update" && Array.isArray(j.changes?.coupons)), ops: jobs.filter((j) => j.account_id === a.id && j.kind === "shop_coupon"), plans: plans.filter((p) => p.account_id === a.id && Array.isArray(p.changes?.coupons)) };
   }
   return { rows, media };
+}
+const isOpen = (j: any) => ["queued", "running"].includes(j.status);
+// いちばん新しい仕事の様子。失敗は、次に頼むまで（並べ替えと削除は、1日だけ）見せる
+function opView(x: any, hit: (ch: any) => boolean, day = true) {
+  const j = x.ops.find((y: any) => hit(y.changes ?? {}));
+  if (!j) return { busy: false, error: "" };
+  const ng = j.status === "failed" || (j.status === "done" && j.result?.verified !== true), old = day && Date.now() - Date.parse(j.finished_at ?? j.created_at) > 864e5;
+  return { busy: isOpen(j), error: ng && !old ? j.error || "そのとおりになったかを確かめられませんでした。媒体の画面を見てください" : "" };
 }
 const setIn = (j: any, id: string) => (j.changes.coupons as any[]).find((x) => String(x.id) === id)?.set ?? null;
 // 媒体の今の内容。直している途中の欄は、入れる内容で見せる
 function seen(x: any, c: any) {
-  const open = x.jobs.filter((j: any) => ["queued", "running"].includes(j.status) && setIn(j, String(c.id))).reverse(), now = Object.assign({}, c.f, ...open.map((j: any) => setIn(j, String(c.id))));
+  const open = x.jobs.filter((j: any) => isOpen(j) && setIn(j, String(c.id))).reverse(), now = Object.assign({}, c.f, ...open.map((j: any) => setIn(j, String(c.id))));
   const last = x.jobs.find((j: any) => setIn(j, String(c.id))), failed = last && (last.status === "failed" || (last.status === "done" && last.result?.verified !== true));
-  return { id: String(c.id), no: c.no, now, courses: c.courses ?? [], expired: c.expired === true, busy: open.length > 0, error: failed ? (last.error || "入ったかどうかを確かめられませんでした。媒体の画面を見てください") : "",
+  return { id: String(c.id), no: c.no, now, courses: c.courses ?? [], shown: c.shown !== false, expired: c.expired === true, gone: opView(x, (ch) => ch.op === "del" && ch.id === String(c.id)), busy: open.length > 0, error: failed ? (last.error || "入ったかどうかを確かめられませんでした。媒体の画面を見てください") : "",
     plans: x.plans.flatMap((p: any) => { const set = setIn(p, String(c.id)); return set ? [{ on: p.run_on, set }] : []; }) };
 }
 export async function couponList(sb: Sb, c: Caller, brandId: string) {
   const { rows, media } = await load(sb, brandId);
-  return { canEdit: c.admin, brandId, rows: rows.map((r) => ({ id: r.id, version: r.version, updatedAt: r.updated_at, u: r.u, media: r.media })),
-    media: Object.fromEntries(Object.entries(media).map(([m, x]) => [m, { name: (COUPON as any)[m].name, readAt: x.readAt, ready: x.ready, stopped: x.shape, can: CAN[m] ?? [], coupons: x.ready ? x.list.map((y: any) => seen(x, y)) : [] }])) };
+  return { canEdit: c.admin, brandId, rows: rows.map((r) => ({ id: r.id, version: r.version, updatedAt: r.updated_at, u: r.u, media: r.media,
+    making: Object.fromEntries(Object.keys(r.media).filter((m) => !r.media[m].no && media[m]).map((m) => [m, opView(media[m], (ch) => ch.op === "new" && ch.ref === r.id, false)])) })),
+    media: Object.fromEntries(Object.entries(media).map(([m, x]) => [m, { name: (COUPON as any)[m].name, readAt: x.readAt, ready: x.ready, stopped: x.shape, can: CAN[m] ?? [], ops: OPS[m] ?? [], sort: opView(x, (ch) => ch.op === "order"), working: x.ops.some(isOpen), coupons: x.ready ? x.list.map((y: any) => seen(x, y)) : [] }])) };
 }
 export async function couponSave(sb: Sb, c: Caller, brandId: string, b: any): Promise<string[]> {
-  if (!c.admin) throw new GbpError(403, "クーポンを変えられるのは、社長・本部だけです");
+  admin(c);
   const { rows, media } = await load(sb, brandId), old = b.id ? rows.find((r) => r.id === b.id) : null;
   if (b.id && (!old || old.version !== b.version)) throw new GbpError(409, "ほかの人が先に直しました。読み直してから、もう一度直してください", "conflict");
-  const row: any = { u: cleanU(b.u), media: {} }, items: any[] = [], names: string[] = [];
+  const row: any = { u: cleanU(b.u), media: {} }, items: any[] = [], names: string[] = [], adds: any[] = [];
   for (const [m, x] of Object.entries((b.media ?? {}) as Record<string, any>)) {
     if (!Object.hasOwn(media, m)) bad("この媒体とは、まだつながっていません");
+    if (!String(x?.no ?? "")) { const add = addNew(media[m], m, row, x, old, b.push === true); if (add) adds.push(add); continue; }
     const raw = media[m].ready ? media[m].list.find((y: any) => String(y.id) === String(x?.no)) : null;
     if (!raw) bad(`${(COUPON as any)[m].name}のクーポンが見つかりません。媒体の今の内容を読み直してください`);
     const s = seen(media[m], raw), was = old?.media?.[m]?.no === String(raw.id) ? old.media[m] : null;
+    if (b.push === true && s.gone.busy) bad(`${(COUPON as any)[m].name}から消している途中です。終わってから直してください`);
     row.media[m] = { no: String(raw.id), own: cleanOwn(m, x.own), vals: was?.vals ?? { ...raw.f }, base: was?.base ?? { ...raw.f } };
     const l: any = look(row, m, s.now);
     row.media[m].vals = l.v;
@@ -89,5 +102,73 @@ export async function couponSave(sb: Sb, c: Caller, brandId: string, b: any): Pr
   const r = ck(await sb.rpc("shp_coupon_save", { p_brand: brandId, p_id: old?.id ?? null, p_version: old?.version ?? 0, p_u: row.u, p_media: row.media, p_user: c.id }));
   if (!r) throw new GbpError(409, "ほかの人が先に直しました。読み直してから、もう一度直してください", "conflict");
   if (items.length) ck(await sb.rpc("shp_push", { p_items: items, p_user: c.id }));
+  for (const a of adds) if (ck(await sb.rpc("shp_coupon_op", { p_account: a.account, p_changes: { op: "new", ref: (r as any).id, set: a.set }, p_expected: { ids: a.ids }, p_user: c.id }))) names.push(a.name);
+  return names;
+}
+// まだその媒体に出していないクーポン。push なら、新しく作る仕事の中身を返す
+function addNew(x: any, m: string, row: any, v: any, old: any, push: boolean) {
+  const d = (COUPON as any)[m], was = old?.media?.[m], kept = was && !was.no, open = kept && x.ops.some((j: any) => isOpen(j) && j.changes?.op === "new" && j.changes.ref === old.id);
+  if (!(OPS[m] ?? []).includes("new") && !kept) bad(`${d.name}に新しく出すのは、まだ準備中です`);
+  row.media[m] = { no: "", own: cleanOwn(m, v.own), vals: {}, base: {} };
+  const l: any = look(row, m, undefined);
+  row.media[m].vals = l.v;
+  for (const f of F(m)) if (f.opts && !f.hide?.(l.v) && !f.opts.includes(l.v[f.k])) bad(`${d.name}の${f.label}を選んでください`);
+  if (!push || open) return null;
+  if (!(OPS[m] ?? []).includes("new")) return null;
+  if (!x.ready) bad(`${d.name}の今の内容を、まだ読めていません。「媒体の今の内容を読み直す」を押してください`);
+  if (x.shape.length) bad(`${d.name}の編集画面が変わったので、入れるのを止めています`);
+  if (l.warn) bad(`${d.name}: ${l.warn}`);
+  if (l.ng.length) bad(`${d.name}の${F(m).find((f) => f.k === l.ng[0]).label}を直してください（字数が多いか、空です）`);
+  if (x.list.length >= d.most) bad(`${d.name}のクーポンは${d.most}枚までです。先に1枚消してください`);
+  if (d.seen && l.v.show === "表示" && x.list.filter((c: any) => c.shown && !c.expired).length >= d.seen) bad(`${d.name}でお客様に見せられるのは${d.seen}枚までです。先に1枚「非表示」にしてください`);
+  // 前の仕事が途中で終わっていたら、そのときの番号のまま頼む（もう作れていたら、2枚目を作らない）
+  const last = kept ? x.ops.find((j: any) => j.changes?.op === "new" && j.changes.ref === old.id && Array.isArray(j.expected?.ids)) : null;
+  return { account: x.account, name: d.name, ids: last?.expected.ids ?? x.list.map((c: any) => String(c.id)), set: Object.fromEntries(l.ch.map((k: string) => [k, l.v[k]])) };
+}
+const admin = (c: Caller) => { if (!c.admin) throw new GbpError(403, "クーポンを変えられるのは、社長・本部だけです"); };
+// 媒体から消す。items = [{ m, no }]。まだどこにも出していない行は、id だけで台帳から消す
+export async function couponDelete(sb: Sb, c: Caller, brandId: string, b: any): Promise<string[]> {
+  admin(c);
+  const { rows, media } = await load(sb, brandId), items = Array.isArray(b.items) ? b.items : [], go: any[] = [];
+  if (!items.length) {
+    const r = rows.find((x) => x.id === b.id);
+    if (!r) bad("消す媒体を選んでください");
+    if (ck(await sb.rpc("shp_coupon_forget", { p_brand: brandId, p_id: r.id, p_user: c.id })) !== true) bad("媒体に出ているか、出している途中なので、消せませんでした。読み直してください");
+    return [];
+  }
+  for (const it of items) {
+    const m = String(it?.m), x = Object.hasOwn(media, m) ? media[m] : null, d = (COUPON as any)[m];
+    if (!x || !(OPS[m] ?? []).includes("del")) bad(`${d?.name ?? "この媒体"}のクーポンを消すのは、まだ準備中です`);
+    const raw = x.ready ? x.list.find((y: any) => String(y.id) === String(it.no)) : null;
+    if (!raw) bad(`${d.name}のクーポンが見つかりません。読み直してください`);
+    if (x.shape.length) bad(`${d.name}の画面が変わったので、止めています`);
+    const s = seen(x, raw);
+    if (s.busy || s.gone.busy) bad(`${d.name}は、いま変更中です。終わってから消してください`);
+    go.push({ name: d.name, account: x.account, id: String(raw.id), f: raw.f });
+  }
+  const names: string[] = [];
+  for (const g of go) if (ck(await sb.rpc("shp_coupon_op", { p_account: g.account, p_changes: { op: "del", id: g.id }, p_expected: { f: [g.f] }, p_user: c.id }))) names.push(g.name);
+  if (!names.length) throw new GbpError(409, "ほかの変更が入っている途中です。終わってから、もう一度押してください", "conflict");
+  return names;
+}
+// 並べ替え。ids = 台帳の順（無ければ変えない）、orders = { 媒体: { ids: 新しい順, was: 見ていた順 } }
+export async function couponSort(sb: Sb, c: Caller, brandId: string, b: any): Promise<string[]> {
+  admin(c);
+  const { media } = await load(sb, brandId), go: any[] = [], strs = (v: any) => Array.isArray(v) && v.length <= 50 ? v.map(String) : bad("順番の形が正しくありません") as never;
+  for (const [m, o] of Object.entries((b.orders ?? {}) as Record<string, any>)) {
+    const x = Object.hasOwn(media, m) ? media[m] : null, d = (COUPON as any)[m];
+    if (!x || !(OPS[m] ?? []).includes("order")) bad(`${d?.name ?? "この媒体"}の並べ替えは、まだ準備中です`);
+    const ids: string[] = strs(o?.ids), was: string[] = strs(o?.was), cur = x.list.map((y: any) => String(y.id));
+    if (!x.ready || was.join() !== cur.join()) throw new GbpError(409, `${d.name}の順番が、先に変わっていました。読み直してから、もう一度並べ替えてください`, "conflict");
+    if (new Set(ids).size !== ids.length || [...ids].sort().join() !== [...cur].sort().join()) bad("順番の形が正しくありません");
+    if (ids.join() !== cur.join()) go.push({ name: d.name, account: x.account, ids, was });
+  }
+  if (b.ids !== undefined) {
+    const ids = strs(b.ids);
+    if (!ids.every((x: string) => /^[0-9a-f-]{36}$/.test(x)) || ck(await sb.rpc("shp_coupon_sort", { p_brand: brandId, p_ids: ids })) !== true) throw new GbpError(409, "クーポンの数が、先に変わっていました。読み直してから、もう一度並べ替えてください", "conflict");
+  }
+  const names: string[] = [];
+  for (const g of go) if (ck(await sb.rpc("shp_coupon_op", { p_account: g.account, p_changes: { op: "order", ids: g.ids }, p_expected: { ids: g.was }, p_user: c.id }))) names.push(g.name);
+  if (go.length && names.length < go.length) throw new GbpError(409, `${go.filter((g) => !names.includes(g.name)).map((g) => g.name).join("・")}は、ほかの変更が入っている途中です。終わってから、もう一度押してください`, "conflict");
   return names;
 }

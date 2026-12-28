@@ -4,6 +4,7 @@ import { assert, assertEquals, assertRejects, assertThrows } from "jsr:@std/asse
 import { cleanHours, cleanOwn, cleanShop, handle } from "./core.ts";
 import { COUPON, guessU, linkOwn, look, pairUp } from "../../../media-fields.js";
 import { hoursDiff, hoursStop, MEDIA } from "../../../shop-fields.js";
+import { OPS } from "./coupons.ts";
 import { compare, EMPTY_OWN, flat, hoursSame, hoursText, jobView, letterOf, nameNote, pushOf, couponNotes, planView, yearEnd, couponPush, couponView } from "./media.ts";
 
 const WD = ["mon", "tue", "wed", "thu", "fri"], band = (days: string[], open: string, close: string, food = "", drink = "") => ({ days, open, close, food, drink, name: "" });
@@ -178,6 +179,37 @@ Deno.test("クーポンの保存: 入れてよい欄だけを頼む。権限・�
   const w = mk({ jobs: [{ account_id: "a1", kind: "shop_update", status: "queued", changes: { coupons: [{ id: "7", set: { content: "新しい内容", seat: "利用不可" } }] } }] }), r2: any = await handle(w.sb, who(true), b);
   assertEquals([r2.pushed.includes("食べログ"), r2.media.tabelog.coupons[0].busy, r2.media.tabelog.coupons[0].now.content], [false, true, "新しい内容"]);
   const old = { ...TBF, renew: "しない", until: "2025-11-30" }, e = ledger({ tabelog: old }) as any; e.u.title = "x"; assert(look(e, "tabelog", old).warn.includes("過ぎています")); e.u.until = "2099-01-31"; assertEquals(look(e, "tabelog", old).warn, "");
+});
+
+Deno.test("クーポンを新しく作る・消す・並べ替える: 開けた媒体だけ。枚数・字数・動いている仕事・見ていた順で止める", async () => {
+  const id = "00000000-0000-4000-8000-0000000000aa", id2 = "00000000-0000-4000-8000-0000000000bb", keep = structuredClone(OPS);
+  const mk = (x: any = {}) => { const f = fake(); f.sb.rpc = (n: string, a: any) => { f.calls.push([n, a]); return Promise.resolve({ data: n === "shp_coupon_save" ? { id, version: 1 } : n === "shp_coupon_op" ? (x.taken ? null : "job") : true, error: null }); };
+    f.T.shp_coupons = x.rows ?? []; f.T.crs_push_jobs = x.jobs ?? []; f.T.shp_scheduled = []; const n = x.n ?? 2;
+    f.T.shp_current = ["tabelog", "gnavi"].map((media) => ({ brand_id: B1, media, read_at: "2026-12-28T00:00:00Z", fields: { coupons: Array.from({ length: n }, (_, i) => ({ id: String(i + 1), no: String(i + 1), shown: true, expired: false, f: { ...(media === "gnavi" ? GNF : TBF), content: "元" + i }, courses: [] })), coupon_shape: x.shape ?? [] } })); return f; };
+  const u = { title: "新しいクーポン", terms: ["併用不可"], present: "予約時", note: "", time: "lunch", seat: true, renew: true, until: "", sep: "/" }, add = { action: "couponSave", brandId: B1, version: 0, u, media: { tabelog: { no: "", own: { host: "幹事専用特典" } }, gnavi: { no: "", own: {} } }, push: true };
+  try {
+    { const f = mk(); await assertRejects(() => handle(f.sb, who(true), add), Error, "まだ準備中です"); await assertRejects(() => handle(f.sb, who(true), { action: "couponDelete", brandId: B1, items: [{ m: "tabelog", no: "1" }] }), Error, "まだ準備中です"); await assertRejects(() => handle(f.sb, who(true), { action: "couponSort", brandId: B1, orders: { tabelog: { ids: ["2", "1"], was: ["1", "2"] } } }), Error, "まだ準備中です"); assertEquals(f.calls, []); }
+    OPS.tabelog = OPS.gnavi = ["new", "del", "order"];
+    const f = mk(), r: any = await handle(f.sb, who(true), add); assertEquals([r.pushed, f.calls.map((x) => x[0])], [["食べログ", "ぐるなび"], ["shp_coupon_save", "shp_coupon_op", "shp_coupon_op"]]);
+    assertEquals(f.calls[1][1], { p_account: "a1", p_changes: { op: "new", ref: id, set: { show: "表示", host: "幹事専用特典", content: "新しいクーポン", terms: "併用不可", when: "予約時", seat: "利用可", note: "", visit: "来店日も期限まで", renew: "する" } }, p_expected: { ids: ["1", "2"] }, p_user: "u1" });
+    assertEquals(f.calls[2][1].p_changes.set, { show: "表示", kind: "ランチクーポン", time: "ランチ", content: "新しいクーポン", c1: "併用不可", c2: "予約時", c3: "", c4: "", c5: "", renew: "自動更新" }); assertEquals(f.calls[0][1].p_media.tabelog.no, "");
+    { const g = mk(); await handle(g.sb, who(true), { ...add, push: false }); assertEquals(g.calls.map((x) => x[0]), ["shp_coupon_save"]); }
+    for (const [x, m, o, w] of [[add, "社長・本部だけ", {}, who(false)], [add, "10枚まで", { n: 10 }], [{ ...add, media: { gnavi: { no: "", own: {} } } }, "6枚まで", { n: 6 }], [add, "止めています", { shape: ["増えた"] }], [{ ...add, u: { ...u, terms: [] } }, "利用条件を直して", {}], [{ ...add, u: { ...u, renew: false, until: "2099-01-31" }, media: { gnavi: { no: "", own: {} } } }, "自動で延ばす", {}]] as any[]) { const y = mk(o); await assertRejects(() => handle(y.sb, w ?? who(true), x), Error, m); assertEquals(y.calls, []); }
+    // 途中で止まった分は、前に見ていた番号のまま頼み直す（2枚目を作らない）。動いている間は、もう一度頼まない
+    const row = { id, brand_id: B1, version: 1, u, media: { tabelog: { no: "", own: {}, vals: {}, base: {} } } }, job = (o: any) => ({ account_id: "a1", kind: "shop_coupon", status: "failed", error: "わからない", created_at: "2026-12-28T00:00:00Z", changes: { op: "new", ref: id }, expected: { ids: ["1"] }, ...o }), redo = { ...add, id, version: 1, media: { tabelog: { no: "", own: {} } } };
+    { const g = mk({ rows: [row], jobs: [job({})] }), z: any = await handle(g.sb, who(true), redo); assertEquals([g.calls[1][1].p_expected.ids, z.rows[0].making.tabelog], [["1"], { busy: false, error: "わからない" }]); }
+    { const g = mk({ rows: [row], jobs: [job({ status: "running" })] }), z: any = await handle(g.sb, who(true), redo); assertEquals([g.calls.map((x) => x[0]), z.media.tabelog.working, z.rows[0].making.tabelog.busy], [["shp_coupon_save"], true, true]); }
+    // 消す
+    const del = { action: "couponDelete", brandId: B1, items: [{ m: "tabelog", no: "2" }] };
+    { const g = mk(), z: any = await handle(g.sb, who(true), del); assertEquals([z.pushed, g.calls.length, g.calls[0][1].p_changes, g.calls[0][1].p_expected.f[0].content], [["食べログ"], 1, { op: "del", id: "2" }, "元1"]); }
+    for (const [x, m, o, w] of [[del, "社長・本部だけ", {}, who(false)], [{ ...del, items: [{ m: "tabelog", no: "9" }] }, "見つかりません", {}], [del, "変更中", { jobs: [job({ status: "queued", changes: { op: "del", id: "2" } })] }], [{ ...del, items: [] }, "消す媒体", {}]] as any[]) { const y = mk(o); await assertRejects(() => handle(y.sb, w ?? who(true), x), Error, m); assertEquals(y.calls, []); }
+    await assertRejects(() => handle(mk({ taken: true }).sb, who(true), del), Error, "途中です");
+    { const g = mk({ rows: [row] }); await handle(g.sb, who(true), { ...del, items: [], id }); assertEquals(g.calls, [["shp_coupon_forget", { p_brand: B1, p_id: id, p_user: "u1" }]]); }
+    // 並べ替え
+    const sort = { action: "couponSort", brandId: B1, ids: [id2, id], orders: { tabelog: { ids: ["2", "1"], was: ["1", "2"] }, gnavi: { ids: ["1", "2"], was: ["1", "2"] } } };
+    { const g = mk(), z: any = await handle(g.sb, who(true), sort); assertEquals([z.pushed, g.calls.map((x) => x[0]), g.calls[1][1].p_changes, g.calls[1][1].p_expected], [["食べログ"], ["shp_coupon_sort", "shp_coupon_op"], { op: "order", ids: ["2", "1"] }, { ids: ["1", "2"] }]); } // 同じ順の媒体には頼まない
+    for (const [o, m] of [[{ ids: ["2", "1"], was: ["2", "1"] }, "先に変わって"], [{ ids: ["2", "2"], was: ["1", "2"] }, "形が正しく"], [{ ids: ["2"], was: ["1", "2"] }, "形が正しく"]] as any[]) { const y = mk(); await assertRejects(() => handle(y.sb, who(true), { ...sort, orders: { tabelog: o } }), Error, m); assertEquals(y.calls, []); }
+  } finally { Object.assign(OPS, keep); }
 });
 
 // ---- 画面と同じ決まり（shop-fields.js）----

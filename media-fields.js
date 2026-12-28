@@ -1,31 +1,32 @@
 /* 媒体の編集画面の、欄の一覧（2026-12-28）。画面（coupons.html）と、サーバー（shop-api）の両方が、このファイルを使う。
    媒体の画面が変わったら、ここと、お店のパソコンの lib/media/coupon-form.js（欄の控え）を直す。
    欄: k=名前（coupon-form.js の f と同じ） label=媒体の画面の見出し max=字数 opts=選べる物 date=日付 list=見るだけ g=ひとまとまりで扱う欄
-       from=統一の内容 u からの作り方（無い欄は、媒体だけの欄。今の設定のまま）
-   台帳の1行: { u, media: { 媒体: { no=媒体のクーポン番号, own=その媒体だけの内容, vals=入れたい内容, base=最後に合っていた内容 } } } */
+       from=統一の内容 u からの作り方（無い欄は、媒体だけの欄。今の設定のまま） def=新しく作るときの初めの値
+   most=登録できる枚数 seen=お客様に見せられる枚数
+   台帳の1行: { u, media: { 媒体: { no=媒体のクーポン番号（'' = まだその媒体に出していない）, own=その媒体だけの内容, vals=入れたい内容, base=最後に合っていた内容 } } } */
 export const len = (v) => [...String(v ?? "").replace(/\n/g, "")].length;
 export const lenHalf = (v) => Math.ceil([...String(v ?? "").replace(/\n/g, "")].reduce((n, c) => n + (/[\x20-\x7e\uff61-\uff9f]/.test(c) ? .5 : 1), 0)); // ぐるなびは、半角を0.5字と数える
 export const flat = (v) => String(v ?? "").normalize("NFKC").replace(/\s+/g, ""); // 空白と全角・半角の違いは、同じと見る
 export const TIME = { both: "ランチ&ディナー", dinner: "ディナー", lunch: "ランチ" };
 const today = () => new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
-const SHOW = { k: "show", opts: ["表示", "非表示"], only: 1 };
+const SHOW = { k: "show", opts: ["表示", "非表示"], only: 1, def: "表示" };
 export const lines = (u) => [...u.terms, u.present, u.note].map((x) => String(x ?? "").trim()).filter(Boolean);
 
 export const COUPON = {
-  tabelog: { name: "食べログ", cnt: len, fields: [
+  tabelog: { name: "食べログ", cnt: len, most: 10, fields: [
     { ...SHOW, label: "表示設定" },
-    { k: "host", label: "特典種別", opts: ["通常", "幹事専用特典"], only: 1 },
+    { k: "host", label: "特典種別", opts: ["通常", "幹事専用特典"], only: 1, def: "通常" },
     { k: "content", label: "クーポン内容", req: 1, max: 80, from: (u) => u.title },
     { k: "terms", label: "利用条件", req: 1, max: 120, from: (u) => u.terms.map((x) => x.trim()).filter(Boolean).join(u.sep || "/") },
     { k: "when", label: "提示条件", max: 80, from: (u) => u.present },
     { k: "seat", label: "席のみ予約利用可否", opts: ["利用可", "利用不可"], from: (u) => u.seat ? "利用可" : "利用不可" },
     { k: "note", label: "備考", max: 80, from: (u) => u.note },
     { k: "until", label: "有効期限", req: 1, date: 1, auto: (v) => v.renew === "する", from: (u) => u.until },
-    { k: "visit", label: "ネット予約のとき", opts: ["来店日も期限まで", "来店日が期限のあとでもよい"], only: 1 },
+    { k: "visit", label: "ネット予約のとき", opts: ["来店日も期限まで", "来店日が期限のあとでもよい"], only: 1, def: "来店日も期限まで" },
     { k: "renew", label: "自動更新", opts: ["する", "しない"], from: (u) => u.renew ? "する" : "しない", hint: "「する」なら、期限が1か月ずつ延びます" },
     { k: "courses", label: "このクーポンが使えるコース", list: 1 }],
     check: (u, own, v, ch) => ch.length && v.renew === "しない" && v.until < today() ? `期限（${v.until}）が過ぎています。食べログは、過ぎた期限のままでは保存できません。統一の画面の「期限」を「この日まで」にして、先の日付を入れてください。` : "" },
-  gnavi: { name: "ぐるなび", cnt: lenHalf, fields: [
+  gnavi: { name: "ぐるなび", cnt: lenHalf, most: 12, seen: 6, fields: [
     { ...SHOW, label: "PC・モバイルへの表示" },
     { k: "kind", label: "クーポンの種類", opts: ["通常クーポン", "ランチクーポン"], from: (u) => u.time === "lunch" ? "ランチクーポン" : "通常クーポン" },
     { k: "time", label: "利用可能な時間帯", opts: Object.values(TIME), from: (u) => TIME[u.time] },
@@ -35,7 +36,7 @@ export const COUPON = {
     { k: "start", label: "開始日", date: 1, only: 1, hide: (v) => v.renew !== "期間指定" },
     { k: "until", label: "終了日", date: 1, auto: (v) => v.renew !== "期間指定", hide: (v) => v.renew !== "期間指定", from: (u) => u.until },
     { k: "courses", label: "コース設定", list: 1 }],
-    check: (u, own, v, ch) => ch.some((k) => /^c\d$/.test(k)) && lines(u).length > 5 && !["c1", "c2", "c3", "c4", "c5"].some((k) => own[k] !== undefined) ? `条件が${lines(u).length}つあります。ぐるなびは5つまでなので、6つ目からは入りません。短くまとめてください。` : "" },
+    check: (u, own, v, ch) => ch.some((k) => /^c\d$/.test(k)) && lines(u).length > 5 && !["c1", "c2", "c3", "c4", "c5"].some((k) => own[k] !== undefined) ? `条件が${lines(u).length}つあります。ぐるなびは5つまでなので、6つ目からは入りません。短くまとめてください。` : ch.includes("start") ? "ぐるなびに新しく出すときは、期限は「自動で延ばす」だけです。「この日まで」は、まだ自動で入れられません。" : "" },
 };
 const fieldsOf = (m) => COUPON[m].fields.filter((f) => !f.list);
 export const emptyU = () => ({ title: "", terms: [], present: "", note: "", time: "both", seat: true, renew: true, until: "", sep: "/" });
@@ -45,19 +46,20 @@ export function valsOf(row, m, now) {
   const x = row.media[m] || {}, own = x.own || {}, o = {};
   for (const f of fieldsOf(m)) {
     const mine = f.g ? fieldsOf(m).some((q) => q.g === f.g && own[q.k] !== undefined) : own[f.k] !== undefined;
-    o[f.k] = String(mine ? own[f.k] ?? x.vals?.[f.k] ?? now?.[f.k] ?? "" : f.from ? f.from(row.u) ?? "" : now?.[f.k] ?? "");
+    o[f.k] = String(mine ? own[f.k] ?? x.vals?.[f.k] ?? now?.[f.k] ?? "" : f.from ? f.from(row.u) ?? "" : now?.[f.k] ?? (now ? "" : f.def ?? ""));
   }
   for (const f of fieldsOf(m)) if (f.auto?.(o) && now?.[f.k] !== undefined) o[f.k] = now[f.k]; // 自動で延びる期限は、媒体にまかせる
   return o;
 }
+/* now が無い = これから新しく作る。そのときの ch は、入れる欄の全部 */
 /* 媒体の1つ分: 入れたい内容 v・今と違う欄 ch・直さないと入らない欄 ng・その媒体だけの内容になっている欄 own */
 export function look(row, m, now) {
   const d = COUPON[m], v = valsOf(row, m, now), own = row.media[m]?.own || {}, ch = [], ng = [], mine = [];
   for (const f of fieldsOf(m)) {
     if (f.from && valsOf({ ...row, media: { ...row.media, [m]: { ...row.media[m], own: Object.fromEntries(Object.entries(own).filter(([k]) => k !== f.k && !(f.g && fieldsOf(m).find((q) => q.k === k)?.g === f.g))) } } }, m, now)[f.k] !== v[f.k]) mine.push(f.k);
     if (f.hide?.(v)) continue;
-    if (now && flat(now[f.k]) !== flat(v[f.k])) ch.push(f.k);
-    if ((f.max && d.cnt(v[f.k]) > f.max) || (f.req && !v[f.k].trim())) ng.push(f.k);
+    if (now ? flat(now[f.k]) !== flat(v[f.k]) : !f.auto?.(v)) ch.push(f.k);
+    if ((f.max && d.cnt(v[f.k]) > f.max) || (f.req && !v[f.k].trim() && (now || !f.auto?.(v)))) ng.push(f.k);
   }
   return { v, ch, ng, own: mine, warn: d.check ? d.check(row.u, own, v, ch) : "" };
 }
