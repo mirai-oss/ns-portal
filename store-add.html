@@ -147,7 +147,7 @@ const AREAS=[["東京都 新宿区",35.6938,139.7034],["東京都 台東区（�
   ["千葉県 千葉市",35.6074,140.1065],["宮城県 仙台市",38.2682,140.8694],["北海道 札幌市",43.0618,141.3545],["愛知県 名古屋市",35.1815,136.9066],
   ["大阪府 大阪市",34.6937,135.5023],["福岡県 福岡市",33.5904,130.4017]];
 
-const S={me:null,tab:"prog",P:null,corps:[],vendors:[],accounts:[],draftId:null,busy:false,detail:{},extract:{},result:null,msg:null,err:null};
+const S={me:null,tab:"prog",P:null,corps:[],corpNames:{},activeCorp:null,leaseAuto:false,formTouched:false,vendors:[],accounts:[],draftId:null,busy:false,detail:{},extract:{},result:null,msg:null,err:null};
 const today=()=>new Date(Date.now()+9*3600e3).toISOString().slice(0,10);
 async function rpc(name,args){
   const r=await authed("/rest/v1/rpc/"+name,{method:"POST",body:JSON.stringify(args||{})});
@@ -280,31 +280,69 @@ const sec=(title,inner,cls="",note="")=>`<div class="card ${cls}"><h2>${esc(titl
 function formHtml(){
   const corp=[["","選んでください"],...S.corps.map(c=>[c.name,c.name])];
   const vend=[["","新しい委託先を入力する"],...S.vendors.map(v=>[v.id,v.name])];
-  const acc=[["","選んでください"],...S.accounts.map(a=>[a.id,`${BANK[a.bank_code]||a.bank_code}・${LOGIN[a.login_group]||a.login_group}・下4桁 ${a.account_last4}${a.display_name?"（"+a.display_name+"）":""}`])];
+  const acc=[["","選んでください"],...S.accounts.map(a=>[a.id,accLabel(a)])];
   const YN=[["","未定"],["あり","あり"],["なし","なし"]];
-  return `<div class="card"><h2>運営の形</h2><div class="note">選んだ形に合わせて、下の欄が変わります。</div><div class="kind">${["A","B","C"].map(k=>`<label><input type="radio" name="form" value="${k}" ${k==="C"?"checked":""}>${FORM_LABEL[k]}</label>`).join("")}</div></div>`
+  return `<div class="card"><h2>借りている会社と、運営の形</h2><div class="note">最初に、どの会社の賃貸借契約かを選んでください。</div>
+    <div class="grid">${fld("lease_corporation","どの会社の賃貸借契約ですか（借りている会社）",{req:1,options:corp})}</div><div class="note" id="leasenote"></div>
+    <label>運営の形（選んだ形に合わせて、下の欄が変わります）</label><div class="kind">${["A","B","C"].map(k=>`<label><input type="radio" name="form" value="${k}" ${k==="C"?"checked":""}>${FORM_LABEL[k]}</label>`).join("")}</div></div>`
   +sec("お店",fld("name","正式な店舗名",{req:1,ph:"例: ○○酒場 ○○店",note:"40文字まで。ほかの仕組みもこの名前で突き合わせます"})+fld("display_name","画面に出す短い名前",{req:1})+fld("brand","業態",{ph:"例: ○○酒場"})
     +fld("official_url","食べログなどのURL",{ph:"https://"})+fld("postal_code","郵便番号")+fld("address","住所")+fld("phone","電話番号")+fld("business_hours","営業時間",{ph:"例: 17:00〜24:00"})
     +fld("opened_on","オープン日",{type:"date"})+fld("start_month","扱い始める月",{req:1,type:"month"})
     +fld("area","天気を表示する地域",{options:[["","選んでください"],...AREAS.map((a,i)=>[String(i),a[0]])]}))
-  +sec("会社",fld("lease_corporation","借りている会社",{req:1,options:corp})+fld("revenue_corporation","売上を計上する会社",{options:[["","借りている会社と同じ"],...S.corps.map(c=>[c.name,c.name])]})+fld("mf_department_name","マネーフォワードの部門名"))
+  +sec("会社",fld("revenue_corporation","売上を計上する会社",{options:[["","借りている会社と同じ"],...S.corps.map(c=>[c.name,c.name])]})+fld("mf_department_name","マネーフォワードの部門名"))
   +sec("運営するグループ会社",fld("operator_corporation","運営する会社",{req:1,options:corp}),"only-b")
   +sec("委託先（他社）",fld("vendor_id","登録済みの委託先",{options:vend})+fld("vendor_name","会社名（新しい委託先）",{req:1,cls:"only-newvendor"})+fld("vendor_number","法人番号（13桁・Tなし）",{cls:"only-newvendor"})
-    +fld("vendor_email","精算書の送り先メール",{type:"email",cls:"only-newvendor"})+fld("vendor_invoice","インボイス登録番号（T＋13桁）")+fld("vendor_rep","代表者")+fld("vendor_address","委託先の住所"),"only-c")
+    +fld("vendor_email","精算書の送り先メール",{type:"email",cls:"only-newvendor"})+fld("vendor_invoice","インボイス登録番号（T＋13桁）")+fld("vendor_rep","代表者")+fld("vendor_address","委託先の住所"),"only-c","一覧に無い委託先は、「新しい委託先を入力する」のまま会社名を入れると、新しく追加されます。")
   +sec("委託の契約と精算の条件",fld("contract_start","契約の開始日",{type:"date",note:"空欄なら、扱い始める月の1日"})+fld("term_months","契約の期間（何か月）",{type:"number"})+fld("auto_renew","自動更新",{options:YN})
     +fld("rate","歩合（売上の何%）")+fld("fixed","固定の金額（月・税込）",{money:1})+fld("insurance","保険料（月）",{money:1})+fld("accounting","会計費（月）",{money:1})+fld("other_fixed","その他の固定費",{money:1})+fld("payment","締め日と支払日",{ph:"例: 月末締め・翌月20日払い"}),"only-bc","金額は Slack には送りません。")
   +sec("家賃",fld("landlord","家主（貸主）")+fld("rent_amount","家賃（月額）",{money:1})+fld("rent_tax","税込・税抜",{options:[["","未定"],["税込","税込"],["税抜","税抜"]]})+fld("rent_term","契約期間・更新料・敷金")+fld("rent_pay","支払日と支払い方法"))
   +sec("レジ",fld("reg_type","レジの種類",{req:1,options:[["","選んでください"],["smaregi","スマレジ"],["ubiregi","ユビレジ"],["other","その他"]]})+fld("reg_name","レジの名前",{req:1,cls:"only-other"})
     +fld("reg_url","ログイン画面のURL",{ph:"https://",cls:"only-other"})+fld("reg_owner","レジの契約名義")+fld("reg_user","ログインID")+fld("reg_pass","パスワード",{type:"password",note:"下書きには残しません。登録のときに社内情報管理へ保存します"})
     +fld("file_video","売上を取り出す手順の動画",{type:"file",cls:"only-other",note:"mp4・mov、50MBまで。パスワードが映らないように撮ってください"}),"","ログイン情報は、この店舗の「社内情報管理 → ID・パスワード」に保存します。Slackには送りません。")
-  +sec("売上の入金口座",fld("bank_mode","口座の選び方",{options:[["","まだ決まっていない"],["list","登録済みの口座から選ぶ"],["new","新しい口座を入力"]]})+fld("bank_account","登録済みの口座",{options:acc,cls:"only-list"})
+  +sec("売上の入金口座",fld("bank_mode","口座の選び方",{options:[["list","登録済みの口座から選ぶ"],["new","新しい口座を入力する"],["","まだ決まっていない"]]})+fld("bank_account","使う口座（登録済みの一覧から選ぶ）",{options:acc,cls:"only-list"})
     +fld("bank_name","銀行",{options:Object.entries(BANK),cls:"only-new"})+fld("bank_login","どのログインで見るか",{options:Object.entries(LOGIN),cls:"only-new"})+fld("bank_no","口座番号",{cls:"only-new"})
-    +fld("bank_start","この店舗で使い始める日",{type:"date",note:"前に別の店舗で使っていた口座は必ず入れてください"}),"","銀行のパスワードは入力しません。Slackには口座番号の下4桁だけを送ります。")
+    +fld("bank_start","この店舗で使い始める日",{type:"date",note:"前に別の店舗で使っていた口座は必ず入れてください"}),"","一覧に無い口座は、選び方を「新しい口座を入力する」に変えてください。銀行のパスワードは入力しません。Slackには口座番号の下4桁だけを送ります。")
   +sec("カード・QR・現金",fld("card_company","カード会社")+fld("card_terminal","カード端末番号")+fld("card_csv","カード明細の店舗名の表記")+fld("paypay","PayPay",{options:YN})+fld("cash","現金売上の扱い",{ph:"誰がどこへ入金するか"}))
   +sec("契約書の添付",fld("file_lease","賃貸借契約書",{type:"file",note:"PDF・写真（登録の後に自動読み取りができます・15MBまで）"})+fld("file_consign","業務委託契約書",{type:"file",cls:"only-bc",note:"PDF・写真（保存のみ）"})+fld("file_other","その他の書類",{type:"file"}),"","社内情報管理の「書類」に、この店舗の書類として保存します。添付は下書きに残らないので、登録する日に選んでください。")
   +sec("グループ運営の店だけ",fld("g_manager","店長・責任者")+fld("g_payroll","スタッフの給与を払う会社")+fld("g_punch","勤怠の打刻方法")+fld("g_infomart","仕入れ（インフォマートの店舗名）")+fld("g_google","Googleの店舗名")+fld("g_ads","広告・グルメサイト")+fld("g_delivery","デリバリー")+fld("g_slack","Slackの店舗チャンネル",{options:[["","未定"],["作る","作る"],["既存に入れる","既存に入れる"]]}),"only-ab")
   +`<div id="formmsg"></div><div class="right"><button class="btn ghost" data-act="clear">入力を消して新しくする</button><button class="btn ghost" data-act="saveDraft">下書き保存</button><button class="btn" data-act="confirm">確認へ進む</button></div>`;
 }
+/* ---------- 借りている会社と、口座の絞り込み ---------- */
+function accLabel(a){
+  return `${S.corpNames[a.corporation_id]||"会社の記録なし"}｜${BANK[a.bank_code]||a.bank_code}・${LOGIN[a.login_group]||a.login_group}・下4桁 ${a.account_last4}${a.display_name?"（"+a.display_name+"）":""}`;
+}
+/* 口座の一覧は、売上を計上する会社（空欄なら借りている会社）の口座と、会社の記録がない口座だけにする */
+function fillAccounts(){
+  const e=$("bank_account"); if(!e) return;
+  const name=val("revenue_corporation")||val("lease_corporation"), c=S.corps.find(x=>x.name===name), cur=e.value;
+  const list=c?[...S.accounts.filter(a=>a.corporation_id===c.id),...S.accounts.filter(a=>!a.corporation_id)]:S.accounts;
+  e.innerHTML=`<option value="">選んでください</option>`+list.map(a=>`<option value="${esc(a.id)}">${esc(accLabel(a))}</option>`).join("");
+  const kept=list.some(a=>a.id===cur); e.value=kept?cur:"";
+  let note=e.closest("[data-w]").querySelector(".note");
+  if(!note){ note=document.createElement("div"); note.className="note"; e.closest("[data-w]").appendChild(note); }
+  const hidden=S.accounts.length-list.length;
+  note.textContent=(c?`${c.name}の口座と、会社の記録がない口座を出しています`+(hidden?`（ほかの会社の口座 ${hidden} 件は出していません）`:"")+"。":"会社を選ぶと、その会社の口座に絞ります。")
+    +(cur&&!kept?" 選んでいた口座は別の会社のものなので、外しました。":"");
+}
+/* 画面の上で選んでいる会社を、まだ何も入力していないフォームの最初の値にする */
+function setDefaultLease(){
+  const e=$("lease_corporation"); if(!e) return;
+  if(e.value&&!S.leaseAuto) return;
+  const a=S.activeCorp, hit=a&&a.mode==="corp"?S.corps.find(x=>x.id===a.corporation_id):null;
+  e.value=hit?hit.name:""; S.leaseAuto=!!hit;
+  $("leasenote").textContent=hit?"画面の上で選んでいる会社を入れています。違うときは選び直してください。":"";
+  fillAccounts(); return true;
+}
+function applyActiveCorp(a){ S.activeCorp=a||null; if(S.tab!=="confirm"&&!S.formTouched) setDefaultLease(); }
+function askActiveCorp(){
+  if(window.parent===window) return;
+  try{ if(typeof window.parent.getActiveCorp==="function") applyActiveCorp(window.parent.getActiveCorp()); window.parent.postMessage({type:"ns-active-corp-request"},location.origin); }catch(e){}
+}
+window.addEventListener("message",e=>{
+  if(e.origin!==location.origin||!e.data||e.data.type!=="ns-active-corp") return;
+  applyActiveCorp(e.data.corp);
+});
+
 /* 金額の欄は画面ではカンマ付き、保存や送信には数字だけを使う（ns-form.js） */
 const val=id=>{const e=$(id); if(!e) return ""; const v=e.value.trim(); return e.hasAttribute("data-ns-money")&&window.NsForm?window.NsForm.raw(v):v};
 const formKind=()=>(document.querySelector('input[name=form]:checked')||{}).value||"C";
@@ -342,13 +380,15 @@ function collect(){
     const o={}; for(const [key,id] of Object.entries(m)){ const v=val(id); if(v) o[key]=v; }
     if(o.type!=="other"&&g==="register"){ delete o.name; delete o.url; }
     if(g==="bank"){ if(o.mode!=="list") delete o.account_id; if(o.mode!=="new"){ delete o.bank; delete o.login_group; delete o.account_no; }
-      if(o.account_id){ const s=$("bank_account"); o.account_label=s.options[s.selectedIndex].text; } }
+      if(o.account_id){ const s=$("bank_account"); o.account_label=s.options[s.selectedIndex].text; }
+      else if(o.mode==="list") delete o.mode; }   // 一覧から選んでいないときは「まだ決まっていない」と同じ
     if(Object.keys(o).length) p[g]=o;
   }
   return p;
 }
 function fill(p){
   $("form").innerHTML=formHtml();
+  S.leaseAuto=false; S.formTouched=false;
   const c=(p&&p.core)||{}; const set=(id,v)=>{ const e=$(id); if(e&&v!=null&&e.type!=="file") e.value=v; };
   if(c.form){ const r=document.querySelector(`input[name=form][value="${c.form}"]`); if(r) r.checked=true; }
   for(const x of ["name","display_name","official_url","postal_code","address","phone","business_hours","opened_on","mf_department_name","lease_corporation","revenue_corporation","operator_corporation","term_months"]) set(x,c[x]);
@@ -357,6 +397,7 @@ function fill(p){
   if(c.auto_renew!=null) set("auto_renew",c.auto_renew?"あり":"なし");
   if(p&&p.weather){ const i=AREAS.findIndex(a=>a[0]===p.weather.area); if(i>=0) set("area",String(i)); }
   for(const [g,m] of Object.entries(PMAP)) for(const [key,id] of Object.entries(m)) set(id,p&&p[g]&&p[g][key]);
+  if(!setDefaultLease()) fillAccounts();
   syncVisibility();
 }
 function validate(){
@@ -562,7 +603,13 @@ document.addEventListener("click",async e=>{
   }
   finally{ S.busy=false; b.disabled=false; }
 });
-document.addEventListener("change",e=>{ if(e.target.closest("#form")) syncVisibility(); });
+document.addEventListener("change",e=>{
+  if(!e.target.closest("#form")) return;
+  S.formTouched=true;   // 入力を始めたら、画面の上の会社が変わってもフォームは変えない
+  if(e.target.id==="lease_corporation"){ S.leaseAuto=false; $("leasenote").textContent=""; }
+  if(e.target.id==="lease_corporation"||e.target.id==="revenue_corporation") fillAccounts();
+  syncVisibility();
+});
 async function init(){
   const app=$("app");
   $("head").innerHTML=`<div style="display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap">
@@ -575,14 +622,15 @@ async function init(){
       sel("corporations?select=id,name,is_group_company&order=sort_order"),
       sel("vendor_roles?select=vendor_id&role_type=eq.operator"),
       sel("vendors?select=id,name&is_active=eq.true&order=name&limit=1000"),
-      sel("bank_accounts?select=id,bank_code,login_group,account_last4,display_name&is_active=eq.true&order=bank_code,login_group,account_last4")]);
-    S.corps=corps.filter(c=>c.is_group_company); const ops=new Set(vroles.map(x=>x.vendor_id)); S.vendors=vendors.filter(v=>ops.has(v.id)); S.accounts=accounts;
+      sel("bank_accounts?select=id,bank_code,login_group,account_last4,display_name,corporation_id&is_active=eq.true&order=bank_code,login_group,account_last4")]);
+    S.corps=corps.filter(c=>c.is_group_company); S.corpNames=Object.fromEntries(corps.map(c=>[c.id,c.name])); const ops=new Set(vroles.map(x=>x.vendor_id)); S.vendors=vendors.filter(v=>ops.has(v.id)); S.accounts=accounts;
     app.innerHTML=`<div class="tabrow"><button data-act="tab" data-k="prog">① 進み具合</button><button data-act="tab" data-k="form">② 新しい店舗を入力</button></div><div id="prog"></div><div id="form" class="hide"></div><div id="confirm" class="hide"></div>`;
     fill(null);
     const m=location.hash.match(/req=([0-9a-f-]{36})/);
     try{ await loadProgress(); }catch(e){ S.err=e.message; }
     if(m&&S.P){ const st=S.P.stores.find(x=>x.request_id===m[1]); if(st){ S.detail[st.store_id]=true; S.P.stores=[st,...S.P.stores.filter(x=>x!==st)]; } }
     await showTab("prog",false);
+    askActiveCorp();
   }catch(e){ app.innerHTML=`<div class="msg-err">${esc(e.message||e)}</div>`; }
 }
 /* ---------- 画面のリアルタイム更新（管理ボード19番）----------
