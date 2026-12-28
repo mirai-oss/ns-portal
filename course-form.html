@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>コース編集の見本 — N-Styleグループ ポータル</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f1eb;--card:#fff;--ink:#231f1a;--muted:#756d65;--line:#e4ddd4;--accent:#1a73e8;--on-accent:#fff;--accent-soft:#e8f0fe;--warn:#b45309;--warn-soft:#fff4e5;--warn-fill:#e8870e;--bad:#c62828;--bad-soft:#fdecec;--soft:#faf8f4}
+@media(prefers-color-scheme:dark){:root{--bg:#211d18;--card:#2b2620;--ink:#f2ede6;--muted:#b3aa9f;--line:#433c33;--accent:#7fb0f8;--on-accent:#0d1117;--accent-soft:#22304a;--warn:#f0b05a;--warn-soft:#382a15;--warn-fill:#c9791a;--bad:#f28b82;--bad-soft:#3d2221;--soft:#332d26}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.6;font-variant-numeric:tabular-nums}
+a{color:var(--accent);overflow-wrap:anywhere}
+h1{font-size:19px}h2{font-size:14.5px;margin-bottom:8px}h3{font-size:13.5px;margin:12px 0 6px}
+.grow{flex:1 1 auto}.sub{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin-bottom:12px;min-width:0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:4px 14px;font:inherit;font-size:13.5px;font-weight:600;color:var(--on-accent);background:var(--accent);border:1px solid var(--accent);border-radius:6px;cursor:pointer;text-decoration:none}
+.btn.sec{background:var(--card);color:var(--ink);border-color:var(--line);font-weight:500}
+.btn.bad{background:var(--card);color:var(--bad);border-color:var(--line);font-weight:500}
+.btn:disabled{opacity:.45;cursor:default}
+input,textarea{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);max-width:100%;min-width:0;width:100%}
+input{min-height:44px;padding:4px 10px}
+input::placeholder,textarea::placeholder{color:var(--muted)}
+textarea{min-height:100px;padding:8px 10px;resize:vertical}
+input:disabled,textarea:disabled{background:var(--soft)}
+input[type=checkbox]{width:22px;height:22px;min-height:0;flex:none;accent-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+fieldset{border:0;min-width:0}
+label.f{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:11px 0 3px}
+label.ck{display:flex;gap:8px;align-items:center;min-height:44px;cursor:pointer}
+.tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line);margin-bottom:12px}
+.tabs button{border:0;border-bottom:2px solid transparent;background:none;color:var(--muted);font:inherit;min-height:44px;padding:0 12px;white-space:nowrap;cursor:pointer}
+.tabs button.on{color:var(--accent);border-color:var(--accent);font-weight:600}
+.tag{display:inline-block;font-size:11.5px;line-height:20px;border-radius:4px;padding:0 7px;border:1px solid var(--line);color:var(--muted);background:var(--soft);white-space:nowrap}
+.tag.on{color:var(--accent);background:var(--accent-soft);border-color:transparent}
+.tag.warn{color:var(--warn);background:var(--warn-soft);border-color:transparent}
+.tag.bad{color:var(--bad);background:var(--bad-soft);border-color:transparent}
+.note{border:1px solid var(--line);border-left:3px solid var(--warn-fill);background:var(--card);border-radius:6px;padding:9px 12px;margin-bottom:12px;font-size:13px;overflow-wrap:anywhere}
+.note.bad{border-left-color:var(--bad);color:var(--bad)}
+.note.in{margin:6px 0 0}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:80px;z-index:30;width:max-content;max-width:calc(100% - 24px);display:flex;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:6px;padding:6px 8px 6px 14px;box-shadow:0 4px 16px rgba(0,0,0,.14)}
+.toast.bad{border-left-color:var(--bad);color:var(--bad)}
+.toast button{border:0;background:none;color:var(--muted);width:44px;height:44px;flex:none;cursor:pointer}
+.txt{white-space:pre-wrap;overflow-wrap:anywhere}
+.mbg{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:flex-start;justify-content:center;padding:20px 12px;overflow:auto;z-index:20}
+.modal{position:relative;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:18px;max-width:620px;width:100%;min-width:0;box-shadow:0 8px 30px rgba(0,0,0,.18)}
+.modal h2{padding-right:44px;min-height:30px}
+.modal .x{position:absolute;top:8px;right:8px;width:44px;height:44px;border:0;background:none;color:var(--muted);font-size:20px;cursor:pointer}
+.content{max-width:1000px;margin:0 auto;padding:18px 24px 90px}
+.embed .ph h1{display:none}
+.ph{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.shop{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin-bottom:14px}
+.shop label{display:flex;gap:10px;align-items:center;font-weight:700;min-width:0;max-width:100%}
+.shop select{font:inherit;font-size:16px;min-height:44px;min-width:0;width:420px;max-width:100%;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);padding:4px 8px}
+.prog{border:1px solid var(--line);border-left:3px solid var(--accent);background:var(--card);border-radius:6px;padding:4px 12px;margin-bottom:12px}
+.prog.bad{border-left-color:var(--bad)}
+.prog .row{min-height:44px}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:0 12px}
+.md{border-top:1px solid var(--line);padding:4px 0 8px;margin-top:10px}
+.band{border:1px solid var(--line);border-radius:8px;padding:8px 10px 10px;margin:8px 0}
+.days{display:flex;flex-wrap:wrap;gap:0 14px}
+.save{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 0;margin-top:12px;z-index:5}
+.it{border-top:1px solid var(--line);padding:12px 0}
+.it h3{margin:0 0 4px}
+.it.diff{border-left:3px solid var(--warn-fill);padding-left:10px}
+.cmp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:4px}
+.cmp>div{min-width:0}
+.cmp .txt{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+.it.diff .cmp>div+div .txt{background:var(--warn-soft)}
+.now{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-top:4px;font-size:13px}
+summary{cursor:pointer;min-height:44px;line-height:44px}
+.logs li{list-style:none;border-top:1px solid var(--line);padding:6px 0;overflow-wrap:anywhere}
+@media(max-width:759px){
+.shop label{display:grid;gap:4px;width:100%}
+.shop select{width:100%}
+.content{padding:12px 12px 90px}
+.cmp{grid-template-columns:minmax(0,1fr)}
+}
+.two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:14px;align-items:start}
+select{font:inherit;font-size:16px;min-height:44px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);padding:4px 8px;max-width:100%}
+.line{display:flex;gap:6px;margin-bottom:6px}.line .btn{padding:4px 10px;flex:none}
+.seg{display:flex;flex-wrap:wrap;gap:0 16px}.seg label{display:flex;gap:7px;align-items:center;min-height:44px;cursor:pointer}
+input[type=radio]{width:20px;height:20px;min-height:0;flex:none;accent-color:var(--accent)}
+.fr{display:grid;grid-template-columns:132px minmax(0,1fr);border:1px solid var(--line);border-top:0}
+.frs{border-top:1px solid var(--line)}
+.fr>div{padding:9px 11px;min-width:0}.fr>div:first-child{background:var(--soft);border-right:1px solid var(--line);font-size:13px;font-weight:600}
+.fr.ch>div+div{background:var(--warn-soft);box-shadow:inset 3px 0 0 var(--warn-fill)}
+.fr.ng>div+div{box-shadow:inset 3px 0 0 var(--bad)}
+.was{font-size:13px;color:var(--muted);margin-bottom:5px;overflow-wrap:anywhere}
+.was del{color:var(--bad);background:var(--bad-soft);text-decoration:line-through}.new ins{color:var(--ink);background:var(--card);text-decoration:none;font-weight:700;border-bottom:2px solid var(--warn-fill)}
+.new{font-size:13px;margin-bottom:5px;overflow-wrap:anywhere}
+.lnk{border:0;background:none;color:var(--accent);font:inherit;font-size:12.5px;min-height:32px;padding:0;cursor:pointer;text-decoration:underline}
+.cp{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;width:100%;text-align:left;border:0;border-top:1px solid var(--line);background:none;color:inherit;font:inherit;padding:12px 4px;cursor:pointer}
+.cp:hover{background:var(--soft)}.cp b{overflow-wrap:anywhere}.cp .tags{display:flex;gap:6px;flex-wrap:wrap;grid-column:1/-1}
+.tabs .n{font-size:11.5px;margin-left:5px;padding:0 6px;border-radius:9px;background:var(--warn-soft);color:var(--warn)}.tabs .n.bad{background:var(--bad-soft);color:var(--bad)}
+@media(max-width:899px){.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){.fr{grid-template-columns:minmax(0,1fr)}.fr>div:first-child{border-right:0;padding-bottom:4px}}
+.toast{max-width:min(92vw,560px)}
+.cp .right{display:flex;gap:6px;flex-wrap:wrap}
+.shop{margin-bottom:12px}
+.embed .ph h1.top{display:none}
+
+.kv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 12px}
+.dish{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;margin-bottom:6px}.dish .btn{padding:4px 10px}
+.sec{background:var(--soft);border:1px solid var(--line);border-top:0;padding:7px 11px;font-size:13px;font-weight:700}
+.fr.rest>div{color:var(--muted);font-size:13px;font-weight:400}
+.unit{display:flex;gap:8px;align-items:center}.unit input{max-width:150px}
+.pics{display:flex;gap:8px;flex-wrap:wrap}.pics img{display:block;width:104px;height:104px;object-fit:cover;border-radius:6px;border:1px solid var(--line)}
+.terms{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}.terms button{border:1px solid var(--line);background:var(--card);color:inherit;font:inherit;border-radius:6px;min-height:44px;padding:4px 14px;cursor:pointer;text-align:left}
+.terms button.on{border-color:var(--accent);color:var(--accent);font-weight:600;background:var(--accent-soft)}
+.was,.new{white-space:pre-wrap}.hunk+.hunk{border-top:1px dashed var(--line);padding-top:5px}
+.auto{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:13px;margin-top:6px;overflow-wrap:anywhere}
+.two textarea{resize:vertical}
+</style>
+</head>
+<body>
+<div id="app"><p style="padding:20px">読み込み中…</p></div>
+<div id="toast" aria-live="polite"></div>
+<script type="module">
+/* コース編集の見本（2026-12-28）: 統一の画面 → 媒体ごとの編集画面 → 変わる所。どこへも送らない・保存しない。
+   媒体の欄の並びは media-fields.js の COURSE、中身と字数は course-api/formats.ts（本番のコース管理と同じ計算） */
+import {COURSE} from "./media-fields.js?v=3";
+const $=id=>document.getElementById(id),all=(s,r)=>[...(r||document).querySelectorAll(s)];
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const copy=x=>JSON.parse(JSON.stringify(x)),yen=n=>Number(n).toLocaleString("ja-JP")+"円",MS=Object.keys(COURSE);
+const jd=d=>d?String(d).replace(/^(\d+)-0?(\d+)-0?(\d+)$/,"$1年$2月$3日"):"";
+if(new URLSearchParams(location.search).get("embed")==="1")document.documentElement.classList.add("embed");
+let toastTimer;
+function flash(ok,m){const t=$("toast");clearTimeout(toastTimer);if(!m){t.innerHTML="";return;}t.innerHTML=`<div class="toast ${ok?"":"bad"}" role="${ok?"status":"alert"}"><span>${esc(m)}</span><button aria-label="閉じる">×</button></div>`;t.querySelector("button").onclick=()=>flash(true,"");if(ok)toastTimer=setTimeout(()=>flash(true,""),5000);}
+
+let PREV=null,FM,ROWS=[],CUR=null,TERM="now",TAB="tabelog",ONLY=false,REST=false,ORIG="",PICS=[];
+const DRINKS={d2:{name:"2時間飲み放題",minutes:120,last_order_minutes:30,body:"【ビール】\n生ビール\n【サワー】\nレモンサワー\nウーロンハイ\n【日本酒】\n冷酒\n熱燗"},d3:{name:"3時間飲み放題",minutes:180,last_order_minutes:30,body:"【ビール】\n生ビール\n【サワー】\nレモンサワー\nウーロンハイ\n【日本酒】\n冷酒\n熱燗"}};
+const NEXT="2027-01-01";
+/* 媒体の1つ分の中身（本番と同じ計算）。own = その媒体だけの内容 */
+const calc=(m,t)=>FM.preview(m,t.u,t.u.dishes,DRINKS[t.u.drink]||null,{overrides:t.own[m]||{}}).map(x=>x.key==="photo"?{...x,value:t.u.pics.join(","),auto:t.u.pics.join(","),problems:[]}:x);
+const valsOf=(m,t)=>Object.fromEntries(calc(m,t).map(x=>[x.key,x.value]));
+const T=()=>CUR[TERM];
+/* 自動で入れられる欄（本番のコース管理で、今入れている欄） */
+const CAN=Object.fromEntries(MS.map(m=>[m,k=>k==="photo"?m!=="retty":FM.MEDIA_OPS[m].writable(k)]));
+/* 今の媒体の内容（base）と、入れたい内容の違い。無くなった箱は、空にする欄として出す */
+function stat(m,row=CUR,term=TERM){
+  const t=row[term],items=calc(m,t),base=row.base[m];
+  for(const k of Object.keys(base))if(!items.some(x=>x.key===k)&&base[k])items.push({key:k,label:"使わなくなる欄",value:"",auto:"",problems:[],group:/^NOTICE/.test(k)?"その他の注意事項":/^free/.test(k)?"飲み放題の種類と内容":"飲み物"});
+  const ch=items.filter(x=>x.value!==(base[x.key]??"")).map(x=>x.key);
+  return {items,base,ch,go:ch.filter(CAN[m]),wait:ch.filter(k=>!CAN[m](k)),ng:items.filter(x=>x.problems.length||(x.required&&!x.value)).map(x=>x.key)};
+}
+/* 統一の画面を直したのに、その媒体だけの内容なので変わっていない欄 */
+function stale(m){const o=JSON.parse(ORIG)[TERM],a=calc(m,{u:o.u,own:{}}),b=calc(m,{u:T().u,own:{}}),own=T().own[m]||{},was=o.own[m]||{};return Object.keys(own).filter(k=>own[k]===was[k]&&(a.find(x=>x.key===k)?.value??"")!==(b.find(x=>x.key===k)?.value??""));}
+const dirty=()=>!!CUR&&JSON.stringify({now:CUR.now,next:CUR.next})!==ORIG;
+window.nsUnsaved=()=>false;
+
+/* 今の内容を直したとき、「次の内容」でも同じだった所は一緒に直す（1月1日に、古い値段へ戻ってしまわないように） */
+function carry(){
+  if(TERM!=="now")return;
+  const o=PREV,eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b),n=CUR.next;
+  for(const k of Object.keys(CUR.now.u))if(!eq(CUR.now.u[k],o.u[k])&&eq(n.u[k],o.u[k]))n.u[k]=copy(CUR.now.u[k]);
+  for(const m of MS)if(!eq(CUR.now.own[m],o.own[m])&&eq(n.own[m],o.own[m])){if(CUR.now.own[m])n.own[m]=copy(CUR.now.own[m]);else delete n.own[m];}
+  PREV=copy(CUR.now);
+}
+
+/* ---- 一覧 ---- */
+function drawList(){
+  CUR=null;
+  $("app").innerHTML=`<main class="content"><div class="ph"><h1 class="top">コース管理</h1><span class="tag warn">見本（どこにも送りません）</span></div>
+  <div class="note"><b>見本です。</b>コースを1つ押して、値段や料理を直してみてください。右に、食べログ・ぐるなび・ホットペッパー・Rettyの編集画面が出て、変わる所に色がつきます。</div>
+  <div class="card"><h2>見本の店 本店のコース</h2>${ROWS.map((c,i)=>`<button type="button" class="cp" data-i="${i}"><b>${esc(c.now.u.name)}　${yen(c.now.u.price_in)}</b><span class="sub">${c.now.u.dishes.length}品・${esc(DRINKS[c.now.u.drink]?.name||"飲み放題なし")}</span><span class="tags">${MS.map(m=>{const s=c.st[m],n=COURSE[m].name;return s==="busy"?`<span class="tag warn">${n} 変更中</span>`:s==="draft"?`<span class="tag warn">${n} 下書きに入りました</span>`:`<span class="tag on">${n} ${s==="done"?"完了":"掲載中"}</span>`;}).join("")}${c.plan?`<span class="tag">1月1日に変わる予定</span>`:""}</span></button>`).join("")}</div></main>`;
+  all("[data-i]").forEach(b=>b.onclick=()=>open(+b.dataset.i));
+}
+function open(i){CUR=copy(ROWS[i]);CUR.i=i;ORIG=JSON.stringify({now:CUR.now,next:CUR.next});PREV=copy(CUR.now);TERM="now";TAB="tabelog";ONLY=false;drawEdit();scrollTo(0,0);}
+
+/* ---- 直す画面 ---- */
+function drawEdit(){
+  const u=T().u,inp=(k,l,x="")=>`<label class="f" for="u-${k}">${l}</label><input id="u-${k}" data-u="${k}" value="${esc(u[k]??"")}" ${x}>`,num=(k,l)=>inp(k,l,`inputmode="numeric" data-num="1"`);
+  $("app").innerHTML=`<main class="content" style="max-width:1240px"><div class="ph"><button type="button" class="btn sec" id="back">← 一覧へ戻る</button><h2 class="grow" style="margin:0;font-size:19px">${esc(CUR.now.u.name)}を直す</h2><span class="tag warn">見本</span></div>
+  <div class="terms" role="group" aria-label="いつの内容">${[["now","今の内容","12月31日まで"],["next","次の内容","1月1日から"]].map(([k,a,b])=>`<button type="button" data-term="${k}" class="${TERM===k?"on":""}" aria-pressed="${TERM===k}">${a}<br><span class="sub">${b}</span></button>`).join("")}</div>
+  ${TERM==="next"?`<div class="note">1月1日から出す内容です。「今の内容」で直した所は、ここにも自動で入っています。ここで直した所は、1月1日から変わります。</div>`:""}
+  <div class="two"><section class="card" aria-label="統一の画面"><h2>1. 統一の画面</h2><p class="sub">ここに1回書けば、4つの媒体の画面に自動で入ります。</p>
+    <label class="f">写真（1枚目が、一覧に出ます）</label><div id="pics"></div>
+    ${inp("prefix","頭に付ける言葉")}${inp("headline","目玉の料理")}${inp("name","コースの名前")}<div class="auto" id="auto"></div>
+    <div class="kv"><div>${num("price_in","値段（税込）")}</div><div>${num("list_price_in","割引前の値段（税込）")}</div></div>
+    <label class="f">料理（1品ずつ）</label><div id="dishes"></div>
+    <label class="f" for="u-drink">飲み放題</label><select id="u-drink" style="width:100%"><option value="">なし</option>${Object.entries(DRINKS).map(([k,d])=>`<option value="${k}" ${u.drink===k?"selected":""}>${esc(d.name)}</option>`).join("")}</select>
+    <label class="f" for="u-description">コースの説明</label><textarea id="u-description" data-u="description" rows="5">${esc(u.description)}</textarea>
+    <label class="f" for="u-caution">注意事項</label><textarea id="u-caution" data-u="caution" rows="3">${esc(u.caution)}</textarea>
+    ${inp("question","予約のときに聞くこと")}
+    <div class="kv"><div>${num("min_people","人数（最少）")}</div><div>${num("max_people","人数（最多）")}</div></div>${num("stay_minutes","滞在時間（分）")}
+    <label class="f">ネット予約</label><div class="seg">${[["1","受け付ける"],["","受け付けない"]].map(([k,l])=>`<label><input type="radio" name="net" value="${k}" ${u.net_reservation===!!k?"checked":""}>${l}</label>`).join("")}</div>
+  </section><section class="card" aria-label="媒体ごとの編集画面"><h2>2. 媒体ごとの編集画面</h2><div id="media"></div></section></div>
+  <div class="save row" id="bar"></div></main>`;
+  pics();dishes();sync();
+  $("back").onclick=()=>{if(!dirty()||confirm("保存していない変更があります。捨ててもよいですか？"))drawList();};
+  all("[data-term]").forEach(b=>b.onclick=()=>{TERM=b.dataset.term;ONLY=TERM==="next";drawEdit();document.querySelector(`[data-term="${TERM}"]`).focus();});
+  all("[data-u]").forEach(e=>e.oninput=()=>{const k=e.dataset.u;if(e.dataset.num){const v=e.value.normalize("NFKC").replace(/\D/g,"");u[k]=v?Number(v):null;}else u[k]=e.value;sync();});
+  $("u-drink").onchange=e=>{u.drink=e.target.value;sync();};
+  all('[name="net"]').forEach(e=>e.onchange=()=>{u.net_reservation=!!e.value;sync();});
+}
+const sync=()=>{$("auto").textContent="コース名はこうなります: "+FM.courseTitle(T().u,T().u.dishes,DRINKS[T().u.drink]||null);media();bar();};
+function pics(){
+  const p=T().u.pics;$("pics").innerHTML=`<div class="pics">${p.map(i=>`<img src="${PICS[i]}" alt="見本の写真 ${i+1}">`).join("")}</div><button type="button" class="btn sec" id="swap" style="margin-top:6px">写真の順番を入れ替える</button>`;
+  $("swap").onclick=()=>{p.reverse();pics();sync();$("swap").focus();};
+}
+function dishes(focus){
+  const d=T().u.dishes,b=$("dishes");
+  b.innerHTML=d.map((x,i)=>`<div class="dish"><input data-d="${i}" value="${esc(x.name)}" aria-label="料理 ${i+1}品目"><button type="button" class="btn bad" data-del="${i}" aria-label="${i+1}品目を消す">消す</button></div>`).join("")+`<button type="button" class="btn sec" id="add">料理を足す</button>`;
+  all("[data-d]",b).forEach(e=>e.oninput=()=>{d[+e.dataset.d].name=e.value;sync();});
+  all("[data-del]",b).forEach(e=>e.onclick=()=>{d.splice(+e.dataset.del,1);dishes();sync();$("add").focus();});
+  $("add").onclick=()=>{d.push({name:"",note:""});dishes(d.length-1);sync();};
+  if(focus!==undefined)b.querySelector(`[data-d="${focus}"]`).focus();
+}
+/* 長い文は、変わった行だけを見せる */
+function changes(a,b){
+  const A=a?a.split("\n"):[],B=b?b.split("\n"):[],n=A.length,k=B.length,t=Array.from({length:n+1},()=>new Uint16Array(k+1)),out=[];
+  for(let i=n-1;i>=0;i--)for(let j=k-1;j>=0;j--)t[i][j]=A[i]===B[j]?t[i+1][j+1]+1:Math.max(t[i+1][j],t[i][j+1]);
+  let i=0,j=0,h=null;const add=(s,x)=>{h??={a:[],b:[]};h[s].push(x);};
+  while(i<n||j<k){if(i<n&&j<k&&A[i]===B[j]){if(h){out.push(h);h=null;}i++;j++;}else if(j>=k||(i<n&&t[i+1][j]>=t[i][j+1]))add("a",A[i++]);else add("b",B[j++]);}
+  if(h)out.push(h);
+  return out.filter(x=>x.a.join("")||x.b.join("")).map(x=>{const [p,q]=diff(x.a.join("\n"),x.b.join("\n"));return `<div class="hunk"><div class="was">今　${p||"（空）"}</div><div class="new">変更後　${q||"（空）"}</div></div>`;}).join("");
+}
+function media(){
+  const m=TAB,d=COURSE[m],s=stat(m),old=stale(m),own=T().own[m]||{},box=$("media"),nx=TERM==="next",find=k=>s.items.find(x=>x.key===k);
+  const row=(k,r,x)=>{
+    const ch=s.ch.includes(k),ng=s.ng.includes(k),was=s.base[k]??"",v=x.value,mine=own[k]!==undefined,show=z=>r.opts?(r.opts.find(o=>o[0]===z)?.[1]??z):r.t==="date"?jd(z):r.t==="num"&&z?Number(z).toLocaleString("ja-JP")+(r.unit||""):z;
+    if(ONLY&&!ch&&!ng&&!old.includes(k))return "";
+    const inpt=r.t==="photo"?`<div class="pics">${(v?v.split(","):[]).slice(0,m==="gnavi"?10:1).map(i=>`<img src="${PICS[i]}" alt="${esc(d.name)}に出る写真">`).join("")}</div><div class="sub">${m==="gnavi"?"統一の画面の順番で入ります":"統一の画面の1枚目が入ります"}。大きさは${esc(d.name)}の形に自動で合わせます</div>`
+      :r.opts?`<div class="seg">${r.opts.map(([o,l])=>`<label><input type="radio" name="f-${k}" data-f="${k}" value="${esc(o)}" ${v===o?"checked":""}>${esc(l)}</label>`).join("")}</div>`
+      :r.t==="area"||r.t==="line"?`<textarea data-f="${k}" aria-label="${esc(r.label)}" rows="${Math.min(14,Math.max(2,v.split("\n").reduce((n,l)=>n+Math.ceil((l.length+1)/34),0)))}" style="min-height:0">${esc(v)}</textarea>`
+      :r.t==="date"?`<input type="date" data-f="${k}" value="${esc(v)}" style="max-width:220px" aria-label="${esc(r.label)}">`
+      :r.t==="num"?`<div class="unit"><input data-f="${k}" value="${esc(v)}" inputmode="numeric" aria-label="${esc(r.label)}"><span class="sub">${esc(r.unit||"")}</span></div>`
+      :`<input data-f="${k}" value="${esc(v)}" aria-label="${esc(r.label)}">`;
+    const cmp=!ch?"":r.t==="photo"?`<div class="new">写真の順番が変わります</div>`:r.t==="area"?changes(was,v):(([a,b])=>`<div class="was">今　${a||"（空）"}</div><div class="new">${nx?"1月1日から":"変更後"}　${b||"（空）"}</div>`)(r.opts||r.t==="num"||r.t==="date"?[was&&`<del>${esc(show(was))}</del>`,v&&`<ins>${esc(show(v))}</ins>`]:diff(was,v));
+    return `<div class="fr ${ch?"ch":""} ${ng?"ng":""}" data-row="${k}"><div>${esc(r.label)}${r.req?` <span class="tag bad">必須</span>`:""}</div><div>${cmp}${inpt}
+      <div class="row" style="gap:4px 10px;margin-top:2px">${x.max?`<span class="sub" ${x.len>x.max?`style="color:var(--bad)"`:""}>${x.len>x.max?`${Math.ceil(x.len-x.max)}字多いです（${x.max}字まで）`:`${x.len} / ${x.max}字`}</span>`:""}${ng&&!v?`<span class="sub" style="color:var(--bad)">入れてください</span>`:""}${mine?`<span class="tag">${esc(d.name)}だけの内容</span><button type="button" class="lnk" data-reset="${k}">統一の内容に戻す</button>`:""}${ch&&!CAN[m](k)?`<span class="tag warn">まだ自動で入れられない欄</span>`:""}</div>
+      ${old.includes(k)?`<div class="note in">統一の画面が変わりましたが、この欄は${esc(d.name)}だけの内容なので、前のままです。確かめてください。</div>`:""}</div></div>`;};
+  let html="",sec="",part="";const flush=()=>{if(part)html+=(sec?`<div class="sec">${esc(sec)}</div>`:"")+part;part="";};
+  for(const r of d.rows){
+    if(r.s){flush();sec=r.s;continue;}
+    if(r.rest){if(REST&&!ONLY)part+=`<div class="fr rest"><div>${esc(r.rest)}</div><div>今の設定のまま変えません。直すときは${esc(d.name)}の画面で直します</div></div>`;continue;}
+    if(r.group){for(const x of s.items.filter(x=>x.group===r.group))part+=row(x.key,{label:x.label,t:/_kind$/.test(x.key)?"":"area"},x);continue;}
+    const x=find(r.k);if(x)part+=row(r.k,r,x);
+  }
+  flush();
+  box.innerHTML=`<div class="tabs">${MS.map(q=>{const y=stat(q),bad=y.ng.length,o=stale(q).length;return `<button type="button" data-tab="${q}" class="${q===m?"on":""}" aria-pressed="${q===m}">${COURSE[q].name}${bad?`<span class="n bad">直す所 ${bad}</span>`:y.ch.length?`<span class="n">変わる ${y.ch.length}</span>`:""}${o?`<span class="n bad">確かめる ${o}</span>`:""}</button>`;}).join("")}</div>
+    ${m==="hotpepper"?`<div class="note">ホットペッパーは、下書きに入れるところまで自動です。公開は、人がホットペッパーの画面で押します。</div>`:""}
+    <p class="sub">${m==="hotpepper"?"前に控えたホットペッパーの欄です（1月1日のあとに、本物の並びに合わせます）。":esc(d.name)+"の編集画面と同じ並びです。"}ここで直すと、${esc(d.name)}だけが変わります。</p>
+    <div class="row" style="gap:0 18px"><label class="ck"><input type="checkbox" id="only" ${ONLY?"checked":""}>変わる所だけ</label>${d.rows.some(r=>r.rest)?`<label class="ck"><input type="checkbox" id="rest" ${REST?"checked":""}>ここで直せない欄も見る</label>`:""}</div>
+    ${html?`<div class="frs">${html}</div>`:`<p class="sub" style="padding:10px 0">変わる所はありません。</p>`}
+    ${Object.keys(own).length?`<div class="row" style="margin-top:10px"><button type="button" class="btn sec" id="same">${esc(d.name)}を、全部統一の内容にそろえる</button></div>`:""}`;
+  all("[data-tab]",box).forEach(b=>b.onclick=()=>{TAB=b.dataset.tab;media();document.querySelector(`[data-tab="${TAB}"]`).focus();});
+  $("only").onchange=e=>{ONLY=e.target.checked;media();$("only").focus();};if($("rest"))$("rest").onchange=e=>{REST=e.target.checked;media();$("rest").focus();};
+  if($("same"))$("same").onclick=()=>{delete T().own[m];media();bar();};
+  all("[data-reset]",box).forEach(b=>b.onclick=()=>{delete own[b.dataset.reset];if(!Object.keys(own).length)delete T().own[m];media();bar();});
+  all("[data-f]",box).forEach(e=>{const k=e.dataset.f,go=()=>{
+      const v=k===FM.TITLE_KEY[m]?e.value.replace(/\n/g,""):e.inputMode==="numeric"?e.value.normalize("NFKC").replace(/\D/g,""):e.value,x=stat(m).items.find(q=>q.key===k),o=T().own[m]??={},p=e.selectionStart,top=e.scrollTop;
+      if(v===x.auto)delete o[k];else o[k]=v;if(!Object.keys(o).length)delete T().own[m];
+      const w=ONLY;ONLY=false;media();ONLY=w;$("only").checked=w;bar();
+      const z=box.querySelector(e.type==="radio"?`[data-f="${k}"]:checked`:`[data-f="${k}"]`);z?.focus();try{z.setSelectionRange(p,p);z.scrollTop=top;}catch(_){}};
+    if(e.type==="radio"||e.type==="date")e.onchange=go;else{e.oncompositionend=go;e.oninput=q=>{if(!q.isComposing)go();};}});
+}
+function bar(){
+  carry();
+  const xs=MS.map(m=>[m,stat(m)]),nm=([m])=>COURSE[m].name,go=xs.filter(([,s])=>s.go.length),wait=xs.filter(([,s])=>s.wait.length),bad=xs.filter(([,s])=>s.ng.length),old=xs.filter(([m])=>stale(m).length),nx=TERM==="next";
+  $("bar").innerHTML=`<button type="button" class="btn" id="push" ${bad.length||!go.length?"disabled":""}>${nx?"1月1日に入れる予定にする":"保存して媒体に入れる"}</button><button type="button" class="btn sec" id="keep" ${dirty()&&!bad.length?"":"disabled"}>保存だけ</button><span class="sub">${bad.length?`${bad.map(nm).join("・")}に、直さないと入らない所があります`:go.length?`${nx?"1月1日に、":""}${go.map(([m,s])=>`${COURSE[m].name} ${s.go.length}か所`).join("、")} が変わります`:"媒体に入れる変更はありません"}${wait.length?`<br>${wait.map(([m,s])=>`${COURSE[m].name} ${s.wait.length}か所`).join("、")}は、まだ自動で入れられません`:""}${old.length?`<br><b style="color:var(--bad)">${old.map(nm).join("・")}に、前のままの所があります。確かめてください</b>`:""}</span>`;
+  $("push").onclick=()=>save(true);$("keep").onclick=()=>save(false);
+}
+function save(push){
+  const row=copy(CUR),i=row.i,go=MS.filter(m=>stat(m).go.length),nx=TERM==="next";delete row.i;
+  if(push&&!nx){for(const m of go){const v=valsOf(m,row.now);row.st[m]="busy";for(const k of new Set([...Object.keys(row.base[m]),...Object.keys(v)]))if(CAN[m](k))row.base[m][k]=v[k]??"";}}
+  if(push&&nx)row.plan=true;
+  ROWS[i]=row;drawList();
+  flash(true,!push?"見本です。本番では、保存だけして媒体は変わりません":nx?"見本です。本番では、1月1日の夜中に自動で入ります":`見本です。本番では、${go.map(m=>COURSE[m].name).join("、")}に入れ始めます`);
+  if(push&&!nx)setTimeout(()=>{for(const m of go)row.st[m]=m==="hotpepper"?"draft":"done";if(!CUR)drawList();},2500);
+}
+function diff(a,b){
+  const A=[...a],B=[...b],n=A.length,k=B.length,t=Array.from({length:n+1},()=>new Uint16Array(k+1));
+  for(let i=n-1;i>=0;i--)for(let j=k-1;j>=0;j--)t[i][j]=A[i]===B[j]?t[i+1][j+1]+1:Math.max(t[i+1][j],t[i][j+1]);
+  let i=0,j=0,o="",w="",mo="",mw="";const put=(s,m,c,tag)=>m&&!c.on?(c.on=1,`<${tag}>${s}`):!m&&c.on?(c.on=0,`</${tag}>${s}`):s,co={},cw={};
+  while(i<n||j<k){if(i<n&&j<k&&A[i]===B[j]){o+=put(esc(A[i]),0,co,"del");w+=put(esc(B[j]),0,cw,"ins");i++;j++;}else if(j>=k||(i<n&&t[i+1][j]>=t[i][j+1])){o+=put(esc(A[i]),1,co,"del");i++;}else{w+=put(esc(B[j]),1,cw,"ins");j++;}}
+  return [o+(co.on?"</del>":""),w+(cw.on?"</ins>":"")];
+}
+
+/* ---- 見本の中身 ---- */
+function picture(color){
+  const cv=document.createElement("canvas");cv.width=cv.height=400;const g=cv.getContext("2d"),dot=(x,y,r,f)=>{g.fillStyle=f;g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fill();};
+  g.fillStyle=color;g.fillRect(0,0,400,400);dot(200,200,168,"#f4efe6");dot(200,200,136,"#e6dccb");
+  [["#b5541f",144,168],["#d98b2b",240,152],["#8c3b17",208,240],["#5e8c3a",136,256],["#c9402f",268,232]].forEach(([c,x,y])=>dot(x,y,36,c));return cv.toDataURL("image/jpeg",.85);
+}
+async function boot(){
+  try{const src=await (await fetch("supabase/functions/course-api/formats.ts",{cache:"no-store"})).text(),url=URL.createObjectURL(new Blob([src],{type:"text/javascript"}));FM=await import(url);URL.revokeObjectURL(url);}
+  catch(e){$("app").innerHTML=`<div class="content"><div class="card">見本を読み込めませんでした。開き直してください。</div></div>`;return;}
+  PICS=[picture("#8a5a3b"),picture("#3f6b57")];
+  const d=(...n)=>n.map(name=>({name,note:""})),mk=(x,own={})=>{
+    const u={prefix:"忘年会に◎",list_price_in:null,drink:"d2",dishes_note:"",top_note:"",stay_minutes:120,min_people:2,max_people:40,caution:"※前日までにご予約ください。\n※金・土・祝前日は2時間制です。",question:"アレルギーはありますか？",net_reservation:true,photo_url:null,status:"active",starts_on:null,ends_on:null,pics:[0,1],...x},now={u,own},next={u:{...copy(u),prefix:"新年会に◎"},own:copy(own)};
+    return {now,next,base:Object.fromEntries(MS.map(m=>[m,valsOf(m,now)])),st:Object.fromEntries(MS.map(m=>[m,""])),plan:true};};
+  ROWS=[mk({name:"梅コース",headline:"キジ焼き丼",price_in:5500,description:"当店自慢の焼き鳥と、締めのキジ焼き丼まで楽しめるコースです。会社の宴会やお食事会にどうぞ。",dishes:d("前菜3種盛り合わせ","鮮魚のカルパッチョ","大人のチキン南蛮","ひな鳥半身揚げ","キジ焼き丼","本日の甘味")},{hotpepper:{courseCopy:"幹事様に人気！焼き鳥と締めのキジ焼き丼まで楽しめるコースです。"}}),
+    mk({name:"竹コース",headline:"参鶏湯",price_in:6600,description:"じっくり煮込んだ参鶏湯を囲むコースです。",dishes:d("前菜3種盛り合わせ","焼き鳥盛り合わせ","参鶏湯","本日の甘味")}),
+    mk({name:"松コース",headline:"参鶏湯と鳥刺し",price_in:7700,drink:"d3",stay_minutes:180,description:"参鶏湯と鳥刺しの両方を楽しめる、いちばん贅沢なコースです。",dishes:d("前菜3種盛り合わせ","鳥刺し","焼き鳥盛り合わせ","参鶏湯","本日の甘味")})];
+  drawList();
+}
+boot();
+</script>
+</body>
+</html>

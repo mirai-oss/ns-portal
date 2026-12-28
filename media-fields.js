@@ -89,3 +89,53 @@ export function pairUp(ts, gs) {
   for (const x of all) if (!T.has(x.t) && !G.has(x.g)) { T.add(x.t); G.add(x.g); out.push(x); }
   return [...ts.map((t) => ({ tabelog: t, gnavi: out.find((x) => x.t === t)?.g })), ...gs.filter((g) => !G.has(g)).map((g) => ({ gnavi: g }))];
 }
+
+/* ---- コース（2026-12-28・今は見本の画面 course-form.html だけが使う）----
+   媒体のコース編集画面の欄を、画面と同じ並びで。k = supabase/functions/course-api/formats.ts の key（中身と字数はあちらで作る）。
+   食べログ・ぐるなび・Retty は 2026-12-28 に本物の編集画面で並びと言葉を確かめた。ホットペッパーは前に控えた欄（1/1 のあとに並びを確かめる）
+   s = 見出し、rest = 管理システムではまだ扱わない欄（今の設定のまま変えない）、group = 飲み放題などの箱（数が変わる） */
+const YN = [["受け付ける", "対応"], ["受け付けない", "非対応"]], HAVE = [["あり", "あり"], ["なし", "なし"]];
+export const COURSE = {
+  tabelog: { name: "食べログ", rows: [
+    { s: "コース入力" },
+    { k: "select_display_status", label: "掲載設定", req: 1, opts: [["掲載する", "掲載"], ["掲載しない", "非掲載"]] },
+    { k: "published_on", label: "掲載期間（はじめ）", t: "date" }, { k: "expired_on", label: "掲載期間（おわり）", t: "date" },
+    { k: "yoyaku_accept_flag", label: "ネット予約", req: 1, opts: YN }, { rest: "ネット予約受付先" },
+    { k: "title", label: "コース名", req: 1, t: "line" }, { k: "photo", label: "コース写真", t: "photo" },
+    { k: "real_price", label: "コース料金", req: 1, t: "num", unit: "円（税込）" }, { k: "catalog_price", label: "定価", t: "num", unit: "円（税込）" },
+    { k: "food_count", label: "コース品数", t: "num", unit: "品" }, { k: "description", label: "コース説明", t: "area" }, { k: "content", label: "コース内容", t: "area" },
+    { k: "freedrink_flag", label: "飲み放題", opts: HAVE }, { k: "over_3h_freedrink_flag", label: "3時間以上の飲み放題", opts: HAVE }, { k: "freedrink_only_flag", label: "飲み放題のみ", opts: [["はい", "はい"], ["いいえ", "いいえ"]] },
+    { k: "precaution", label: "注意事項", t: "area" }, { k: "owner_question1", label: "予約時の質問事項" }, { rest: "キャンセルポリシー" },
+    { s: "予約受付ルール" }, { rest: "利用可能時間" }, { k: "sitting_minutes", label: "お客様の滞在時間", t: "num", unit: "分" }, { rest: "予約受付締切" },
+    { k: "min_member", label: "利用可能人数（最少）", t: "num", unit: "名" }, { k: "max_member", label: "利用可能人数（最多）", t: "num", unit: "名" },
+    { rest: "利用可能日" }, { rest: "利用可能な席種" }, { rest: "紐づくクーポン" }] },
+  gnavi: { name: "ぐるなび", rows: [
+    { s: "ネット予約の設定" }, { rest: "ネット予約受付" }, { rest: "幹事プログラム" }, { rest: "ネット予約特典" }, { rest: "お店からの質問" },
+    { s: "コースの基本情報" },
+    { k: "COURSE_TYPE", label: "種類", opts: ["コース料理（飲み物代別）", "食べ放題（飲み物代別）", "コース料理+飲み放題", "食べ放題+飲み放題", "飲み放題", "席のみ（当日注文）"].map((x) => [x, x]) },
+    { k: "COURSE_NAME", label: "名称", req: 1, t: "line" }, { k: "minPeople", label: "注文可能な人数（最小）", req: 1, t: "num", unit: "名" }, { k: "maxPeople", label: "注文可能な人数（最大）", t: "num", unit: "名" },
+    { k: "COURSE_BASE_PRICE_TAX_IN", label: "料金", req: 1, t: "num", unit: "円（税込）" }, { k: "COURSE_DISCOUNT_PRICE_TAX_IN", label: "割引後の料金", t: "num", unit: "円（税込）" },
+    { rest: "来店時間" }, { rest: "予約期限" }, { k: "periodStart", label: "開催期間（はじめ）", t: "date" }, { k: "periodEnd", label: "開催期間（おわり）", t: "date" },
+    { k: "COURSE_OFFER_TIME", label: "提供時間（制限時間）", req: 1, t: "num", unit: "分制" }, { k: "COURSE_EXP", label: "特徴（PR）", req: 1, t: "area" }, { rest: "利用条件" },
+    { s: "お料理の情報" }, { k: "COURSE_ALL_EAT_CONTENT", label: "内容", req: 1, t: "area" }, { k: "COURSE_ITEM_COUNT", label: "品数", t: "num", unit: "品" }, { rest: "食べ放題の制限時間" }, { k: "MENUNOTE", label: "料理の備考", t: "area" },
+    { s: "お飲み物の情報" }, { k: "COURSE_ALL_DRINK_TIME", label: "飲み放題の制限時間", t: "num", unit: "分" }, { k: "COURSE_ALL_DRINK_TIME_LO", label: "ラストオーダー", t: "num", unit: "分前" }, { group: "飲み物" }, { rest: "ドリンクの備考" },
+    { s: "コースの写真" }, { k: "photo", label: "写真（10枚まで）", t: "photo" },
+    { s: "検索・その他の注意事項" }, { rest: "検索キーワード" }, { rest: "時間帯" }, { group: "その他の注意事項" }] },
+  hotpepper: { name: "ホットペッパー", rows: [
+    { s: "コースの内容" },
+    { k: "courseName", label: "コース名", req: 1, t: "line" }, { k: "courseCopy", label: "コース説明", t: "area" }, { k: "photo", label: "写真", t: "photo" },
+    { k: "coursePrice", label: "コース料金", req: 1, t: "num", unit: "円（税込）" }, { k: "coursePriceNote", label: "料金注釈" }, { k: "courseItemQty", label: "品数", t: "num", unit: "品" },
+    { k: "courseMenuDetail", label: "コース内容", t: "area" }, { k: "courseCondition", label: "補足事項", t: "area" },
+    { s: "飲み放題" }, { k: "freeDrinkCatch", label: "飲み放題の説明", t: "area" }, { group: "飲み放題の種類と内容" },
+    { s: "予約の受け付け" }, { k: "netReserveCheck", label: "ネット予約", opts: YN.map(([v]) => [v, v]) }, { k: "receiptStart", label: "受付できる期間（はじめ）", t: "date" }, { k: "receiptEnd", label: "受付できる期間（おわり）", t: "date" },
+    { k: "keepMinutes", label: "確保時間", t: "num", unit: "分" }, { k: "minNumber", label: "利用人数（最少）", t: "num", unit: "名" }, { k: "maxNumber", label: "利用人数（最多）", t: "num", unit: "名" }] },
+  retty: { name: "Retty", rows: [
+    { s: "コース編集" }, { rest: "掲載ステータス" }, { k: "publish_from", label: "掲載期間（はじめ）", t: "date" }, { k: "publish_to", label: "掲載期間（おわり）", t: "date" }, { rest: "コース提供期間" },
+    { k: "course_name", label: "コースの名前", req: 1, t: "line" }, { k: "photo", label: "コース写真", t: "photo" },
+    { k: "price", label: "表示価格", req: 1, t: "num", unit: "円（税込）" }, { k: "original_price", label: "割引前価格", t: "num", unit: "円（税込）" },
+    { k: "appeal_point", label: "コースのアピールポイント", t: "area" }, { k: "contents", label: "コース内容（料理・飲み物等）", t: "area" },
+    { k: "reserve_minimum_time", label: "コース別の席時間", t: "num", unit: "時間" }, { rest: "食べ放題" }, { k: "all_you_can_drink", label: "飲み放題", opts: HAVE },
+    { k: "persons_min", label: "注文可能人数（最低）", t: "num", unit: "名" }, { k: "persons_max", label: "注文可能人数（最高）", t: "num", unit: "名" },
+    { rest: "予約開始可能時間帯" }, { rest: "予約可能曜日" }, { rest: "予約可能席" }, { rest: "予約受付期限" },
+    { k: "web_entry", label: "ネット予約受付可否", opts: [["受け付ける", "ネット予約可"], ["受け付けない", "ネット予約不可"]] }, { k: "notes", label: "注意事項", t: "area" }, { rest: "利用可能クーポン" }] },
+};
