@@ -5917,6 +5917,7 @@ async function arjBulkRegister(u,items){
 const ARJ_AUTO_RULES={
   "PayPay加盟店":{receivable:"PayPay", salesSub:"PayPay売上", feeAccount:t=>t==="default"?"支払手数料":"カード手数料", feeSub:t=>t==="default"?"PayPay":null},
   "SMBC GMO PAYMENT（カード売上）":{receivable:t=>t==="default"?"ステラカード（全店舗分":"ステラカード", salesSub:"カード売上", feeAccount:()=>"カード手数料", feeSub:t=>t==="default"?"カード手数料":null},   // トーホー(default)のMFは、売掛金の補助科目が「ステラカード（全店舗分」・カード手数料の補助科目が「カード手数料」
+  "Square（カード売上）":{receivable:"Square", salesSub:"カード売上", feeAccount:()=>"カード手数料", feeSub:()=>null},   // 2026-12-28: Square の振込（手数料は不課税＝対象外の行）
   "ロケットナウ":{receivable:"ロケットなう", salesAccount:"デリバリー売上", reducedTax:true, salesSub:"ロケットなう", feeAccount:()=>"支払手数料", feeSub:()=>"ロケットなう"},
   "Uber Eats":{receivable:"Uber Eats", salesAccount:"デリバリー売上", reducedTax:true, salesSub:"Uber Eats", feeAccount:()=>"支払手数料", feeSub:()=>"Uber Eats"},
   "現金売上":{receivable:"現金売上", receivableByStore:true, cashAccount:t=>t==="default"?"売上現金":null, salesSub:"現金売上", feeAccount:()=>"カード手数料", feeSub:()=>null},
