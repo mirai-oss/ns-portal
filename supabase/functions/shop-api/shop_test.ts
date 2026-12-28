@@ -3,6 +3,7 @@
 import { assert, assertEquals, assertRejects, assertThrows } from "jsr:@std/assert@1";
 import { cleanHours, cleanOwn, cleanShop, handle } from "./core.ts";
 import { COUPON, guessU, linkOwn, look, pairUp } from "../../../media-fields.js";
+import { hoursDiff, hoursStop, MEDIA } from "../../../shop-fields.js";
 import { compare, EMPTY_OWN, flat, hoursSame, hoursText, jobView, letterOf, nameNote, pushOf, couponNotes, planView, yearEnd, couponPush, couponView } from "./media.ts";
 
 const WD = ["mon", "tue", "wed", "thu", "fri"], band = (days: string[], open: string, close: string, food = "", drink = "") => ({ days, open, close, food, drink, name: "" });
@@ -177,4 +178,19 @@ Deno.test("クーポンの保存: 入れてよい欄だけを頼む。権限・�
   const w = mk({ jobs: [{ account_id: "a1", kind: "shop_update", status: "queued", changes: { coupons: [{ id: "7", set: { content: "新しい内容", seat: "利用不可" } }] } }] }), r2: any = await handle(w.sb, who(true), b);
   assertEquals([r2.pushed.includes("食べログ"), r2.media.tabelog.coupons[0].busy, r2.media.tabelog.coupons[0].now.content], [false, true, "新しい内容"]);
   const old = { ...TBF, renew: "しない", until: "2025-11-30" }, e = ledger({ tabelog: old }) as any; e.u.title = "x"; assert(look(e, "tabelog", old).warn.includes("過ぎています")); e.u.until = "2099-01-31"; assertEquals(look(e, "tabelog", old).warn, "");
+});
+
+// ---- 画面と同じ決まり（shop-fields.js）----
+Deno.test("媒体に入れる欄を選ぶ: 選んだ欄だけを頼む。自動で入らない欄は、選んでも入れない", () => {
+  const own = { ...EMPTY_OWN, pr_title: "新しい題です", pr_body: "新しい文です" }, now = { hours: [], site_url: "https://old.example/", pr_title: "前の題です", pr_body: "前の文です", tel: "03-1111-1111" };
+  assertEquals(Object.keys(pushOf("tabelog", SHOP, own, now)!.changes).sort(), ["hours", "pr_body", "pr_title", "site_url"]);
+  assertEquals(pushOf("tabelog", SHOP, own, now, ["pr_body", "tel"]), { changes: { pr_body: "新しい文です" }, expected: { pr_body: ["前の文です"] } });
+  assertEquals(pushOf("tabelog", SHOP, own, now, ["tel"]), null);
+});
+Deno.test("欄の一覧: 中身のある欄は、どの媒体も画面の並びに1回ずつある。自動で入れられない営業時間は、先に分かる", () => {
+  for (const [m, x] of Object.entries(MEDIA as any) as [string, any][]) assertEquals(x.rows.filter((r: any) => r.k).map((r: any) => r.k).sort(), Object.keys(x.fields).sort(), m);
+  const now = [band(WD, "16:00", "24:00", "23:00"), band(["sat"], "12:00", "24:00")];
+  assertEquals(hoursStop("gnavi", now, now), ""); assertEquals(hoursStop("gnavi", [band(WD, "17:00", "24:00"), now[1]], now), "");
+  assert(hoursStop("gnavi", [...now, band(["mon"], "11:00", "14:00")], now)); assertEquals(hoursStop("tabelog", [...now, band(["mon"], "11:00", "14:00")], now), "");
+  assert(hoursStop("tabelog", [now[0]], now)); assertEquals(hoursDiff([band(WD, "16:00", "25:00"), now[1]], now), WD);
 });

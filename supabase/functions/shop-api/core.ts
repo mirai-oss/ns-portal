@@ -69,12 +69,14 @@ function mediaView(shop: Shop, own: any[], now: any[], off: any[], brandId: stri
     const mine: Own = o ? { name: o.name, name_before: o.name_before, name_after: o.name_after, access: o.access, pr_title: o.pr_title ?? "", pr_body: o.pr_body ?? "" } : { ...EMPTY_OWN };
     const items = compare(m, shop, mine, cur?.fields ?? null);
     const ids = accounts.filter((a) => a.brand_id === brandId && a.media === m).map((a) => a.id), open = openJobs(jobs, ids);
-    return { media: m, name: MEDIA[m].name, own: mine, note: nameNote(shop, mine), readAt: cur?.read_at ?? null, items, diff: items.filter((i) => i.state === "diff").length, letter: letterOf(m, shop, items), pr: PR[m] ?? null, coupons: couponView(cur?.fields, today, open), couponEdit: ids.length ? COUPON_EDIT[m] ?? null : null,
+    return { media: m, name: MEDIA[m].name, own: mine, note: nameNote(shop, mine), readAt: cur?.read_at ?? null, items, diff: items.filter((i) => i.state === "diff").length, letter: letterOf(m, shop, items), pr: PR[m] ?? null, raw: rawOf(cur?.fields), coupons: couponView(cur?.fields, today, open), couponEdit: ids.length ? COUPON_EDIT[m] ?? null : null,
       plans: planView(plans.filter((p) => accounts.some((a) => a.id === p.account_id && a.brand_id === brandId && a.media === m)), cur?.fields),
       linked: accounts.some((a) => a.brand_id === brandId && a.media === m), job: jobView(jobs.find((j) => accounts.some((a) => a.id === j.account_id && a.brand_id === brandId && a.media === m))) };
   });
 }
 
+// 媒体の今の内容（画面で、打ちながら比べるため）。クーポンは別の画面で扱う
+const rawOf = (f: any) => f ? Object.fromEntries(Object.entries(f).filter(([k]) => !k.startsWith("coupon"))) : null;
 const openJobs = (jobs: any[], ids: string[]) => jobs.filter((j) => ids.includes(j.account_id) && ["queued", "running"].includes(j.status)).reverse(); // 新しい順に来るので、古い順に
 const jobsOf = async (sb: Sb, accounts: any[]) => accounts.length ? ck(await sb.from("crs_push_jobs").select("account_id,status,changes,result,error,error_kind,created_at,started_at,finished_at").eq("kind", "shop_update").neq("status", "cancelled")
   .in("account_id", accounts.map((a) => a.id)).order("created_at", { ascending: false }).limit(20)) as any[] : [];
@@ -96,18 +98,22 @@ async function pushCoupon(sb: Sb, c: Caller, brandId: string, b: any): Promise<s
 
 const accountsOf = async (sb: Sb, brandId: string) => ck(await sb.from("crs_media_accounts").select("id,brand_id,media").eq("brand_id", brandId).eq("is_active", true)) as any[];
 // 登録と違う所を、媒体に入れる仕事にする（自動で直せる項目だけ）。戻り値は、頼んだ媒体
-async function push(sb: Sb, c: Caller, brandId: string, only: string | null): Promise<string[]> {
+async function push(sb: Sb, c: Caller, brandId: string, only: string | null, keys: Record<string, string[]> | null = null): Promise<string[]> {
   const [shops, own, now, off] = await Promise.all(["shp_shops", "shp_media", "shp_current", "crs_media_unused"].map((t) => inIds(sb, t, [brandId])));
   if (!shops[0]) return [];
   const shop = pick(shops[0]), items: any[] = [], names: string[] = [];
   for (const a of await accountsOf(sb, brandId)) {
-    if (!Object.hasOwn(MEDIA, a.media) || (only && a.media !== only) || off.some((o) => o.media === a.media && o.used === false) || names.includes(MEDIA[a.media].name)) continue;
-    const o = own.find((x) => x.media === a.media), x = pushOf(a.media, shop, o ?? EMPTY_OWN, now.find((y) => y.media === a.media)?.fields ?? null);
-    if (x) { items.push({ account_id: a.id, ...x }); names.push(MEDIA[a.media].name); }
+    if (!Object.hasOwn(MEDIA, a.media) || (only && a.media !== only) || (keys && !keys[a.media]?.length) || off.some((o) => o.media === a.media && o.used === false) || names.includes(MEDIA[a.media].name)) continue;
+    const o = own.find((x) => x.media === a.media), x = pushOf(a.media, shop, o ?? EMPTY_OWN, now.find((y) => y.media === a.media)?.fields ?? null, keys?.[a.media]);
+    if (x) { items.push({ account_id: a.id, ...x, ...(keys ? { keep: true } : {}) }); names.push(MEDIA[a.media].name); }
   }
   if (items.length) ck(await sb.rpc("shp_push", { p_items: items, p_user: c.id }));
   return names;
 }
+
+// 画面で印を付けた欄だけ { 媒体: [欄] }。形が違えば null（全部）
+const keysOf = (v: any): Record<string, string[]> | null => v && typeof v === "object" && !Array.isArray(v)
+  ? Object.fromEntries(Object.entries(v).filter(([m, x]) => Object.hasOwn(MEDIA, m) && Array.isArray(x)).map(([m, x]) => [m, (x as any[]).map(String)])) : null;
 
 export async function handle(sb: Sb, c: Caller, b: any): Promise<unknown> {
   const stores = await storesWithCorp(sb), mine = stores.filter((s) => c.storeIds.includes(s.id));
@@ -138,7 +144,7 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<unknown> {
       let pushed: string[] = [];
       if (b.action === "push" || b.action === "coupon" || b.action === "read") {
         if (!c.admin) throw new GbpError(403, "媒体に入れられるのは、社長・本部だけです");
-        if (b.action === "push") pushed = await push(sb, c, brand.id, Object.hasOwn(MEDIA, String(b.media)) ? b.media : null);
+        if (b.action === "push") pushed = await push(sb, c, brand.id, Object.hasOwn(MEDIA, String(b.media)) ? b.media : null, keysOf(b.keys));
         else if (b.action === "coupon") pushed = await pushCoupon(sb, c, brand.id, b);
         else ck(await sb.rpc("shp_request_read", { p_accounts: (await accountsOf(sb, brand.id)).map((a) => a.id), p_user: c.id }));
       }
@@ -147,7 +153,7 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<unknown> {
         if (!Number.isInteger(b.version) || b.version < 0) bad("読み直してから、もう一度保存してください");
         const v = ck(await sb.rpc("shp_save", { p_brand: brand.id, p_version: b.version, p_shop: cleanShop(b.shop), p_media: cleanOwn(b.media), p_user: c.id }));
         if (v === null) throw new GbpError(409, "ほかの人が先に直しました。読み直してから、もう一度直してください", "conflict");
-        if (b.push === true) pushed = await push(sb, c, brand.id, null);
+        if (b.push === true || keysOf(b.push)) pushed = await push(sb, c, brand.id, null, keysOf(b.push));
       }
       const [shops, own, now, off] = await Promise.all(["shp_shops", "shp_media", "shp_current", "crs_media_unused"].map((t) => inIds(sb, t, [brand.id])));
       const accounts = await accountsOf(sb, brand.id);
