@@ -1,8 +1,8 @@
 // deno test --allow-env supabase/functions/course-api/course_test.ts （DBは偽物。通信しない）
 // deno-lint-ignore-file no-explicit-any
 import { callerOf, GbpError } from "../_shared/gbp.ts";
-import { photoHash, handle } from "./core.ts";
-import { autoOn, notCourse, outsideView, linkPlan, mediaUse, MEDIA_OPS, cardOf, loginBoard, checkCrop, cropNote, initialCrop, outSize, PHOTO, photosFor, allWarnings, blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, gnaviValues, listView, mediaOverrides, parseGnavi, parseTabelog, phaseOf, preview, sameText, stateOf, tabelogOverrides, taxOut, todosOf, warnings } from "./formats.ts";
+import { photoHash, handle, HOLD, holdOf } from "./core.ts";
+import { follow, followOver, carryOver, pricePairs, autoOn, notCourse, outsideView, linkPlan, mediaUse, MEDIA_OPS, cardOf, loginBoard, checkCrop, cropNote, initialCrop, outSize, PHOTO, photosFor, allWarnings, blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, gnaviValues, listView, mediaOverrides, parseGnavi, parseTabelog, phaseOf, preview, sameText, stateOf, tabelogOverrides, taxOut, todosOf, warnings } from "./formats.ts";
 
 const eq = (a: unknown, b: unknown) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} != ${JSON.stringify(b)}`); };
 const rejects = async (f: () => Promise<unknown>, status: number) => {
@@ -906,6 +906,7 @@ Deno.test("ホットペッパー: 読んだ値を台帳の形にして、違う�
 });
 
 Deno.test("写真を入れる: ぐるなび・ホットペッパーは、写真の番号で「入っている」が分かる。コースの番号が d03 でもよい", async () => {
+  const held = HOLD.hotpepper; delete HOLD.hotpepper;
   eq(["https://rimage.gnst.jp/nocache/rest/img/x/s_0n7n.jpg", "https://rimage.gnst.jp/rest/img/x/t_0n7n.png?t=1", "https://imgfp.hotp.jp/IMGH/59/59/P051905959/P051905959_480.jpg", ""].map(photoHash), ["0n7n", "0n7n", "P051905959", ""]);
   const { sb, t, admin, id, fields } = await pushWorld(), A = crypto.randomUUID(), HP = (n: string) => `https://imgfp.hotp.jp/IMGH/1/2/P${n}/P${n}_480.jpg`;
   Deno.env.set("HOTPEPPER_PUSH", "on");
@@ -925,6 +926,7 @@ Deno.test("写真を入れる: ぐるなび・ホットペッパーは、写真�
   t.crs_media_current.at(-1).fields.__photo = HP("000000002");
   eq(await sent(), true);
   Deno.env.delete("HOTPEPPER_PUSH"); Deno.env.delete("HOTPEPPER_PHOTO_PUSH");
+  HOLD.hotpepper = held;
 });
 
 const RETTY = {
@@ -1028,4 +1030,109 @@ Deno.test("作業: 日にちの予約で全部直る物は「自動で入る」�
 Deno.test("コースではない物: 席のみ・デザートプレート・飲み放題だけ。料理のある食べ飲み放題はコース", () => {
   eq(["【席のみ予約】2名様～", "お祝いに最適なデザートプレート♪", "【2時間飲み放題】47都道府県日本酒〈全110種類〉", "忘年会に◎【単品飲み放題】◆当日利用OK"].map(notCourse), [true, true, true, true]);
   eq(["【梅コース】120分飲み放題付", "【二次会食べ飲み放題】2時間", "【王道もつ鍋+焼き鳥】2H飲み放題付全8品", "お刺身5種盛り+3時間飲み放題"].map(notCourse), [false, false, false, false]);
+});
+
+// ---- 1つの画面で直す（2026-12-28）----
+const soon = (n: number) => new Date(Date.now() + 9 * 36e5 + n * 864e5).toISOString().slice(0, 10);
+async function editWorld() {
+  const w = await sortWorld(), { sb, t, admin, id } = w, on = soon(5);
+  Deno.env.set("TABELOG_PUSH", "on");
+  const now = t.crs_courses.find((k) => k.id === id);
+  const { ids: [next] } = await handle(sb, admin, { action: "terms_add", start: on, items: [{ course_id: id, version: now.version, mode: "next", prefix: "宴会に◎" }] });
+  const n = t.crs_courses.find((k) => k.id === next); n.prefix = "宴会に◎";
+  const open = async (x = id) => {
+    const g = await handle(sb, admin, { action: "get", id: x }), e = await handle(sb, admin, { action: "edit_get", id: x });
+    const over = Object.fromEntries(["tabelog", "gnavi", "hotpepper", "retty"].map((m) => [m, g.listings.find((l: any) => l.media === m)?.overrides ?? {}]));
+    return { course: g.course, dishes: g.dishes, over, e };
+  };
+  const cur = t.crs_media_current.find((r) => r.media_course_id === NO);
+  return { ...w, on, next, open, cur };
+}
+const media = (was: any, x: any = {}) => ({ was, overrides: was, enabled: true, title_prefix: "", extra_text: "", ...x });
+const itemsAfter = (o: any, course: any, over: any) => Object.fromEntries(preview("tabelog", course, o.dishes, null, { overrides: over })!.map((i: any) => [i.key, i.value]));
+
+Deno.test("1つの画面: 統一と媒体だけの内容を1回で保存し、入れる仕事を作る。店長・古い内容・見ていない文は断る", async () => {
+  const { sb, t, admin, tencho, id, open } = await editWorld(), o = await open();
+  eq([o.e.media.tabelog.no, o.e.media.tabelog.reason, o.e.media.hotpepper.no], [NO, null, null]);
+  const course = { ...o.course, price_in: 5800 }, over = { ...o.over.tabelog, description: "食べログだけの説明" };
+  const v = itemsAfter(o, course, over), raw = o.e.media.tabelog.raw, keys = ["real_price", "description"];
+  const go = (x: any = {}) => handle(sb, admin, { action: "save_all", course, dishes: o.dishes, media: { tabelog: media(o.over.tabelog, { overrides: over }) }, push: { tabelog: { keys, values: v, expected: raw } }, ...x });
+  await rejects(() => handle(sb, tencho, { action: "save_all", course, dishes: o.dishes }), 403);
+  await rejects(() => go({ push: { tabelog: { keys, values: { ...v, real_price: "1" }, expected: raw } } }), 409);
+  await rejects(() => go({ media: { tabelog: media({ x: "1" }) } }), 409);
+  await rejects(() => go({ media: { tabelog: media(o.over.tabelog, { overrides: { nashi: "x" } }) } }), 400);
+  eq(t.crs_courses.find((k) => k.id === id).price_in, o.course.price_in); // 断ったときは、何も変わらない
+  const r = await go();
+  eq([r.jobs.length, r.jobs[0].media, !!r.jobs[0].jobId], [1, "tabelog", true]);
+  const job = t.crs_push_jobs.find((j) => j.id === r.jobs[0].jobId);
+  eq(job.changes, { real_price: "5800", description: "食べログだけの説明" });
+  eq(t.crs_media_listings.find((l) => l.course_id === id && l.media === "tabelog").overrides.description, "食べログだけの説明");
+  await rejects(() => go(), 409); // 古い版
+  Deno.env.delete("TABELOG_PUSH");
+});
+
+Deno.test("1つの画面: 今の内容の直しは、次の内容の同じだった所にも入る。予定も一緒に直る", async () => {
+  const { sb, t, admin, id, next, open, on, cur } = await editWorld(), o = await open();
+  const plan = { id: U(70), run_on: on, account_id: ACC, course_id: next, media_course_id: NO, kind: "update", queued_at: null, changes: { title: "宴会の題", precaution: "" }, expected: { title: cur.fields.title, precaution: cur.fields.precaution } };
+  (t.crs_scheduled_changes ??= []).push(structuredClone(plan));
+  const course = { ...o.course, price_in: 5800, caution: "新しい注意" }, v = itemsAfter(o, course, o.over.tabelog);
+  // 保存だけ: 媒体の仕事は作らず、予定に値段が足される
+  const r = await handle(sb, admin, { action: "save_all", course, dishes: o.dishes, media: {} });
+  const n = t.crs_courses.find((k) => k.id === next);
+  eq([r.jobs, n.price_in, n.caution, n.prefix, r.carried.from, r.carried.ng], [[], 5800, "新しい注意", "宴会に◎", on, false]);
+  const p = () => t.crs_scheduled_changes.find((x) => x.id === plan.id);
+  eq([p().changes.real_price, p().expected.real_price, p().changes.precaution], ["5800", String(cur.fields.real_price), "新しい注意"]);
+  // 今日入れる: 1月にも同じ値の欄は、予定から外れる（題名は違うので残る）
+  const o2 = await open();
+  const r2 = await handle(sb, admin, { action: "save_all", course: o2.course, dishes: o2.dishes, media: {}, push: { tabelog: { keys: ["real_price", "precaution"], values: v, expected: o2.e.media.tabelog.raw } } });
+  eq([!!r2.jobs[0].jobId, Object.keys(p().changes)], [true, ["title"]]);
+  // 予定をやめると、その日に入れる分も消える
+  t.crs_publish_log = [];
+  await handle(sb, admin, { action: "term_cancel", id: next });
+  eq([t.crs_scheduled_changes.length, t.crs_courses.some((k) => k.id === id)], [0, true]);
+  Deno.env.delete("TABELOG_PUSH");
+});
+
+Deno.test("1つの画面: これからの内容は、頼んだ媒体だけ予定を作る。違う欄だけが入る", async () => {
+  const { sb, t, admin, next, open, on } = await editWorld(), o = await open(next);
+  const course = { ...o.course, price_in: 6200 };
+  const a = await handle(sb, admin, { action: "save_all", course, dishes: o.dishes, media: {} });
+  eq([a.plans, (t.crs_scheduled_changes ?? []).length], [[], 0]);
+  const o2 = await open(next), b = await handle(sb, admin, { action: "save_all", course: o2.course, dishes: o2.dishes, media: {}, plan: ["tabelog"] });
+  const row = t.crs_scheduled_changes[0];
+  eq([b.plans, row.run_on, row.course_id, row.changes.real_price, Object.hasOwn(row.changes, "content")], [[{ media: "tabelog", on }], on, next, "6200", false]);
+  // 始まる日を変えたら、予定の日も変わる
+  const o3 = await open(next), later = soon(6);
+  t.crs_courses.find((k) => k.id !== next && k.family_id === o3.course.family_id).apply_to = soon(5);
+  await handle(sb, admin, { action: "save_all", course: { ...o3.course, apply_from: later }, dishes: o3.dishes, media: {} });
+  eq(t.crs_scheduled_changes[0].run_on, later);
+  Deno.env.delete("TABELOG_PUSH");
+});
+
+Deno.test("直しを写す: 値段・品数・料理は、媒体だけの文の中の同じ所にも入る。はっきりしないときは変えない", () => {
+  const p = pricePairs({ price_in: 5500 }, { price_in: 5800 });
+  eq(follow("【梅】全8品5000円(税込5500円)", "【梅】全8品税込5800円", "★宴会★梅 全8品 5,500円", p), "★宴会★梅 全8品 5,800円");
+  eq(follow("【梅】5000円(税込5500円)", "【梅】税込5800円", "【梅】5000円(5500円)", p), null); // 税抜が書けない値段
+  eq(follow("◆前菜\n◆参鶏湯\n◆甘味", "◆前菜\n◆水炊き\n◆甘味", "・前菜\n・参鶏湯\n・甘味"), "・前菜\n・水炊き\n・甘味");
+  eq(follow("◆前菜\n◆参鶏湯", "◆前菜\n◆水炊き", "お料理は当日のお楽しみ"), null);
+  const t0 = { course: { ...UME, prefix: "忘年会に◎", price_in: 5500 }, dishes: DISHES, drink: null }, t1 = { ...t0, course: { ...t0.course, price_in: 5800, min_people: 3 } };
+  const f = followOver("gnavi", t0, t1, { COURSE_NAME: "ぐるなび特別 梅5500円", minPeople: "9" });
+  eq([f.over, f.moved, f.stuck], [{ COURSE_NAME: "ぐるなび特別 梅5800円", minPeople: "9" }, ["COURSE_NAME"], ["minPeople"]]);
+  const n = { course: { ...t0.course, prefix: "宴会に◎", price_in: 4980 }, dishes: DISHES, drink: null, over: { tabelog: { title: "宴会★梅4980円" } } };
+  const c = carryOver({ ...t0, over: { tabelog: { title: "忘年会★梅5500円" } } }, { ...t1, over: { tabelog: { title: "忘年会★梅5800円" } } }, n, () => null);
+  eq([c.course.price_in, c.course.min_people, (c.over as any).tabelog.title, c.left.includes("値段")], [4980, 3, "宴会★梅4980円", true]);
+});
+
+Deno.test("ホットペッパーは、公開の予約が入っている日まで入れない", () => {
+  eq([holdOf("hotpepper", "2026-12-31"), holdOf("hotpepper", "2027-01-01"), holdOf("tabelog", "2026-12-31")], ["2027-01-01", null, null]);
+});
+Deno.test("媒体の今の値と同じままの欄では、止めない。ぐるなびの説明の150字は、おすすめなので止めない", () => {
+  const long = "あ".repeat(200), c: any = { name: "見本", description: long, price_in: null, headline: "", prefix: "" };
+  const items = preview("gnavi", c, [], null, null)!;
+  if (items.find((i: any) => i.key === "COURSE_EXP").problems.length) throw new Error("150字で止まった");
+  const all = blockers(items);
+  if (!all.length) throw new Error("値段が空なのに止まらない");
+  const now = Object.fromEntries(items.map((i: any) => [i.key, i.value]));
+  if (blockers(items, now).length) throw new Error("今と同じなのに止まった");
+  if (!blockers(items, null).length) throw new Error("今の値が無いときは、全部見る");
 });

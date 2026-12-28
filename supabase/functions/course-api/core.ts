@@ -2,7 +2,7 @@
 // 権限: 見る＝店長（自分の店）・本部・社長（自分の法人）／変える＝本部・社長だけ。判定はすべてここ（サーバー）で行う。
 // deno-lint-ignore-file no-explicit-any
 import { type Caller, GbpError, type Sb, sha256Hex, storesWithCorp, type StoreCorp } from "../_shared/gbp.ts";
-import { allWarnings, blockers, cardOf, checkCrop, cropNote, initialCrop, outSize, PHOTO, sameShape, listView, MEDIA, MEDIA_OPS, mediaOverrides, linkPlan, matchCourses, mediaUse, brandOfCred, outsideOf, outsideView, baseFix, phaseOf, photosFor, preview, sameText, snapshotOf, stateOf, termsOf, LOGIN_MEDIA } from "./formats.ts";
+import { allWarnings, blockers, cardOf, checkCrop, cropNote, initialCrop, outSize, PHOTO, sameShape, listView, MEDIA, MEDIA_OPS, mediaOverrides, linkPlan, matchCourses, mediaUse, brandOfCred, outsideOf, outsideView, baseFix, phaseOf, photosFor, preview, sameText, snapshotOf, stateOf, termsOf, LOGIN_MEDIA, carryOver, follow } from "./formats.ts";
 
 const isUuid = (v: unknown) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v ?? ""));
 const bad = (msg: string): never => { throw new GbpError(400, msg); };
@@ -113,6 +113,10 @@ async function record(sb: Sb, course: any, media: string, snapshot: Record<strin
 const PUSH_ENV: Record<string, string> = { tabelog: "TABELOG_PUSH", gnavi: "GNAVI_PUSH", hotpepper: "HOTPEPPER_PUSH", retty: "RETTY_PUSH" };
 const NO = /^[A-Za-z0-9_-]{1,40}$/; // 媒体のコースの番号（ホットペッパーは d03 の形）
 const pushReady = (media: string) => Deno.env.get(PUSH_ENV[media]) === "on";
+// 公開の予約が入っている間は、その媒体に何も入れない（ホットペッパー: 全店のコースが 2027-01-01 0:00 の公開予約中。下書きを変えると、予約の中身が変わるおそれがある）
+export const HOLD: Record<string, string> = { hotpepper: "2027-01-01" };
+export const holdOf = (media: string, t = today()): string | null => HOLD[media] && t < HOLD[media] ? HOLD[media] : null;
+const notHeld = (media: string) => { const d = holdOf(media); if (d) bad(`${mediaName(media)}は、${Number(d.slice(5, 7))}月${Number(d.slice(8))}日の公開の予約が入っているので、その日まで入れられません`); };
 const mediaName = (media: string) => (MEDIA as any)[media].name as string;
 const needPushMedia = (m: unknown): string => {
   const k = String(m ?? "tabelog");
@@ -194,11 +198,12 @@ const orderAhead = (jobs: any[], accountId: string): Record<string, number> | nu
   const j = jobs.find((z) => z.kind === "sort" && z.account_id === accountId && ["queued", "running"].includes(z.status));
   return j ? Object.fromEntries((j.changes?.order ?? []).map((no: unknown, i: number) => [String(no), i])) : null;
 };
+const lf = (v: unknown) => String(v ?? "").replace(/\r\n?/g, "\n");
 // そのコースの媒体の今の値と、台帳との違い
 async function compare(sb: Sb, course: any, media: string) {
   const name = mediaName(media), ops = MEDIA_OPS[media as "tabelog"];
   const s = await sheet(sb, course, media), account = await accountOf(sb, course, media), no = String(s.listing?.media_course_id ?? "");
-  const base = { accountId: account?.id ?? null, mediaCourseId: no || null, pushReady: pushReady(media), sig: s.sig, blockers: blockers(s.items), enabled: s.listing?.enabled !== false };
+  const base = { accountId: account?.id ?? null, mediaCourseId: no || null, pushReady: pushReady(media), sig: s.sig, blockers: [] as string[], enabled: s.listing?.enabled !== false };
   if (!account) return { ...base, reason: `この看板の${name}は、まだ登録されていません`, items: [], readAt: null, job: null };
   // 画面を閉じたあとに終わった分も、ここで記録する
   const done = ck(await sb.from("crs_push_jobs").select("*").eq("account_id", account.id).eq("kind", "update").eq("status", "done").is("applied_at", null)) as any[];
@@ -208,7 +213,7 @@ async function compare(sb: Sb, course: any, media: string) {
   const recent = (ck(await sb.from("crs_push_jobs").select("*").eq("account_id", account.id).order("created_at", { ascending: false }).limit(200)) as any[])
     .filter((j) => j.kind === "read" || (j.kind === "sort" && active(j)) || (j.kind === "update" && j.course_id === course.id));
   const job = recent.find(active) ?? recent[0] ?? null;
-  const out = { ...base, job: jobView(job) };
+  const out = { ...base, hold: holdOf(media), job: jobView(job) };
   if (!no) return { ...out, reason: `${name}のコースの番号がありません。下の「${name}のコースの番号」を入れて「入れ終わった」を押すか、「媒体から取り込む」を使ってください`, items: [], readAt: null };
   const cur = await currentOf(sb, account.id, no);
   if (!cur) return { ...out, reason: `このコースの${name}の内容は、まだ読んでいません`, items: [], readAt: null };
@@ -219,25 +224,27 @@ async function compare(sb: Sb, course: any, media: string) {
     // 書ける欄は、読んだままの値（入れる前の確かめに使う）
     current: ops.writable(i.key) ? String(cur.fields[i.key] ?? "").replace(/\r\n?/g, "\n") : now[i.key],
   }));
-  return { ...out, reason: null, items, readAt: cur.read_at, listed: cur.listed };
+  // now = 今の媒体の値（見くらべ用）、raw = 書ける欄の、読んだままの値（入れる前の確かめ用）
+  const raw = Object.fromEntries(Object.entries(cur.fields).filter(([k]) => ops.writable(k)).map(([k, v]) => [k, lf(v)]));
+  return { ...out, blockers: blockers(s.items, now), reason: null, items, readAt: cur.read_at, listed: cur.listed, now, raw };
 }
 
 // 「食べログに入れる」仕事を1件作る（1つのコースでも、まとめてでも、同じ点検）
 async function requestPush(sb: Sb, c: Caller, course: any, media: string, b: any): Promise<string> {
   const ops = MEDIA_OPS[media as "tabelog"];
   if (!pushReady(media)) bad(`${mediaName(media)}への自動入力は、まだ使えません（準備中）`);
+  notHeld(media);
   notPast(course);
   const s = await sheet(sb, course, media), account = await accountOf(sb, course, media), no = String(s.listing?.media_course_id ?? "");
   if (b.sig !== s.sig) throw conflict();
   if (s.listing?.enabled === false) bad("このコースは、この媒体に出さない設定です");
-  const ng = blockers(s.items);
-  if (ng.length) bad(ng.join("／"));
   if (!account || !NO.test(no)) bad(`${mediaName(media)}のコースの番号がありません`);
   const cur = await currentOf(sb, account.id, no);
   if (!cur) bad("先に「今の掲載を読む」を押してください");
+  const ng = blockers(s.items, ops.values(cur.fields, cur.listed));
+  if (ng.length) bad(ng.join("／"));
   const keys = [...new Set((Array.isArray(b.keys) ? b.keys : []).map(String))] as string[];
   if (!keys.length || keys.some((k) => !ops.writable(k) || !s.items.some((i: any) => i.key === k))) bad("入れる項目を選んでください");
-  const lf = (v: unknown) => String(v ?? "").replace(/\r\n?/g, "\n");
   const changes: Record<string, string> = {}, expected: Record<string, string> = {};
   for (const k of keys) {
     if (typeof b.expected?.[k] !== "string" || lf(b.expected[k]) !== lf(cur.fields[k])) throw conflict();
@@ -246,8 +253,150 @@ async function requestPush(sb: Sb, c: Caller, course: any, media: string, b: any
   }
   const id = await addJob(sb, { account_id: account.id, kind: "update", course_id: course.id, media_course_id: no, changes, expected, created_by: c.id });
   await audit(sb, c.id, "crs_push_request", { course_id: course.id, job_id: id, keys });
+  // もう入れることになったので、予定の直しでつまずいても、ここでは止めない
+  await syncPlan(sb, course, media, keys).catch((e) => console.error("crs plan", (e as Error).message));
   return id;
 }
+
+// ---- 決まった日に入れる予定（crs_scheduled_changes）を、直した内容に合わせる ----
+const planRows = async (sb: Sb, accountId: string, no: string): Promise<any[]> =>
+  (ck(await sb.from("crs_scheduled_changes").select("*").eq("account_id", accountId).eq("media_course_id", no).eq("kind", "update").is("queued_at", null)) as any[]);
+// 同じコースの、いちばん近い「これから」の内容
+async function nextOf(sb: Sb, course: any): Promise<any> {
+  if (phaseOf(course, today()) === "next") return course;
+  if (!course.family_id) return null;
+  const all = ck(await sb.from("crs_courses").select("*").eq("family_id", course.family_id)) as any[];
+  return all.filter((k) => phaseOf(k, today()) === "next").sort((a, b) => String(a.apply_from).localeCompare(String(b.apply_from)))[0] ?? null;
+}
+// keys の欄だけ、予定を作り直す（ほかの欄はさわらない）。make = 予定がまだ無ければ作る
+// expected（その日に媒体に入っているはずの値）は、今日の分が媒体に入ったときに、データベースの側（crs_plan_follow）が新しくする
+async function syncPlan(sb: Sb, course: any, media: string, keys: string[], make = false, moveFrom?: string): Promise<string | null> {
+  if (media === "hotpepper") return null; // ホットペッパーは人がログインするので、決まった日には入らない
+  const next = await nextOf(sb, course), account = await accountOf(sb, course, media), ops = MEDIA_OPS[media as "tabelog"];
+  const s = next ? await sheet(sb, next, media) : null, mine = s?.listing ?? (ck(await sb.from("crs_media_listings").select("*").eq("course_id", course.id).eq("media", media)) as any[])[0];
+  const no = String(mine?.media_course_id ?? "");
+  if (!account || !NO.test(no)) return null;
+  const rows = await planRows(sb, account.id, no), on = next?.apply_from;
+  const row = rows.find((r) => next ? r.run_on === (moveFrom ?? on) : true) ?? null;
+  if (!row && !(make && next)) return null;
+  const cur = await currentOf(sb, account.id, no);
+  if (!cur) return null;
+  const now: Record<string, string> = ops.values(cur.fields, cur.listed);
+  const going = (ck(await sb.from("crs_push_jobs").select("changes").eq("account_id", account.id).eq("kind", "update").eq("media_course_id", no).in("status", ["queued", "running"])) as any[])[0]?.changes ?? {};
+  const changes = { ...(row?.changes ?? {}) }, expected = { ...(row?.expected ?? {}) };
+  for (const k of new Set(keys)) {
+    if (!ops.writable(k) || !Object.hasOwn(cur.fields, k)) continue;
+    const then = Object.hasOwn(going, k) ? String(going[k]) : now[k] ?? lf(cur.fields[k]); // その日の前に、媒体に入っている値
+    let want: string | null;
+    if (next) want = s!.items.some((i: any) => i.key === k) ? String(s!.items.find((i: any) => i.key === k)!.value ?? "") : null;
+    else want = Object.hasOwn(changes, k) ? follow(now[k] ?? "", then, changes[k]) ?? changes[k] : null; // 次の内容が無い予定（注意書きを外すだけなど）は、同じ直しを当てる
+    if (want === null || sameText(want, then)) { delete changes[k]; delete expected[k]; } else { changes[k] = want; expected[k] ??= lf(cur.fields[k]); }
+  }
+  if (next && s!.listing?.enabled === false) for (const k of Object.keys(changes)) { delete changes[k]; delete expected[k]; }
+  if (!Object.keys(changes).length) { if (row) ck(await sb.from("crs_scheduled_changes").delete().eq("id", row.id).is("queued_at", null)); return null; }
+  if (row) ck(await sb.from("crs_scheduled_changes").update({ changes, expected, ...(next ? { run_on: on } : {}) }).eq("id", row.id).is("queued_at", null));
+  else ck(await sb.from("crs_scheduled_changes").insert({ run_on: on, account_id: account.id, course_id: next.id, media_course_id: no, kind: "update", changes, expected }));
+  return next ? on : row.run_on;
+}
+
+// ---- 1つの画面で直す（統一の内容と、媒体ごとの内容）----
+const overOf = (listings: any[]) => Object.fromEntries(Object.keys(MEDIA).map((m) => [m, listings.find((l) => l.media === m)?.overrides ?? {}]));
+const same = (a: unknown, b: unknown) => { const f = (o: any) => JSON.stringify(Object.entries(o ?? {}).sort(([x], [y]) => x < y ? -1 : 1)); return f(a) === f(b); };
+async function editData(sb: Sb, course: any) {
+  const medias = Object.keys(PUSH_ENV), media: Record<string, any> = {};
+  await Promise.all(medias.map(async (m) => {
+    const d: any = await compare(sb, course, m), plan = d.accountId && d.mediaCourseId ? (await planRows(sb, d.accountId, d.mediaCourseId))[0] ?? null : null;
+    media[m] = { accountId: d.accountId, no: d.mediaCourseId, pushReady: d.pushReady, hold: holdOf(m), reason: d.reason, readAt: d.readAt, listed: d.listed ?? null, job: d.job, now: d.now ?? null, raw: d.raw ?? {},
+      outside: d.items.filter((i: any) => i.outside).map((i: any) => i.key), plan: plan && { on: plan.run_on, changes: plan.changes } };
+  }));
+  const next = phaseOf(course, today()) === "now" ? await nextOf(sb, course) : null, p = next && await partsOf(sb, next);
+  return { media, next: next && { id: next.id, from: next.apply_from, course: next, dishes: p!.dishes, over: overOf(p!.listings) } };
+}
+async function saveAll(sb: Sb, c: Caller, b: any) {
+  const input = b.course ?? {}, x = await context(sb, c), old = input.id ? await needCourse(sb, c, input.id) : null;
+  const storeId = old ? old.store_id : String(input.store_id ?? "");
+  if (!c.storeIds.includes(storeId)) throw new GbpError(403, "このお店は操作できません");
+  if (old) notPast(old);
+  const row = await courseRow(sb, x, storeId, input);
+  for (const [k, label] of [["apply_from", "この内容を使う最初の日"], ["apply_to", "この内容を使う最後の日"]]) row[k] = k in input ? day(input[k], label) : old?.[k] ?? null;
+  if (row.apply_from && row.apply_to && row.apply_from > row.apply_to) bad("この内容を使う最後の日が、最初の日より前になっています");
+  const dishes = dishRows(b.dishes), drinkOf = async (id: unknown) => id ? ck(await sb.from("crs_drink_plans").select("*").eq("id", id as string).maybeSingle()) as any : null;
+  const p0 = old ? await partsOf(sb, old) : { dishes: [], listings: [], drink: null }, drink = await drinkOf(row.drink_plan_id);
+
+  // 媒体ごとの内容: 開いたときと同じかを確かめてから、直せる欄だけを受け取る
+  const sets = new Map<string, any>();
+  for (const [m, v] of Object.entries((b.media ?? {}) as Record<string, any>)) {
+    needMedia(m);
+    const l = p0.listings.find((z) => z.media === m) ?? null;
+    if (!same(v.was, l?.overrides ?? {})) throw conflict();
+    const next: any = { overrides: {}, enabled: v.enabled !== false, title_prefix: str(v.title_prefix, "コース名の頭に付ける言葉", 60).replace(/\n/g, ""), extra_text: str(v.extra_text, "内容の最初に足す文", 500) };
+    const items = preview(m, row, dishes, drink, { published_snapshot: l?.published_snapshot, overrides: v.overrides })!;
+    for (const [k, t] of Object.entries((v.overrides ?? {}) as Record<string, unknown>)) {
+      if (!Object.hasOwn(l?.overrides ?? {}, k) && (k === "photo" || !items.some((i: any) => i.key === k && !i.fixed))) bad("この項目は変えられません");
+      next.overrides[k] = str(t, "文", 5000);
+    }
+    sets.set(m, { listing: l, next });
+  }
+  const listingAfter = (m: string) => ({ ...(p0.listings.find((z) => z.media === m) ?? {}), ...(sets.get(m)?.next ?? {}) });
+  const after = Object.fromEntries(Object.keys(MEDIA).map((m) => [m, preview(m, row, dishes, drink, listingAfter(m))!]));
+  // 媒体に入れる分: 画面で見ていた文と、ここで作った文が同じときだけ
+  const push = Object.entries((b.push ?? {}) as Record<string, any>);
+  for (const [m, v] of push) {
+    needPushMedia(m);
+    for (const k of Array.isArray(v.keys) ? v.keys : []) if (lf(v.values?.[k]) !== lf(after[m].find((i: any) => i.key === k)?.value)) throw conflict();
+  }
+
+  // 次の時期の内容にも、同じだった所を一緒に入れる
+  const t0 = old && { course: old, dishes: p0.dishes, drink: p0.drink, over: overOf(p0.listings) }, over1 = Object.fromEntries(Object.keys(MEDIA).map((m) => [m, sets.get(m)?.next.overrides ?? t0?.over[m] ?? {}]));
+  const next = old && phaseOf(old, today()) === "now" ? await nextOf(sb, old) : null, pn = next && await partsOf(sb, next);
+  const id = await rpcSave(sb, c, { ...row, id: old?.id ?? null, version: old ? Number(input.version) : null, store_id: storeId, dishes });
+  for (const [m, v] of sets) {
+    const l = v.listing;
+    if (l && same(l.overrides, v.next.overrides) && (l.enabled !== false) === v.next.enabled && (l.title_prefix ?? "") === v.next.title_prefix && (l.extra_text ?? "") === v.next.extra_text) continue;
+    if (!l && !Object.keys(v.next.overrides).length && v.next.enabled && !v.next.title_prefix && !v.next.extra_text) continue;
+    await saveListing(sb, id, m, l, v.next);
+  }
+  await audit(sb, c.id, "crs_save", { course_id: id, store_id: storeId, new: !old, media: [...sets.keys()] });
+
+  let carried: any = null;
+  if (next && pn && t0) {
+    const drinks = ck(await sb.from("crs_drink_plans").select("*").in("id", [next.drink_plan_id, row.drink_plan_id].filter(Boolean))) as any[];
+    const n0 = { course: next, dishes: pn.dishes, drink: pn.drink, over: overOf(pn.listings) };
+    const r: any = carryOver(t0, { course: row, dishes, drink, over: over1 }, n0, (d: unknown) => drinks.find((z) => z.id === d) ?? null);
+    carried = { from: next.apply_from, did: r.did, left: r.left, ng: false };
+    if (r.did.length) {
+      try {
+        const lists = new Map(Object.keys(MEDIA).map((m) => [m, pn.listings.find((l: any) => l.media === m) ?? null]));
+        const before = Object.fromEntries(Object.keys(MEDIA).map((m) => [m, preview(m, next, pn.dishes, pn.drink, lists.get(m))!]));
+        await rpcSave(sb, c, { ...Object.fromEntries(COLS.map((k) => [k, r.course[k] ?? null])), id: next.id, version: next.version, store_id: storeId, dishes: dishRows(r.dishes) });
+        for (const [m, l] of lists) if (!same(r.over[m], l?.overrides ?? {})) await saveListing(sb, next.id, m, l, { overrides: r.over[m] });
+        const saved = await needCourse(sb, c, next.id); // 保存したあとの内容で、予定を直す
+        for (const m of Object.keys(PUSH_ENV)) {
+          const now = preview(m, r.course, r.dishes, drinks.find((z) => z.id === r.course.drink_plan_id) ?? null, { ...(lists.get(m) ?? {}), overrides: r.over[m] })!;
+          const keys = changedKeys(before[m], now);
+          if (keys.length) await syncPlan(sb, saved, m, keys);
+        }
+      } catch (e) { console.error("crs carry", (e as Error).message); carried.ng = true; }
+    }
+  }
+  const course = await needCourse(sb, c, id), jobs: any[] = [], plans: any[] = [];
+  if (old && phaseOf(old, today()) === "next") { // これからの内容を直したとき: もうある予定も一緒に直す。plan に書いた媒体は、予定を作る
+    const make: string[] = (Array.isArray(b.plan) ? b.plan : []).map(String);
+    for (const m of Object.keys(PUSH_ENV)) {
+      const was = preview(m, old, p0.dishes, p0.drink, p0.listings.find((z) => z.media === m) ?? null)!, on = make.includes(m);
+      if (on) { const a = await accountOf(sb, course, m), cur = a && await currentOf(sb, a.id, String(listingAfter(m).media_course_id ?? "")), ng = blockers(after[m], cur && MEDIA_OPS[m as "tabelog"].values(cur.fields, cur.listed)); if (ng.length) { plans.push({ media: m, error: ng.join("／") }); continue; } }
+      const date = await syncPlan(sb, course, m, on ? after[m].map((i: any) => i.key) : changedKeys(was, after[m]), on, old.apply_from);
+      if (on || date) plans.push({ media: m, on: date });
+    }
+  }
+  for (const [m, v] of push) {
+    if (!v.keys?.length) continue;
+    try { jobs.push({ media: m, jobId: await requestPush(sb, c, course, m, { keys: v.keys, expected: v.expected, sig: (await sheet(sb, course, m)).sig }) }); }
+    catch (e) { if (!(e instanceof GbpError)) throw e; jobs.push({ media: m, error: e.message }); }
+  }
+  return { id, jobs, plans, carried };
+}
+const changedKeys = (a: any[], b: any[]) => [...new Set([...a, ...b].map((i) => i.key))].filter((k) => (a.find((i) => i.key === k)?.value ?? "") !== (b.find((i) => i.key === k)?.value ?? ""));
 
 // ---- まとめて反映: いま載せているコースのうち、媒体と違う物 ----
 const needStore = (c: Caller, id: unknown): string => {
@@ -290,7 +439,7 @@ async function bulkList(sb: Sb, c: Caller, storeId: string, media: string) {
 }
 
 // ---- 並べ替え ----
-const SORTABLE = ["tabelog", "gnavi", "hotpepper"]; // 並べ替えを自動で入れられる媒体
+const SORTABLE = ["tabelog", "gnavi", "hotpepper", "retty"]; // 並べ替えを自動で入れられる媒体
 const needIds = (v: unknown): string[] => {
   const ids = (Array.isArray(v) ? v : []).map(String);
   if (!ids.length || ids.length > 200 || new Set(ids).size !== ids.length) bad("並べ替えるコースが合いません。もう一度開き直してください");
@@ -327,7 +476,7 @@ async function sortList(sb: Sb, c: Caller, a: any) {
   if (ahead) rows.sort((x, y) => (ahead[x.media_course_id] ?? 1e9) - (ahead[y.media_course_id] ?? 1e9));
   await audit(sb, c.id, "crs_sort_get", { account_id: a.id });
   return {
-    reason, pushReady: SORTABLE.includes(a.media) && pushReady(a.media), job: jobView(job),
+    reason, pushReady: SORTABLE.includes(a.media) && pushReady(a.media), hold: holdOf(a.media), job: jobView(job),
     readAt: rows.reduce((m: string | null, r) => !m || r.read_at < m ? r.read_at : m, null),
     rows: rows.map((r) => {
       const course = byNo.get(r.media_course_id) ?? null;
@@ -597,6 +746,7 @@ async function photoState(sb: Sb, course: any, media: string) {
   return { listing, account, no, cur, seen, top, crop, up, sent: !!up && photoHash(seen) !== "" && [photoHash(up.url), up.image_id].includes(photoHash(seen)) };
 }
 async function requestPhoto(sb: Sb, c: Caller, course: any, media: string, b: any): Promise<string> {
+  notHeld(media);
   if (!photoReady(media)) bad(`${mediaName(media)}に写真を自動で入れるのは、まだ使えません（準備中）`);
   notPast(course);
   const s = await photoState(sb, course, media);
@@ -762,6 +912,7 @@ export async function handle(sb: Sb, caller: Caller, b: any): Promise<any> {
       const readOf = (id: string) => current.reduce((m: string | null, r) => r.account_id === id && (!m || r.read_at < m) ? r.read_at : m, null);
       return {
         admin: c.admin, outside, uses,
+        hold: Object.fromEntries(Object.keys(PUSH_ENV).map((m) => [m, holdOf(m)])),
         pushReady: Object.fromEntries(Object.keys(PUSH_ENV).map((m) => [m, pushReady(m)])),
         stores: stores.map((s) => ({
           id: s.id, name: s.name, corporationId: s.corporationId, brands: x.brands.filter((br) => br.store_id === s.id && br.is_active !== false).map((br) => ({ id: br.id, name: br.name })),
@@ -796,6 +947,11 @@ export async function handle(sb: Sb, caller: Caller, b: any): Promise<any> {
       const id = await rpcSave(sb, c, { ...row, id: old?.id ?? null, version: old ? Number(input.version) : null, store_id: storeId, dishes: dishRows(b.dishes) });
       await audit(sb, c.id, "crs_save", { course_id: id, store_id: storeId, new: !old });
       return { id };
+    }
+    case "edit_get": return await editData(sb, await needCourse(sb, c, b.id));
+    case "save_all": {
+      adminOnly(c);
+      return await saveAll(sb, c, b);
     }
     case "copy": {
       adminOnly(c);
@@ -949,8 +1105,11 @@ export async function handle(sb: Sb, caller: Caller, b: any): Promise<any> {
     }
     case "term_cancel": {
       adminOnly(c);
-      const course = await needCourse(sb, c, b.id);
+      const course = await needCourse(sb, c, b.id), pt = await partsOf(sb, course), spots: [string, string][] = [];
+      for (const l of pt.listings) { const a = l.media_course_id && Object.hasOwn(PUSH_ENV, l.media) ? await accountOf(sb, course, l.media) : null; if (a) spots.push([a.id, l.media_course_id]); }
       if (ck(await sb.rpc("crs_term_cancel", { p_id: course.id, p_user: c.id })) !== "ok") bad("この予定はやめられません（もう始まっているか、媒体に入れた記録があります）");
+      // その日に媒体へ入れる予定も、一緒にやめる（残すと、消した内容がその日に入ってしまう）
+      for (const [a, no] of spots) ck(await sb.from("crs_scheduled_changes").delete().eq("account_id", a).eq("media_course_id", no).eq("kind", "update").eq("run_on", course.apply_from).is("queued_at", null));
       await audit(sb, c.id, "crs_term_cancel", { course_id: course.id, store_id: course.store_id });
       return { ok: true };
     }
@@ -1261,6 +1420,7 @@ export async function handle(sb: Sb, caller: Caller, b: any): Promise<any> {
       const a = await needAccount(sb, c, b.accountId);
       if (!SORTABLE.includes(a.media)) bad("この媒体は、まだ並べ替えできません");
       if (!pushReady(a.media)) bad(`${mediaName(a.media)}への自動入力は、まだ使えません（準備中）`);
+      notHeld(a.media);
       const login: any = a.login_id ? ck(await sb.from("crs_media_logins").select("status").eq("id", a.login_id).maybeSingle()) : null;
       if (login?.status === "failed") bad(loginFailed);
       const { rows, reason } = await listedRows(sb, a.id);

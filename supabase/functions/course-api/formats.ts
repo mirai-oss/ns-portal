@@ -141,7 +141,7 @@ export const MEDIA = {
         f("periodStart", "開催期間（はじめ）", c.starts_on),
         f("periodEnd", "開催期間（おわり）", c.ends_on),
         f("COURSE_OFFER_TIME", "滞在時間（分）", c.stay_minutes),
-        f("COURSE_EXP", "コース説明", c.description, 150),
+        f("COURSE_EXP", "コース説明", c.description, 150, false, { soft: true }), // ぐるなびの画面では「150文字以内[推奨]」。超えても保存できる
         f("COURSE_ALL_EAT_CONTENT", "内容", foodLines(c, ds), 650, ds.length > 0, { maxLines: 50 }),
         f("COURSE_ITEM_COUNT", "品数", ds.length || ""),
         f("MENUNOTE", "料理の備考", intro, 100),
@@ -209,7 +209,7 @@ export function preview(media, course, dishes, drink, listing) {
     const value = it.fixed ? base : decorate(it.key, base, listing);
     const len = countChars(media, value), lines = value ? value.split("\n").length : 0;
     const problems = [
-      it.max && len > it.max ? `${it.label}が${it.max}字を超えています（いま${len}字）` : "",
+      it.max && !it.soft && len > it.max ? `${it.label}が${it.max}字を超えています（いま${len}字）` : "",
       it.maxLines && lines > it.maxLines ? `${it.label}が${it.maxLines}行を超えています（いま${lines}行）` : "",
       it.problem ?? "",
     ].filter(Boolean);
@@ -291,7 +291,7 @@ export function listView(courses, { dishesOf, drinkOf, listingsOf, brandsOf, log
     }
     return {
       autoOn: auto, selfEnd: Object.fromEntries(ls.map((l) => [l.media, endedItself(l.media, l, today)])),
-      id: c.id, store_id: c.store_id, family_id: familyId(c), name: c.name, headline: c.headline, prefix: c.prefix, price_in: c.price_in,
+      id: c.id, store_id: c.store_id, brand_id: c.brand_id ?? null, family_id: familyId(c), name: c.name, headline: c.headline, prefix: c.prefix, price_in: c.price_in,
       status: c.status, version: c.version, apply_from: c.apply_from ?? null, apply_to: c.apply_to ?? null, phase: phaseOf(c, today),
       dishCount: dishes.length, media: state, sort_order: c.sort_order ?? 0, net: !!c.net_reservation, drinkMinutes: drink?.minutes ?? null,
       cards: Object.fromEntries(Object.keys(MEDIA).map((m) => { const l = ls.find((z) => z.media === m); return [m, cardOf(m, c, dishes, drink, l, nowOf(m, c, l), photosOf(c))]; })),
@@ -325,7 +325,9 @@ export const termsOf = (family, today) => [...family].sort((a, b) => since(a).lo
   status: c.status, version: c.version, phase: phaseOf(c, today),
 }));
 // 「入れ終わった」にできない理由（無ければ空）
-export function blockers(items) {
+// 直す所。now（媒体の今の値）があれば、今と同じままの欄では止めない（媒体がもう受け付けている物なので）
+export function blockers(items, now = Object()) {
+  if (now) items = items.filter((x) => !(Object.hasOwn(now, x.key) && sameText(x.value, now[x.key])));
   return [
     ...items.flatMap((x) => x.problems),
     ...items.filter((x) => x.required && !x.value).map((x) => `${x.label}が空です`),
@@ -903,4 +905,150 @@ export function loginBoard(data) {
     loose: data.info.items.filter((k) => !k.storeIds.length || (!used.has(k.id) && !k.covered && !k.storeIds.some((id) => data.stores.some((s) => s.id === id)))),
     shops: data.logins.flatMap((l) => l.shops.filter((f) => !f.account && !f.elsewhere && !shown(l, f)).map((f) => ({ login: l, shop: f }))),
   };
+}
+
+// ---- 統一の内容を直したとき、「その媒体だけの文」や「次の時期の内容」にも同じ直しを当てる（2026-12-28）----
+// a0 → a1 の直しを、別の文 o の同じ所に当てる。当てる所がはっきりしないときは null（人が確かめる）
+const lcsHunks = (A, B) => {
+  const n = A.length, k = B.length, t = Array.from({ length: n + 1 }, () => new Uint16Array(k + 1)), out = [];
+  for (let i = n - 1; i >= 0; i--) for (let j = k - 1; j >= 0; j--) t[i][j] = A[i] === B[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
+  let i = 0, j = 0, h = null;
+  while (i < n || j < k) {
+    if (i < n && j < k && A[i] === B[j]) { if (h) { h.after = A[i]; h = null; } i++; j++; continue; }
+    if (!h) out.push(h = { del: [], ins: [], before: j ? B[j - 1] : null, after: null });
+    if (j >= k || (i < n && t[i + 1][j] >= t[i][j + 1])) h.del.push(A[i++]); else h.ins.push(B[j++]);
+  }
+  return out;
+};
+const tokens = (s) => s.match(/\d+|[ぁ-ゖ]+|[ァ-ヺー]+|[一-龠々〆]+|[A-Za-z]+|[\s\S]/g) ?? [];
+const comma = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
+// 数字の置き換え（5500 と 5,500 のどちらの書き方でも。前後に数字が続く所は触らない）
+const swapNumber = (s, a, b) => s.replace(new RegExp(`(?<![\\d,])(${a}|${comma(a)})(?![\\d]|,\\d)`, "g"), (x) => x.includes(",") ? comma(b) : String(b));
+const times = (s, x) => x ? s.split(x).length - 1 : 0;
+function followLine(a0, a1, o) {
+  let out = o;
+  for (const h of lcsHunks(tokens(a0), tokens(a1))) {
+    const del = h.del.join(""), ins = h.ins.join(""), b = h.before ?? "", a = h.after ?? "";
+    if (/^\d{3,}$/.test(del) && /^\d+$/.test(ins)) { const x = swapNumber(out, del, ins); if (x === out) return null; out = x; continue; }
+    // 短い順に、1か所に決まる所を探す
+    const p1 = b.slice(-1), q1 = a.slice(0, 1);
+    const at = (del ? [["", ""], ["", q1], [p1, ""], [p1, q1], [b, a]] : [[b, a], [b.slice(-3), a.slice(0, 3)]]).find(([p, q]) => (p + del + q).length > (del ? 1 : 2) && times(out, p + del + q) === 1);
+    if (!at) return null;
+    out = out.replace(at[0] + del + at[1], () => at[0] + ins + at[1]);
+  }
+  return out;
+}
+const MARK = /^[\s◆◇●○・■□※★☆▼▶＊*]+/, core = (l) => l.replace(MARK, "").trim(), mark = (l) => l.match(MARK)?.[0] ?? "", dishPart = (l) => core(l).replace(/（.*）$/, "");
+function followLines(a0, a1, o) {
+  let L = o.split("\n");
+  const find = (r) => {
+    const same = L.map((l, i) => core(l) === core(r) ? i : -1).filter((i) => i >= 0);
+    if (same.length) return same.length === 1 ? [same[0], true] : null;
+    const name = dishPart(r), has = name.length < 2 ? [] : L.map((l, i) => l.includes(name) ? i : -1).filter((i) => i >= 0);
+    return has.length === 1 ? [has[0], false] : null;
+  };
+  for (const h of lcsHunks(a0.split("\n"), a1.split("\n"))) {
+    const del = h.del.filter((l) => core(l)), ins = h.ins.filter((l) => core(l));
+    if (del.length === ins.length) {
+      for (const [i, r] of del.entries()) {
+        const f = find(r); if (!f) return null;
+        const [n, whole] = f;
+        if (whole) L[n] = mark(L[n]) + core(ins[i]);
+        else { const x = dishPart(r) !== dishPart(ins[i]) ? L[n].replace(dishPart(r), () => dishPart(ins[i])) : null; if (x === null) return null; L[n] = x; }
+      }
+      continue;
+    }
+    let where = null, m = "";
+    if (del.length) for (const r of del) { const f = find(r); if (!f || !f[1]) return null; where = f[0] - 1; m = mark(L[f[0]]); L.splice(f[0], 1); }
+    else { // 足した行は、すぐ前の行のあとに入れる
+      const all = a1.split("\n"), p = all.slice(0, all.indexOf(ins[0])).filter((l) => core(l)).pop(), f = p && find(p);
+      if (!f) return null;
+      where = f[0]; m = mark(L[f[0]]);
+    }
+    L.splice(where + 1, 0, ...ins.map((l) => (m || mark(l)) + core(l)));
+  }
+  return L.join("\n");
+}
+// 税抜の書き方（5000円(税込5500円)）は、割り切れる値段のときだけ付く。直しを比べるときは、税込だけにそろえる
+const plainPrice = (s) => s.replace(/\d+円\(税込(\d+)円\)/g, "税込$1円");
+// pairs = 値段の直し [[前, 後]]。後が null のときは、もう書けない数字（税抜が割り切れない）
+export function follow(from, to, other, pairs = Array(0)) {
+  let a0 = text(from), o = text(other); const a1 = text(to);
+  if (a0 === a1) return o;
+  if (o === a0) return a1;
+  for (const [p, q] of pairs) {
+    if (!p || p === q) continue;
+    if (q === null || q === undefined || q === "") { if (swapNumber(o, p, 0) !== o) return null; continue; }
+    a0 = swapNumber(a0, p, q); o = swapNumber(o, p, q);
+  }
+  a0 = plainPrice(a0); const b = plainPrice(a1);
+  if (a0 === b) return o;
+  return (a0 + b).includes("\n") ? followLines(a0, b, o) ?? followLine(a0, b, o) : followLine(a0, b, o);
+}
+export const pricePairs = (c0, c1) => [[c0.price_in, c1.price_in], [taxOut(c0.price_in), taxOut(c1.price_in)], [c0.list_price_in, c1.list_price_in]].filter(([a, b]) => a && String(a) !== String(b ?? ""))
+  .map(([a, b]) => [Number(a), b ? Number(b) : null]);
+const autosOf = (media, t) => Object.fromEntries(preview(media, t.course, t.dishes, t.drink, null).map((x) => [x.key, x.auto]));
+// t0 → t1（{course, dishes, drink}）の直しを、その媒体だけの文 over に当てる。moved = 一緒に直した欄、stuck = 前のままの欄
+export function followOver(media, t0, t1, over) {
+  const a = autosOf(media, t0), b = autosOf(media, t1), pairs = pricePairs(t0.course, t1.course), out = { ...over }, moved = [], stuck = [];
+  for (const k of Object.keys(over ?? {})) {
+    if ((a[k] ?? "") === (b[k] ?? "")) continue;
+    if (sameText(over[k], b[k] ?? "")) continue; // もう同じ内容になっている
+    const v = follow(a[k] ?? "", b[k] ?? "", over[k], pairs);
+    if (v === null || v === text(over[k])) { stuck.push(k); continue; }
+    out[k] = v; moved.push(k);
+  }
+  return { over: out, moved, stuck };
+}
+const CARRY = { name: "コース名", headline: "目玉の料理", prefix: "季節の言葉", price_in: "値段", list_price_in: "割引前の値段", description: "コースの説明", top_note: "料理の前の文", dishes_note: "料理のあとの文",
+  drink_plan_id: "飲み放題", stay_minutes: "滞在時間", min_people: "人数（最少）", max_people: "人数（最多）", caution: "注意事項", question: "予約時の質問", net_reservation: "ネット予約", brand_id: "看板", match_word: "予約と合わせる言葉" };
+const WORDS = ["name", "headline", "prefix", "description", "top_note", "dishes_note", "caution", "question"];
+const flat = (v) => typeof v === "boolean" ? v : text(v);
+const dishKey = (d) => JSON.stringify([text(d.name), text(d.note), text(d.offset_minutes), text(d.station)]);
+function carryDishes(a, b, n) { // null = 当てられない所がある
+  const A = a.map(dishKey), B = b.map(dishKey), N = n.map(dishKey);
+  if (A.join() === N.join()) return b.map((d) => ({ ...d }));
+  if (a.length !== b.length) return null;
+  const out = n.map((d) => ({ ...d }));
+  for (const [i, x] of A.entries()) {
+    if (x === B[i]) continue;
+    const at = n.map((d, j) => text(d.name) === text(a[i].name) ? j : -1).filter((j) => j >= 0);
+    if (at.length !== 1) return null;
+    for (const k of ["name", "note", "offset_minutes", "station"]) if (text(a[i][k]) !== text(b[i][k])) { if (text(n[at[0]][k]) !== text(a[i][k])) return null; out[at[0]][k] = b[i][k]; }
+  }
+  return out;
+}
+// 今の内容の直し（t0 → t1）を、次の時期の内容 n にも入れる。同じだった所だけ。違う値にしてある所は、そのまま残して left に書く
+// t = { course, dishes, drink, over: {媒体: {欄: 文}} }。drinkOf = 飲み放題の番号 → 中身
+export function carryOver(t0, t1, n, drinkOf) {
+  const course = { ...n.course }, left = [], did = [];
+  for (const [k, label] of Object.entries(CARRY)) {
+    const a = flat(t0.course[k]), b = flat(t1.course[k]), x = flat(n.course[k]);
+    if (a === b || x === b) continue;
+    const v = x === a ? t1.course[k] : WORDS.includes(k) ? follow(a, b, x, pricePairs(t0.course, t1.course)) : null;
+    if (v === null && x !== a) { left.push(label); continue; }
+    course[k] = v; did.push(label);
+  }
+  let dishes = n.dishes;
+  if (t0.dishes.map(dishKey).join() !== t1.dishes.map(dishKey).join() && n.dishes.map(dishKey).join() !== t1.dishes.map(dishKey).join()) {
+    const v = carryDishes(t0.dishes, t1.dishes, n.dishes);
+    if (v) { dishes = v; did.push("料理"); } else left.push("料理");
+  }
+  const after = { course, dishes, drink: drinkOf(course.drink_plan_id) }, over = {};
+  for (const m of Object.keys(MEDIA)) {
+    const o0 = t0.over[m] ?? {}, o1 = t1.over[m] ?? {}, f = followOver(m, n, after, n.over[m] ?? {}), out = f.over;
+    const A = autosOf(m, t0), B = autosOf(m, t1), N0 = autosOf(m, n), label = (k) => `${MEDIA[m].name}の${(preview(m, t1.course, t1.dishes, t1.drink, { overrides: o1 }).find((x) => x.key === k) ?? preview(m, t0.course, t0.dishes, t0.drink, { overrides: o0 }).find((x) => x.key === k))?.label ?? k}`;
+    const stuck = new Set(f.stuck);
+    for (const k of new Set([...Object.keys(o0), ...Object.keys(o1)])) {
+      if ((o0[k] ?? null) === (o1[k] ?? null)) continue; // 媒体だけの文を、人が直した欄だけ
+      const was = o0[k] ?? A[k] ?? "", now = o1[k] ?? B[k] ?? "", next = n.over[m]?.[k] ?? N0[k] ?? "";
+      if (sameText(out[k] ?? autosOf(m, after)[k] ?? "", now)) { stuck.delete(k); continue; }
+      const v = sameText(was, next) ? now : follow(was, now, next, pricePairs(t0.course, t1.course));
+      if (v === null || v === text(next)) { stuck.add(k); continue; }
+      if (o1[k] === undefined && sameText(was, next)) delete out[k]; else out[k] = v;
+      stuck.delete(k); did.push(label(k));
+    }
+    over[m] = out; left.push(...[...stuck].map(label));
+  }
+  return { course, dishes, over, did: [...new Set(did)], left: [...new Set(left)] };
 }
