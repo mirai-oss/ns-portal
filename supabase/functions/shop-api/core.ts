@@ -3,6 +3,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { type Caller, GbpError, type Sb, storesWithCorp } from "../_shared/gbp.ts";
 import { type Band, compare, COUPON_EDIT, countOf, couponPush, couponView, DAYS, EMPTY_OWN, jobView, letterOf, MEDIA, nameNote, okTime, type Own, planView, PR, pushOf, type Shop } from "./media.ts";
+import { couponList, couponSave } from "./coupons.ts";
 
 const isUuid = (v: unknown) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v ?? ""));
 const bad = (msg: string): never => { throw new GbpError(400, msg); };
@@ -123,6 +124,13 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<unknown> {
           empty: TEXT.filter(([k]) => ["address", "tel", "access", "site_url"].includes(k) && !shop[k]).map(([, label]) => label).concat(shop.hours.length ? [] : ["営業時間"]),
           media: row ? mediaView(shop, own, now, off, x.id).map((m) => ({ media: m.media, name: m.name, diff: m.diff, read: !!m.readAt })) : [] };
       }) };
+    }
+    case "coupons": case "couponSave": { // クーポンの画面（coupons.html）
+      const brand = isUuid(b.brandId) ? brands.find((x) => x.id === b.brandId) : null;
+      if (!brand) throw new GbpError(403, "このお店は操作できません");
+      if (b.id && !isUuid(b.id)) bad("クーポンの番号が正しくありません");
+      const pushed = b.action === "couponSave" ? await couponSave(sb, c, brand.id, b) : [];
+      return { ...await couponList(sb, c, brand.id), pushed };
     }
     case "get": case "save": case "push": case "coupon": case "read": {
       const brand = isUuid(b.brandId) ? brands.find((x) => x.id === b.brandId) : null;

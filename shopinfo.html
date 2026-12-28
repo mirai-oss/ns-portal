@@ -198,7 +198,7 @@ function refreshMedia(b){
   const was=anyBusy();
   if(READING&&b.media.filter(m=>m.linked&&m.media!=="hotpepper").every(m=>new Date(m.readAt||0)>new Date(READING)))READING="";
   D.media=b.media;if(!dirty()&&b.version===D.version)D.logs=b.logs;
-  tabsCount();drawProg();if(VIEW==="diff")paneDiff();else if(VIEW==="coupon")paneCoupon();
+  tabsCount();drawProg();if(VIEW==="diff")paneDiff();
   if(was&&!anyBusy()){loadList();const bad=D.media.some(m=>m.job?.state==="failed");flash(!bad,bad?"入っていない媒体があります":"媒体に入りました");}
 }
 async function pushNow(media,btn){
@@ -240,12 +240,12 @@ function drawDetail(){
   if(ERR){box.innerHTML=`<div class="card"><p>${esc(ERR)}</p><button type="button" class="btn sec" id="retry">読み直す</button></div>`;$("retry").onclick=()=>openShop(BID);return;}
   if(!D){box.innerHTML=`<div class="card">読み込み中…</div>`;return;}
   box.innerHTML=`<div class="row" style="margin-bottom:4px"><span class="grow"></span>${D.updatedAt?`<span class="sub">最後に直した日時 ${esc(fmtD(D.updatedAt))}</span>`:`<span class="tag warn">未登録</span>`}</div>
-    <div class="tabs">${[["edit","登録する内容"],["diff",diffWord()],["coupon","クーポン"]].map(([k,l])=>`<button type="button" data-view="${k}" class="${VIEW===k?"on":""}" aria-pressed="${VIEW===k}">${esc(l)}</button>`).join("")}</div>
+    <div class="tabs">${[["edit","登録する内容"],["diff",diffWord()]].map(([k,l])=>`<button type="button" data-view="${k}" class="${VIEW===k?"on":""}" aria-pressed="${VIEW===k}">${esc(l)}</button>`).join("")}</div>
     <div id="conflict"></div><div id="prog"></div><div id="pane"></div>`;
   drawProg();
   all("[data-view]",box).forEach(b=>b.onclick=()=>{VIEW=b.dataset.view;drawDetail();box.querySelector(`[data-view="${VIEW}"]`).focus();});
   if(CONFLICT)showConflict();
-  ({edit:paneEdit,diff:paneDiff,coupon:paneCoupon}[VIEW]||paneEdit)();
+  ({edit:paneEdit,diff:paneDiff}[VIEW]||paneEdit)();
 }
 function showConflict(){
   CONFLICT=true;const d=$("conflict");if(!d)return;
@@ -422,43 +422,6 @@ function paneDiff(){
     const x=modal(`<h2>${esc(m.name)}の担当営業への依頼文</h2><div class="now txt">${esc(m.letter)}</div><div class="row" style="margin-top:12px"><button type="button" class="btn" data-copy>コピー</button><button type="button" class="btn sec" data-close>閉じる</button></div>`);
     x.m.querySelector("[data-copy]").onclick=()=>copyText(m.letter);
   });
-}
-
-/* ---- クーポン（食べログは直せる。ほかは見るだけ） ---- */
-const NOTE_CLS={"期限切れ":"bad","もうすぐ期限":"warn","年末の言葉あり":"warn"};
-function couponHtml(c,m){
-  const line=(l,v)=>v?`<div class="sub">${esc(l)}</div><div class="txt">${esc(v)}</div>`:"";
-  return `<div class="it"><div class="row"><h3 class="grow">${esc(c.no)}. ${esc(c.content)}</h3>${c.notes.map(n=>`<span class="tag ${NOTE_CLS[n]||""}">${esc(n)}</span>`).join("")}${c.busy?`<span class="tag warn">変更中</span>`:""}${m.couponEdit&&D.canEdit?`<button type="button" class="btn sec" data-coupon="${esc(c.id)}" data-media="${esc(m.media)}">直す</button>`:""}</div>
-    ${line("使える条件",c.terms)}${line("見せるとき・使える時間",c.when)}${line("備考",c.note)}
-    <div class="sub">期限 ${esc(c.until||"なし")}${c.renew?"（自動で延びます）":""}</div></div>`;
-}
-function paneCoupon(){
-  const p=$("pane"),plans=D.media.flatMap(m=>(m.plans||[]).map(x=>({...x,name:m.name})));
-  p.innerHTML=`${D.canEdit&&D.version?`<div class="row" style="margin-bottom:12px"><button type="button" class="btn sec" id="read" ${READING?"disabled":""}>媒体の今の内容を読み直す</button></div>`:""}
-    ${plans.length?`<div class="card"><h2>日付が来たら変わる物</h2>${plans.map(x=>`<div class="it"><h3>${esc(dayJ(x.on))}　${esc(x.name)}</h3>${x.lines.map(l=>`<div class="sub">${esc(l.label)}</div><div class="now txt">${esc(l.to||"（空にします）")}</div>`).join("")}</div>`).join("")}</div>`:""}
-    <p class="sub" style="margin-bottom:8px">媒体に出ているクーポンを、毎日読んで並べています。直せるのは、今は食べログだけです。</p>
-    ${D.media.map(m=>`<div class="card"><div class="row"><h2 class="grow" style="margin:0">${esc(m.name)}</h2>${m.coupons?`<span class="tag">${m.coupons.length}件</span>`:""}</div>${m.coupons?m.coupons.map(c=>couponHtml(c,m)).join("")||`<p class="sub">クーポンは登録されていません。</p>`:`<p class="sub">まだ読んでいません。</p>`}</div>`).join("")||`<div class="card">載せている媒体がありません。</div>`}`;
-  if($("read"))$("read").onclick=e=>readNow(e.target);
-  all("[data-coupon]",p).forEach(b=>b.onclick=()=>{const m=D.media.find(x=>x.media===b.dataset.media);editCoupon(m,m.coupons.find(c=>c.id===b.dataset.coupon));});
-}
-function editCoupon(m,c){
-  const seq=SEQ,fields=Object.entries(m.couponEdit),count=v=>[...v.trim()].length;
-  const {m:box,close}=modal(`<h2>${esc(m.name)}のクーポン ${esc(c.no)} を直す</h2>
-    ${fields.map(([k,[label,max]])=>`<label class="f" for="cp-${k}">${esc(label)}</label><textarea id="cp-${k}" data-cp="${k}" style="min-height:64px">${esc(c[k])}</textarea><div class="sub" data-cn="${k}"></div>${planNote(m,`coupon.${c.id}.${k}`,true)}`).join("")}
-    <p class="sub">期限や「表示する・しない」は、媒体の画面で直してください。</p>
-    <div class="note bad in" data-err role="alert" hidden></div>
-    <div class="row" style="margin-top:12px"><button type="button" class="btn" data-go>保存して${esc(m.name)}に入れる</button><button type="button" class="btn sec" data-close>やめる</button></div>`);
-  const go=box.querySelector("[data-go]"),val=()=>Object.fromEntries(all("[data-cp]",box).map(e=>[e.dataset.cp,e.value.trim()]));
-  const check=()=>{const v=val();let ok=true;
-    for(const [k,[,max]] of fields){const n=count(v[k]),d=box.querySelector(`[data-cn="${k}"]`);d.textContent=n>max?`${n-max}字多いです（${max}字まで）`:k==="content"&&!n?"入れてください":`${n}字（${max}字まで）`;if(n>max||(k==="content"&&!n))ok=false;}
-    go.disabled=!ok||fields.every(([k])=>v[k]===c[k]);};
-  all("[data-cp]",box).forEach(e=>e.oninput=()=>{if(/[\r\n]/.test(e.value))e.value=e.value.replace(/[\r\n]+/g," ");check();});check();
-  go.onclick=async()=>{
-    go.disabled=true;const r=await call("coupon",{brandId:BID,media:m.media,couponId:c.id,set:val()});
-    if(!r.ok){const e=box.querySelector("[data-err]");e.hidden=false;e.textContent=r.body?.error||"うまくいきませんでした";check();return;}
-    close();if(seq!==SEQ)return;
-    flash(true,r.body.pushed.length?`${m.name}のクーポンを直しています`:"変わった所はありません");POLLS=0;refreshMedia(r.body);watch();
-  };
 }
 
 /* ---- 見本（?demo=1）。どこへも通信しない ---- */

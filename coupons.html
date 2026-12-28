@@ -96,73 +96,220 @@ input[type=radio]{width:20px;height:20px;min-height:0;flex:none;accent-color:var
 .tabs .n{font-size:11.5px;margin-left:5px;padding:0 6px;border-radius:9px;background:var(--warn-soft);color:var(--warn)}.tabs .n.bad{background:var(--bad-soft);color:var(--bad)}
 @media(max-width:899px){.two{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:520px){.fr{grid-template-columns:minmax(0,1fr)}.fr>div:first-child{border-right:0;padding-bottom:4px}}
+.toast{max-width:min(92vw,560px)}
+.cp .right{display:flex;gap:6px;flex-wrap:wrap}
+.shop{margin-bottom:12px}
+.embed .ph h1.top{display:none}
 </style>
 </head>
 <body>
-<div id="app"></div><div id="toast" aria-live="polite"></div>
-<script>
-/* クーポン: 統一の画面（左）→ 媒体ごとの画面（右）→ 変わる所。2026-12-28 は見本だけ（?demo=1）。
-   媒体ごとの欄は MEDIA に書く。並び・名前・字数は、媒体の本物の画面と同じ。媒体の画面が変わったら、ここを直す */
-const DEMO=new URLSearchParams(location.search).get("demo")==="1";
-const $=id=>document.getElementById(id),all=(s,r)=>[...(r||document).querySelectorAll(s)];
+<div id="app"><p style="padding:20px">読み込み中…</p></div>
+<div id="toast" aria-live="polite"></div>
+<script type="module">
+/* クーポン（2026-12-28）: 統一の画面 → 媒体ごとの画面 → 変わる所。媒体の欄の一覧と計算は media-fields.js（サーバーと同じファイル） */
+import {COUPON,TIME,flat,valsOf,look,guessU,linkOwn} from "./media-fields.js?v=1";
+/* 認証・セッションは shukyaku.html 等と同一実装（nsportal_session_v1 の形式は変更しない） */
+const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
+const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
+const LS_KEY="nsportal_session_v1";
+const Q=new URLSearchParams(location.search),EMBED=Q.get("embed")==="1",DEMO=Q.get("demo")==="1";
+if(EMBED)document.documentElement.classList.add("embed");
+const $=id=>document.getElementById(id);
+const all=(sel,root)=>[...(root||document).querySelectorAll(sel)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const len=v=>[...String(v??"").replace(/\n/g,"")].length;
-const lenHalf=v=>Math.ceil([...String(v??"").replace(/\n/g,"")].reduce((n,c)=>n+(/[\x20-\x7e\uff61-\uff9f]/.test(c)?.5:1),0)); // ぐるなびは半角を0.5字と数える
-const COURSES=[["seat","席のみの予約"],["nomi","単品飲み放題 2時間"],["matsu","松コース 5,000円"],["take","竹コース 4,000円"],["ume","梅コース 3,500円"]];
-const TIME={both:"ランチ&ディナー",dinner:"ディナー",lunch:"ランチ"};
-const jd=d=>d?d.replace(/^(\d+)-0?(\d+)-0?(\d+)$/,"$1年$2月$3日"):"";
-const cs=a=>COURSES.filter(c=>a.includes(c[0])).map(c=>c[1]).join("、")||"なし";
-const lines=u=>[...u.terms,u.present,u.note].map(x=>x.trim()).filter(Boolean);
-
-/* from(u,on)=統一の内容から作る値。from が無い欄は、媒体だけの欄（今の設定のまま） */
-const MEDIA={
-  tabelog:{name:"食べログ",cnt:len,fields:[
-    {k:"show",label:"表示設定",opts:["表示","非表示"],from:(u,on)=>on?"表示":"非表示"},
-    {k:"host",label:"特典種別",opts:["通常","幹事専用特典"],def:"通常"},
-    {k:"content",label:"クーポン内容",req:1,max:80,from:u=>u.title},
-    {k:"cond",label:"利用条件",req:1,max:120,from:u=>u.terms.filter(x=>x.trim()).join("/")},
-    {k:"present",label:"提示条件",max:80,from:u=>u.present},
-    {k:"seat",label:"席のみ予約利用可否",opts:["利用可","利用不可"],from:u=>u.courses.includes("seat")?"利用可":"利用不可"},
-    {k:"note",label:"備考",max:80,from:u=>u.note},
-    {k:"until",label:"有効期限",date:1,req:1,from:u=>u.until},
-    {k:"renew",label:"自動更新",opts:["する","しない"],from:u=>u.renew?"する":"しない",hint:"「する」なら、期限が1か月ずつ延びます"},
-    {k:"courses",label:"このクーポンが使えるコース",list:1,from:u=>cs(u.courses.filter(x=>x!=="seat"))}]},
-  gnavi:{name:"ぐるなび",cnt:lenHalf,fields:[
-    {k:"show",label:"PC・モバイルへの表示",opts:["表示","非表示"],from:(u,on)=>on?"表示":"非表示"},
-    {k:"kind",label:"クーポンの種類",opts:["通常クーポン","ランチクーポン"],from:u=>u.time==="lunch"?"ランチクーポン":"通常クーポン"},
-    {k:"time",label:"利用可能な時間帯",opts:Object.values(TIME),from:u=>TIME[u.time]},
-    {k:"content",label:"クーポン内容",req:1,max:45,from:u=>u.title},
-    ...[0,1,2,3,4].map(i=>({k:"cond"+(i+1),label:`利用条件 ${i+1}）`,max:25,from:u=>lines(u)[i]||""})),
-    {k:"renew",label:"クーポン有効期限",opts:["自動更新","期間指定"],from:u=>u.renew?"自動更新":"期間指定",hint:"「自動更新」なら、翌月の末日へ延びます"},
-    {k:"until",label:"終了日",date:1,from:u=>u.renew?"":u.until,hide:v=>v.renew==="自動更新"},
-    {k:"courses",label:"コース設定",list:1,from:u=>cs(u.courses.filter(x=>x!=="seat"))}],
-    check:(u,own)=>lines(u).length>5&&![1,2,3,4,5].some(i=>own["cond"+i]!==undefined)?`条件が${lines(u).length}つあります。ぐるなびは5つまでなので、6つ目からは入りません。短くまとめてください。`:""},
-  retty:{name:"Retty",cnt:len,fields:[
-    {k:"show",label:"掲載ステータス",opts:["掲載","非掲載"],from:(u,on)=>on?"掲載":"非掲載"},
-    {k:"content",label:"タイトル",req:1,max:100,from:u=>u.title},
-    {k:"note",label:"説明",max:100,from:u=>u.note},
-    {k:"cond",label:"提示条件・利用条件",area:1,max:150,from:u=>[...u.terms,u.present].filter(x=>x.trim()).join("\n")},
-    {k:"care",label:"注意事項",area:1,max:200,def:""},
-    {k:"until",label:"使用期限",date:1,from:u=>u.renew?"":u.until,hint:"空なら、期限なしで出し続けます"},
-    {k:"type",label:"クーポンの利用タイプ",opts:["ネット予約時利用クーポン","来店時提示クーポン"],def:"ネット予約時利用クーポン"},
-    {k:"courses",label:"利用可能コース",list:1,from:u=>cs(u.courses)}],
-    check:u=>u.courses.length?"":"Rettyのネット予約用クーポンは、使えるコースを1つ以上選んでください。"}
-};
-const valsOf=(c,m)=>{const x=c.m[m],o={};for(const f of MEDIA[m].fields)o[f.k]=x.own[f.k]??(f.from?f.from(c.u,x.on):x.now?.[f.k]??f.def);return o;};
-/* 媒体の1つ分: 今と、これからと、直さないと入らない所 */
-function look(c,m){
-  const d=MEDIA[m],x=c.m[m],v=valsOf(c,m),ch=[],ng=[];
-  if(!x.on&&!x.now)return {v,ch,ng,own:[],state:"none"};
-  for(const f of d.fields){
-    if(f.hide?.(v))continue;
-    if(x.now&&(x.now[f.k]??"")!==v[f.k])ch.push(f.k);
-    if(x.on&&((f.max&&d.cnt(v[f.k])>f.max)||(f.req&&!String(v[f.k]).trim())))ng.push(f.k);
-  }
-  const warn=x.on&&d.check?d.check(c.u,x.own):"";
-  return {v,ch,ng,warn,own:Object.keys(x.own),state:!x.now?"new":x.on?"live":"off"};
+const sess={get:()=>{try{return JSON.parse(localStorage.getItem(LS_KEY))}catch(e){return null}},set:v=>localStorage.setItem(LS_KEY,JSON.stringify(v)),clear:()=>localStorage.removeItem(LS_KEY)};
+async function api(path,opt={},token){
+  let r;try{r=await fetch(SUPA_URL+path,{...opt,headers:{"apikey":SUPA_KEY,"Content-Type":"application/json",...(token?{"Authorization":"Bearer "+token}:{}),...(opt.headers||{})}});}catch(e){return {ok:false,status:0,body:{error:"通信できませんでした。電波を確かめてください"}}}
+  let body=null;const tx=await r.text();try{body=tx?JSON.parse(tx):null}catch(e){}
+  return {ok:r.ok,status:r.status,body};
 }
+async function refresh(){const s=sess.get();if(!s?.rt)return false;const r=await api("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:s.rt})});if(!r.ok){if(r.status)sess.clear();return false}sess.set({at:r.body.access_token,rt:r.body.refresh_token,uid:r.body.user.id});return true;}
+async function authed(path,opt){const s=sess.get();if(!s)return {ok:false,status:401,body:null};let r=await api(path,opt,s.at);if(r.status===401&&await refresh())r=await api(path,opt,sess.get().at);return r;}
+const call=async(action,x={})=>DEMO?demoCall(action,x):authed("/functions/v1/shop-api",{method:"POST",body:JSON.stringify({action,...x})});
+
+
+let toastTimer;
+function flash(ok,m){const t=$("toast");clearTimeout(toastTimer);if(!m){t.innerHTML="";return;}t.innerHTML=`<div class="toast ${ok?"":"bad"}" role="${ok?"status":"alert"}"><span>${esc(m)}</span><button aria-label="閉じる">×</button></div>`;t.querySelector("button").onclick=()=>flash(true,"");if(ok)toastTimer=setTimeout(()=>flash(true,""),4500);}
+
+const jd=d=>d?String(d).replace(/^(\d+)-0?(\d+)-0?(\d+)$/,"$1年$2月$3日"):"",md=d=>String(d).replace(/^\d+-0?(\d+)-0?(\d+)$/,"$1月$2日");
+const fmtD=s=>s?new Date(s).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"}):"";
+const copy=x=>JSON.parse(JSON.stringify(x));
+
+/* ---- 状態 ---- */
+let LIST=null,BID="",D=null,ERR="",CUR=null,ORIG="",TAB="",ONLY=false,SEQ=0,PC=null,POLL=0,POLLS=0,READING="",BUSY=false;
+const snap=c=>JSON.stringify({u:c.u,media:Object.fromEntries(Object.entries(c.media).map(([m,x])=>[m,{no:x.no,own:x.own}]))});
+const dirty=()=>!!CUR&&snap(CUR)!==ORIG;
+window.nsUnsaved=dirty; // ポータルで別の項目へ移るときに確かめるため
+addEventListener("beforeunload",e=>{if(dirty()){e.preventDefault();e.returnValue="";}});
+const guard=()=>!dirty()||confirm("保存していない変更があります。捨ててもよいですか？");
+const visShops=()=>{const c=PC?.mode==="corp"?PC.corporation_id:"",hit=LIST.shops.filter(s=>s.corporationId===c);return hit.length?hit:LIST.shops;};
+if(EMBED&&window.parent!==window)addEventListener("message",e=>{
+  if(e.origin!==location.origin||e.data?.type!=="ns-active-corp")return;
+  const prev=PC;PC=e.data.corp;if(!LIST)return;
+  const xs=visShops();if(xs.length&&!xs.some(s=>s.brandId===BID)){if(!guard()){PC=prev;return;}openShop(xs[0].brandId);}else if(!CUR)drawList();
+});
+const MS=()=>Object.keys(D.media);                                   // このお店でつながっている媒体
+const cpOf=(m,no)=>D.media[m].coupons.find(x=>x.id===String(no));     // 媒体の今のクーポン
+const later=(m,no)=>Object.assign({},cpOf(m,no).now,...cpOf(m,no).plans.map(p=>p.set)); // 予定の変更が入ったあとの内容
+/* 媒体の1つ分の様子 */
+function stat(c,m){
+  const x=c.media[m];if(!x)return {state:"none"};
+  const cp=cpOf(m,x.no);if(!cp)return {state:"lost"};
+  const l=look(c,m,cp.now),can=D.media[m].can;
+  return {state:"on",cp,...l,go:l.ch.filter(k=>can.includes(k)),wait:l.ch.filter(k=>!can.includes(k))};
+}
+/* 台帳に無いクーポン（媒体の画面で新しく作られた物） */
+const loose=()=>MS().flatMap(m=>D.media[m].coupons.filter(x=>!D.rows.some(r=>r.media[m]?.no===x.id)).map(x=>({m,x})));
+
+/* ---- お店 ---- */
+async function boot(){
+  if(DEMO)demoInit();
+  const r=await call("list");
+  if(!r.ok){$("app").innerHTML=`<div class="content"><div class="card"><h1>クーポン</h1><p>${esc(r.status===401?"ポータルにログインしてから開いてください。":r.body?.error||"読み込めませんでした")}</p></div></div>`;return;}
+  LIST=r.body;let saved="";try{saved=localStorage.getItem("shp_shop")||""}catch(e){}
+  const xs=visShops(),id=xs.some(s=>s.brandId===saved)?saved:xs[0]?.brandId||"";
+  if(id)openShop(id);else $("app").innerHTML=`<div class="content"><div class="card">表示できるお店がありません。</div></div>`;
+  if(EMBED&&window.parent!==window)window.parent.postMessage({type:"ns-active-corp-request"},location.origin);
+}
+async function openShop(id){
+  const seq=++SEQ;BID=id;D=null;CUR=null;ERR="";READING="";POLLS=0;clearTimeout(POLL);try{localStorage.setItem("shp_shop",id)}catch(e){}
+  drawList();const r=await call("coupons",{brandId:id});if(seq!==SEQ)return;
+  if(r.ok)D=r.body;else ERR=r.body?.error||"読み込めませんでした";
+  drawList();watch();
+}
+const anyBusy=()=>!!D&&MS().some(m=>D.media[m].coupons.some(x=>x.busy));
+function watch(){ // 変更中の間だけ、ときどき様子を見る。書いている途中の文には触らない
+  clearTimeout(POLL);if(!D||!(anyBusy()||READING)||POLLS>150)return;
+  const seq=SEQ;
+  POLL=setTimeout(async()=>{POLLS++;const was=anyBusy(),r=await call("coupons",{brandId:BID});if(seq!==SEQ||!D)return;
+    if(r.ok&&!CUR){D=r.body;if(READING&&MS().every(m=>new Date(D.media[m].readAt||0)>new Date(READING)))READING="";drawList();
+      if(was&&!anyBusy()){const ng=MS().some(m=>D.media[m].coupons.some(x=>x.error));flash(!ng,ng?"入っていないクーポンがあります":"媒体に入りました");}}
+    watch();},DEMO?800:8000);
+}
+
+/* ---- 一覧 ---- */
+function chip(c,m){
+  const n=D.media[m].name,s=stat(c,m),t=(k,w)=>`<span class="tag ${k}">${esc(n)} ${w}</span>`;
+  if(s.state==="none")return t("","出していません");if(s.state==="lost")return t("bad","媒体に見つかりません");
+  const p=s.cp.plans[0];
+  return (s.cp.busy?t("warn","変更中"):s.cp.error?t("bad","入っていません"):s.ch.length?t("warn","まだ入れていない変更"):s.cp.expired?t("bad","期限切れ"):s.v.show==="非表示"?t("","お客様には出ていません"):t("on",s.v.show==="表示"?"掲載中":s.v.show))+(p?t("",`${md(p.on)}に変わる予定`):"");
+}
+function drawList(){
+  const pick=LIST?`<div class="shop"><label for="shop-pick">お店<select id="shop-pick">${visShops().map(x=>`<option value="${esc(x.brandId)}" ${x.brandId===BID?"selected":""}>${esc(x.name)}</option>`).join("")}</select></label></div>`:"";
+  let b="";
+  if(ERR)b=`<div class="card"><p>${esc(ERR)}</p><button type="button" class="btn sec" id="retry">読み直す</button></div>`;
+  else if(!D)b=`<div class="card">読み込み中…</div>`;
+  else{
+    const L=loose(),errs=MS().flatMap(m=>D.media[m].coupons.filter(x=>x.error).map(x=>[m,x]));
+    b=MS().filter(m=>D.media[m].stopped.length).map(m=>`<div class="note bad" role="alert"><b>${esc(D.media[m].name)}の編集画面が変わりました。</b>間違った欄に入れないように、${esc(D.media[m].name)}のクーポンに入れるのを止めています。直すまでは、媒体の画面で直してください。</div>`).join("")
+      +errs.map(([m,x])=>`<div class="note bad">${esc(D.media[m].name)}の「${esc(x.now.content)}」に入っていません。${esc(x.error)}</div>`).join("")
+      +(anyBusy()?`<div class="note">媒体に入れています。ふつう3分から5分で入ります。この画面は閉じてもかまいません。</div>`:"")
+      +`<div class="card"><div class="row"><h2 class="grow" style="margin:0">今のクーポン</h2>${D.canEdit?`<button type="button" class="btn sec" id="read" ${READING?"disabled":""}>${READING?"読み直しています（数分）":"媒体の今の内容を読み直す"}</button>`:""}</div>
+      <p class="sub" style="margin:4px 0 8px">押すと、直す画面が開きます。${MS().map(m=>`${esc(D.media[m].name)}は${D.media[m].readAt?esc(fmtD(D.media[m].readAt))+"に":"まだ"}読んだ内容です`).join("。")}</p>
+      ${D.rows.map(c=>`<button type="button" class="cp" data-id="${esc(c.id)}"><b>${esc(c.u.title)}</b><span class="sub">${c.u.renew?"自動で延長":jd(c.u.until)+"まで"}</span><span class="tags">${MS().map(m=>chip(c,m)).join("")}</span></button>`).join("")||`<p class="sub">まだありません。</p>`}</div>`
+      +(L.length?`<div class="card"><h2>まだまとめていないクーポン</h2><p class="sub">媒体の画面で作られた物です。押して保存すると、上の一覧に入ります。</p>${L.map(({m,x})=>`<button type="button" class="cp" data-m="${m}" data-no="${esc(x.id)}"><b>${esc(x.now.content)}</b><span class="sub">${esc(D.media[m].name)}</span></button>`).join("")}</div>`:"")
+      +(MS().some(m=>!D.media[m].ready)?`<p class="sub">${MS().filter(m=>!D.media[m].ready).map(m=>esc(D.media[m].name)).join("・")}は、まだ読んでいません。</p>`:"")
+      +`<p class="sub">新しいクーポンを作る・消す、使えるコースを変えるのは、まだ準備中です。</p>`;
+  }
+  $("app").innerHTML=`<main class="content"><div class="ph"><h1 class="top">クーポン</h1>${DEMO?`<span class="tag warn">見本（どこにも送りません）</span>`:""}</div>${pick}${b}</main>`;
+  if($("shop-pick"))$("shop-pick").onchange=e=>openShop(e.target.value);
+  if($("retry"))$("retry").onclick=()=>openShop(BID);
+  if($("read"))$("read").onclick=async()=>{const seq=SEQ,at=new Date().toISOString();$("read").disabled=true;const r=await call("read",{brandId:BID});if(seq!==SEQ)return;if(!r.ok){flash(false,r.body?.error||"うまくいきませんでした");drawList();return;}READING=at;POLLS=0;drawList();watch();};
+  all("[data-id]").forEach(b=>b.onclick=()=>open_(copy(D.rows.find(r=>r.id===b.dataset.id))));
+  all("[data-no]").forEach(b=>b.onclick=()=>{const m=b.dataset.m,no=b.dataset.no,u=guessU({[m]:later(m,no)}),c={id:null,version:0,u,media:{}};c.media[m]=linkOwn(u,m,no,cpOf(m,no).now);open_(c);});
+}
+function open_(c){CUR=c;ORIG=snap(c);TAB=MS().find(m=>c.media[m])||MS()[0];ONLY=false;drawEdit();scrollTo(0,0);}
+function back(){if(!guard())return;CUR=null;drawList();watch();}
+
+/* ---- 直す画面 ---- */
+const u0=()=>JSON.parse(ORIG).u;
 /* 統一の画面を変えたのに、媒体だけの内容なので変わっていない欄 */
-const staleOf=(c,m)=>{const x=c.m[m],u0=JSON.parse(U0);return !x.on?[]:MEDIA[m].fields.filter(f=>x.own[f.k]!==undefined&&f.from&&f.from(c.u,x.on)!==f.from(u0,x.on)&&x.own[f.k]===JSON.parse(ORIG).m[m].own[f.k]).map(f=>f.k);};
+function stale(c,m){const x=c.media[m],o=JSON.parse(ORIG).media[m];if(!x||!o)return [];const a=u0();return COUPON[m].fields.filter(f=>f.from&&!f.auto&&x.own[f.k]!==undefined&&x.own[f.k]===o.own[f.k]&&(f.from(c.u)??"")!==(f.from(a)??"")&&(f.from(c.u)??"")!==x.own[f.k]).map(f=>f.k);}
+function drawEdit(){
+  const u=CUR.u,ro=D.canEdit?"":"disabled";
+  $("app").innerHTML=`<main class="content" style="max-width:1180px"><div class="ph"><button type="button" class="btn sec" id="back">← 一覧へ戻る</button><h2 class="grow" style="margin:0;font-size:19px">クーポンを直す</h2>${DEMO?`<span class="tag warn">見本</span>`:""}</div>
+  <div class="two"><section class="card" aria-label="統一の画面"><h2>1. 統一の画面</h2><p class="sub">ここに1回書けば、「媒体ごとの画面」に自動で入ります。</p>
+    <label class="f" for="u-title">クーポンの内容</label><textarea id="u-title" data-u="title" style="min-height:64px" ${ro}>${esc(u.title)}</textarea>
+    <label class="f">使える条件（1つずつ）</label><div id="terms"></div>
+    <label class="f" for="u-present">見せるとき・予約の条件</label><input id="u-present" data-u="present" value="${esc(u.present)}" ${ro}>
+    <label class="f" for="u-note">補足</label><input id="u-note" data-u="note" value="${esc(u.note)}" ${ro}>
+    <label class="f">使える時間</label><div class="seg">${Object.entries(TIME).map(([k,l])=>`<label><input type="radio" name="time" value="${k}" ${u.time===k?"checked":""} ${ro}>${esc(l)}</label>`).join("")}</div>
+    <label class="f">席だけの予約</label><div class="seg">${[["1","使える"],["","使えない"]].map(([k,l])=>`<label><input type="radio" name="seat" value="${k}" ${u.seat===!!k?"checked":""} ${ro}>${l}</label>`).join("")}</div>
+    <label class="f">期限</label><div class="seg">${[["1","自動で延ばす"],["","この日まで"]].map(([k,l])=>`<label><input type="radio" name="renew" value="${k}" ${u.renew===!!k?"checked":""} ${ro}>${l}</label>`).join("")}</div>
+    <input type="date" id="u-until" aria-label="期限の日" value="${esc(u.until)}" style="max-width:220px" ${u.renew?"hidden":""} ${ro}>
+    <label class="f">お客様に見せる媒体</label><div class="seg" id="ons"></div>
+  </section><section class="card" aria-label="媒体ごとの画面"><h2>2. 媒体ごとの画面</h2><div id="media"></div></section></div>
+  <div class="save row" id="bar"></div></main>`;
+  terms();sync();
+  $("back").onclick=back;
+  all("[data-u]").forEach(e=>e.oninput=()=>{const v=e.value.replace(/\n/g,"");if(v!==e.value)e.value=v;u[e.dataset.u]=v;sync();});
+  all('[name="time"]').forEach(e=>e.onchange=()=>{u.time=e.value;sync();});
+  all('[name="seat"]').forEach(e=>e.onchange=()=>{u.seat=!!e.value;sync();});
+  all('[name="renew"]').forEach(e=>e.onchange=()=>{u.renew=!!e.value;$("u-until").hidden=u.renew;sync();});
+  $("u-until").onchange=e=>{u.until=e.target.value;sync();};
+}
+const sync=()=>{media();ons();bar();};
+function ons(){
+  $("ons").innerHTML=MS().map(m=>{const s=stat(CUR,m),ok=s.state==="on";return `<label><input type="checkbox" data-on="${m}" ${ok&&s.v.show!=="非表示"?"checked":""} ${ok&&D.canEdit?"":"disabled"}>${esc(D.media[m].name)}${ok?"":"（新しく出すのは準備中）"}</label>`;}).join("");
+  all("[data-on]").forEach(e=>e.onchange=()=>{const m=e.dataset.on,x=CUR.media[m],now=cpOf(m,x.no).now.show,v=e.checked?(now==="非表示"?"表示":now):"非表示";if(v===now)delete x.own.show;else x.own.show=v;TAB=m;sync();document.querySelector(`[data-on="${m}"]`).focus();});
+}
+function terms(focus){
+  const t=CUR.u.terms,b=$("terms"),ed=D.canEdit;
+  b.innerHTML=t.map((v,i)=>`<div class="line"><input data-t="${i}" value="${esc(v)}" aria-label="使える条件 ${i+1}つ目" ${ed?"":"disabled"}>${ed?`<button type="button" class="btn bad" data-del="${i}" aria-label="${i+1}つ目の条件を消す">消す</button>`:""}</div>`).join("")+(ed?`<button type="button" class="btn sec" id="add">条件を足す</button>`:"");
+  all("[data-t]",b).forEach(e=>e.oninput=()=>{t[+e.dataset.t]=e.value;sync();});
+  all("[data-del]",b).forEach(e=>e.onclick=()=>{t.splice(+e.dataset.del,1);terms();sync();});
+  if($("add"))$("add").onclick=()=>{t.push("");terms(t.length-1);sync();};
+  if(focus!==undefined)b.querySelector(`[data-t="${focus}"]`).focus();
+}
+function media(){
+  const c=CUR,box=$("media"),m=TAB,d=COUPON[m],M=D.media[m],s=stat(c,m),x=c.media[m],ed=D.canEdit;
+  const head=`<div class="tabs">${MS().map(q=>{const y=stat(c,q),bad=y.state==="on"?y.ng.filter(k=>y.ch.includes(k)).length+(y.warn?1:0):0,st=stale(c,q).length;return `<button type="button" data-tab="${q}" class="${q===m?"on":""}" aria-pressed="${q===m}">${esc(D.media[q].name)}${bad?`<span class="n bad">直す所 ${bad}</span>`:y.ch?.length?`<span class="n">変わる ${y.ch.length}</span>`:""}${st?`<span class="n bad">確かめる ${st}</span>`:""}</button>`;}).join("")}</div>`;
+  if(s.state!=="on"){
+    const xs=M.coupons;
+    box.innerHTML=head+`<p class="sub">${s.state==="lost"?"結んであったクーポンが、媒体に見つかりません。":`${esc(M.name)}のクーポンとは、まだ結びついていません。`}</p>${ed&&xs.length?`<label class="f" for="link">${esc(M.name)}に同じクーポンがあれば、選んでください</label><select id="link"><option value="">選ばない</option>${xs.map(y=>`<option value="${esc(y.id)}">${esc(y.now.content)}</option>`).join("")}</select>`:""}`;
+    tabs();if($("link"))$("link").onchange=e=>{if(e.target.value){const no=e.target.value;c.media[m]=linkOwn(c.u,m,no,cpOf(m,no).now);sync();}};return;
+  }
+  const {cp,v}=s,old=stale(c,m),rows=d.fields.filter(f=>f.list?!ONLY:!f.hide?.(v)&&(!ONLY||s.ch.includes(f.k))).map(f=>{
+    if(f.list)return `<div class="fr"><div>${esc(f.label)}</div><div>${cp.courses.length?cp.courses.map(q=>`<div>・${esc(q[1]||q[0])}</div>`).join(""):"選んでいません"}<div class="sub">今の設定のまま変えません。ここで選べるようにするのは準備中です</div></div></div>`;
+    const val=v[f.k],was=cp.now[f.k]??"",ch=s.ch.includes(f.k),ng=s.ng.includes(f.k),own=s.own.includes(f.k),n=f.max?d.cnt(val):0,[a,b]=ch?diff(f.date?jd(was):was,f.date?jd(val):val):["",""],auto=f.auto?.(v),can=M.can.includes(f.k),plan=cp.plans.find(p=>f.k in p.set);
+    const inp=auto?`<div>${esc(jd(val)||"なし")}</div>`:f.opts?`<div class="seg">${(f.opts.includes(val)||!val?f.opts:[...f.opts,val]).map(o=>`<label><input type="radio" name="f-${f.k}" data-f="${f.k}" value="${esc(o)}" ${val===o?"checked":""} ${ed?"":"disabled"}>${esc(o)}</label>`).join("")}</div>`:f.date?`<input type="date" data-f="${f.k}" value="${esc(val)}" style="max-width:220px" aria-label="${esc(f.label)}" ${ed?"":"disabled"}>`:`<input data-f="${f.k}" value="${esc(val)}" aria-label="${esc(f.label)}" ${ed?"":"disabled"}>`;
+    return `<div class="fr ${ch?"ch":""} ${ng?"ng":""}" data-row="${f.k}"><div>${esc(f.label)}${f.req?` <span class="tag bad">必須</span>`:""}</div><div>
+      ${ch?`<div class="was">今　${a||"（空）"}</div><div class="new">変更後　${b||"（空）"}</div>`:""}${inp}
+      <div class="row" style="gap:4px 10px;margin-top:2px">${f.max?`<span class="sub" ${ng?`style="color:var(--bad)"`:""}>${n>f.max?`${n-f.max}字多いです（${f.max}字まで）`:`${n} / ${f.max}字`}</span>`:ng?`<span class="sub" style="color:var(--bad)">入れてください</span>`:""}${auto?`<span class="sub">自動で延びるので、媒体にまかせます</span>`:f.hint?`<span class="sub">${esc(f.hint)}</span>`:""}${own?`<span class="tag">${esc(M.name)}だけの内容</span>${ed?`<button type="button" class="lnk" data-reset="${f.k}">統一の内容に戻す</button>`:""}`:""}${ch&&!can?`<span class="tag warn">まだ自動で入れられない欄</span>`:""}</div>
+      ${old.includes(f.k)?`<div class="note in">統一の画面は「${esc(f.from(c.u)||"（空）")}」に変わりました。この欄は${esc(M.name)}だけの内容なので、まだ前のままです。</div>`:""}
+      ${plan?`<div class="note in">${esc(md(plan.on))}に「${esc(plan.set[f.k]||"（空）")}」に変わる予定です。ここを直して媒体に入れると、この予定は外れます。</div>`:""}</div></div>`;}).join("");
+  box.innerHTML=head+`${M.stopped.length?`<div class="note bad">${esc(M.name)}の編集画面が変わったので、入れるのを止めています。</div>`:""}${s.warn?`<div class="note bad">${esc(s.warn)}</div>`:""}${!M.can.length?`<div class="note">${esc(M.name)}に自動で入れるのは、1つのお店で試してからです。今は、見くらべと保存だけできます。</div>`:""}${v.show==="非表示"?`<div class="note">${esc(M.name)}では、お客様に見えていません。</div>`:""}
+    <div class="row"><p class="sub grow">${esc(M.name)}の編集画面と同じ並びです。ここで直すと、${esc(M.name)}だけが変わります。</p><label class="ck"><input type="checkbox" id="only" ${ONLY?"checked":""}>変わる所だけ</label></div>${rows?`<div class="frs">${rows}</div>`:`<p class="sub">変わる所はありません。</p>`}
+    ${ed?`<div class="row" style="margin-top:10px">${s.own.length?`<button type="button" class="btn sec" id="same">${esc(M.name)}を、全部統一の内容にそろえる</button>`:""}<button type="button" class="lnk" id="cut">違うクーポンと結びついているので外す</button></div>`:""}`;
+  tabs();
+  $("only").onchange=e=>{ONLY=e.target.checked;media();$("only").focus();};
+  if($("same"))$("same").onclick=()=>{for(const f of d.fields)if(f.from)delete x.own[f.k];sync();};
+  if($("cut"))$("cut").onclick=()=>{delete c.media[m];sync();};
+  all("[data-f]",box).forEach(e=>{const go=()=>{put(m,e.dataset.f,e.value.replace(/\n/g,""));const p=e.selectionStart,k=e.dataset.f,w=ONLY;ONLY=false;media();ONLY=w;const z=box.querySelector(e.type==="radio"?`[data-f="${k}"]:checked`:`[data-f="${k}"]`);z?.focus();try{z.setSelectionRange(p,p);}catch(_){}ons();bar();};
+    if(e.type==="radio"||e.type==="date")e.onchange=go;else{e.oncompositionend=go;e.oninput=q=>{if(!q.isComposing)go();};}});
+  all("[data-reset]",box).forEach(b=>b.onclick=()=>{const f=d.fields.find(q=>q.k===b.dataset.reset);for(const q of d.fields)if(q===f||(f.g&&q.g===f.g))delete x.own[q.k];sync();});
+}
+/* 媒体の欄に書いた: 統一の内容と同じなら「その媒体だけの内容」にしない。ひとまとまりの欄（ぐるなびの利用条件）は、まとめて扱う */
+function put(m,k,v){
+  const d=COUPON[m],f=d.fields.find(q=>q.k===k),x=CUR.media[m],now=cpOf(m,x.no).now,gs=f.g?d.fields.filter(q=>q.g===f.g):[f],cur=valsOf(CUR,m,now);
+  for(const q of gs)x.own[q.k]=q.k===k?v:cur[q.k];
+  if(f.from?gs.every(q=>(q.from(CUR.u)??"")===x.own[q.k]):v===(now[k]??""))for(const q of gs)delete x.own[q.k];
+}
+const tabs=()=>all("[data-tab]").forEach(b=>b.onclick=()=>{TAB=b.dataset.tab;ONLY=false;media();document.querySelector(`[data-tab="${TAB}"]`).focus();});
+function bar(){
+  if(!D.canEdit){$("bar").innerHTML=`<span class="sub">直せるのは、社長・本部だけです。</span>`;return;}
+  const xs=MS().map(m=>[m,stat(CUR,m)]).filter(([,s])=>s.state==="on"),nm=([m])=>D.media[m].name,go=xs.filter(([m,s])=>s.go.length&&!D.media[m].stopped.length),wait=xs.filter(([,s])=>s.wait.length),bad=go.filter(([,s])=>s.ng.some(k=>s.go.includes(k))),old=xs.filter(([m])=>stale(CUR,m).length),none=!CUR.u.title.trim()||!xs.length;
+  $("bar").innerHTML=`<button type="button" class="btn" id="push" ${BUSY||none||bad.length||!go.length?"disabled":""}>保存して媒体に入れる</button><button type="button" class="btn sec" id="keep" ${!BUSY&&!none&&(dirty()||!CUR.id)?"":"disabled"}>保存だけ</button><span class="sub">${none?"クーポンの内容を入れてください":bad.length?`${bad.map(nm).join("・")}に、直さないと入らない所があります`:go.length?go.map(([m,s])=>`${D.media[m].name} ${s.go.length}か所`).join("、")+" が変わります":"媒体に入れる変更はありません"}${wait.length?`<br>${wait.map(([m,s])=>`${D.media[m].name} ${s.wait.length}か所`).join("、")}は、まだ自動で入れられません`:""}${old.length?`<br><b style="color:var(--bad)">${old.map(nm).join("・")}に、前のままの文があります。確かめてください</b>`:""}</span>`;
+  $("push").onclick=()=>save(true);$("keep").onclick=()=>save(false);
+}
+async function save(push){
+  const seq=SEQ,c=CUR;BUSY=true;bar();
+  const r=await call("couponSave",{brandId:BID,id:c.id,version:c.version,u:c.u,media:Object.fromEntries(Object.entries(c.media).map(([m,x])=>[m,{no:x.no,own:x.own}])),push});
+  BUSY=false;if(seq!==SEQ)return;
+  if(!r.ok){flash(false,r.body?.error||"保存できませんでした");bar();return;}
+  D=r.body;CUR=null;POLLS=0;drawList();watch();
+  flash(true,r.body.pushed.length?`保存しました。${r.body.pushed.join("、")}に入れています`:"保存しました。媒体は変わっていません");
+}
 /* 文字ごとの違い */
 function diff(a,b){
   const A=[...a],B=[...b],n=A.length,k=B.length,t=Array.from({length:n+1},()=>new Uint16Array(k+1));
@@ -172,96 +319,29 @@ function diff(a,b){
   return [o+(co.on?"</del>":""),w+(cw.on?"</ins>":"")];
 }
 
-/* ---- 見本の内容 ---- */
-const U=(title,terms,present,note,x={})=>({title,terms,present,note,time:"both",renew:true,until:"2026-12-31",courses:["seat"],...x});
-function made(id,u,own,media){const c={id,u,m:{}};for(const m in MEDIA)c.m[m]={on:media.includes(m),own:{...(own[m]||{})},now:null};for(const m of media)c.m[m].now=valsOf(c,m);return c;}
-let CP=[
-  made(1,U("【飲み放題】2時間飲み放題 通常2,480円→2,178円（税込）",["お一人様お通し＋料理2品制","金・土・祝前日は+550円（税込）","他券・他サービス併用不可"],"予約時に要予約。お会計時の提示は不可","",{courses:["seat","nomi"]}),{gnavi:{content:"【飲み放題】2時間 2480円→2178円（税込）",cond2:"金土祝前は＋500円",cond4:"要予約・会計時の提示は不可"}},["tabelog","gnavi"]),
-  made(2,U("【お会計から】15%OFF！当日もOK",["金・土・祝前日は10%OFF","コース・飲み放題は対象外","割引の上限は5,000円"],"予約時に要予約。お会計時の提示は不可",""),{gnavi:{cond4:"要予約・会計時の提示は不可"}},["tabelog","gnavi"]),
-  made(3,U("【幹事様1名無料】10名様以上のコースご利用で",["5,000円以上のコースに限ります","他券・他サービス併用不可"],"予約時に要予約。お会計時の提示は不可","",{courses:["matsu"],time:"dinner"}),{gnavi:{cond3:"要予約・会計時の提示は不可"}},["tabelog","gnavi"]),
-  made(4,U("【記念日】メッセージ付きプレートを1つ無料",["2つ目からは+550円（税込）","他券・他サービス併用不可"],"","メッセージは前日までにご連絡ください",{courses:["seat","matsu","take","ume"]}),{},["gnavi"])
-];
-let CUR=null,ORIG="",TAB="tabelog",ONLY=false,JOBS={},SENDING=0,U0="";
-const snap=c=>JSON.stringify({u:c.u,m:Object.fromEntries(Object.entries(c.m).map(([k,x])=>[k,{on:x.on,own:x.own}]))});
-let toastT;function flash(m){$("toast").innerHTML=`<div class="toast" role="status"><span>${esc(m)}</span></div>`;clearTimeout(toastT);toastT=setTimeout(()=>$("toast").innerHTML="",4000);}
 
-/* ---- 一覧 ---- */
-const chip=(c,m)=>{const l=look(c,m),n=MEDIA[m].name,b=JOBS[c.id+m];return b==="run"?`<span class="tag warn">${n} 変更中</span>`:l.state==="none"||(l.state==="off"&&!l.ch.length)?`<span class="tag">${n} 出していません</span>`:l.ch.length||l.state==="new"?`<span class="tag warn">${n} まだ入れていない変更</span>`:`<span class="tag on">${n} 掲載中${l.own.length?"・別の文あり":""}</span>`;};
-function drawList(){
-  $("app").innerHTML=`<main class="content"><div class="ph"><h1>クーポン</h1><span class="tag warn">見本（どこにも送りません）</span></div>
-  <div class="card"><div class="row"><h2 class="grow" style="margin:0">見本店のクーポン</h2><button type="button" class="btn" id="new">新しいクーポンを作る</button></div>
-  <p class="sub" style="margin:4px 0 8px">押すと、直す画面が開きます。</p>${CP.map(c=>`<button type="button" class="cp" data-id="${c.id}"><b>${esc(c.u.title||"（内容がまだありません）")}</b><span class="sub">${c.u.renew?"自動で延長":jd(c.u.until)+"まで"}</span><span class="tags">${Object.keys(MEDIA).map(m=>chip(c,m)).join("")}</span></button>`).join("")}</div></main>`;
-  all("[data-id]").forEach(b=>b.onclick=()=>open_(CP.find(c=>c.id===+b.dataset.id)));
-  $("new").onclick=()=>{const c=made(Date.now(),U("",[""],"","",{courses:["seat"]}),{},[]);for(const m in MEDIA)c.m[m].on=true;CP.push(c);open_(c);};
+/* ---- 見本（?demo=1）。どこへも通信しない ---- */
+let demoCall;
+function demoInit(){
+  const T=(content,terms,note="",x={})=>({show:"表示",host:"通常",content,terms,when:"予約時に要予約。お会計時の提示は不可",seat:"利用可",note,until:"2026-12-31",visit:"来店日も期限まで",renew:"する",...x}),G=(content,cs,x={})=>({show:"表示",kind:"通常クーポン",time:"ランチ&ディナー",content,...Object.fromEntries([1,2,3,4,5].map(i=>["c"+i,cs[i-1]||""])),renew:"自動更新",start:"2026-03-13",until:"2027-01-31",...x});
+  const mk=(id,no,now,courses=[],x={})=>({id:String(id),no:String(no),now,courses,expired:false,busy:false,error:"",plans:[],...x});
+  const S={tabelog:[mk(11,1,T("【飲み放題】2時間飲み放題 通常2,480円→2,178円（税込）","お一人様お通し+2品制/金・土・祝前日は+550円（税込）/他券・他サービス併用不可","12/30までは2時間制"),[["901","単品飲み放題 2時間"]],{plans:[{on:"2027-01-01",set:{note:""}}]}),mk(12,2,T("【お会計から】15%OFF！当日もOK","金・土・祝前日は10%OFF/コース・飲み放題は対象外/割引の上限は5,000円")),mk(13,3,T("【幹事様1名無料】10名様以上のコースご利用で","5,000円以上のコースに限ります/他券・他サービス併用不可","",{host:"幹事専用特典"}))],
+    gnavi:[mk(1,1,G("【飲み放題】2時間 2480円→2178円（税込）",["お一人様お通し＋料理2品制","金土祝前は＋500円","他券・他サービス併用不可","要予約・会計時の提示は不可"])),mk(2,2,G("【お会計から】15%OFF！当日もOK",["金・土・祝前日は10%OFF","コース・飲み放題は対象外","割引の上限は5,000円","要予約・会計時の提示は不可"])),mk(5,3,G("【記念日】メッセージ付きプレートを1つ無料",["2つ目からは+550円（税込）","前日までにご連絡ください"]))]};
+  const media=()=>({tabelog:{name:"食べログ",readAt:"2026-12-28T01:50:00Z",ready:true,stopped:[],can:["content","terms","when","note"],coupons:copy(S.tabelog)},gnavi:{name:"ぐるなび",readAt:"2026-12-28T01:52:00Z",ready:true,stopped:Q.get("stop")?["増えた欄"]:[],can:Q.get("all")?["content","c1","c2","c3","c4","c5","time","show"]:[],coupons:copy(S.gnavi)}});
+  const rows=[];const add=(t,g)=>{const f={};if(t)f.tabelog=Object.assign({},t.now,...t.plans.map(p=>p.set));if(g)f.gnavi=g.now;const r={id:"r"+(rows.length+1),version:1,u:guessU(f),media:{}};if(t)r.media.tabelog=linkOwn(r.u,"tabelog",t.id,t.now);if(g)r.media.gnavi=linkOwn(r.u,"gnavi",g.id,g.now);rows.push(r);};
+  add(S.tabelog[0],S.gnavi[0]);add(S.tabelog[1],S.gnavi[1]);add(S.tabelog[2]);
+  demoCall=async(action,x)=>{
+    await new Promise(r=>setTimeout(r,80));let pushed=[];
+    if(action==="list")return {ok:true,body:{canEdit:true,shops:[{brandId:"demo-1",name:"見本の店 本店",corporationId:"a"}]}};
+    if(action==="couponSave"){
+      const no=Object.fromEntries(Object.entries(x.media).map(([m,y])=>[m,y.no]));for(const r of [...rows])if(r.id!==x.id)for(const m in no)if(r.media[m]?.no===no[m]){delete r.media[m];if(!Object.keys(r.media).length)rows.splice(rows.indexOf(r),1);}
+      const r={id:x.id||"r"+Date.now(),version:x.version+1,u:x.u,media:x.media},i=rows.findIndex(y=>y.id===x.id);if(i<0)rows.push(r);else rows[i]=r;
+      if(x.push)for(const m in r.media){const cp=S[m].find(y=>y.id===r.media[m].no),l=look(r,m,cp.now),ks=l.ch.filter(k=>media()[m].can.includes(k));if(ks.length){for(const k of ks)cp.now[k]=l.v[k];cp.busy=true;pushed.push(COUPON[m].name);setTimeout(()=>{cp.busy=false;},2000);}}
+    }
+    return {ok:true,body:{canEdit:!Q.get("see"),brandId:"demo-1",rows:copy(rows),media:media(),pushed}};
+  };
 }
-function open_(c){CUR=c;ORIG=snap(c);U0=JSON.stringify(c.u);TAB=Object.keys(MEDIA).find(m=>c.m[m].on)||"tabelog";ONLY=false;drawEdit();scrollTo(0,0);}
-const dirty=()=>CUR&&snap(CUR)!==ORIG;
-
-/* ---- 直す画面 ---- */
-function drawEdit(){
-  const u=CUR.u;
-  $("app").innerHTML=`<main class="content" style="max-width:1180px"><div class="ph"><button type="button" class="btn sec" id="back">← 一覧へ戻る</button><h1 class="grow">クーポンを直す</h1><span class="tag warn">見本</span></div>
-  <div class="two"><section class="card" aria-label="統一の画面"><h2>1. 統一の画面</h2><p class="sub">ここに1回書けば、「媒体ごとの画面」に自動で入ります。</p>
-    <label class="f" for="u-title">クーポンの内容</label><textarea id="u-title" data-u="title" style="min-height:64px">${esc(u.title)}</textarea>
-    <label class="f">使える条件（1つずつ）</label><div id="terms"></div>
-    <label class="f" for="u-present">見せるとき・予約の条件</label><input id="u-present" data-u="present" value="${esc(u.present)}">
-    <label class="f" for="u-note">補足</label><input id="u-note" data-u="note" value="${esc(u.note)}">
-    <label class="f">使える時間</label><div class="seg">${Object.entries(TIME).map(([k,l])=>`<label><input type="radio" name="time" value="${k}" ${u.time===k?"checked":""}>${esc(l)}</label>`).join("")}</div>
-    <label class="f">期限</label><div class="seg"><label><input type="radio" name="renew" value="1" ${u.renew?"checked":""}>自動で延ばす</label><label><input type="radio" name="renew" value="" ${u.renew?"":"checked"}>この日まで</label></div>
-    <input type="date" id="u-until" aria-label="期限の日" value="${esc(u.until)}" style="max-width:220px" ${u.renew?"hidden":""}>
-    <label class="f">使えるコース</label>${COURSES.map(([k,l])=>`<label class="ck"><input type="checkbox" data-course="${k}" ${u.courses.includes(k)?"checked":""}>${esc(l)}</label>`).join("")}
-    <label class="f">出す媒体</label><div class="seg">${Object.entries(MEDIA).map(([m,d])=>`<label><input type="checkbox" data-on="${m}" ${CUR.m[m].on?"checked":""}>${d.name}</label>`).join("")}</div>
-  </section><section class="card" aria-label="媒体ごとの画面"><h2>2. 媒体ごとの画面</h2><div id="media"></div></section></div>
-  <div class="save row" id="bar"></div></main>`;
-  terms();media();bar();
-  $("back").onclick=()=>{if(dirty()&&!confirm("保存していない変更があります。捨ててもよいですか？"))return;if(dirty()){const o=JSON.parse(ORIG);CUR.u=o.u;for(const m in o.m)Object.assign(CUR.m[m],o.m[m]);}if(!CUR.u.title&&!Object.values(CUR.m).some(x=>x.now))CP=CP.filter(c=>c!==CUR);CUR=null;drawList();};
-  all("[data-u]").forEach(e=>e.oninput=()=>{const v=e.value.replace(/\n/g,"");if(v!==e.value)e.value=v;u[e.dataset.u]=v;sync();});
-  all('[name="time"]').forEach(e=>e.onchange=()=>{u.time=e.value;sync();});
-  all('[name="renew"]').forEach(e=>e.onchange=()=>{u.renew=!!e.value;$("u-until").hidden=u.renew;sync();});
-  $("u-until").onchange=e=>{u.until=e.target.value;sync();};
-  all("[data-course]").forEach(e=>e.onchange=()=>{u.courses=COURSES.map(c=>c[0]).filter(k=>k===e.dataset.course?e.checked:u.courses.includes(k));sync();});
-  all("[data-on]").forEach(e=>e.onchange=()=>{CUR.m[e.dataset.on].on=e.checked;TAB=e.dataset.on;sync();});
-}
-const sync=()=>{media();bar();};
-function terms(focus){
-  const t=CUR.u.terms,b=$("terms");
-  b.innerHTML=t.map((v,i)=>`<div class="line"><input data-t="${i}" value="${esc(v)}" aria-label="使える条件 ${i+1}つ目"><button type="button" class="btn bad" data-del="${i}" aria-label="${i+1}つ目の条件を消す">消す</button></div>`).join("")+`<button type="button" class="btn sec" id="add">条件を足す</button>`;
-  all("[data-t]",b).forEach(e=>e.oninput=()=>{t[+e.dataset.t]=e.value;sync();});
-  all("[data-del]",b).forEach(e=>e.onclick=()=>{t.splice(+e.dataset.del,1);terms();sync();});
-  $("add").onclick=()=>{t.push("");terms(t.length-1);sync();};
-  if(focus!==undefined)b.querySelector(`[data-t="${focus}"]`).focus();
-}
-function media(){
-  const c=CUR,box=$("media"),d=MEDIA[TAB],x=c.m[TAB],l=look(c,TAB),old=staleOf(c,TAB);
-  const head=`<div class="tabs">${Object.entries(MEDIA).map(([m,q])=>{const y=look(c,m),bad=y.ng.length+(y.warn?1:0),st=staleOf(c,m).length;return `<button type="button" data-tab="${m}" class="${m===TAB?"on":""}" aria-pressed="${m===TAB}">${q.name}${bad?`<span class="n bad">直す所 ${bad}</span>`:y.state==="new"?`<span class="n">新しく出す</span>`:y.ch.length?`<span class="n">変わる ${y.ch.length}</span>`:""}${st?`<span class="n bad">確かめる ${st}</span>`:""}</button>`;}).join("")}</div>`;
-  if(l.state==="none"){box.innerHTML=head+`<p class="sub">${d.name}には出していません。左の「出す媒体」に印を付けると、ここに${d.name}の画面が出ます。</p>`;tabs();return;}
-  const rows=d.fields.filter(f=>!f.hide?.(l.v)&&(!ONLY||l.ch.includes(f.k)||l.ng.includes(f.k))).map(f=>{
-    const v=l.v[f.k],was=x.now?.[f.k]??"",ch=l.ch.includes(f.k),ng=l.ng.includes(f.k),own=x.own[f.k]!==undefined,n=f.max?d.cnt(v):0,[a,b]=ch?diff(f.date?jd(was):was,f.date?jd(v):v):["",""];
-    const stale=old.includes(f.k);
-    const inp=f.opts?`<div class="seg">${f.opts.map(o=>`<label><input type="radio" name="f-${f.k}" data-f="${f.k}" value="${esc(o)}" ${v===o?"checked":""} ${f.k==="show"?"disabled":""}>${esc(o)}</label>`).join("")}</div>`:f.list?`<div>${esc(v)}</div>`:f.date?`<input type="date" data-f="${f.k}" value="${esc(v)}" style="max-width:220px" aria-label="${esc(f.label)}">`:f.area?`<textarea data-f="${f.k}" aria-label="${esc(f.label)}" style="min-height:84px">${esc(v)}</textarea>`:`<input data-f="${f.k}" value="${esc(v)}" aria-label="${esc(f.label)}">`;
-    return `<div class="fr ${ch?"ch":""} ${ng?"ng":""}" data-row="${f.k}"><div>${esc(f.label)}${f.req?` <span class="tag bad">必須</span>`:""}</div><div>
-      ${ch?`<div class="was">今　${a||"（空）"}</div><div class="new">変更後　${b||"（空）"}</div>`:""}${inp}
-      <div class="row" style="gap:4px 10px;margin-top:2px">${f.max?`<span class="sub" ${ng?`style="color:var(--bad)"`:""}>${n>f.max?`${n-f.max}字多いです（${f.max}字まで）`:`${n} / ${f.max}字`}</span>`:ng?`<span class="sub" style="color:var(--bad)">入れてください</span>`:""}${f.k==="show"?`<span class="sub">統一の画面の「出す媒体」で変えます</span>`:f.hint?`<span class="sub">${esc(f.hint)}</span>`:""}${own?`<span class="tag">${d.name}だけの内容</span>${f.from?`<button type="button" class="lnk" data-reset="${f.k}">統一の内容に戻す</button>`:""}`:""}</div>
-      ${stale?`<div class="note in">統一の画面は「${esc(f.from(c.u,x.on)||"（空）")}」に変わりました。この欄は${d.name}だけの内容なので、まだ前のままです。</div>`:""}</div></div>`;}).join("");
-  const y=box.scrollLeft;
-  box.innerHTML=head+`${l.warn?`<div class="note bad">${esc(l.warn)}</div>`:""}${l.state==="off"?`<div class="note">${d.name}では、お客様に見えないようにします。</div>`:""}
-    <div class="row"><p class="sub grow">${d.name}の編集画面と同じ並びです。ここで直すと、${d.name}だけが変わります。</p>${x.now?`<label class="ck"><input type="checkbox" id="only" ${ONLY?"checked":""}>変わる所だけ</label>`:""}</div>${rows?`<div class="frs">${rows}</div>`:`<p class="sub">変わる所はありません。</p>`}`;
-  box.scrollLeft=y;tabs();
-  if($("only"))$("only").onchange=e=>{ONLY=e.target.checked;media();$("only").focus();};
-  all("[data-f]",box).forEach(e=>{const go=()=>{const k=e.dataset.f,f=d.fields.find(q=>q.k===k),v=f.area?e.value:e.value.replace(/\n/g,"");if(f.from?v===f.from(c.u,x.on):v===(x.now?.[k]??f.def))delete x.own[k];else x.own[k]=v;const p=e.selectionStart,w=ONLY;ONLY=false;media();ONLY=w;const z=e.type==="radio"?box.querySelector(`[data-f="${k}"]:checked`):box.querySelector(`[data-f="${k}"]`);z?.focus();try{z.setSelectionRange(p,p);}catch(_){}bar();};
-    if(e.type==="radio"||e.type==="date")e.onchange=go;else{e.oncompositionend=go;e.oninput=q=>{if(!q.isComposing)go();};}});
-  all("[data-reset]",box).forEach(b=>b.onclick=()=>{delete x.own[b.dataset.reset];sync();});
-}
-const tabs=()=>all("[data-tab]").forEach(b=>b.onclick=()=>{TAB=b.dataset.tab;ONLY=false;media();document.querySelector(`[data-tab="${TAB}"]`).focus();});
-function bar(){
-  const xs=Object.keys(MEDIA).map(m=>[m,look(CUR,m)]),bad=xs.filter(([,l])=>l.ng.length||l.warn),go=xs.filter(([,l])=>l.state==="new"||l.ch.length),old=xs.filter(([m])=>staleOf(CUR,m).length);
-  $("bar").innerHTML=`<button type="button" class="btn" id="push" ${bad.length||!go.length?"disabled":""}>保存して媒体に入れる</button><button type="button" class="btn sec" id="keep" ${dirty()?"":"disabled"}>保存だけ</button><span class="sub">${bad.length?`${bad.map(([m])=>MEDIA[m].name).join("・")}に、直さないと入らない所があります`:go.length?go.map(([m,l])=>`${MEDIA[m].name} ${l.state==="new"?"新しく出す":`${l.ch.length}か所`}`).join("、")+" が変わります":"変わる所はありません"}${old.length?`<br><b style="color:var(--bad)">${old.map(([m])=>MEDIA[m].name).join("・")}に、前のままの文があります。確かめてください</b>`:""}</span>`;
-  $("keep").onclick=()=>{ORIG=snap(CUR);bar();flash("保存しました。媒体はまだ変わっていません");};
-  $("push").onclick=()=>{const c=CUR;ORIG=snap(c);for(const [m] of go)JOBS[c.id+m]="run";CUR=null;drawList();flash("媒体に入れています（見本）");
-    setTimeout(()=>{for(const [m] of go){delete JOBS[c.id+m];c.m[m].now=c.m[m].on?valsOf(c,m):{...valsOf(c,m)};}if(!CUR)drawList();flash("完了しました（見本）");},3000);};
-}
-addEventListener("beforeunload",e=>{if(dirty()){e.preventDefault();e.returnValue="";}});
-if(DEMO)drawList();else $("app").innerHTML=`<div class="content"><div class="card"><h1>クーポン</h1><p>準備中です。今は「集客」→「店舗情報」の「クーポン」で見られます。</p></div></div>`;
+boot();
 </script>
 </body>
 </html>

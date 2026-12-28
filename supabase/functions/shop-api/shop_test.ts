@@ -2,6 +2,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { assert, assertEquals, assertRejects, assertThrows } from "jsr:@std/assert@1";
 import { cleanHours, cleanOwn, cleanShop, handle } from "./core.ts";
+import { guessU, linkOwn, look, pairUp } from "../../../media-fields.js";
 import { compare, EMPTY_OWN, flat, hoursSame, hoursText, jobView, letterOf, nameNote, pushOf, couponNotes, planView, yearEnd, couponPush, couponView } from "./media.ts";
 
 const WD = ["mon", "tue", "wed", "thu", "fri"], band = (days: string[], open: string, close: string, food = "", drink = "") => ({ days, open, close, food, drink, name: "" });
@@ -138,4 +139,40 @@ Deno.test("クーポンを直す: 変わった欄だけ頼む。字数・改行�
   assertEquals([r.pushed, f.calls[0][0], f.calls[0][1].p_items[0].account_id, f.calls[0][1].p_items[0].keep], [["食べログ"], "shp_push", "a1", true]);
   await assertRejects(() => handle(f.sb, who(false), b), Error, "社長・本部だけ"); await assertRejects(() => handle(f.sb, who(true), { ...b, media: "gnavi" }), Error, "まだ画面から"); await assertRejects(() => handle(f.sb, who(true), { ...b, couponId: "8" }), Error, "見つかりません");
   await assertRejects(() => handle(f.sb, who(true), { ...b, brandId: B2 }), Error, "操作できません"); assertEquals(f.calls.length, 1);
+});
+
+// ---- クーポンの台帳（media-fields.js・coupons.ts）----
+const TBF = { show: "表示", host: "通常", content: "《特典弐ノ型》120分飲み放題999円", terms: "お通し+2品制/金土祝前日+550円", when: "予約時", seat: "利用可", note: "12/30まで", until: "2026-12-31", visit: "来店日も期限まで", renew: "する" };
+const GNF = { show: "表示", kind: "通常クーポン", time: "ランチ&ディナー", content: "【其の弐】120分飲み放題999円", c1: "お通し+2品制", c2: "金土祝前日+500円", c3: "予約時", c4: "", c5: "", renew: "期間指定", start: "2026-11-01", until: "2026-11-30" };
+const ledger = (f: any) => { const u = guessU(f), media: any = {}; for (const m in f) media[m] = linkOwn(u, m, "7", f[m]); return { u, media }; };
+Deno.test("台帳: 結んだばかりでは、どの媒体も変わらない。統一の文を変えると、媒体だけの文にしていない欄だけが変わる", () => {
+  const now: any = { tabelog: TBF, gnavi: GNF }, row: any = ledger(now);
+  assertEquals(row.u.terms, ["お通し+2品制", "金土祝前日+550円"]); for (const m in now) assertEquals([m, look(row, m, now[m]).ch], [m, []]);
+  row.u.title = "新しい内容"; row.u.terms[1] = "金土祝前日+660円"; row.u.seat = false;
+  assertEquals([look(row, "tabelog", TBF).ch, look(row, "gnavi", GNF).ch], [["content", "terms", "seat"], []]);
+  delete row.media.gnavi.own.content; assertEquals(look(row, "gnavi", GNF).ch, ["content"]);
+  row.u.title = "あ".repeat(46); assertEquals([look(row, "gnavi", GNF).ng, look(row, "tabelog", TBF).ng], [["content"], []]);
+  assertEquals(look(row, "tabelog", { ...TBF, until: "2027-01-31" }).ch.includes("until"), false); // 自動で延びた期限は、違いにしない
+  assertEquals(guessU({ tabelog: { ...TBF, terms: "12/5~12/30は不可／他券併用不可" } }).terms, ["12/5~12/30は不可", "他券併用不可"]);
+});
+Deno.test("台帳: 食べログとぐるなびの同じクーポンを当てる。似ていない物は別々", () => {
+  const t = (id: string, content: string) => ({ id, f: { content } }), p = pairUp([t("1", "《特典参ノ型》当日飛び込みOK！！お会計から15%OFF！"), t("2", "《特典伍ノ型》お祝いするならデザートプレートを１つ無料サービス♪"), t("3", "ハッピーアワー18時まで50円")], [t("a", "【~其の伍~】記憶に残る記念日サプライズプレートを１つ無料サービス♪"), t("b", "【毎日使える♪】お会計から15%OFF！！"), t("c", "【~其の壱~】全飲み放題コースが1000円OFF♪♪")]);
+  assertEquals(p.map((x: any) => [x.tabelog?.id, x.gnavi?.id]), [["1", "b"], ["2", "a"], ["3", undefined], [undefined, "c"]]);
+});
+Deno.test("クーポンの保存: 入れてよい欄だけを頼む。権限・先に直された・字数・画面の変化で止める", async () => {
+  const id = "00000000-0000-4000-8000-0000000000aa", row = ledger({ tabelog: TBF, gnavi: GNF });
+  const mk = (x: any = {}) => { const f = fake({ id, version: 2 }); f.T.shp_coupons = [{ id, brand_id: B1, version: 1, ...structuredClone(row) }]; f.T.crs_push_jobs = x.jobs ?? []; f.T.shp_scheduled = [{ account_id: "a1", run_on: "2027-01-01", changes: { coupons: [{ id: "7", set: { note: "" } }] } }];
+    f.T.shp_current = ["tabelog", "gnavi"].map((media) => ({ brand_id: B1, media, read_at: "2026-12-28T00:00:00Z", fields: { coupons: [{ id: "7", no: "1", f: media === "gnavi" ? GNF : TBF, courses: [["901", "コース"]] }], coupon_shape: x.shape ?? [] } })); return f; };
+  const own = (m: string, o: any = {}) => ({ no: "7", own: { ...(row.media as any)[m].own, ...o } }), b: any = { action: "couponSave", brandId: B1, id, version: 1, u: { ...row.u, title: "新しい内容", seat: false }, media: { tabelog: own("tabelog"), gnavi: own("gnavi", { content: "ぐるなびの新しい文" }) }, push: true };
+  const f = mk(), r: any = await handle(f.sb, who(true), b);
+  assertEquals(r.pushed, ["食べログ"]); assertEquals(f.calls.map((x) => x[0]), ["shp_coupon_save", "shp_push"]);
+  assertEquals(f.calls[1][1].p_items, [{ account_id: "a1", changes: { coupons: [{ id: "7", set: { content: "新しい内容" } }] }, expected: { coupons: [[{ id: "7", set: { content: TBF.content } }]] }, keep: true }]);
+  const saved = f.calls[0][1].p_media; assertEquals([saved.tabelog.vals.seat, saved.tabelog.base.seat, saved.gnavi.vals.content], ["利用不可", "利用可", "ぐるなびの新しい文"]);
+  assertEquals([r.media.tabelog.coupons[0].plans, r.media.gnavi.can], [[{ on: "2027-01-01", set: { note: "" } }], []]);
+  const g = mk(); await handle(g.sb, who(true), { ...b, push: false }); assertEquals(g.calls.map((x) => x[0]), ["shp_coupon_save"]);
+  for (const [x, who_, m, opt] of [[b, who(false), "社長・本部だけ", {}], [{ ...b, version: 9 }, who(true), "先に直しました", {}], [{ ...b, brandId: B2 }, who(true), "操作できません", {}], [b, who(true), "止めています", { shape: ["増えた"] }], [{ ...b, u: { ...b.u, title: "あ".repeat(81) } }, who(true), "クーポン内容を直して", {}],
+    [{ ...b, media: { tabelog: { no: "8" } } }, who(true), "見つかりません", {}], [{ ...b, media: {} }, who(true), "結びついていません", {}], [{ ...b, media: { tabelog: own("tabelog", { show: "へん" }) } }, who(true), "選べない", {}]] as any[]) { const y = mk(opt); await assertRejects(() => handle(y.sb, who_, x), Error, m); assertEquals(y.calls.length, 0); }
+  // 直している途中は、入れる内容で見せる。同じ内容をもう一度は頼まない
+  const w = mk({ jobs: [{ account_id: "a1", kind: "shop_update", status: "queued", changes: { coupons: [{ id: "7", set: { content: "新しい内容" } }] } }] }), r2: any = await handle(w.sb, who(true), b);
+  assertEquals([r2.pushed, r2.media.tabelog.coupons[0].busy, r2.media.tabelog.coupons[0].now.content], [[], true, "新しい内容"]);
 });
