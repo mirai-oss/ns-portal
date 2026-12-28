@@ -325,7 +325,7 @@ function paneEdit(){
     <p id="site-link">${site?`<a href="${esc(s.site_url)}" target="_blank" rel="noopener noreferrer">開いて確かめる</a>`:""}</p>
   </div>
   </fieldset>
-  ${can?`<div class="save row"><button type="button" class="btn" id="save">保存して媒体に入れる</button><button type="button" class="btn sec" id="save-only">保存だけ</button><span class="sub" id="state"></span></div><p class="sub">「保存して媒体に入れる」を押すと、登録した内容と違う所が自動で直ります（食べログの営業時間・行き方・ホームページ・紹介文、Rettyの営業時間・紹介文、ぐるなびの営業時間）。空の項目には触りません。</p>`:""}
+  ${can?`<div class="save row"><button type="button" class="btn" id="save">保存して媒体に入れる</button><button type="button" class="btn sec" id="save-only">保存だけ</button><span class="sub" id="state"></span></div><p class="sub">「保存して媒体に入れる」を押すと、登録した内容と違う所が自動で直ります（食べログの営業時間・行き方・ホームページ・紹介文、ぐるなびとRettyの営業時間・紹介文）。空の項目には触りません。</p>`:""}
   <details class="card" data-open="logs" ${OPEN.has("logs")?"open":""}><summary>直した記録</summary>
     ${D.logs.length?`<ul class="logs">${D.logs.map(l=>`<li>${esc(fmtD(l.at))}　${esc(l.by||"（名前なし）")}<div class="sub">${esc(l.labels.join("、")||"変わった項目はありません")}</div></li>`).join("")}</ul>`:`<p class="sub">まだ記録はありません。</p>`}
   </details>`;
@@ -467,7 +467,7 @@ function demoInit(){
   const NAMES={tabelog:"食べログ",hotpepper:"ホットペッパー",gnavi:"ぐるなび",retty:"Retty"};
   const FIELDS={tabelog:{name:"request",address:"request",tel:"request",hours:"auto",access:"auto",site_url:"auto",pr_title:"auto",pr_body:"auto"},
     hotpepper:{name:"contact",name_before:"later",address:"contact",tel:"contact",hours:"later",access:"later",site_url:"later"},
-    gnavi:{name:"contact",name_before:"later",name_after:"later",address:"contact",tel:"contact",hours:"auto",access:"later",pr_title:"later",pr_body:"later"},
+    gnavi:{name:"contact",name_before:"later",name_after:"later",address:"contact",tel:"contact",hours:"auto",access:"later",pr_title:"auto",pr_body:"auto"},
     retty:{name:"request",address:"request",tel:"request",hours:"auto",pr_title:"auto",pr_body:"auto"}};
   const PR={tabelog:{pr_title:["PR文のタイトル",5,45],pr_body:["PR文",5,200]},gnavi:{pr_title:["トップの紹介文（上）",1,200],pr_body:["トップの紹介文（下）",1,600]},retty:{pr_title:["キャッチコピー",1,40],pr_body:["PR文",1,1000]}};
   const LABEL={name:"店名",name_before:"店名の上に出る言葉",name_after:"店名の下に出る言葉",address:"住所",tel:"電話番号",hours:"営業時間",access:"駅からの行き方",site_url:"ホームページ",pr_title:"紹介文の見出し",pr_body:"紹介文",coupons:"クーポン"};
