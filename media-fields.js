@@ -7,6 +7,7 @@ export const len = (v) => [...String(v ?? "").replace(/\n/g, "")].length;
 export const lenHalf = (v) => Math.ceil([...String(v ?? "").replace(/\n/g, "")].reduce((n, c) => n + (/[\x20-\x7e\uff61-\uff9f]/.test(c) ? .5 : 1), 0)); // ぐるなびは、半角を0.5字と数える
 export const flat = (v) => String(v ?? "").normalize("NFKC").replace(/\s+/g, ""); // 空白と全角・半角の違いは、同じと見る
 export const TIME = { both: "ランチ&ディナー", dinner: "ディナー", lunch: "ランチ" };
+const today = () => new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
 const SHOW = { k: "show", opts: ["表示", "非表示"], only: 1 };
 export const lines = (u) => [...u.terms, u.present, u.note].map((x) => String(x ?? "").trim()).filter(Boolean);
 
@@ -22,7 +23,8 @@ export const COUPON = {
     { k: "until", label: "有効期限", req: 1, date: 1, auto: (v) => v.renew === "する", from: (u) => u.until },
     { k: "visit", label: "ネット予約のとき", opts: ["来店日も期限まで", "来店日が期限のあとでもよい"], only: 1 },
     { k: "renew", label: "自動更新", opts: ["する", "しない"], from: (u) => u.renew ? "する" : "しない", hint: "「する」なら、期限が1か月ずつ延びます" },
-    { k: "courses", label: "このクーポンが使えるコース", list: 1 }] },
+    { k: "courses", label: "このクーポンが使えるコース", list: 1 }],
+    check: (u, own, v, ch) => ch.length && v.renew === "しない" && v.until < today() ? `期限（${v.until}）が過ぎています。食べログは、過ぎた期限のままでは保存できません。統一の画面の「期限」を「この日まで」にして、先の日付を入れてください。` : "" },
   gnavi: { name: "ぐるなび", cnt: lenHalf, fields: [
     { ...SHOW, label: "PC・モバイルへの表示" },
     { k: "kind", label: "クーポンの種類", opts: ["通常クーポン", "ランチクーポン"], from: (u) => u.time === "lunch" ? "ランチクーポン" : "通常クーポン" },
@@ -33,7 +35,7 @@ export const COUPON = {
     { k: "start", label: "開始日", date: 1, only: 1, hide: (v) => v.renew !== "期間指定" },
     { k: "until", label: "終了日", date: 1, auto: (v) => v.renew !== "期間指定", hide: (v) => v.renew !== "期間指定", from: (u) => u.until },
     { k: "courses", label: "コース設定", list: 1 }],
-    check: (u, own) => lines(u).length > 5 && !["c1", "c2", "c3", "c4", "c5"].some((k) => own[k] !== undefined) ? `条件が${lines(u).length}つあります。ぐるなびは5つまでなので、6つ目からは入りません。短くまとめてください。` : "" },
+    check: (u, own, v, ch) => ch.some((k) => /^c\d$/.test(k)) && lines(u).length > 5 && !["c1", "c2", "c3", "c4", "c5"].some((k) => own[k] !== undefined) ? `条件が${lines(u).length}つあります。ぐるなびは5つまでなので、6つ目からは入りません。短くまとめてください。` : "" },
 };
 const fieldsOf = (m) => COUPON[m].fields.filter((f) => !f.list);
 export const emptyU = () => ({ title: "", terms: [], present: "", note: "", time: "both", seat: true, renew: true, until: "", sep: "/" });
@@ -57,7 +59,7 @@ export function look(row, m, now) {
     if (now && flat(now[f.k]) !== flat(v[f.k])) ch.push(f.k);
     if ((f.max && d.cnt(v[f.k]) > f.max) || (f.req && !v[f.k].trim())) ng.push(f.k);
   }
-  return { v, ch, ng, own: mine, warn: d.check ? d.check(row.u, own) : "" };
+  return { v, ch, ng, own: mine, warn: d.check ? d.check(row.u, own, v, ch) : "" };
 }
 
 /* 媒体のクーポンから、統一の内容を起こす。食べログがあれば食べログの文、無ければぐるなびの文 */

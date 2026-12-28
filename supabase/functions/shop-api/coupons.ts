@@ -5,8 +5,8 @@ import { COUPON, emptyU, look, TIME } from "../../../media-fields.js";
 
 const bad = (msg: string): never => { throw new GbpError(400, msg); };
 const ck = <T>(r: { data: T; error: any }): T => { if (r.error) { console.error("cpn db", r.error.code); throw new GbpError(500, "保存・読み込みに失敗しました"); } return r.data; };
-// 媒体に自動で入れてよい欄。お店のパソコンの SHOP_COUPON_WRITE と合わせる（本物で試して、よければ増やす）
-export const CAN: Record<string, string[]> = { tabelog: ["content", "terms", "when", "note"], gnavi: [] };
+// 媒体に自動で入れてよい欄。お店のパソコンの SHOP_COUPON_WRITE と合わせる（本物で試して、よければ増やす）。ぐるなびは 12/28 にうお蔵で試して、社長の了解で全店に開けた（期限はまだ）
+export const CAN: Record<string, string[]> = { tabelog: ["content", "terms", "when", "note"], gnavi: ["show", "kind", "time", "content", "c1", "c2", "c3", "c4", "c5"] };
 const F = (m: string): any[] => (COUPON as any)[m].fields.filter((f: any) => !f.list);
 
 export function cleanU(v: any) {
@@ -78,6 +78,7 @@ export async function couponSave(sb: Sb, c: Caller, brandId: string, b: any): Pr
     const keys = l.ch.filter((k: string) => (CAN[m] ?? []).includes(k));
     if (!keys.length) continue;
     if (media[m].shape.length) bad(`${(COUPON as any)[m].name}の編集画面が変わったので、入れるのを止めています`);
+    if (l.warn) bad(`${(COUPON as any)[m].name}: ${l.warn}`);
     const ng = l.ng.filter((k: string) => keys.includes(k));
     if (ng.length) bad(`${(COUPON as any)[m].name}の${F(m).find((f) => f.k === ng[0]).label}を直してください（字数が多いか、空です）`);
     const set = Object.fromEntries(keys.map((k: string) => [k, l.v[k]])), exp = Object.fromEntries(keys.map((k: string) => [k, String(raw.f[k] ?? "")]));

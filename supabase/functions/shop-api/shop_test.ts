@@ -165,14 +165,16 @@ Deno.test("クーポンの保存: 入れてよい欄だけを頼む。権限・�
     f.T.shp_current = ["tabelog", "gnavi"].map((media) => ({ brand_id: B1, media, read_at: "2026-12-28T00:00:00Z", fields: { coupons: [{ id: "7", no: "1", f: media === "gnavi" ? GNF : TBF, courses: [["901", "コース"]] }], coupon_shape: x.shape ?? [] } })); return f; };
   const own = (m: string, o: any = {}) => ({ no: "7", own: { ...(row.media as any)[m].own, ...o } }), b: any = { action: "couponSave", brandId: B1, id, version: 1, u: { ...row.u, title: "新しい内容", seat: false }, media: { tabelog: own("tabelog"), gnavi: own("gnavi", { content: "ぐるなびの新しい文" }) }, push: true };
   const f = mk(), r: any = await handle(f.sb, who(true), b);
-  assertEquals(r.pushed, ["食べログ"]); assertEquals(f.calls.map((x) => x[0]), ["shp_coupon_save", "shp_push"]);
-  assertEquals(f.calls[1][1].p_items, [{ account_id: "a1", changes: { coupons: [{ id: "7", set: { content: "新しい内容" } }] }, expected: { coupons: [[{ id: "7", set: { content: TBF.content } }]] }, keep: true }]);
+  assertEquals(r.pushed, ["食べログ", "ぐるなび"]); assertEquals(f.calls.map((x) => x[0]), ["shp_coupon_save", "shp_push"]);
+  assertEquals(f.calls[1][1].p_items[1], { account_id: "a2", changes: { coupons: [{ id: "7", set: { content: "ぐるなびの新しい文" } }] }, expected: { coupons: [[{ id: "7", set: { content: GNF.content } }]] }, keep: true });
+  assertEquals(f.calls[1][1].p_items.slice(0, 1), [{ account_id: "a1", changes: { coupons: [{ id: "7", set: { content: "新しい内容" } }] }, expected: { coupons: [[{ id: "7", set: { content: TBF.content } }]] }, keep: true }]);
   const saved = f.calls[0][1].p_media; assertEquals([saved.tabelog.vals.seat, saved.tabelog.base.seat, saved.gnavi.vals.content], ["利用不可", "利用可", "ぐるなびの新しい文"]);
-  assertEquals([r.media.tabelog.coupons[0].plans, r.media.gnavi.can], [[{ on: "2027-01-01", set: { note: "" } }], []]);
+  assertEquals([r.media.tabelog.coupons[0].plans, r.media.gnavi.can.includes("until")], [[{ on: "2027-01-01", set: { note: "" } }], false]);
   const g = mk(); await handle(g.sb, who(true), { ...b, push: false }); assertEquals(g.calls.map((x) => x[0]), ["shp_coupon_save"]);
   for (const [x, who_, m, opt] of [[b, who(false), "社長・本部だけ", {}], [{ ...b, version: 9 }, who(true), "先に直しました", {}], [{ ...b, brandId: B2 }, who(true), "操作できません", {}], [b, who(true), "止めています", { shape: ["増えた"] }], [{ ...b, u: { ...b.u, title: "あ".repeat(81) } }, who(true), "クーポン内容を直して", {}],
     [{ ...b, media: { tabelog: { no: "8" } } }, who(true), "見つかりません", {}], [{ ...b, media: {} }, who(true), "結びついていません", {}], [{ ...b, media: { tabelog: own("tabelog", { show: "へん" }) } }, who(true), "選べない", {}]] as any[]) { const y = mk(opt); await assertRejects(() => handle(y.sb, who_, x), Error, m); assertEquals(y.calls.length, 0); }
   // 直している途中は、入れる内容で見せる。同じ内容をもう一度は頼まない
   const w = mk({ jobs: [{ account_id: "a1", kind: "shop_update", status: "queued", changes: { coupons: [{ id: "7", set: { content: "新しい内容" } }] } }] }), r2: any = await handle(w.sb, who(true), b);
-  assertEquals([r2.pushed, r2.media.tabelog.coupons[0].busy, r2.media.tabelog.coupons[0].now.content], [[], true, "新しい内容"]);
+  assertEquals([r2.pushed.includes("食べログ"), r2.media.tabelog.coupons[0].busy, r2.media.tabelog.coupons[0].now.content], [false, true, "新しい内容"]);
+  const old = { ...TBF, renew: "しない", until: "2025-11-30" }, e = ledger({ tabelog: old }) as any; e.u.title = "x"; assert(look(e, "tabelog", old).warn.includes("過ぎています")); e.u.until = "2099-01-31"; assertEquals(look(e, "tabelog", old).warn, "");
 });

@@ -107,7 +107,7 @@ input[type=radio]{width:20px;height:20px;min-height:0;flex:none;accent-color:var
 <div id="toast" aria-live="polite"></div>
 <script type="module">
 /* クーポン（2026-12-28）: 統一の画面 → 媒体ごとの画面 → 変わる所。媒体の欄の一覧と計算は media-fields.js（サーバーと同じファイル） */
-import {COUPON,TIME,flat,valsOf,look,guessU,linkOwn} from "./media-fields.js?v=1";
+import {COUPON,TIME,flat,valsOf,look,guessU,linkOwn} from "./media-fields.js?v=2";
 /* 認証・セッションは shukyaku.html 等と同一実装（nsportal_session_v1 の形式は変更しない） */
 const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
 const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
@@ -203,7 +203,7 @@ function drawList(){
     const L=loose(),errs=MS().flatMap(m=>D.media[m].coupons.filter(x=>x.error).map(x=>[m,x]));
     b=MS().filter(m=>D.media[m].stopped.length).map(m=>`<div class="note bad" role="alert"><b>${esc(D.media[m].name)}の編集画面が変わりました。</b>間違った欄に入れないように、${esc(D.media[m].name)}のクーポンに入れるのを止めています。直すまでは、媒体の画面で直してください。</div>`).join("")
       +errs.map(([m,x])=>`<div class="note bad">${esc(D.media[m].name)}の「${esc(x.now.content)}」に入っていません。${esc(x.error)}</div>`).join("")
-      +(anyBusy()?`<div class="note">媒体に入れています。ふつう3分から5分で入ります。この画面は閉じてもかまいません。</div>`:"")
+      +(anyBusy()?`<div class="note">媒体に入れています。食べログは3分から5分、ぐるなびは5分から8分ほどで入ります。この画面は閉じてもかまいません。</div>`:"")
       +`<div class="card"><div class="row"><h2 class="grow" style="margin:0">今のクーポン</h2>${D.canEdit?`<button type="button" class="btn sec" id="read" ${READING?"disabled":""}>${READING?"読み直しています（数分）":"媒体の今の内容を読み直す"}</button>`:""}</div>
       <p class="sub" style="margin:4px 0 8px">押すと、直す画面が開きます。${MS().map(m=>`${esc(D.media[m].name)}は${D.media[m].readAt?esc(fmtD(D.media[m].readAt))+"に":"まだ"}読んだ内容です`).join("。")}</p>
       ${D.rows.map(c=>`<button type="button" class="cp" data-id="${esc(c.id)}"><b>${esc(c.u.title)}</b><span class="sub">${c.u.renew?"自動で延長":jd(c.u.until)+"まで"}</span><span class="tags">${MS().map(m=>chip(c,m)).join("")}</span></button>`).join("")||`<p class="sub">まだありません。</p>`}</div>`
@@ -298,7 +298,7 @@ function put(m,k,v){
 const tabs=()=>all("[data-tab]").forEach(b=>b.onclick=()=>{TAB=b.dataset.tab;ONLY=false;media();document.querySelector(`[data-tab="${TAB}"]`).focus();});
 function bar(){
   if(!D.canEdit){$("bar").innerHTML=`<span class="sub">直せるのは、社長・本部だけです。</span>`;return;}
-  const xs=MS().map(m=>[m,stat(CUR,m)]).filter(([,s])=>s.state==="on"),nm=([m])=>D.media[m].name,go=xs.filter(([m,s])=>s.go.length&&!D.media[m].stopped.length),wait=xs.filter(([,s])=>s.wait.length),bad=go.filter(([,s])=>s.ng.some(k=>s.go.includes(k))),old=xs.filter(([m])=>stale(CUR,m).length),none=!CUR.u.title.trim()||!xs.length;
+  const xs=MS().map(m=>[m,stat(CUR,m)]).filter(([,s])=>s.state==="on"),nm=([m])=>D.media[m].name,go=xs.filter(([m,s])=>s.go.length&&!D.media[m].stopped.length),wait=xs.filter(([,s])=>s.wait.length),bad=go.filter(([,s])=>s.warn||s.ng.some(k=>s.go.includes(k))),old=xs.filter(([m])=>stale(CUR,m).length),none=!CUR.u.title.trim()||!xs.length;
   $("bar").innerHTML=`<button type="button" class="btn" id="push" ${BUSY||none||bad.length||!go.length?"disabled":""}>保存して媒体に入れる</button><button type="button" class="btn sec" id="keep" ${!BUSY&&!none&&(dirty()||!CUR.id)?"":"disabled"}>保存だけ</button><span class="sub">${none?"クーポンの内容を入れてください":bad.length?`${bad.map(nm).join("・")}に、直さないと入らない所があります`:go.length?go.map(([m,s])=>`${D.media[m].name} ${s.go.length}か所`).join("、")+" が変わります":"媒体に入れる変更はありません"}${wait.length?`<br>${wait.map(([m,s])=>`${D.media[m].name} ${s.wait.length}か所`).join("、")}は、まだ自動で入れられません`:""}${old.length?`<br><b style="color:var(--bad)">${old.map(nm).join("・")}に、前のままの文があります。確かめてください</b>`:""}</span>`;
   $("push").onclick=()=>save(true);$("keep").onclick=()=>save(false);
 }
