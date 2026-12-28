@@ -12,7 +12,7 @@ export type Item = { key: string; label: string; how: How; want: string; now: st
 
 export const DAYS: [string, string][] = [["mon", "月"], ["tue", "火"], ["wed", "水"], ["thu", "木"], ["fri", "金"], ["sat", "土"], ["sun", "日"], ["hol", "祝日"], ["prehol", "祝前日"]];
 // 紹介文: 自動で直すスイッチ。お店のパソコンの SHOP_TEXT_WRITE とそろえる（1店で試してから auto にする）
-const TEXT_HOW: Record<string, How> = { tabelog: "auto", retty: "later", gnavi: "later" };
+const TEXT_HOW: Record<string, How> = { tabelog: "auto", retty: "auto", gnavi: "later" };
 // 紹介文の欄の、媒体での呼び名と字数（食べログは改行を数えない）
 export const PR: Record<string, { pr_title: [string, number, number]; pr_body: [string, number, number] }> = {
   tabelog: { pr_title: ["PR文のタイトル", 5, 45], pr_body: ["PR文", 5, 200] },

@@ -111,6 +111,12 @@ Deno.test("紹介文: 媒体ごとの文だけを比べる。送られてこな�
   assertEquals(cleanOwn({ tabelog: { pr_title: "あ\r\n".repeat(45), pr_body: "" } }).tabelog.pr_body, "");
   assertThrows(() => cleanOwn({ tabelog: { pr_title: "あ".repeat(46) } }), Error, "45字まで"); assertThrows(() => cleanOwn({ retty: { pr_title: "あ".repeat(41) } }), Error, "40字まで");
 });
+Deno.test("紹介文: 食べログと Retty は自動で入れる。ぐるなびは入れない", () => {
+  const own = { ...EMPTY_OWN, pr_title: "新しい見出し", pr_body: "新しい文" }, now = { pr_title: "前の見出し", pr_body: "前の文" };
+  for (const m of ["tabelog", "retty"]) { const p = pushOf(m, SHOP, own, now)!; assertEquals([p.changes.pr_title, p.changes.pr_body, p.expected.pr_body], ["新しい見出し", "新しい文", ["前の文"]]); }
+  assertEquals(pushOf("gnavi", SHOP, own, now), null);
+  assertEquals(pushOf("retty", SHOP, { ...EMPTY_OWN, pr_title: "", pr_body: "" }, now), null);
+});
 Deno.test("クーポン: 期限と、年末の言葉の印。予定は読める文にする", () => {
   const c = { id: "7", no: "1", content: "飲み放題", terms: "", when: "", note: "", until: "2026-12-31", renew: true, shown: true, expired: false };
   assertEquals(couponNotes(c, "2026-12-27"), []); assertEquals(couponNotes({ ...c, renew: false }, "2026-12-27"), ["もうすぐ期限"]);
