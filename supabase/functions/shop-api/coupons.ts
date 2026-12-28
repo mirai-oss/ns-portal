@@ -7,8 +7,8 @@ const bad = (msg: string): never => { throw new GbpError(400, msg); };
 const ck = <T>(r: { data: T; error: any }): T => { if (r.error) { console.error("cpn db", r.error.code); throw new GbpError(500, "保存・読み込みに失敗しました"); } return r.data; };
 // 媒体に自動で入れてよい欄。お店のパソコンの SHOP_COUPON_WRITE と合わせる（本物で試して、よければ増やす）。ぐるなびは 12/28 にうお蔵で試して、社長の了解で全店に開けた（期限はまだ）。食べログの文以外の欄は 12/28 に黒霧屋で試して全店に開けた
 export const CAN: Record<string, string[]> = { tabelog: ["show", "host", "content", "terms", "when", "seat", "note", "until", "visit", "renew"], gnavi: ["show", "kind", "time", "content", "c1", "c2", "c3", "c4", "c5"] };
-// 新しく作る（new）・消す（del）・並べ替える（order）を、画面から頼める媒体。お店のパソコンの SHOP_COUPON_OPS と合わせる。本物で試してから開ける
-export const OPS: Record<string, string[]> = { tabelog: [], gnavi: [] };
+// 新しく作る（new）・消す（del）・並べ替える（order）を、画面から頼める媒体。お店のパソコンの SHOP_COUPON_OPS と合わせる。12/28 に食べログ 黒霧屋・ぐるなび 匠味 川崎で試して、社長の了解で全店に開けた。止めるときは空にする
+export const OPS: Record<string, string[]> = { tabelog: ["new", "del", "order"], gnavi: ["new", "del", "order"] };
 const F = (m: string): any[] => (COUPON as any)[m].fields.filter((f: any) => !f.list);
 
 export function cleanU(v: any) {

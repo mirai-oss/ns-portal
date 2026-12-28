@@ -188,6 +188,7 @@ Deno.test("クーポンを新しく作る・消す・並べ替える: 開けた�
     f.T.shp_current = ["tabelog", "gnavi"].map((media) => ({ brand_id: B1, media, read_at: "2026-12-28T00:00:00Z", fields: { coupons: Array.from({ length: n }, (_, i) => ({ id: String(i + 1), no: String(i + 1), shown: true, expired: false, f: { ...(media === "gnavi" ? GNF : TBF), content: "元" + i }, courses: [] })), coupon_shape: x.shape ?? [] } })); return f; };
   const u = { title: "新しいクーポン", terms: ["併用不可"], present: "予約時", note: "", time: "lunch", seat: true, renew: true, until: "", sep: "/" }, add = { action: "couponSave", brandId: B1, version: 0, u, media: { tabelog: { no: "", own: { host: "幹事専用特典" } }, gnavi: { no: "", own: {} } }, push: true };
   try {
+    OPS.tabelog = OPS.gnavi = [];
     { const f = mk(); await assertRejects(() => handle(f.sb, who(true), add), Error, "まだ準備中です"); await assertRejects(() => handle(f.sb, who(true), { action: "couponDelete", brandId: B1, items: [{ m: "tabelog", no: "1" }] }), Error, "まだ準備中です"); await assertRejects(() => handle(f.sb, who(true), { action: "couponSort", brandId: B1, orders: { tabelog: { ids: ["2", "1"], was: ["1", "2"] } } }), Error, "まだ準備中です"); assertEquals(f.calls, []); }
     OPS.tabelog = OPS.gnavi = ["new", "del", "order"];
     const f = mk(), r: any = await handle(f.sb, who(true), add); assertEquals([r.pushed, f.calls.map((x) => x[0])], [["食べログ", "ぐるなび"], ["shp_coupon_save", "shp_coupon_op", "shp_coupon_op"]]);
