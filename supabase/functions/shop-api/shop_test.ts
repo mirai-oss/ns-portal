@@ -2,7 +2,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { assert, assertEquals, assertRejects, assertThrows } from "jsr:@std/assert@1";
 import { cleanHours, cleanOwn, cleanShop, handle } from "./core.ts";
-import { guessU, linkOwn, look, pairUp } from "../../../media-fields.js";
+import { COUPON, guessU, linkOwn, look, pairUp } from "../../../media-fields.js";
 import { compare, EMPTY_OWN, flat, hoursSame, hoursText, jobView, letterOf, nameNote, pushOf, couponNotes, planView, yearEnd, couponPush, couponView } from "./media.ts";
 
 const WD = ["mon", "tue", "wed", "thu", "fri"], band = (days: string[], open: string, close: string, food = "", drink = "") => ({ days, open, close, food, drink, name: "" });
@@ -167,14 +167,14 @@ Deno.test("クーポンの保存: 入れてよい欄だけを頼む。権限・�
   const f = mk(), r: any = await handle(f.sb, who(true), b);
   assertEquals(r.pushed, ["食べログ", "ぐるなび"]); assertEquals(f.calls.map((x) => x[0]), ["shp_coupon_save", "shp_push"]);
   assertEquals(f.calls[1][1].p_items[1], { account_id: "a2", changes: { coupons: [{ id: "7", set: { content: "ぐるなびの新しい文" } }] }, expected: { coupons: [[{ id: "7", set: { content: GNF.content } }]] }, keep: true });
-  assertEquals(f.calls[1][1].p_items.slice(0, 1), [{ account_id: "a1", changes: { coupons: [{ id: "7", set: { content: "新しい内容" } }] }, expected: { coupons: [[{ id: "7", set: { content: TBF.content } }]] }, keep: true }]);
+  assertEquals(f.calls[1][1].p_items.slice(0, 1), [{ account_id: "a1", changes: { coupons: [{ id: "7", set: { content: "新しい内容", seat: "利用不可" } }] }, expected: { coupons: [[{ id: "7", set: { content: TBF.content, seat: "利用可" } }]] }, keep: true }]);
   const saved = f.calls[0][1].p_media; assertEquals([saved.tabelog.vals.seat, saved.tabelog.base.seat, saved.gnavi.vals.content], ["利用不可", "利用可", "ぐるなびの新しい文"]);
-  assertEquals([r.media.tabelog.coupons[0].plans, r.media.gnavi.can.includes("until")], [[{ on: "2027-01-01", set: { note: "" } }], false]);
+  assertEquals([r.media.tabelog.coupons[0].plans, r.media.gnavi.can.includes("until"), r.media.tabelog.can], [[{ on: "2027-01-01", set: { note: "" } }], false, COUPON.tabelog.fields.filter((x: any) => !x.list).map((x: any) => x.k)]);
   const g = mk(); await handle(g.sb, who(true), { ...b, push: false }); assertEquals(g.calls.map((x) => x[0]), ["shp_coupon_save"]);
   for (const [x, who_, m, opt] of [[b, who(false), "社長・本部だけ", {}], [{ ...b, version: 9 }, who(true), "先に直しました", {}], [{ ...b, brandId: B2 }, who(true), "操作できません", {}], [b, who(true), "止めています", { shape: ["増えた"] }], [{ ...b, u: { ...b.u, title: "あ".repeat(81) } }, who(true), "クーポン内容を直して", {}],
     [{ ...b, media: { tabelog: { no: "8" } } }, who(true), "見つかりません", {}], [{ ...b, media: {} }, who(true), "結びついていません", {}], [{ ...b, media: { tabelog: own("tabelog", { show: "へん" }) } }, who(true), "選べない", {}]] as any[]) { const y = mk(opt); await assertRejects(() => handle(y.sb, who_, x), Error, m); assertEquals(y.calls.length, 0); }
   // 直している途中は、入れる内容で見せる。同じ内容をもう一度は頼まない
-  const w = mk({ jobs: [{ account_id: "a1", kind: "shop_update", status: "queued", changes: { coupons: [{ id: "7", set: { content: "新しい内容" } }] } }] }), r2: any = await handle(w.sb, who(true), b);
+  const w = mk({ jobs: [{ account_id: "a1", kind: "shop_update", status: "queued", changes: { coupons: [{ id: "7", set: { content: "新しい内容", seat: "利用不可" } }] } }] }), r2: any = await handle(w.sb, who(true), b);
   assertEquals([r2.pushed.includes("食べログ"), r2.media.tabelog.coupons[0].busy, r2.media.tabelog.coupons[0].now.content], [false, true, "新しい内容"]);
   const old = { ...TBF, renew: "しない", until: "2025-11-30" }, e = ledger({ tabelog: old }) as any; e.u.title = "x"; assert(look(e, "tabelog", old).warn.includes("過ぎています")); e.u.until = "2099-01-31"; assertEquals(look(e, "tabelog", old).warn, "");
 });
