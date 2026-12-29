@@ -1,7 +1,7 @@
 // deno test --allow-env supabase/functions/course-api/course_test.ts （DBは偽物。通信しない）
 // deno-lint-ignore-file no-explicit-any
 import { callerOf, GbpError } from "../_shared/gbp.ts";
-import { photoHash, handle, HOLD, holdOf } from "./core.ts";
+import { SHOW, photoHash, handle, HOLD, holdOf } from "./core.ts";
 import { follow, followOver, carryOver, pricePairs, autoOn, notCourse, outsideView, linkPlan, mediaUse, MEDIA_OPS, cardOf, loginBoard, checkCrop, cropNote, initialCrop, outSize, PHOTO, photosFor, allWarnings, blockers, countChars, courseContent, courseTitle, drinkSections, gnaviDrinkKind, gnaviValues, listView, mediaOverrides, parseGnavi, parseTabelog, phaseOf, preview, sameText, stateOf, tabelogOverrides, taxOut, todosOf, warnings } from "./formats.ts";
 
 const eq = (a: unknown, b: unknown) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} != ${JSON.stringify(b)}`); };
@@ -1135,4 +1135,54 @@ Deno.test("媒体の今の値と同じままの欄では、止めない。ぐる
   const now = Object.fromEntries(items.map((i: any) => [i.key, i.value]));
   if (blockers(items, now).length) throw new Error("今と同じなのに止まった");
   if (!blockers(items, null).length) throw new Error("今の値が無いときは、全部見る");
+});
+
+// ---- お客様に出す・下げる（2026-12-29）----
+Deno.test("出す・下げる: 押せるのは社長・本部。違う内容のまま出さない・最後の1つは下げない・並べ替えの途中は待つ", async () => {
+  const { sb, t, admin, tencho, id } = await sortWorld();
+  const go = (on: unknown, who = admin, x: any = {}) => handle(sb, who, { action: "show_request", id, media: "tabelog", on, ...x });
+  const has = async (f: () => Promise<any>, w: string) => { const m = await msgOf(f); eq([m.includes(w), m], [true, m]); };
+  Deno.env.set("TABELOG_PUSH", "on");
+  const was = [...SHOW];
+  try {
+    SHOW.splice(0, SHOW.length);
+    await has(() => go(false), "準備中"); // 使える媒体に入っていなければ、押せない
+    SHOW.push("tabelog");
+    await rejects(() => go(false, tencho), 403);
+    await rejects(() => go("x"), 400);
+    await has(() => go(true), "もう食べログに出ています");
+    await has(() => go(false, admin, { media: "hotpepper" }), "準備中");
+    const a = await go(false), j = t.crs_push_jobs.find((k) => k.id === a.jobId);
+    eq([j.kind, j.media_course_id, j.course_id, j.changes, j.expected], ["show", NO, id, { on: false }, {}]);
+    await rejects(() => go(false), 400); // 二重に頼まない
+    const sort = () => handle(sb, admin, { action: "sort_request", accountId: ACC, ids: ["777", NO], expected: [NO, "777"], same: false });
+    await has(sort, "出す・下げる途中");
+    const g = await handle(sb, admin, { action: "edit_get", id });
+    eq([g.media.tabelog.canShow, g.media.tabelog.job.kind, g.media.tabelog.job.on, g.media.gnavi.canShow], [true, "show", false, false]);
+    const cur = t.crs_media_current.find((r) => r.media_course_id === NO), other = t.crs_media_current.find((r) => r.media_course_id === "777");
+    Object.assign(j, { status: "done", result: { verified: true, listed: false }, finished_at: new Date().toISOString() });
+    cur.listed = false;
+    // 残っている内容が違う間は出せない。そろえば出せて、媒体の今の値を「入れた内容」に使う
+    const s = await handle(sb, admin, { action: "current_get", id, media: "tabelog" });
+    for (const i of s.items.filter((i: any) => i.writable && i.differs)) cur.fields[i.key] = String(i.ledger);
+    const price = cur.fields.real_price;
+    cur.fields.real_price = "1";
+    await has(() => go(true), "違います");
+    const li = t.crs_media_listings.find((l) => l.course_id === id && l.media === "tabelog");
+    li.enabled = false; // 下げたあとは「出さない」設定。それでも、そろっていれば出せる
+    await has(() => go(true), "印を付けて");
+    cur.fields.real_price = price;
+    const b = await go(true), k = t.crs_push_jobs.find((z) => z.id === b.jobId);
+    eq([k.changes, k.expected.snapshot.real_price, k.expected.snapshot.select_display_status], [{ on: true }, price, "掲載する"]);
+    k.status = "cancelled";
+    Object.assign(cur, { listed: true });
+    other.listed = false;
+    await has(() => go(false), "これ1つだけ");
+    other.listed = true;
+    await sort();
+    await has(() => go(false), "並び順を変えている");
+  } finally {
+    SHOW.splice(0, SHOW.length, ...was);
+    Deno.env.delete("TABELOG_PUSH");
+  }
 });

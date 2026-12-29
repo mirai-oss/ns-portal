@@ -337,21 +337,21 @@ const sorting=media=>jobsHere().some(j=>j.kind==="sort"&&j.media===media&&runnin
 const spent=j=>Math.max(0,Math.floor((Date.now()-Date.parse(j.createdAt))/1000));
 function jobsHtml(){
   const js=jobsHere(),out=[];
-  for(const [media,n] of MEDIA_TABS)for(const kind of ["sort","update","photo","read"]){
+  for(const [media,n] of MEDIA_TABS)for(const kind of ["sort","show","update","photo","read"]){
     const xs=js.filter(j=>j.media===media&&j.kind===kind),go=xs.filter(running);
     if(go.length){
       const old=go.reduce((a,b)=>a.createdAt<b.createdAt?a:b),now=go.some(j=>j.status==="running"),wait=go.length===1&&!now?go[0].id:"";
-      const title={sort:`${n}の並び順を変更中です`,update:`${n}に入れています（あと${go.length}コース）`,photo:`${n}に写真を入れています${go.length>1?`（あと${go.length}コース）`:""}`,read:`${n}を読んでいます`}[kind];
+      const title={sort:`${n}の並び順を変更中です`,show:`${n}${go.every(j=>j.on)?"に出しています":go.some(j=>j.on)?"に出す・下げる作業をしています":"から下げています"}${go.length>1?`（あと${go.length}コース）`:""}`,update:`${n}に入れています（あと${go.length}コース）`,photo:`${n}に写真を入れています${go.length>1?`（あと${go.length}コース）`:""}`,read:`${n}を読んでいます`}[kind];
       const more=kind==="sort"?`管理システムの順番は、もう変わっています。${n}のページは、終わると変わります。`:"",hp=media==="hotpepper"&&!now?HP_WAIT:"";
       out.push(`<div class="jb" role="status"><b><span class="spin"></span>${title}</b><div class="bar"><i data-bar="${esc(old.createdAt)}" data-n="${go.length}"></i></div>
         <div class="row"><span class="grow">${media==="hotpepper"?hp:more}${now?"いま作業しています":"順番を待っています"}（<span data-spent="${esc(old.createdAt)}"></span>・ふつう3分ほど）</span>${LIST.admin&&wait?`<button class="btn sec sm" data-jcancel="${esc(wait)}">やめる</button>`:""}</div></div>`);
       continue;
     }
     // 終わった知らせ: 並べ替えと読み取りは最後の1件、入れた物はまとめて
-    const end=xs.filter(j=>!SEEN.has(j.id)&&(kind==="update"||kind==="photo"||j===xs[0])),ng=end.filter(j=>j.status==="failed"||(kind!=="read"&&!j.verified)),good=end.filter(j=>!ng.includes(j));
-    if(kind!=="read"&&good.length)out.push(`<div class="jb ok" role="status"><div class="row"><b class="grow">✓ 完了：${kind==="sort"?`${n}${media==="hotpepper"?"の下書き":""}の並び順が変わりました`:kind==="photo"?`${n}に${good.length}コースの写真を入れました`:`${n}${media==="hotpepper"?"の下書き":""}に${good.length}コース入れました`}</b><button class="btn sec sm" data-jx="${good.map(j=>esc(j.id)).join(" ")}">閉じる</button></div>${esc(fmtD(good[0].finishedAt))} に、${n}の画面を開き直して確かめました${media==="hotpepper"?`<div>${HP_NEXT}</div>`:""}</div>`);
-    if(ng.length)out.push(`<div class="jb ng" role="alert"><div class="row"><b class="grow">${{sort:`${n}の並び順は、変えられませんでした`,update:`${n}に入れられなかったコースが${ng.length}つあります`,photo:`${n}に写真を入れられなかったコースが${ng.length}つあります`,read:`${n}を読めませんでした`}[kind]}</b><button class="btn sec sm" data-jx="${ng.map(j=>esc(j.id)).join(" ")}">閉じる</button></div>
-      ${kind==="update"||kind==="photo"?ng.map(j=>`<div>${esc(LIST.courses.find(c=>c.id===j.courseId)?.name||"コース")}：${esc(j.status==="failed"?jobErr(j.errorKind,n):`${n}の画面が思った通りになっていません。${n}の画面で確かめてください`)}</div>`).join("")
+    const end=xs.filter(j=>!SEEN.has(j.id)&&(kind==="update"||kind==="photo"||kind==="show"||j===xs[0])),ng=end.filter(j=>j.status==="failed"||(kind!=="read"&&!j.verified)),good=end.filter(j=>!ng.includes(j));
+    if(kind!=="read"&&good.length)out.push(`<div class="jb ok" role="status"><div class="row"><b class="grow">✓ 完了：${kind==="sort"?`${n}${media==="hotpepper"?"の下書き":""}の並び順が変わりました`:kind==="photo"?`${n}に${good.length}コースの写真を入れました`:kind==="show"?good.map(j=>`「${esc(LIST.courses.find(c=>c.id===j.courseId)?.name||"コース")}」を${n}${j.on?"に出しました":"から下げました"}`).join("、"):`${n}${media==="hotpepper"?"の下書き":""}に${good.length}コース入れました`}</b><button class="btn sec sm" data-jx="${good.map(j=>esc(j.id)).join(" ")}">閉じる</button></div>${esc(fmtD(good[0].finishedAt))} に、${n}の画面を開き直して確かめました${media==="hotpepper"?`<div>${HP_NEXT}</div>`:""}</div>`);
+    if(ng.length)out.push(`<div class="jb ng" role="alert"><div class="row"><b class="grow">${{sort:`${n}の並び順は、変えられませんでした`,update:`${n}に入れられなかったコースが${ng.length}つあります`,photo:`${n}に写真を入れられなかったコースが${ng.length}つあります`,show:`${n}に出す・下げるが、できなかったコースが${ng.length}つあります`,read:`${n}を読めませんでした`}[kind]}</b><button class="btn sec sm" data-jx="${ng.map(j=>esc(j.id)).join(" ")}">閉じる</button></div>
+      ${kind==="update"||kind==="photo"||kind==="show"?ng.map(j=>`<div>${esc(LIST.courses.find(c=>c.id===j.courseId)?.name||"コース")}：${esc(j.status==="failed"?jobErr(j.errorKind,n):`${n}の画面が思った通りになっていません。${n}の画面で確かめてください`)}</div>`).join("")
         :esc(ng[0].status==="failed"?jobErr(ng[0].errorKind,n):`${n}の画面が思った通りになっていません。${n}の画面で確かめてください`)}${kind==="sort"?`<div>一覧は、最後に読んだ${n}の順番に戻しました</div>`:""}</div>`);
   }
   return out.join("");
@@ -379,7 +379,7 @@ function watchJobs(){
     if(ended.length){
       const n=mediaName(ended[0].media),bad=ended.some(j=>j.status==="failed"||(j.kind!=="read"&&!j.verified));
       if(bad)flash(false,`${n}で、うまくいかなかったものがあります。画面の上のお知らせを見てください`);
-      else flash(true,ended.some(j=>j.kind==="sort")?`完了：${n}の並び順が変わりました`:ended.some(j=>j.kind==="photo")?`完了：${n}に写真を入れて、確かめました`:ended.some(j=>j.kind==="update")?`完了：${n}${ended[0].media==="hotpepper"?"の下書き":""}に入れて、確かめました`:`${n}を読み終わりました`);
+      else flash(true,ended.some(j=>j.kind==="sort")?`完了：${n}の並び順が変わりました`:ended.some(j=>j.kind==="photo")?`完了：${n}に写真を入れて、確かめました`:ended.some(j=>j.kind==="show")?`完了：${n}${ended.find(j=>j.kind==="show").on?"に出しました":"から下げました"}`:ended.some(j=>j.kind==="update")?`完了：${n}${ended[0].media==="hotpepper"?"の下書き":""}に入れて、確かめました`:`${n}を読み終わりました`);
       return refreshAll();
     }
     drawJobs();watchJobs();
@@ -850,7 +850,7 @@ function drawMedia(){
   if(!FM||!FIELDS){box.innerHTML=`<p>読み込み中…</p>`;needFM().then(()=>{if(E)touched();}).catch(()=>{if(box.isConnected)box.innerHTML=`<div class="note bad">媒体の画面を読み込めませんでした。開き直してください。</div>`;});return;}
   const m=MEDIA,name=mediaName(m),d=ED.media[m]||{},o=E.own[m],s=C[m],def=FIELDS[m],ed=canEdit(),dis=ed?"":"disabled",say=PHASE==="next"&&E.course.apply_from?`${day1(E.course.apply_from)}から`:"変更後",why=E.course.id?cannot(m):"";
   const row=(k,r,x)=>{
-    const ch=s.ch.includes(k),ng=s.ng.includes(k),old=s.old.includes(k),val=String(x.value??""),v=String(x.base??x.value??""),dx=x.fixed?"disabled":dis,was=String(s.now?.[k]??""),mine=Object.hasOwn(s.over,k)&&!x.fixed;
+    const ch=s.ch.includes(k),ng=s.ng.includes(k),old=s.old.includes(k),val=String(x.value??""),v=String(x.base??x.value??""),sw=k==="select_display_status",dx=x.fixed||sw?"disabled":dis,was=String(s.now?.[k]??""),mine=Object.hasOwn(s.over,k)&&!x.fixed;
     if(ONLY&&!ch&&!ng&&!old)return "";
     const show=z=>r.opts?(r.opts.find(q=>q[0]===z)?.[1]??z):r.t==="date"?(z?z.replace(/^(\d+)-0?(\d+)-0?(\d+)$/,"$1年$2月$3日"):""):r.t==="num"&&/^\d+$/.test(z)?Number(z).toLocaleString("ja-JP")+(r.unit||""):z;
     const inpt=r.opts?(r.opts.some(q=>q[0]===v)||!v?`<div class="ra">${r.opts.map(([q,l])=>`<label><input type="radio" name="m-${k}" data-m-f="${k}" value="${esc(q)}" ${v===q?"checked":""} ${dx}>${esc(l)}</label>`).join("")}</div>`:`<input data-m-f="${k}" value="${esc(v)}" aria-label="${esc(r.label)}" ${dx}>`)
@@ -860,7 +860,7 @@ function drawMedia(){
       :`<input data-m-f="${k}" value="${esc(v)}" class="full" aria-label="${esc(r.label)}" ${dx}>`;
     const cmp=!ch?"":r.t==="area"?diffLines(was,val,say):(([a,b])=>`<div class="was">今　${a||"（空）"}</div><div class="new">${say}　${b||"（空）"}</div>`)(r.opts||r.t==="num"||r.t==="date"?[was&&`<del>${esc(show(was))}</del>`,val&&`<ins>${esc(show(val))}</ins>`]:diffText(was,val));
     return `<div class="fr ${ch?"ch":""} ${ng?"ng":""}" data-row="${k}"><div>${esc(r.label)}${r.req?` <span class="tag bad">必須</span>`:""}</div><div>${cmp}${inpt}
-      <div class="row" style="gap:4px 10px;margin-top:2px">${x.max?`<span class="sub ${x.len>x.max&&!x.soft?"over":""}">${x.soft?`${x.len}字（${x.max}字までがおすすめ）`:x.len>x.max?`${Math.ceil(x.len-x.max)}字多いです（${x.max}字まで）`:`${x.len} / ${x.max}字`}</span>`:""}${x.maxLines?`<span class="sub ${x.lines>x.maxLines?"over":""}">${x.lines} / ${x.maxLines}行</span>`:""}${val!==v?`<span class="sub">下の「くわしい設定」の言葉が、頭に付きます</span>`:""}${ng&&!v?`<span class="over">入れてください</span>`:""}${mine?`<span class="tag">${name}だけの文</span>${ed?`<button type="button" class="lnk2" data-reset="${k}">統一の内容に戻す</button>`:""}`:""}${ch&&s.wait.includes(k)?`<span class="tag warn">まだ自動で入れられない欄</span><button type="button" class="lnk2" data-cp="${k}">コピー</button>`:""}${s.out.includes(k)?`<span class="tag warn">${name}の画面で直接直されています</span>`:""}</div>
+      <div class="row" style="gap:4px 10px;margin-top:2px">${x.max?`<span class="sub ${x.len>x.max&&!x.soft?"over":""}">${x.soft?`${x.len}字（${x.max}字までがおすすめ）`:x.len>x.max?`${Math.ceil(x.len-x.max)}字多いです（${x.max}字まで）`:`${x.len} / ${x.max}字`}</span>`:""}${x.maxLines?`<span class="sub ${x.lines>x.maxLines?"over":""}">${x.lines} / ${x.maxLines}行</span>`:""}${val!==v?`<span class="sub">下の「くわしい設定」の言葉が、頭に付きます</span>`:""}${ng&&!v?`<span class="over">入れてください</span>`:""}${mine?`<span class="tag">${name}だけの文</span>${ed?`<button type="button" class="lnk2" data-reset="${k}">統一の内容に戻す</button>`:""}`:""}${sw?`<span class="sub">上の「出す」「下げる」のボタンで変わります</span>`:ch&&s.wait.includes(k)?`<span class="tag warn">まだ自動で入れられない欄</span><button type="button" class="lnk2" data-cp="${k}">コピー</button>`:""}${s.out.includes(k)?`<span class="tag warn">${name}の画面で直接直されています</span>`:""}</div>
       ${s.moved.includes(k)?`<div class="sub">統一の画面の直しを、この文の同じ所にも入れました</div>`:""}${old?`<div class="note in">統一の画面が変わりましたが、ここは${name}だけの文なので、前のままです。確かめてください。</div>`:""}</div></div>`;};
   let html="",sec="",part="";const flush=()=>{if(part)html+=(sec?`<div class="frh">${esc(sec)}</div>`:"")+part;part="";},used=new Set();
   for(const r of def.rows){
@@ -874,10 +874,14 @@ function drawMedia(){
   flush();
   const pics=box.dataset.m===m?box.querySelector("[data-mphotos]"):null;
   const st=LIST.courses.find(c=>c.id===E.course.id)?.media?.[m],job=d.job,busyJob=running(job)&&(job.kind!=="sort"),plan=PHASE==="next"&&d.plan&&d.plan.on===E.course.apply_from?d.plan:null;
+  // お客様に見えているか（最後に読んだときの様子）と、出す・下げるボタン
+  const canShow=!!(d.canShow&&LIST.admin&&d.listed!=null&&!running(job)&&(d.listed?PHASE==="now"||st==="取り下げが必要":PHASE==="now"));
+  const seen=d.listed==null||busyJob||PHASE==="next"?"":`<div class="row" id="seen" style="gap:6px 10px;margin:6px 0"><span class="tag ${d.listed?"on":""}">${d.listed?`${name}で、お客様に見えています`:`${name}では、下げてあります（お客様に見えません）`}</span>${canShow?`<button type="button" class="btn sec sm" id="m-show">${d.listed?`${name}から下げる`:`${name}に出す`}</button>`:""}</div>`;
   box.innerHTML=`<div class="tabs" role="tablist">${tabs().map(([k,n])=>{const y=C[k],bad=y.ng.length;return `<button type="button" role="tab" data-tabm="${k}" class="${k===m?"on":""}">${n}${!E.own[k].enabled?`<span class="n off">出さない</span>`:bad?`<span class="n bad">直す所 ${bad}</span>`:y.ch.length?`<span class="n">変わる ${y.ch.length}</span>`:""}${E.own[k].enabled&&y.old.length?`<span class="n bad">確かめる ${y.old.length}</span>`:""}</button>`;}).join("")}</div>
     <div class="row" style="gap:0 18px"><label class="ck"><input type="checkbox" id="m-en" ${o.enabled?"checked":""} ${dis}>このコースを${name}に出す</label><span class="grow"></span>${d.accountId&&LIST.admin&&!busyJob?`<span class="sub">${d.readAt?`${esc(fmtD(d.readAt))}に読みました`:"まだ読んでいません"}</span><button class="lnk2" id="m-read">読み直す</button>`:""}</div>
-    ${busyJob?waitHtml(job,LIST.admin,name):job&&job.status==="failed"&&job.kind==="update"?jobNote(job,name):""}
-    ${st==="取り下げが必要"?`<div class="note bad row"><span class="grow">${name}に載っているこのコースを、${name}の画面で取り下げてください。</span>${LIST.admin?`<button class="btn sm" id="removed">取り下げ終わった</button>`:""}</div>`:""}
+    ${busyJob?waitHtml(job,LIST.admin,name):job&&(job.kind==="show"||(job.status==="failed"&&job.kind==="update"))?jobNote(job,name):""}
+    ${seen}
+    ${st==="取り下げが必要"&&!(running(job)&&job.kind==="show")?`<div class="note bad row"><span class="grow">${canShow?`このコースは、もう出さない設定です。上の「${name}から下げる」を押すと、下がります。${name}の画面で下げたときは、右のボタンを押してください。`:`${name}に載っているこのコースを、${name}の画面で取り下げてください。`}</span>${LIST.admin?`<button class="btn sm" id="removed">取り下げ終わった</button>`:""}</div>`:""}
     ${why&&o.enabled&&!busyJob?`<div class="note">${name}には、今は自動で入れられません。${esc(why)}。${d.hold||!E.course.id?"直した内容は、管理システムに保存できます。":""}</div>`:""}
     ${plan?`<p><span class="tag on">${day1(plan.on)}に自動で入ります</span></p>`:""}
     ${!o.enabled?`<p style="padding:10px 0">このコースは、${name}には出しません。</p>`:`<p class="sub">${m==="hotpepper"?"前に控えたホットペッパーの欄です（1月1日のあとに、本物の並びに合わせます）。":`${name}の編集画面と同じ並びです。`}ここで直すと、${name}だけが変わります。</p>
@@ -898,6 +902,7 @@ function drawMedia(){
   q("#m-en").onchange=e=>again("#m-en",()=>{o.enabled=e.target.checked;});
   if(q("#only"))q("#only").onchange=e=>again("#only",()=>{ONLY=e.target.checked;});
   if(q("#rest"))q("#rest").onchange=e=>again("#rest",()=>{REST=e.target.checked;});
+  if(q("#m-show"))q("#m-show").onclick=()=>showModal(m,!d.listed);
   if(q("#m-read"))q("#m-read").onclick=async e=>{if(await act(e.target,"read_request",{accountId:d.accountId},`${name}を読みに行きます`))refreshAll();};
   all("[data-cancel]",box).forEach(b=>b.onclick=async()=>{if(await act(b,"push_cancel",{jobId:b.dataset.cancel},"やめました"))refreshAll();});
   all("[data-g]",box).forEach(z=>z.ontoggle=()=>{if(z.open)OPEN.add(z.dataset.g);else OPEN.delete(z.dataset.g);if(z.open&&q("[data-mphotos]")&&!q("[data-mphotos]").innerHTML)mediaPhotos(q("[data-mphotos]"),m);});
@@ -922,6 +927,15 @@ function drawMedia(){
     if(!confirm(`${name}に入れ終わりましたか？ いまの内容を「入れた内容」として記録します。`))return;
     const p=await call("preview",{id:E.course.id,media:m});if(!p.ok){flash(false,p.body?.error||"読み込めませんでした");return;}
     if(await act(e.target,"mark_published",{id:E.course.id,media:m,sig:p.body.sig,mediaCourseId:q("#mno").value.trim()},"記録しました"))reopen();};
+}
+// お客様に出す・下げる: 何が起きるかを見せてから、お店のパソコンに頼む
+function showModal(m,on){
+  if(dirty()){flash(false,"直している途中です。先に「保存だけ」を押してから、もう一度押してください");return;}
+  const n=mediaName(m),id=E.course.id,more={gnavi:on?"":"ぐるなびの「メニュー」のページに同じコースを載せているときは、そちらには残ります。"}[m]||"";
+  const {m:w,close}=modal(`<h2>${esc(E.course.name)}</h2><p>${on?`${n}で、お客様に見えるようにします。並びは、一番下になることがあります。`:`${n}で、お客様から見えなくします。コースは消えないので、あとでまた出せます。出し直すと、並びが一番下になることがあります。`}${more}</p>
+    <p class="sub">${WAIT_TEXT}ほかの媒体は変わりません。</p><div class="row" style="margin-top:12px"><button class="btn" id="sh-go">${n}${on?"に出す":"から下げる"}</button><button class="btn sec" id="sh-no">やめる</button></div>`);
+  w.querySelector("#sh-no").onclick=close;
+  w.querySelector("#sh-go").onclick=async e=>{if(await act(e.target,"show_request",{id,media:m,on},`${n}${on?"に出します":"から下げます"}`)){close();refreshAll();}};
 }
 function pickMedia(k){MEDIA=k;LOOK=k;try{localStorage.setItem("crs_look",k)}catch(e){}drawLook();drawMedia();}
 const photoOf=m=>{const own=FM.photosFor(m,PHOTOS.filter(p=>p.width))[0],card=LIST.courses.find(x=>x.id===E.course.id)?.cards[m];return {own,url:own?own.saved?.outUrl||own.photo.url:card?.nowPhoto};};
@@ -1046,10 +1060,11 @@ function jobNote(j,n){
   if(!j)return "";
   if(j.status==="failed")return `<div class="note bad">${esc(jobErr(j.errorKind,n))}</div>`;
   if(j.kind==="sort"&&j.status==="done")return j.verified?`<p><span class="tag on">${esc(fmtD(j.finishedAt))} ${n}の並び順を変えて、確かめました</span></p>`:`<div class="note bad">並べ替えましたが、${n}の順番が思った通りになっていません。${n}の画面で確かめてください。</div>`;
+  if(j.kind==="show"&&j.status==="done"&&!j.verified)return `<div class="note bad">${n}${j.on?"に出しました":"から下げました"}が、思った通りになっていません。${n}の画面で確かめてください。</div>`;
   if(j.kind==="update"&&j.status==="done")return j.verified?`<p><span class="tag on">${esc(fmtD(j.finishedAt))} ${n}に入れて、確かめました</span></p>${n==="ホットペッパー"?`<p>${HP_NEXT}</p>`:""}`:`<div class="note bad">入れましたが、${n}の画面が思った通りになっていません。${n}の画面で確かめてください。</div>`;
   return "";
 }
-const waitHtml=(j,admin,n)=>`<div class="note row"><span class="grow">${j.kind==="read"?`${n}のコースを読んでいます。`:j.kind==="sort"?`${n}の並び順を入れています。`:`${n}に入れています。`}${WAIT_TEXT}${n==="ホットペッパー"&&j.status==="queued"?HP_WAIT:""}</span>${admin&&j.status==="queued"?`<button class="btn sec sm" data-cancel="${esc(j.id)}">やめる</button>`:""}</div>`;
+const waitHtml=(j,admin,n)=>`<div class="note row"><span class="grow">${j.kind==="read"?`${n}のコースを読んでいます。`:j.kind==="sort"?`${n}の並び順を入れています。`:j.kind==="show"?`${n}${j.on?"に出しています":"から下げています"}。`:`${n}に入れています。`}${WAIT_TEXT}${n==="ホットペッパー"&&j.status==="queued"?HP_WAIT:""}</span>${admin&&j.status==="queued"?`<button class="btn sec sm" data-cancel="${esc(j.id)}">やめる</button>`:""}</div>`;
 // 15秒ごとに様子を見る。画面を離れたら見るのをやめる
 function watch(jobId,alive,done){
   setTimeout(async()=>{
@@ -1657,6 +1672,12 @@ function demoJob(j){
   const cur=DM.current[j.accountId]??={},media=DM.stores.flatMap(s=>s.media_accounts||[]).find(a=>a.id===j.accountId)?.media||"tabelog";
   if(j.kind==="photo"){Object.assign(cur[j.mediaCourseId],{sentPhoto:j.photo});cur[j.mediaCourseId].fields.__photo=j.photo;Object.assign(j,{status:"done",finishedAt:at,verified:true});return j;}
   if(j.kind==="sort"){j.order.forEach((no,i)=>{cur[no].fields.__order=String(i);});Object.assign(j,{status:"done",finishedAt:at,verified:true});return j;}
+  if(j.kind==="show"){
+    cur[j.mediaCourseId].listed=j.on;
+    for(const k of FM.familyOf(DM.courses,DM.courses.find(c=>c.id===j.courseId))){const l=DM.listings.find(l=>l.course_id===k.id&&l.media===media);if(l)Object.assign(l,{enabled:j.on,removed_at:j.on?null:at,published_at:j.on?at:l.published_at});}
+    DM.logs.push({id:"g"+(++DM.n),course_id:j.courseId,media,kind:j.on?"published":"removed",snapshot:null,at,name:"見本の人"});
+    Object.assign(j,{status:"done",finishedAt:at,verified:true});return j;
+  }
   if(j.kind==="read"&&media==="gnavi"){
     cur["3"]={fields:demoGnaviFields("c2"),listed:true,read_at:at};
     cur["4"]={fields:demoGnaviFields("c2",{COURSE_NAME:"【ぐるなび限定コース】",COURSE_EXP:"ぐるなびに今出ている説明の見本です。"}),listed:true,read_at:at};
@@ -1758,11 +1779,15 @@ function demoCall(action,x){
       const j={id:"j"+(++DM.n),accountId,kind,status:"queued",polls:0,createdAt:new Date().toISOString()};
       if(j.kind==="update"){const xs=items(course,media);Object.assign(j,{courseId:course.id,mediaCourseId:listing(course.id,media).media_course_id,changes:Object.fromEntries(x.keys.map(k=>[k,String(xs.find(i=>i.key===k).value??"")]))});}
       DM.jobs.push(j);return ok({jobId:j.id});}
+    case "show_request":{
+      const accountId=accountFor(course,x.media)?.id,no=listing(course.id,x.media).media_course_id;
+      if(DM.jobs.some(j=>j.accountId===accountId&&["show","sort"].includes(j.kind)&&["queued","running"].includes(j.status)))return ng("いま、この媒体の作業をしているところです。終わってから、もう一度押してください");
+      const j={id:"j"+(++DM.n),accountId,kind:"show",on:x.on,courseId:course.id,mediaCourseId:no,status:"queued",polls:0,createdAt:new Date().toISOString()};DM.jobs.push(j);return ok({jobId:j.id});}
     case "push_status":return ok(demoJob(DM.jobs.find(j=>j.id===x.jobId)));
     case "push_cancel":{const j=DM.jobs.find(j=>j.id===x.jobId);if(j.status!=="queued")return ng("もう始まっているので、やめられません");j.status="cancelled";return ok({ok:true});}
     case "edit_get":{
       const media=Object.fromEntries(PUSH_MEDIA.map(m=>{const d=demoCall("current_get",{id:course.id,media:m}).body,row=d.reason?null:DM.current[d.accountId][d.mediaCourseId],ops=FM.MEDIA_OPS[m];
-        return [m,{accountId:d.accountId,no:d.mediaCourseId,pushReady:true,hold:DEMO_HOLD[m]||null,reason:d.reason,readAt:d.readAt,listed:d.listed??null,job:d.job,now:row?ops.values(row.fields,row.listed):null,raw:row?Object.fromEntries(Object.entries(row.fields).filter(([k])=>ops.writable(k))):{},outside:d.items.filter(i=>i.outside).map(i=>i.key),plan:DM.plans?.[d.accountId+"|"+d.mediaCourseId]||null}];}));
+        return [m,{accountId:d.accountId,no:d.mediaCourseId,pushReady:true,canShow:m!=="hotpepper",hold:DEMO_HOLD[m]||null,reason:d.reason,readAt:d.readAt,listed:d.listed??null,job:d.job,now:row?ops.values(row.fields,row.listed):null,raw:row?Object.fromEntries(Object.entries(row.fields).filter(([k])=>ops.writable(k))):{},outside:d.items.filter(i=>i.outside).map(i=>i.key),plan:DM.plans?.[d.accountId+"|"+d.mediaCourseId]||null}];}));
       const n=FM.phaseOf(course,t)==="now"?family(course).filter(k=>FM.phaseOf(k,t)==="next")[0]:null;
       return ok({media,next:n?{id:n.id,from:n.apply_from,course:n,dishes:DM.dishes[n.id]||[],over:Object.fromEntries(PUSH_MEDIA.map(m=>[m,listing(n.id,m)?.overrides||{}]))}:null});}
     case "save_all":{

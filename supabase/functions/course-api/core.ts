@@ -145,7 +145,7 @@ async function addJob(sb: Sb, row: Record<string, unknown>): Promise<string> {
   // 順番待ち・実行中は、読み取りと並べ替えはアカウントごとに1つ、入れる仕事はコースの番号ごとに1つ（ログインの確かめはログインごと）
   let q = sb.from("crs_push_jobs").select("id").in("status", ["queued", "running"]);
   q = row.account_id ? q.eq("account_id", row.account_id as string).eq("kind", row.kind as string) : q.eq("login_id", row.login_id as string).eq("kind", "discover");
-  if (row.kind === "update" || row.kind === "photo") q = q.eq("media_course_id", row.media_course_id as string);
+  if (["update", "photo", "show"].includes(row.kind as string)) q = q.eq("media_course_id", row.media_course_id as string);
   const busy = ck(await q) as any[];
   if (busy.length) bad(busyMsg);
   const r = await sb.from("crs_push_jobs").insert({ ...row, status: "queued", created_at: nowIso() }).select("id").single();
@@ -155,7 +155,8 @@ async function addJob(sb: Sb, row: Record<string, unknown>): Promise<string> {
 // 画面に返す仕事の形（本文は返さない）
 const jobView = (j: any) => j && ({
   id: j.id, kind: j.kind, status: j.status, courseId: j.course_id ?? null, errorKind: j.error_kind ?? null, error: j.error ?? null,
-  verified: ["update", "sort", "photo"].includes(j.kind) && j.status === "done" ? j.result?.verified === true : null, createdAt: j.created_at, finishedAt: j.finished_at ?? null,
+  ...(j.kind === "show" ? { on: j.changes?.on === true } : {}),
+  verified: ["update", "sort", "photo", "show"].includes(j.kind) && j.status === "done" ? j.result?.verified === true : null, createdAt: j.created_at, finishedAt: j.finished_at ?? null,
 });
 // 入れ終わって確かめられた仕事は、「入れた」の記録を1回だけ残す
 async function applyJob(sb: Sb, j: any) {
@@ -175,6 +176,8 @@ async function applyJob(sb: Sb, j: any) {
       return [i.key, sameText(v, i.value) ? i.value : v];
     }));
     await record(sb, course, media, snapshot, j.media_course_id, j.created_by);
+    // 下げてあるコース（出さない設定）の文を、日にちの予約などで直したとき。載ったことにはしない
+    if (s.listing?.enabled === false && j.result?.listed === false) ck(await sb.from("crs_media_listings").update({ removed_at: nowIso() }).in("course_id", (await familyData(sb, course)).family.map((k) => k.id)).eq("media", media));
     await audit(sb, j.created_by, "crs_push_applied", { course_id: course.id, job_id: j.id, keys: Object.keys(j.changes ?? {}) });
   } catch (e) {
     await sb.from("crs_push_jobs").update({ applied_at: null }).eq("id", j.id); // 次に見に来たときに、やり直す
@@ -211,9 +214,9 @@ async function compare(sb: Sb, course: any, media: string) {
   // ほかのコースの仕事には引きずられない。このコースの入れる仕事と、読み取り、順番待ち・実行中の並べ替えだけを見る
   const active = (j: any) => j.status === "queued" || j.status === "running";
   const recent = (ck(await sb.from("crs_push_jobs").select("*").eq("account_id", account.id).order("created_at", { ascending: false }).limit(200)) as any[])
-    .filter((j) => j.kind === "read" || (j.kind === "sort" && active(j)) || (j.kind === "update" && j.course_id === course.id));
+    .filter((j) => j.kind === "read" || (j.kind === "sort" && active(j)) || (["update", "show"].includes(j.kind) && j.course_id === course.id));
   const job = recent.find(active) ?? recent[0] ?? null;
-  const out = { ...base, hold: holdOf(media), job: jobView(job) };
+  const out = { ...base, hold: holdOf(media), job: jobView(job), canShow: SHOW.includes(media) && pushReady(media) && !holdOf(media) };
   if (!no) return { ...out, reason: `${name}のコースの番号がありません。下の「${name}のコースの番号」を入れて「入れ終わった」を押すか、「媒体から取り込む」を使ってください`, items: [], readAt: null };
   const cur = await currentOf(sb, account.id, no);
   if (!cur) return { ...out, reason: `このコースの${name}の内容は、まだ読んでいません`, items: [], readAt: null };
@@ -255,6 +258,34 @@ async function requestPush(sb: Sb, c: Caller, course: any, media: string, b: any
   await audit(sb, c.id, "crs_push_request", { course_id: course.id, job_id: id, keys });
   // もう入れることになったので、予定の直しでつまずいても、ここでは止めない
   await syncPlan(sb, course, media, keys).catch((e) => console.error("crs plan", (e as Error).message));
+  return id;
+}
+
+// ---- お客様に出す・下げる ----
+// 媒体に頼んでよい媒体。本物で試して、よければ増やす。止めるときは空にする
+export const SHOW: string[] = [];
+async function requestShow(sb: Sb, c: Caller, course: any, media: string, on: boolean): Promise<string> {
+  const ops = MEDIA_OPS[media as "tabelog"], name = mediaName(media);
+  if (!SHOW.includes(media) || !pushReady(media)) bad(`${name}に出す・下げるのは、まだ準備中です`);
+  notHeld(media);
+  if (on && phaseOf(course, today()) !== "now") bad("出せるのは、今の内容だけです。今の内容を開いてから押してください");
+  const s = await sheet(sb, course, media), account = await accountOf(sb, course, media), no = String(s.listing?.media_course_id ?? "");
+  if (!account || !NO.test(no)) bad(`${name}のコースの番号がありません`);
+  const login: any = account.login_id ? ck(await sb.from("crs_media_logins").select("status").eq("id", account.login_id).maybeSingle()) : null;
+  if (login?.status === "failed") bad(loginFailed);
+  const cur = await currentOf(sb, account.id, no);
+  if (!cur) bad(`${name}の今の内容を、まだ読んでいません。「読み直す」を押してください`);
+  if (cur.listed === on) bad(on ? `もう${name}に出ています。読み直してください` : `もう${name}から下げてあります。読み直してください`);
+  // 並べ替えの途中に数が変わると、並べ替えが止まる
+  if ((ck(await sb.from("crs_push_jobs").select("id").eq("account_id", account.id).eq("kind", "sort").in("status", ["queued", "running"])) as any[]).length) bad(`${name}の並び順を変えているところです。終わってから、もう一度押してください`);
+  if (!on && (await listedRows(sb, account.id)).rows.length < 2) bad(`${name}でお客様に見えているコースが、これ1つだけなので、下げられません`);
+  const now: Record<string, string> = ops.values(cur.fields, on), has = (i: any) => Object.hasOwn(now, i.key);
+  // 古い値段や文のまま、お客様に見せない。「掲載」の欄は、出したあとの値で記録する
+  const old = on ? s.items.filter((i: any) => ops.writable(i.key) && has(i) && !sameText(i.value, now[i.key])).map((i: any) => i.label) : [];
+  if (old.length) bad(`${name}に残っている内容が、管理システムと違います（${old.slice(0, 4).join("・")}${old.length > 4 ? "など" : ""}）。${s.listing?.enabled === false ? `「このコースを${name}に出す」に印を付けて、` : "先に"}「保存して媒体に入れる」でそろえてから、出してください`);
+  const snapshot = Object.fromEntries(s.items.map((i: any) => [i.key, has(i) && !sameText(now[i.key], i.value) ? now[i.key] : i.value]));
+  const id = await addJob(sb, { account_id: account.id, kind: "show", course_id: course.id, media_course_id: no, changes: { on }, expected: on ? { snapshot } : {}, created_by: c.id });
+  await audit(sb, c.id, "crs_show_request", { course_id: course.id, job_id: id, media, on });
   return id;
 }
 
@@ -306,7 +337,7 @@ async function editData(sb: Sb, course: any) {
   const medias = Object.keys(PUSH_ENV), media: Record<string, any> = {};
   await Promise.all(medias.map(async (m) => {
     const d: any = await compare(sb, course, m), plan = d.accountId && d.mediaCourseId ? (await planRows(sb, d.accountId, d.mediaCourseId))[0] ?? null : null;
-    media[m] = { accountId: d.accountId, no: d.mediaCourseId, pushReady: d.pushReady, hold: holdOf(m), reason: d.reason, readAt: d.readAt, listed: d.listed ?? null, job: d.job, now: d.now ?? null, raw: d.raw ?? {},
+    media[m] = { accountId: d.accountId, no: d.mediaCourseId, pushReady: d.pushReady, hold: holdOf(m), reason: d.reason, readAt: d.readAt, listed: d.listed ?? null, canShow: d.canShow === true, job: d.job, now: d.now ?? null, raw: d.raw ?? {},
       outside: d.items.filter((i: any) => i.outside).map((i: any) => i.key), plan: plan && { on: plan.run_on, changes: plan.changes } };
   }));
   const next = phaseOf(course, today()) === "now" ? await nextOf(sb, course) : null, p = next && await partsOf(sb, next);
@@ -1341,6 +1372,12 @@ export async function handle(sb: Sb, caller: Caller, b: any): Promise<any> {
       const course = await needCourse(sb, c, b.id);
       return { jobId: await requestPush(sb, c, course, needPushMedia(b.media), b) };
     }
+    case "show_request": { // お客様に出す・下げる
+      adminOnly(c);
+      const course = await needCourse(sb, c, b.id), media = needPushMedia(b.media);
+      if (typeof b.on !== "boolean") bad("出すか下げるかを選んでください");
+      return { jobId: await requestShow(sb, c, course, media, b.on) };
+    }
     case "bulk_get": {
       adminOnly(c);
       return await bulkList(sb, c, needStore(c, b.storeId), needPushMedia(b.media));
@@ -1423,6 +1460,7 @@ export async function handle(sb: Sb, caller: Caller, b: any): Promise<any> {
       notHeld(a.media);
       const login: any = a.login_id ? ck(await sb.from("crs_media_logins").select("status").eq("id", a.login_id).maybeSingle()) : null;
       if (login?.status === "failed") bad(loginFailed);
+      if ((ck(await sb.from("crs_push_jobs").select("id").eq("account_id", a.id).eq("kind", "show").in("status", ["queued", "running"])) as any[]).length) bad(`${mediaName(a.media)}で、コースを出す・下げる途中です。終わってから、もう一度押してください`);
       const { rows, reason } = await listedRows(sb, a.id);
       if (reason) bad(reason);
       const now: string[] = rows.map((r) => r.media_course_id);
