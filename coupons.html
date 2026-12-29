@@ -119,7 +119,7 @@ input[type=radio]{width:20px;height:20px;min-height:0;flex:none;accent-color:var
 <div id="toast" aria-live="polite"></div>
 <script type="module">
 /* クーポン（2026-12-28）: 統一の画面 → 媒体ごとの画面 → 変わる所。媒体の欄の一覧と計算は media-fields.js（サーバーと同じファイル） */
-import {COUPON,TIME,flat,guessU,emptyU,idsIn,picksOf,pickVals,pickLost,guessPicks,valsOf as vals0,look as look0,linkOwn as link0} from "./media-fields.js?v=4";
+import {COUPON,TIME,flat,guessU,emptyU,idsIn,picksOf,pickVals,pickLost,guessPicks,valsOf as vals0,look as look0,linkOwn as link0} from "./media-fields.js?v=5";
 const px=()=>D?.picks,valsOf=(c,m,now)=>vals0(c,m,now,px()),look=(c,m,now)=>look0(c,m,now,px()),linkOwn=(u,m,no,now)=>link0(u,m,no,now,px()); // px = 選べるコース
 /* 認証・セッションは shukyaku.html 等と同一実装（nsportal_session_v1 の形式は変更しない） */
 const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
@@ -446,7 +446,7 @@ function demoInit(){
   const KS=[["梅コース",5500,"902","2"],["竹コース",6050,"903","3"],["松コース",6600,"904","4"],["極コース",7700,"905","5"],["本店限定コース",8800,"906","9"],["2H飲み放題プラン",2200,"901","6"],["席のみ予約",0,"","8"]],PK={courses:KS.map(([name,price,t,g],i)=>({key:`00000000-0000-4000-8000-00000000000${i}`,name,price,ids:{...(t?{tabelog:t}:{}),gnavi:g}})),
     media:{tabelog:[...KS.filter(k=>k[2]).map(k=>({id:k[2],name:`忘年会に◎${k[0]}`,ok:true})),{id:"990",name:"夏の納涼コース",ok:false}],gnavi:[...KS.map(k=>({id:k[3],name:`忘年会に◎＜${k[0]}＞2H飲み放題付`,ok:true})),{id:"12",name:"【WEB限定】女子会プラン",ok:true}]}};
   const OPS=Q.get("ops")==="0"?[]:["new","del","order"],X={tabelog:{n:0,busy:false},gnavi:{n:0,busy:false}},FAIL=Q.get("fail"),later_=(m,f)=>{X[m].n++;setTimeout(()=>{X[m].n--;f();},2000);};
-  const media=()=>({tabelog:{name:"食べログ",readAt:"2026-12-28T01:50:00Z",ready:true,stopped:[],can:["show","host","content","terms","when","seat","note","until","visit","renew",...(Q.get("ops")==="0"?[]:["courses"])],ops:OPS,sort:{error:"",...X.tabelog},working:X.tabelog.n>0,coupons:copy(S.tabelog)},gnavi:{name:"ぐるなび",readAt:"2026-12-28T01:52:00Z",ready:true,stopped:Q.get("stop")?["増えた欄"]:[],can:Q.get("all")?["content","c1","c2","c3","c4","c5","time","show",...(Q.get("ops")==="0"?[]:["courses"])]:[],ops:OPS,sort:{error:"",...X.gnavi},working:X.gnavi.n>0,coupons:copy(S.gnavi)}});
+  const media=()=>({tabelog:{name:"食べログ",readAt:"2026-12-28T01:50:00Z",ready:true,stopped:[],can:["show","host","content","terms","when","seat","note","until","visit","renew",...(Q.get("ops")==="0"?[]:["courses"])],ops:OPS,sort:{error:"",...X.tabelog},working:X.tabelog.n>0,coupons:copy(S.tabelog)},gnavi:{name:"ぐるなび",readAt:"2026-12-28T01:52:00Z",ready:true,stopped:Q.get("stop")?["増えた欄"]:[],can:Q.get("all")?["content","c1","c2","c3","c4","c5","time","show","renew","start","until",...(Q.get("ops")==="0"?[]:["courses"])]:[],ops:OPS,sort:{error:"",...X.gnavi},working:X.gnavi.n>0,coupons:copy(S.gnavi)}});
   const rows=[];const add=(t,g)=>{const f={};if(t)f.tabelog=Object.assign({},t.now,...t.plans.map(p=>p.set));if(g)f.gnavi=g.now;const r={id:"r"+(rows.length+1),version:1,u:guessU(f),media:{},making:{}};if(t)r.media.tabelog=linkOwn(r.u,"tabelog",t.id,t.now);if(g)r.media.gnavi=linkOwn(r.u,"gnavi",g.id,g.now);rows.push(r);};
   add(S.tabelog[0],S.gnavi[0]);add(S.tabelog[1],S.gnavi[1]);add(S.tabelog[2]);
   demoCall=async(action,x)=>{
@@ -455,7 +455,7 @@ function demoInit(){
     if(action==="couponSave"){
       const no=Object.fromEntries(Object.entries(x.media).filter(([,y])=>y.no).map(([m,y])=>[m,y.no]));for(const r of [...rows])if(r.id!==x.id)for(const m in no)if(r.media[m]?.no===no[m]){delete r.media[m];if(!Object.keys(r.media).length)rows.splice(rows.indexOf(r),1);}
       const r={id:x.id||"r"+Date.now(),version:x.version+1,u:x.u,media:x.media,making:{}},i=rows.findIndex(y=>y.id===x.id);if(i<0)rows.push(r);else rows[i]=r;
-      if(x.push)for(const m in r.media){if(!r.media[m].no){const v=look(r,m).v;pushed.push(COUPON[m].name);r.making[m]={busy:true,error:""};later_(m,()=>{r.making[m].busy=false;if(FAIL){r.making[m].error="ぐるなびに断られました: 見本のことば";return;}const id=String(Date.now());S[m].push(mk(id,S[m].length+1,{...v,until:"2027-01-31"}));r.media[m]={...r.media[m],no:id};});continue;}const cp=S[m].find(y=>y.id===r.media[m].no),l=look(r,m,cp.now),ks=l.ch.filter(k=>media()[m].can.includes(k));if(ks.length){for(const k of ks)cp.now[k]=l.v[k];cp.busy=true;pushed.push(COUPON[m].name);setTimeout(()=>{cp.busy=false;},2000);}}
+      if(x.push)for(const m in r.media){if(!r.media[m].no){const v=look(r,m).v;pushed.push(COUPON[m].name);r.making[m]={busy:true,error:""};later_(m,()=>{r.making[m].busy=false;if(FAIL){r.making[m].error="ぐるなびに断られました: 見本のことば";return;}const id=String(Date.now());S[m].push(mk(id,S[m].length+1,{...v,until:v.renew==="期間指定"||v.renew==="しない"?v.until:"2027-01-31"}));r.media[m]={...r.media[m],no:id};});continue;}const cp=S[m].find(y=>y.id===r.media[m].no),l=look(r,m,cp.now),ks=l.ch.filter(k=>media()[m].can.includes(k));if(ks.length){for(const k of ks)cp.now[k]=l.v[k];cp.busy=true;pushed.push(COUPON[m].name);setTimeout(()=>{cp.busy=false;},2000);}}
     }
     if(action==="couponDelete"){
       if(!x.items.length)rows.splice(rows.findIndex(r=>r.id===x.id),1);

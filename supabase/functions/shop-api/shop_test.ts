@@ -145,7 +145,7 @@ Deno.test("クーポンを直す: 変わった欄だけ頼む。字数・改行�
 
 // ---- クーポンの台帳（media-fields.js・coupons.ts）----
 const TBF = { show: "表示", host: "通常", content: "《特典弐ノ型》120分飲み放題999円", terms: "お通し+2品制/金土祝前日+550円", when: "予約時", seat: "利用可", note: "12/30まで", until: "2026-12-31", visit: "来店日も期限まで", renew: "する" };
-const GNF = { show: "表示", kind: "通常クーポン", time: "ランチ&ディナー", content: "【其の弐】120分飲み放題999円", c1: "お通し+2品制", c2: "金土祝前日+500円", c3: "予約時", c4: "", c5: "", renew: "期間指定", start: "2026-11-01", until: "2026-11-30" };
+const GNF = { show: "表示", kind: "通常クーポン", time: "ランチ&ディナー", content: "【其の弐】120分飲み放題999円", c1: "お通し+2品制", c2: "金土祝前日+500円", c3: "予約時", c4: "", c5: "", renew: "期間指定", start: "2026-11-01", until: "2099-11-30" };
 const ledger = (f: any) => { const u = guessU(f), media: any = {}; for (const m in f) media[m] = linkOwn(u, m, "7", f[m]); return { u, media }; };
 Deno.test("台帳: 結んだばかりでは、どの媒体も変わらない。統一の文を変えると、媒体だけの文にしていない欄だけが変わる", () => {
   const now: any = { tabelog: TBF, gnavi: GNF }, row: any = ledger(now);
@@ -171,7 +171,7 @@ Deno.test("クーポンの保存: 入れてよい欄だけを頼む。権限・�
   assertEquals(f.calls[1][1].p_items[1], { account_id: "a2", changes: { coupons: [{ id: "7", set: { content: "ぐるなびの新しい文" } }] }, expected: { coupons: [[{ id: "7", set: { content: GNF.content } }]] }, keep: true });
   assertEquals(f.calls[1][1].p_items.slice(0, 1), [{ account_id: "a1", changes: { coupons: [{ id: "7", set: { content: "新しい内容", seat: "利用不可" } }] }, expected: { coupons: [[{ id: "7", set: { content: TBF.content, seat: "利用可" } }]] }, keep: true }]);
   const saved = f.calls[0][1].p_media; assertEquals([saved.tabelog.vals.seat, saved.tabelog.base.seat, saved.gnavi.vals.content], ["利用不可", "利用可", "ぐるなびの新しい文"]);
-  assertEquals([r.media.tabelog.coupons[0].plans, r.media.gnavi.can.includes("until"), r.media.tabelog.can], [[{ on: "2027-01-01", set: { note: "" } }], false, COUPON.tabelog.fields.filter((x: any) => !x.pick || CAN.tabelog.includes(x.k)).map((x: any) => x.k)]);
+  assertEquals([r.media.tabelog.coupons[0].plans, r.media.gnavi.can.includes("until"), r.media.tabelog.can], [[{ on: "2027-01-01", set: { note: "" } }], true, COUPON.tabelog.fields.filter((x: any) => !x.pick || CAN.tabelog.includes(x.k)).map((x: any) => x.k)]);
   const g = mk(); await handle(g.sb, who(true), { ...b, push: false }); assertEquals(g.calls.map((x) => x[0]), ["shp_coupon_save"]);
   for (const [x, who_, m, opt] of [[b, who(false), "社長・本部だけ", {}], [{ ...b, version: 9 }, who(true), "先に直しました", {}], [{ ...b, brandId: B2 }, who(true), "操作できません", {}], [b, who(true), "止めています", { shape: ["増えた"] }], [{ ...b, u: { ...b.u, title: "あ".repeat(81) } }, who(true), "クーポン内容を直して", {}],
     [{ ...b, media: { tabelog: { no: "8" } } }, who(true), "見つかりません", {}], [{ ...b, media: {} }, who(true), "結びついていません", {}], [{ ...b, media: { tabelog: own("tabelog", { show: "へん" }) } }, who(true), "選べない", {}]] as any[]) { const y = mk(opt); await assertRejects(() => handle(y.sb, who_, x), Error, m); assertEquals(y.calls.length, 0); }
@@ -195,7 +195,7 @@ Deno.test("クーポンを新しく作る・消す・並べ替える: 開けた�
     assertEquals(f.calls[1][1], { p_account: "a1", p_changes: { op: "new", ref: id, set: { show: "表示", host: "幹事専用特典", content: "新しいクーポン", terms: "併用不可", when: "予約時", seat: "利用可", note: "", visit: "来店日も期限まで", renew: "する", courses: "" } }, p_expected: { ids: ["1", "2"] }, p_user: "u1" });
     assertEquals(f.calls[2][1].p_changes.set, { show: "表示", kind: "ランチクーポン", time: "ランチ", content: "新しいクーポン", c1: "併用不可", c2: "予約時", c3: "", c4: "", c5: "", renew: "自動更新", courses: "" }); assertEquals(f.calls[0][1].p_media.tabelog.no, "");
     { const g = mk(); await handle(g.sb, who(true), { ...add, push: false }); assertEquals(g.calls.map((x) => x[0]), ["shp_coupon_save"]); }
-    for (const [x, m, o, w] of [[add, "社長・本部だけ", {}, who(false)], [add, "10枚まで", { n: 10 }], [{ ...add, media: { gnavi: { no: "", own: {} } } }, "6枚まで", { n: 6 }], [add, "止めています", { shape: ["増えた"] }], [{ ...add, u: { ...u, terms: [] } }, "利用条件を直して", {}], [{ ...add, u: { ...u, renew: false, until: "2099-01-31" }, media: { gnavi: { no: "", own: {} } } }, "自動で延ばす", {}]] as any[]) { const y = mk(o); await assertRejects(() => handle(y.sb, w ?? who(true), x), Error, m); assertEquals(y.calls, []); }
+    for (const [x, m, o, w] of [[add, "社長・本部だけ", {}, who(false)], [add, "10枚まで", { n: 10 }], [{ ...add, media: { gnavi: { no: "", own: {} } } }, "6枚まで", { n: 6 }], [add, "止めています", { shape: ["増えた"] }], [{ ...add, u: { ...u, terms: [] } }, "利用条件を直して", {}], [{ ...add, u: { ...u, renew: false, until: "2099-01-31" }, media: { gnavi: { no: "", own: {} } } }, "2年先まで", {}]] as any[]) { const y = mk(o); await assertRejects(() => handle(y.sb, w ?? who(true), x), Error, m); assertEquals(y.calls, []); }
     // 途中で止まった分は、前に見ていた番号のまま頼み直す（2枚目を作らない）。動いている間は、もう一度頼まない
     const row = { id, brand_id: B1, version: 1, u, media: { tabelog: { no: "", own: {}, vals: {}, base: {} } } }, job = (o: any) => ({ account_id: "a1", kind: "shop_coupon", status: "failed", error: "わからない", created_at: "2026-12-28T00:00:00Z", changes: { op: "new", ref: id }, expected: { ids: ["1"] }, ...o }), redo = { ...add, id, version: 1, media: { tabelog: { no: "", own: {} } } };
     { const g = mk({ rows: [row], jobs: [job({})] }), z: any = await handle(g.sb, who(true), redo); assertEquals([g.calls[1][1].p_expected.ids, z.rows[0].making.tabelog], [["1"], { busy: false, error: "わからない" }]); }
@@ -211,6 +211,24 @@ Deno.test("クーポンを新しく作る・消す・並べ替える: 開けた�
     { const g = mk(), z: any = await handle(g.sb, who(true), sort); assertEquals([z.pushed, g.calls.map((x) => x[0]), g.calls[1][1].p_changes, g.calls[1][1].p_expected], [["食べログ"], ["shp_coupon_sort", "shp_coupon_op"], { op: "order", ids: ["2", "1"] }, { ids: ["1", "2"] }]); } // 同じ順の媒体には頼まない
     for (const [o, m] of [[{ ids: ["2", "1"], was: ["2", "1"] }, "先に変わって"], [{ ids: ["2", "2"], was: ["1", "2"] }, "形が正しく"], [{ ids: ["2"], was: ["1", "2"] }, "形が正しく"]] as any[]) { const y = mk(); await assertRejects(() => handle(y.sb, who(true), { ...sort, orders: { tabelog: o } }), Error, m); assertEquals(y.calls, []); }
   } finally { Object.assign(OPS, keep); }
+});
+
+Deno.test("ぐるなびの期限: 統一の「この日まで」が期間指定になる。開始日は今日から、もう始まっている物はそのまま。だめな日付は止める", async () => {
+  const day = (n: number) => new Date(Date.now() + 9 * 36e5 + n * 864e5).toISOString().slice(0, 10), AUTO = { ...GNF, renew: "自動更新", start: "2026-03-13", until: day(33) }, HID = { ...GNF, renew: "表示しない", start: "", until: "" }, ON = { ...GNF, start: "2026-11-09", until: day(9) };
+  const row = (now: any, x: any = {}, own: any = {}) => { const u = { ...guessU({ gnavi: now }), ...x }; return { u, media: { gnavi: { no: "1", own: { ...(linkOwn(guessU({ gnavi: now }), "gnavi", "1", now, undefined as any) as any).own, ...own } } } }; }, L = (now: any, x?: any, own?: any): any => look(row(now, x, own), "gnavi", now, undefined as any), D = ["renew", "start", "until"], pick = (l: any) => [l.ch.filter((k: string) => D.includes(k)), l.v.renew, l.v.start, l.v.until, l.warn];
+  for (const n of [AUTO, HID, ON, { ...GNF, start: "2026-11-09", until: "2026-11-30" }]) assertEquals([L(n).ch, L(n).warn], [[], ""]); // 開いただけでは、何も変わらない
+  const to = { renew: false, until: day(20) };
+  assertEquals(pick(L(AUTO, to)), [D, "期間指定", day(0), day(20), ""]); assertEquals(pick(L(ON, to)), [["until"], "期間指定", "2026-11-09", day(20), ""]); assertEquals(pick(L(ON, { renew: true })), [["renew"], "自動更新", "2026-11-09", day(9), ""]);
+  assertEquals(L({ ...AUTO, start: day(0) }, { renew: false, until: AUTO.until }).ch, D); // 日付がたまたま同じでも、両方入れる
+  assertEquals(L(HID, to).ch, []); assertEquals(L(HID, to, { renew: undefined }).v.renew, "期間指定"); // 「表示しない」は、ぐるなびだけの内容なので、統一を変えても動かない
+  assertEquals([L(AUTO, to, { start: day(5) }).v.start, L(ON, {}, { start: "2026-12-01" }).ch], [day(5), []]);
+  for (const [x, own, w] of [[{ renew: false, until: day(-1) }, {}, "過ぎています"], [to, { start: day(25) }, "あとになっています"], [{ renew: false, until: day(60) }, { start: day(40) }, "29日先まで"], [{ renew: false, until: day(900) }, {}, "2年先まで"]] as any[]) assert(L(AUTO, x, own).warn.includes(w), w);
+  assert(L(AUTO, { renew: false, until: "" }).ng.includes("until"));
+  // 頼む中身: 媒体が自分で延ばす日付は、「見ていた内容」に入れない（月が変わって延びていても、止まらないように）
+  const f = fake(); f.sb.rpc = (n: string, a: any) => { f.calls.push([n, a]); return Promise.resolve({ data: n === "shp_coupon_save" ? { id: "c", version: 1 } : true, error: null }); };
+  f.T.shp_coupons = []; f.T.crs_push_jobs = []; f.T.shp_scheduled = []; f.T.shp_current = [{ brand_id: B1, media: "gnavi", read_at: "2026-12-28T00:00:00Z", fields: { coupons: [{ id: "1", no: "1", shown: true, f: AUTO, courses: [] }] } }];
+  await handle(f.sb, who(true), { action: "couponSave", brandId: B1, version: 0, push: true, ...row(AUTO, to) }); const it = f.calls[1][1].p_items[0];
+  assertEquals([it.changes.coupons[0].set, it.expected.coupons[0][0].set], [{ renew: "期間指定", start: day(0), until: day(20) }, { renew: "自動更新" }]);
 });
 
 Deno.test("使えるコース: 統一で選ぶと、媒体ごとの番号になる。今の順とコース管理に無いコースは残し、選べないコースは入れない", () => {
