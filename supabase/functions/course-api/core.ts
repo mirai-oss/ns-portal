@@ -263,7 +263,7 @@ async function requestPush(sb: Sb, c: Caller, course: any, media: string, b: any
 
 // ---- お客様に出す・下げる ----
 // 媒体に頼んでよい媒体。本物で試して、よければ増やす。止めるときは空にする
-export const SHOW: string[] = [];
+export const SHOW: string[] = ["tabelog", "gnavi", "retty"]; // 2026-12-29 本物で試して、全店に開けた
 async function requestShow(sb: Sb, c: Caller, course: any, media: string, on: boolean): Promise<string> {
   const ops = MEDIA_OPS[media as "tabelog"], name = mediaName(media);
   if (!SHOW.includes(media) || !pushReady(media)) bad(`${name}に出す・下げるのは、まだ準備中です`);
