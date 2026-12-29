@@ -2,7 +2,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { assert, assertEquals, assertRejects, assertThrows } from "jsr:@std/assert@1";
 import { cleanHours, cleanOwn, cleanShop, handle } from "./core.ts";
-import { COUPON, emptyU, guessPicks, guessU, linkOwn, look, pairUp, pickLost, pickVals } from "../../../media-fields.js";
+import { COUPON, emptyU, groupIds, guessPicks, guessU, linkOwn, look, pairUp, pickLost, pickVals } from "../../../media-fields.js";
 import { hoursDiff, hoursStop, MEDIA } from "../../../shop-fields.js";
 import { CAN, OPS } from "./coupons.ts";
 import { compare, EMPTY_OWN, flat, hoursSame, hoursText, jobView, letterOf, nameNote, pushOf, couponNotes, planView, yearEnd, couponPush, couponView } from "./media.ts";
@@ -283,4 +283,37 @@ Deno.test("欄の一覧: 中身のある欄は、どの媒体も画面の並び�
   assertEquals(hoursStop("gnavi", now, now), ""); assertEquals(hoursStop("gnavi", [band(WD, "17:00", "24:00"), now[1]], now), "");
   assert(hoursStop("gnavi", [...now, band(["mon"], "11:00", "14:00")], now)); assertEquals(hoursStop("tabelog", [...now, band(["mon"], "11:00", "14:00")], now), "");
   assert(hoursStop("tabelog", [now[0]], now)); assertEquals(hoursDiff([band(WD, "16:00", "25:00"), now[1]], now), WD);
+});
+
+// ---- Retty のクーポン（2026-12-29）----
+const RTF = { show: "表示", content: "【会計から】15%OFF", note: "", terms: "併用不可/当日OK", caution: "", until: "", type: "ネット予約時利用クーポン", seat: "利用可", courses: "11,12" };
+Deno.test("Retty: 欄の変わり方・条件が長いとき・期限・コースが無いとき・来店時提示", () => {
+  const u = { ...emptyU(), title: "新しいクーポン", terms: ["併用不可", "2名様から"], present: "予約時", note: "補足" }, row = (x: any = {}, own: any = {}) => ({ u: { ...u, ...x }, media: { retty: { no: "", own } } });
+  const l = look(row(), "retty", undefined, undefined) as any; assertEquals([l.v, l.ng, l.warn], [{ show: "表示", content: "新しいクーポン", note: "補足", terms: "併用不可/2名様から/予約時", caution: "", until: "", type: "ネット予約時利用クーポン", seat: "利用可", courses: "" }, [], ""]);
+  const long = look(row({ terms: ["あ".repeat(100)], present: "い".repeat(80) }), "retty", undefined, undefined) as any; assertEquals([long.v.terms.length, long.v.caution.length, long.ng], [100, 80, []]);
+  assert((look(row({ seat: false }), "retty", undefined, undefined) as any).warn.includes("1つ以上")); const w = look(row({ seat: false }, { type: "来店時提示クーポン" }), "retty", undefined, undefined) as any; assertEquals([w.warn, w.ch.includes("seat"), w.ch.includes("courses"), w.v.seat], ["", false, false, "利用不可"]);
+  assert((look(row({ renew: false, until: "2025-01-31" }), "retty", undefined, undefined) as any).warn.includes("過ぎています")); assertEquals((look(row({ renew: false, until: "2099-01-31" }), "retty", undefined, undefined) as any).v.until, "2099-01-31");
+  // 結んだばかりでは変わらない。出していない間の期限は止める。ほかの所が変わるだけなら止めない
+  const off = { ...RTF, show: "非表示", until: "2025-01-31" }, t = ledger({ retty: off }) as any; assertEquals([(look(t, "retty", off) as any).ch, t.u.renew, t.u.terms], [[], false, ["併用不可", "当日OK"]]);
+  t.u.title = "x"; assertEquals((look(t, "retty", off) as any).warn, ""); t.u.until = "2099-01-31"; assert((look(t, "retty", off) as any).warn.includes("出していない間")); t.media.retty.own.show = "表示"; assertEquals((look(t, "retty", off) as any).warn, "");
+  // 食べログ・ぐるなびと一緒のときの統一の文は、今までどおり
+  assertEquals(guessU({ gnavi: GNF, retty: RTF }), guessU({ gnavi: GNF })); assertEquals(guessU({ tabelog: TBF, gnavi: GNF, retty: RTF }), guessU({ tabelog: TBF, gnavi: GNF }));
+  const cs = [["1", "非表示"], ["2", "表示"], ["3", "表示"]].map(([id, show]) => ({ id, now: { show } })); assertEquals([groupIds("retty", cs, ["3", "1", "2"]), groupIds("gnavi", cs, ["3", "1", "2"])], [["3", "2", "1"], ["3", "1", "2"]]);
+});
+Deno.test("Retty: 閉じている間は、見えるだけで何も頼まない。開けると、直す・新しく出すを頼める", async () => {
+  const keep = structuredClone(CAN), keepO = structuredClone(OPS), id = "00000000-0000-4000-8000-0000000000aa";
+  const mk = (coupons: any[]) => { const f = fake(); f.sb.rpc = (n: string, a: any) => { f.calls.push([n, a]); return Promise.resolve({ data: n === "shp_coupon_save" ? { id, version: 1 } : "job", error: null }); };
+    f.T.crs_media_accounts = [...f.T.crs_media_accounts, { ...f.T.crs_media_accounts.find((x: any) => x.brand_id === B1), id: "a9", media: "retty", ext_id: "9" }]; f.T.shp_coupons = []; f.T.crs_push_jobs = []; f.T.shp_scheduled = []; f.T.crs_media_current = [{ account_id: "a9", media_course_id: "11", listed: true, rname: "梅コース" }];
+    f.T.shp_current = [{ brand_id: B1, media: "retty", read_at: "2026-12-29T00:00:00Z", fields: { coupons, coupon_shape: [] } }]; return f; };
+  const u = { ...emptyU(), title: "新しいクーポン", terms: ["併用不可"] }, add = { action: "couponSave", brandId: B1, version: 0, u, media: { retty: { no: "", own: { courses: "11" } } }, push: true }, one = [{ id: "7", no: "", shown: true, expired: false, f: RTF, courses: [["11", "梅コース"], ["12", "竹コース"]] }];
+  try {
+    CAN.retty = []; OPS.retty = [];
+    { const f = mk([]), r: any = await handle(f.sb, who(true), { action: "coupons", brandId: B1 }); assertEquals([r.media.retty.ready, r.media.retty.can, r.media.retty.ops, r.media.retty.coupons, r.picks.media.retty], [true, [], [], [], [{ id: "11", name: "梅コース", ok: true }]]); await assertRejects(() => handle(f.sb, who(true), add), Error, "まだ準備中です"); assertEquals(f.calls, []); }
+    const fix = { ...add, u: guessU({ retty: RTF }), media: { retty: { no: "7", own: { content: "10%OFF" } } } };
+    { const f = mk(one), r: any = await handle(f.sb, who(true), fix); assertEquals([r.pushed, f.calls.map((x) => x[0])], [[], ["shp_coupon_save"]]); }
+    CAN.retty = COUPON.retty.fields.map((f: any) => f.k); OPS.retty = ["new", "del", "order"];
+    { const f = mk([]), r: any = await handle(f.sb, who(true), add); assertEquals([r.pushed, f.calls[1][1].p_account, f.calls[1][1].p_changes.set], [["Retty"], "a9", { show: "表示", content: "新しいクーポン", note: "", terms: "併用不可", caution: "", until: "", type: "ネット予約時利用クーポン", seat: "利用可", courses: "11" }]); }
+    { const f = mk(one), r: any = await handle(f.sb, who(true), fix); assertEquals([r.pushed, f.calls[1][1].p_items[0].changes, f.calls[1][1].p_items[0].expected], [["Retty"], { coupons: [{ id: "7", set: { content: "10%OFF" } }] }, { coupons: [[{ id: "7", set: { content: RTF.content } }]] }]); }
+    { const f = mk([]); await assertRejects(() => handle(f.sb, who(true), { ...add, media: { retty: { no: "", own: { courses: "99" } } } }), Error, "選べないコース"); await assertRejects(() => handle(f.sb, who(true), { ...add, u: { ...u, seat: false }, media: { retty: { no: "", own: {} } } }), Error, "1つ以上"); assertEquals(f.calls, []); }
+  } finally { Object.assign(CAN, keep); Object.assign(OPS, keepO); }
 });

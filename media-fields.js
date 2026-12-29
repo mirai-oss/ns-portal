@@ -11,6 +11,8 @@ export const TIME = { both: "ランチ&ディナー", dinner: "ディナー", lu
 const today = (n = 0) => new Date(Date.now() + 9 * 36e5 + n * 864e5).toISOString().slice(0, 10);
 const period = (v) => v.renew === "期間指定", fresh = (now) => !period(now); // ぐるなびの期限。fresh = 期間指定に変えるときは、日付がたまたま同じでも、開始日と終了日を必ず入れる
 const SHOW = { k: "show", opts: ["表示", "非表示"], only: 1, def: "表示" };
+/* Retty: 条件は1つの欄（150字）。使える条件と見せるときを合わせて入りきらなければ、見せるときを「注意事項」に回す */
+const rTerms = (u) => u.terms.map((x) => x.trim()).filter(Boolean).join(u.sep || "/"), rBoth = (u) => [rTerms(u), u.present].filter(Boolean).join("/"), rFits = (u) => rBoth(u).length <= 150, walk = (v) => v.type === "来店時提示クーポン";
 export const lines = (u) => [...u.terms, u.present, u.note].map((x) => String(x ?? "").trim()).filter(Boolean);
 
 export const COUPON = {
@@ -39,12 +41,28 @@ export const COUPON = {
     { k: "until", label: "終了日", req: 1, date: 1, fresh, auto: (v) => !period(v), hide: (v) => !period(v), from: (u) => u.until },
     { k: "courses", label: "コース設定", pick: 1, most: 5 }],
     check: (u, own, v, ch) => ch.some((k) => /^c\d$/.test(k)) && lines(u).length > 5 && !["c1", "c2", "c3", "c4", "c5"].some((k) => own[k] !== undefined) ? `条件が${lines(u).length}つあります。ぐるなびは5つまでなので、6つ目からは入りません。短くまとめてください。` : !ch.length || !period(v) || !v.until ? "" : v.until < today() ? `終了日（${v.until}）が過ぎています。期限を「自動で延ばす」にするか、「この日まで」に先の日付を入れてください。` : v.start > v.until ? "開始日が、終了日よりあとになっています。" : ch.includes("start") && v.start > today(29) ? "ぐるなびの開始日は、今日から29日先までしか選べません。" : ch.includes("until") && v.until > today(729) ? "ぐるなびの終了日は、今日から2年先までしか選べません。" : "" },
+  // groups = 並び順は、出している物・出していない物ごと。seat = 使えるコースの一覧にある「席のみのご予約」
+  retty: { name: "Retty", cnt: (v) => String(v ?? "").length, most: 30, groups: 1, fields: [
+    { ...SHOW, label: "掲載ステータス" },
+    { k: "content", label: "タイトル", req: 1, max: 100, from: (u) => u.title },
+    { k: "note", label: "説明", max: 100, from: (u) => u.note },
+    { k: "terms", label: "提示条件・利用条件", max: 150, from: (u) => rFits(u) ? rBoth(u) : rTerms(u) },
+    { k: "caution", label: "注意事項", max: 200, from: (u) => rFits(u) ? "" : u.present },
+    { k: "until", label: "使用期限（終わりの日）", date: 1, from: (u) => u.renew ? "" : u.until, hint: "空のままなら、期限なしになります。Rettyには「自動で延ばす」がありません" },
+    { k: "type", label: "クーポンの利用タイプ", opts: ["ネット予約時利用クーポン", "来店時提示クーポン"], only: 1, def: "ネット予約時利用クーポン", hint: "来店時提示にすると、コースは選べません" },
+    { k: "seat", label: "席のみのご予約", opts: ["利用可", "利用不可"], hide: walk, from: (u) => u.seat ? "利用可" : "利用不可", fix: (x, now, v) => walk(v) ? "利用不可" : x },
+    { k: "courses", label: "利用可能コース", pick: 1, hide: walk, fix: (x, now, v) => walk(v) ? "" : x }],
+    check: (u, own, v, ch, now) => !ch.length ? "" : !walk(v) && !v.courses && v.seat !== "利用可" ? "Rettyのネット予約時利用クーポンは、使えるコースが1つ以上要ります。コースを選ぶか、利用タイプを「来店時提示クーポン」にしてください。"
+      : !ch.includes("until") ? "" : v.until && v.until < today() ? `使用期限（${v.until}）が過ぎています。先の日付を入れるか、空にしてください。` : now?.show === "非表示" && v.show !== "表示" ? "Rettyは、お客様に出していない間は使用期限を変えられません。「お客様に見せる」にしてから変えるか、期限を元に戻してください。" : "" },
 };
+/* 並び順。出している物・出していない物で一覧が分かれている媒体は、その順にまとめる */
+const GROUP = ["表示", "非表示", "下書き"];
+export const groupIds = (m, coupons, ids) => { if (!COUPON[m].groups) return ids; const g = (id) => GROUP.indexOf(coupons.find((c) => c.id === id)?.now.show); return ids.map((id, i) => [id, g(id), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map((x) => x[0]); };
 /* 使えるコース。欄の値は、媒体のコース番号を「,」でつないだ文（お店のパソコンの coupon-form.js の picksOf と同じ形）。
    統一の内容 u.courses = コース管理のコース（家族の番号 key）の一覧。無ければ「媒体ごとの今の設定のまま」
    px = { courses: [{ key, name, price, ids: { 媒体: 番号 } }], media: { 媒体: [{ id, name, ok=新しく選べる }] } } */
 export const idsIn = (v) => String(v ?? "").split(",").filter(Boolean);
-export const picksOf = (m, ids) => (m === "tabelog" ? ids.map(String).sort((a, b) => a - b) : ids.map((x) => String(x).replace(/^course/, ""))).join(",");
+export const picksOf = (m, ids) => (m !== "gnavi" ? ids.map(String).sort((a, b) => a - b) : ids.map((x) => String(x).replace(/^course/, ""))).join(",");
 export function pickVals(u, m, now, px) {
   const cur = idsIn(now?.courses);
   if (!Array.isArray(u.courses) || !px) return cur.join(",");
@@ -88,14 +106,15 @@ export function look(row, m, now, px) {
     if ((f.max && d.cnt(v[f.k]) > f.max) || (f.req && !v[f.k].trim() && (now || !f.auto?.(v)))) ng.push(f.k);
   }
   const over = fieldsOf(m).find((f) => f.pick && f.most && ch.includes(f.k) && idsIn(v[f.k]).length > f.most);
-  return { v, ch, ng, own: mine, warn: (d.check ? d.check(row.u, own, v, ch) : "") || (over ? `使えるコースが${idsIn(v[over.k]).length}つ選ばれています。${d.name}は${over.most}つまでなので、「${over.label}」で減らしてください。` : "") };
+  return { v, ch, ng, own: mine, warn: (d.check ? d.check(row.u, own, v, ch, now) : "") || (over ? `使えるコースが${idsIn(v[over.k]).length}つ選ばれています。${d.name}は${over.most}つまでなので、「${over.label}」で減らしてください。` : "") };
 }
 
 /* 媒体のクーポンから、統一の内容を起こす。食べログがあれば食べログの文、無ければぐるなびの文 */
 const splitTerms = (v) => String(v ?? "").split(/(?<!\d)[\/／]|[\/／](?!\d)/).map((x) => x.trim()).filter(Boolean);
-export function guessU(f) { // f = { tabelog: {...}, gnavi: {...} }（結びついた媒体の、今の内容）
-  const u = emptyU(), t = f.tabelog, g = f.gnavi;
-  if (g) { u.title = g.content; u.terms = [g.c1, g.c2, g.c3, g.c4, g.c5].filter(Boolean); u.time = Object.keys(TIME).find((k) => TIME[k] === g.time) || "both"; u.renew = g.renew !== "期間指定"; u.until = g.until || ""; }
+export function guessU(f) { // f = { tabelog: {...}, gnavi: {...}, retty: {...} }（結びついた媒体の、今の内容）
+  const u = emptyU(), t = f.tabelog, g = f.gnavi, r = f.retty;
+  if (r) Object.assign(u, { title: r.content, terms: splitTerms(r.terms), note: r.note, seat: r.seat === "利用可", renew: !r.until, until: r.until || "" });
+  if (g) { Object.assign(u, emptyU()); u.title = g.content; u.terms = [g.c1, g.c2, g.c3, g.c4, g.c5].filter(Boolean); u.time = Object.keys(TIME).find((k) => TIME[k] === g.time) || "both"; u.renew = g.renew !== "期間指定"; u.until = g.until || ""; }
   if (t) Object.assign(u, { title: t.content, terms: splitTerms(t.terms), sep: /／/.test(t.terms) && !/\//.test(t.terms) ? "／" : "/", present: t.when, note: t.note, seat: t.seat === "利用可", renew: t.renew === "する", until: t.until });
   return u;
 }

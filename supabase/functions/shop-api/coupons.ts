@@ -6,9 +6,9 @@ import { COUPON, emptyU, idsIn, look, picksOf, TIME } from "../../../media-field
 const bad = (msg: string): never => { throw new GbpError(400, msg); };
 const ck = <T>(r: { data: T; error: any }): T => { if (r.error) { console.error("cpn db", r.error.code); throw new GbpError(500, "保存・読み込みに失敗しました"); } return r.data; };
 // 媒体に自動で入れてよい欄。お店のパソコンの SHOP_COUPON_WRITE と合わせる（本物で試して、よければ増やす）。ぐるなびは 12/28 にうお蔵で試して、社長の了解で全店に開けた。食べログの文以外の欄は 12/28 に黒霧屋で試して全店に開けた
-export const CAN: Record<string, string[]> = { tabelog: ["show", "host", "content", "terms", "when", "seat", "note", "until", "visit", "renew", "courses"], gnavi: ["show", "kind", "time", "content", "c1", "c2", "c3", "c4", "c5", "renew", "start", "until", "courses"] };
+export const CAN: Record<string, string[]> = { tabelog: ["show", "host", "content", "terms", "when", "seat", "note", "until", "visit", "renew", "courses"], gnavi: ["show", "kind", "time", "content", "c1", "c2", "c3", "c4", "c5", "renew", "start", "until", "courses"], retty: [] }; // Retty は、本物で試すまで空にしておく
 // 新しく作る（new）・消す（del）・並べ替える（order）を、画面から頼める媒体。お店のパソコンの SHOP_COUPON_OPS と合わせる。12/28 に食べログ 黒霧屋・ぐるなび 匠味 川崎で試して、社長の了解で全店に開けた。止めるときは空にする
-export const OPS: Record<string, string[]> = { tabelog: ["new", "del", "order"], gnavi: ["new", "del", "order"] };
+export const OPS: Record<string, string[]> = { tabelog: ["new", "del", "order"], gnavi: ["new", "del", "order"], retty: [] };
 const F = (m: string): any[] => (COUPON as any)[m].fields.filter((f: any) => !f.list);
 
 export function cleanU(v: any) {
@@ -39,7 +39,7 @@ async function loadPicks(sb: Sb, brandId: string, accounts: any[]) {
   if (!accounts.length) return { courses: [], media: {} };
   const [all, seen] = await Promise.all([
     sb.from("crs_courses").select("id,name,price_in,family_id,apply_from,apply_to,sort_order,crs_media_listings(media,media_course_id,removed_at)").eq("brand_id", brandId).eq("status", "active").order("sort_order"),
-    sb.from("crs_media_current").select("account_id,media_course_id,listed,title:fields->>title,name:fields->>COURSE_NAME,net:fields->>yoyaku_accept_flag").in("account_id", accounts.map((a) => a.id))]).then((xs) => (xs as any[]).map((x) => ck<any>(x))) as any[][];
+    sb.from("crs_media_current").select("account_id,media_course_id,listed,title:fields->>title,name:fields->>COURSE_NAME,rname:fields->>course_name,net:fields->>yoyaku_accept_flag").in("account_id", accounts.map((a) => a.id))]).then((xs) => (xs as any[]).map((x) => ck<any>(x))) as any[][];
   const t = today(), fam = new Map<string, any>();
   // 同じコースの今月分と来月分は1つに。今の分を先に使う
   for (const c of all.filter((x) => !x.apply_to || x.apply_to >= t).sort((a, b) => Number((a.apply_from ?? "") > t) - Number((b.apply_from ?? "") > t))) {
@@ -47,7 +47,7 @@ async function loadPicks(sb: Sb, brandId: string, accounts: any[]) {
     fam.set(key, { key, name: c.name, price: c.price_in, sort: c.sort_order ?? 0, ids: Object.fromEntries((c.crs_media_listings ?? []).filter((l: any) => l.media_course_id && !l.removed_at && accounts.some((a) => a.media === l.media)).map((l: any) => [l.media, String(l.media_course_id)])) });
   }
   const courses = [...fam.values()].filter((c) => Object.keys(c.ids).length).sort((a, b) => a.sort - b.sort).map(({ sort: _, ...c }) => c), rank = (m: string, id: string) => { const i = courses.findIndex((c) => c.ids[m] === id); return i < 0 ? 999 : i; };
-  return { courses, media: Object.fromEntries(accounts.map((a) => [a.media, seen.filter((x) => x.account_id === a.id).map((x) => ({ id: String(x.media_course_id), name: x.title || x.name || "", ok: x.listed === true && (a.media !== "tabelog" || x.net === "1") })) // 食べログは、ネット予約を受けるコースだけ選べる
+  return { courses, media: Object.fromEntries(accounts.map((a) => [a.media, seen.filter((x) => x.account_id === a.id).map((x) => ({ id: String(x.media_course_id), name: x.title || x.name || x.rname || "", ok: x.listed === true && (a.media !== "tabelog" || x.net === "1") })) // 食べログは、ネット予約を受けるコースだけ選べる
     .sort((x, y) => rank(a.media, x.id) - rank(a.media, y.id))])) };
 }
 // そのお店の、台帳・媒体の今・動いている仕事
