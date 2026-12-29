@@ -24,6 +24,7 @@ import { isServiceRoleRequest, safeEqual, verifiedUid } from "../_shared/auth-ve
 import { flattenDaily, judge, mergeResults, resultsToRecs, type Rec } from "../_shared/attendance-merge.ts";
 import { loadContracts, getContractToken, loadLinks, loadStoreMap, API_BASE } from "../_shared/smaregi-contracts.ts";
 import { channelFor } from "../_shared/slack-route.ts";
+import { extScope } from "../_shared/ext-scope.ts";
 
 // 2026-11-07: 休憩（breakStartTime1〜breakEndTime2）を labor_cost_daily の break_* 列へ。取込・判定ロジックは無変更（列の追加のみ）。
 // 2026-11-07: スマレジ側で直接修正された勤務の検知（ユーザー指示）。前回取込済みの行と出勤・退勤・休憩を比べ、違えば
@@ -165,12 +166,14 @@ Deno.serve(async (req) => {
     const nsec = (Deno.env.get("NOTIFY_SLACK_SECRET") ?? "").trim(), gsec = (req.headers.get("x-notify-secret") ?? "").trim();
     const secretOk = nsec.length >= 16 && safeEqual(gsec, nsec);
     const isServiceRole = secretOk || isServiceRoleRequest(req);
+    let externalCaller = false;
     if (!isServiceRole) {
       const uid = await verifiedUid(req, sb);
       const { data: u } = await sb.from("users").select("role,is_master,is_active").eq("id", uid).maybeSingle();
       if (!u?.is_active || !(u.is_master || ["CEO", "HQ", "TENCHO", "TEAM"].includes(u.role))) {
         return json({ ok: false, error: "権限がありません（CEO/HQ/店長/チーム長/マスターのみ）" }, 403);
       }
+      externalCaller = (await extScope(sb, uid)).external;
     }
 
     // 2026-12-03 調査用（読み取りだけ・サーバー鍵／合言葉の呼び出しのみ）: スマレジの「日別の勤務実績」の生の返事を、指定した日だけ返す。
@@ -431,6 +434,9 @@ Deno.serve(async (req) => {
       }
     }
 
+    if (externalCaller) {
+      return json({ ok: contractsFailed < contracts.length, inserted, errorCount: errors.length, errors: [], staffNotFoundCount: 0 });
+    }
     return json({
       ok: contractsFailed < contracts.length,
       dry_run: dryRun,

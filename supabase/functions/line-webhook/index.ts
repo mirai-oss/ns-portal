@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { handleWageReply, makeDb as makeWageDb } from "../_shared/wage-line-handler.ts";
 import { linePushOrderGroup } from "../_shared/line.ts";
+import { extScope } from "../_shared/ext-scope.ts";
 // 2026-08-21: 平文ハードコードだった合言葉をapp_secretsへ移行（データ基盤Day2 タスク4）。
 // secrets()内で取得し、呼び出し時は intakeSecret を使う（E: 内部RPC用）。
 // 2026-11-08 P0-1(C): GAS からの action=daily は専用ヘッダ X-Intake-Secret（Vault の recruit_intake_secret）で判定する。
@@ -524,6 +525,8 @@ Deno.serve(async (req)=>{
         error: `本文が長すぎます（${LINE_TEXT_MAX}文字まで）`
       }, 400);
       const { data: target } = await sb.from("users").select("id,line_user_id").eq("id", body.user_id.trim()).maybeSingle();
+      const scope = await extScope(sb, puid);
+      if (scope.external && !(target && scope.userIds.includes(target.id))) return json({ ok: false, error: "権限がありません" }, 403);
       if (!target?.line_user_id) return json({
         ok: false,
         error: "この方はまだLINEが連携されていません"
@@ -590,6 +593,8 @@ Deno.serve(async (req)=>{
         ok: false,
         error: "対象の従業員が見つかりません（メールアドレスがまだ本登録されていない可能性があります）"
       }, 404);
+      const scope = await extScope(sb, puid);
+      if (scope.external && !scope.userIds.includes(target.id)) return json({ ok: false, error: "権限がありません" }, 403);
       const { data: prof } = await sb.from("employee_profiles").select("smaregi_staff_id").eq("user_id", target.id).maybeSingle();
       const { data: tplRow } = await sb.from("app_secrets").select("value").eq("key", "smaregi_staff_url").maybeSingle();
       const tpl = (tplRow?.value ?? "").trim();

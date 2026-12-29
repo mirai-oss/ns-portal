@@ -10,6 +10,7 @@
 //      承認は引き続き社長・本部がtori-dashboardの管理画面＝GAS経由で行う）
 //   5) （2026-12-12 停止）発注グループLINEへの通知は止めた（社長の指示。Slack の承認の通知に一本化）。戻すときは下の呼び出しを復活させる
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { extScope } from "../_shared/ext-scope.ts";
 // import { linePushOrderGroup } from "../_shared/line.ts";   // 2026-12-12 LINE 通知を停止（戻すときはこの行と下の呼び出しを復活）
 
 const cors = {
@@ -61,6 +62,14 @@ Deno.serve(async (req) => {
     if (okError) return json({ ok: false, error: "店舗の確認に失敗しました。もう一度お試しください" }, 500);
     const okNames = new Set((okStores ?? []).map((s: any) => String(s.name)));
     if (!okNames.has(fromStore) || !okNames.has(toStore)) return json({ ok: false, error: "選べない店舗が入っています。画面を開き直して選び直してください" }, 400);
+
+    const scope = await extScope(sb, me.id);
+    if (scope.external) {
+      const { data: mine, error: mineError } = await sb.from("stores").select("name").in("id", scope.storeIds);
+      if (mineError) return json({ ok: false, error: "店舗の確認に失敗しました。もう一度お試しください" }, 500);
+      const names = new Set((mine ?? []).map((s: any) => String(s.name)));
+      if (!names.has(fromStore) && !names.has(toStore)) return json({ ok: false, error: "移動元か移動先に、自分の会社の店舗を選んでください" }, 403);
+    }
 
     const itemsIn = Array.isArray(body.items) ? body.items : [];
     if (!itemsIn.length) return json({ ok: false, error: "商品を1つ以上追加してください" }, 400);

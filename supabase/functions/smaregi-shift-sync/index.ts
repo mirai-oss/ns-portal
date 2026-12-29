@@ -4,6 +4,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { getContractToken, resolveStoreContract, staffIdsByUser, API_BASE } from "../_shared/smaregi-contracts.ts";
 import { verifiedUid } from "../_shared/auth-verify.ts";
+import { extScope } from "../_shared/ext-scope.ts";
 
 // 2026-10-17 担当D: 複数契約対応。シフトは店舗単位の操作なので、店舗の運営（＝スマレジ契約）で送り先の契約を決める
 // （店舗の対応は store_external_mappings の有効期間で引く＝運営変更の前後で別契約に切り替わる。判定日はシフトの日付）。
@@ -33,6 +34,8 @@ function addOneDay(dateStr: string): string {
 async function callerAllowed(sb: any, uid: string, storeId: string): Promise<boolean> {
   const { data: caller } = await sb.from("users").select("role,is_active,is_master").eq("id", uid).single();
   if (!caller || !caller.is_active) return false;
+  const scope = await extScope(sb, uid);
+  if (scope.external && !scope.storeIds.includes(storeId)) return false;
   if (caller.is_master || ["CEO", "HQ", "TEAM"].includes(caller.role)) return true;
   if (caller.role === "TENCHO") {
     const { data: us } = await sb.from("user_stores").select("store_id").eq("user_id", uid).eq("store_id", storeId).maybeSingle();

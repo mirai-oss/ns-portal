@@ -3,6 +3,7 @@
 // 経費: 提出すると「承認待ち」で入る（承認者は経費申請の承認ルールで自動決定。社長・本部が申請履歴で承認）。
 // 見積もり: 承認は無く、本部が申請履歴の「見積もり」で比較して見る。写真は非公開バケット(経費=report-photos / 見積=quote-photos)へ。
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { extScope } from "../_shared/ext-scope.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, content-type, apikey, x-client-info" };
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, "Content-Type": "application/json" } });
@@ -76,6 +77,10 @@ Deno.serve(async (req) => {
       if (okError) return json({ ok: false, error: "店舗の確認に失敗しました。もう一度お試しください" }, 500);
       const okIds = new Set((okStores ?? []).map((s: any) => String(s.id)));
       stores = stores.filter((s: any) => okIds.has(String(s.id)));
+    }
+    if (me) {
+      const scope = await extScope(sb, me.id);
+      if (scope.external) stores = stores.filter((s: any) => scope.storeIds.includes(String(s.id)));
     }
 
     if (body.action === "options") {
