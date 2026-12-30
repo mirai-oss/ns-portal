@@ -128,7 +128,7 @@ input[type=radio]{width:20px;height:20px;min-height:0;flex:none;accent-color:var
 <div id="app"><p style="padding:20px">読み込み中…</p></div>
 <div id="toast" aria-live="polite"></div>
 <script type="module">
-import {KIND,MEDIA_NAMES,matchShop,countOf,near,keyOf} from "./menu-match.js?v=1";
+import {KIND,MEDIA_NAMES,matchShop,countOf,near,keyOf} from "./menu-match.js?v=2";
 /* 認証・セッションは shukyaku.html 等と同一実装（nsportal_session_v1 の形式は変更しない） */
 const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
 const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
@@ -189,6 +189,7 @@ function sayOf(r){
     for(const d of ds)out.push(d>0?["up",`レジの方が${yen(d)}高い`]:["down",`レジの方が${yen(-d)}安い`]);
   }
   if(r.state==="unit")out.push(["down",`レジは「${r.pos.n}」。本数などが違うかもしれません`]);
+  if(r.twin)out.push(["sub","同じ名前の品がほかにもあり、レジのどちらか見分けられません"]);
   if(r.apart)out.push(["down","媒体どうしで値段が違います"]);
   return out;
 }

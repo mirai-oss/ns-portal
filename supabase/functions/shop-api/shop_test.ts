@@ -337,6 +337,10 @@ Deno.test("メニュー: 値段の違い・本数・似た名前・ランチ・�
   assertEquals(go([{ store_id: "s2", name_key: k, pos_name: "鶏ユッケ" }])["food鳥ユッケ"].state, "diff"); assertEquals(go([{ store_id: "s2", name_key: k, pos_name: null }, { store_id: "s3", name_key: k, pos_name: "別の物" }])["food鳥ユッケ"].state, "guess");
   assertEquals(go([{ store_id: "s2", name_key: k, pos_name: "鶏ユッケ" }, { store_id: "s1", name_key: k, pos_name: null }])["food鳥ユッケ"].state, "skip");
 });
+Deno.test("メニュー: 同じ名前の品が2つあるとき、片方がレジと合えば、もう片方は違うと言わない", () => {
+  const go = (...ps: number[]) => (matchShop({ storeId: "s1", media: { tabelog: { at: "", list: [page("food", ...ps.map((p) => mi("王道の白", p)))] } } }, [rg("王道の白（味噌）", 1408)], []) as any[]).map((r) => [r.state, !!r.twin]);
+  assertEquals(go(1408, 1298), [["same", false], ["none", true]]); assertEquals(go(1300, 1298), [["diff", false], ["diff", false]]); assertEquals(go(1298), [["diff", false]]);
+});
 Deno.test("メニュー: 見えるのは自分のお店だけ・決められるのは本部と社長だけ・レジに無い商品は断る", async () => {
   const mk = () => { const f = fake(); f.T.shp_current = [{ brand_id: B1, media: "tabelog", menus: { at: "x", list: [] } }, { brand_id: B2, media: "tabelog", menus: { at: "x", list: [] } }]; f.T.mnu_links = [{ store_id: "s1", name_key: "a", pos_name: "枝豆" }, { store_id: "s2", name_key: "b", pos_name: "c" }];
     const from = f.sb.from; f.sb.from = (t: string) => { const q = from(t); q.upsert = (v: any, o: any) => { f.calls.push(["upsert", t, v, o]); return Promise.resolve({ data: null, error: null }); }; q.delete = () => { f.calls.push(["delete", t]); return q; }; return q; };

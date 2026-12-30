@@ -19,7 +19,7 @@ const yen=v=>{const n=Number(String(v??"").replace(/[^\d.]/g,""));return n>0?Mat
 
 /* shop = { storeId, media: { tabelog: { at, list }, … } }、register = レジの並び、links = [{ store_id, name_key, pos_name }]
    戻り値: 1品1行 { kind, head, name, id, prices: { 媒体: 円か null }, pos, state, guess, apart }
-     state: same 同じ／diff 値段が違う／unit 本数などが違うかも／guess 名前を確かめる／none レジに無い／skip レジに無いと人が決めた
+     state: same 同じ／diff 値段が違う／unit 本数などが違うかも／guess 名前を確かめる／none レジに無い（twin: 同じ名前の品があって見分けられない）／skip レジに無いと人が決めた
      apart: 媒体どうしで値段が違う */
 export function matchShop(shop,register,links){
   const by=new Map();for(const r of register||[]){const k=keyOf(r.n);if(k)(by.get(k)||by.set(k,[]).get(k)).push(r);}
@@ -48,6 +48,9 @@ export function matchShop(shop,register,links){
     const a=unitOf(r.name)||1,b=unitOf(r.pos.n)||1;
     r.state=a===b||ps.includes(r.pos.p)?"diff":ps.every(p=>p*b===r.pos.p*a)?"same":"unit";
   }
+  // 同じ名前の品が2つあって、片方の値段がレジと合うとき（もつ鍋と鶏鍋の「王道の白」など）: もう片方は、レジと見分けられないので「違う」と言わない
+  const sure=r=>r.state==="same"||r.state==="diff"&&Object.values(r.prices).includes(r.pos.p);
+  for(const r of rows)if(r.state==="diff"&&!sure(r)&&rows.some(x=>x!==r&&x.kind===r.kind&&x.key===r.key&&sure(x))){r.state="none";r.pos=null;r.twin=true;}
   return rows;
 }
 export const countOf=rows=>({diff:rows.filter(r=>r.state==="diff"||r.state==="unit"||r.apart).length,ask:rows.filter(r=>r.state==="guess").length,all:rows.length});
