@@ -317,3 +317,36 @@ Deno.test("Retty: 閉じている間は、見えるだけで何も頼まない�
     { const f = mk([]); await assertRejects(() => handle(f.sb, who(true), { ...add, media: { retty: { no: "", own: { courses: "99" } } } }), Error, "選べないコース"); await assertRejects(() => handle(f.sb, who(true), { ...add, u: { ...u, seat: false }, media: { retty: { no: "", own: {} } } }), Error, "1つ以上"); assertEquals(f.calls, []); }
   } finally { Object.assign(CAN, keep); Object.assign(OPS, keepO); }
 });
+
+// ---- メニュー（媒体とレジの値段）----
+import { countOf as menuCount, keyOf, matchShop, unitOf } from "../../../menu-match.js";
+const mi = (name: string, price: any) => ({ name, price: String(price), note: "", mark: "", photo: false }), page = (kind: string, ...items: any[]) => ({ kind, name: "", updated: "", rows: [{ head: "見出し", note: "", items }] });
+const rg = (n: string, p: number, q = 5, l = false) => ({ n, c: "", l, q, p });
+Deno.test("メニュー: 名前の書き方だけの違いは同じ・違う物は同じにしない", () => {
+  for (const [a, b] of [["12．千葉(飯沼本家) 甲子", "千葉（飯沼本家）甲子"], ["【濃厚出汁】 だし巻き玉子", "だし巻き玉子"], ["黒霧島", "芋）黒霧島"], ["ライム・サワー", "らいむサワー"], ["もも", "もも（2本）"]]) assertEquals(keyOf(a), keyOf(b));
+  assert(keyOf("ウーロン茶") !== keyOf("ウーロンハイ")); assert(keyOf("【限定】") !== ""); assertEquals([unitOf("もも（２本）"), unitOf("もも"), unitOf("〆の餅 3個")], [2, 0, 3]);
+});
+Deno.test("メニュー: 値段の違い・本数・似た名前・ランチ・人が決めた結び付き", () => {
+  const shop = { storeId: "s1", media: { tabelog: { at: "", list: [page("food", mi("枝豆", 528), mi("もも", 198), mi("レバー", 220), mi("焼き鳥5本盛り合わせ", 1628), mi("鳥ユッケ", 1098), mi("謎の一品", 100), mi("時価の魚", ""), mi("きじ焼き丼", 649)), page("lunch", mi("きじ焼き丼", 1100))] }, retty: { at: "", list: [page("food", mi("枝豆", 499))] } } };
+  const reg = [rg("枝豆", 499), rg("もも（2本）", 396), rg("レバー（2本）", 462), rg("焼き鳥五種盛り合わせ", 1628), rg("鶏ユッケ", 1078), rg("時価の魚", 2000), rg("きじ焼き丼", 1100, 99, true), rg("きじ焼き丼", 649, 5)];
+  const go = (links: any[] = []) => Object.fromEntries(matchShop(shop, reg, links).map((r: any) => [r.kind + r.name, r])), a = go();
+  assertEquals(Object.entries(a).map(([k, r]: any) => [k, r.state, r.apart]), [["food枝豆", "diff", true], ["foodもも", "same", false], ["foodレバー", "unit", false], ["food焼き鳥5本盛り合わせ", "same", false], ["food鳥ユッケ", "guess", false], ["food謎の一品", "none", false], ["food時価の魚", "same", false], ["foodきじ焼き丼", "same", false], ["lunchきじ焼き丼", "same", false]]);
+  assertEquals(a["food鳥ユッケ"].guess.p, 1078); assertEquals(menuCount(Object.values(a)), { diff: 2, ask: 1, all: 9 });
+  const k = keyOf("鳥ユッケ"); assertEquals(go([{ store_id: "s1", name_key: k, pos_name: "鶏ユッケ" }])["food鳥ユッケ"].state, "diff"); assertEquals(go([{ store_id: "s1", name_key: k, pos_name: null }])["food鳥ユッケ"].state, "skip");
+  // ほかの店で決めた結び付きは使う。ほかの店の「レジに無い」と、この店のレジに無い商品は使わない。この店で決めた物が先
+  assertEquals(go([{ store_id: "s2", name_key: k, pos_name: "鶏ユッケ" }])["food鳥ユッケ"].state, "diff"); assertEquals(go([{ store_id: "s2", name_key: k, pos_name: null }, { store_id: "s3", name_key: k, pos_name: "別の物" }])["food鳥ユッケ"].state, "guess");
+  assertEquals(go([{ store_id: "s2", name_key: k, pos_name: "鶏ユッケ" }, { store_id: "s1", name_key: k, pos_name: null }])["food鳥ユッケ"].state, "skip");
+});
+Deno.test("メニュー: 見えるのは自分のお店だけ・決められるのは本部と社長だけ・レジに無い商品は断る", async () => {
+  const mk = () => { const f = fake(); f.T.shp_current = [{ brand_id: B1, media: "tabelog", menus: { at: "x", list: [] } }, { brand_id: B2, media: "tabelog", menus: { at: "x", list: [] } }]; f.T.mnu_links = [{ store_id: "s1", name_key: "a", pos_name: "枝豆" }, { store_id: "s2", name_key: "b", pos_name: "c" }];
+    const from = f.sb.from; f.sb.from = (t: string) => { const q = from(t); q.upsert = (v: any, o: any) => { f.calls.push(["upsert", t, v, o]); return Promise.resolve({ data: null, error: null }); }; q.delete = () => { f.calls.push(["delete", t]); return q; }; return q; };
+    f.sb.rpc = (n: string, a: any) => { f.calls.push([n, a]); return Promise.resolve({ data: { s1: [rg("枝豆", 499)] }, error: null }); }; return f; };
+  const f = mk(), r: any = await handle(f.sb, who(false), { action: "menus" });
+  assertEquals([r.canEdit, r.shops.map((x: any) => [x.brandId, x.name, Object.keys(x.media)]), r.links], [false, [[B1, "見本の店", ["tabelog"]]], [{ store_id: "s1", name_key: "a", pos_name: "枝豆" }]]); assertEquals(f.calls, [["mnu_register", { p_stores: ["s1"] }]]);
+  await assertRejects(() => handle(mk().sb, who(false), { action: "menuLink", brandId: B1, key: "a", pos: "枝豆" }), Error, "社長・本部だけ"); await assertRejects(() => handle(mk().sb, who(true), { action: "menuLink", brandId: B2, key: "a", pos: null }), Error, "操作できません");
+  await assertRejects(() => handle(mk().sb, who(true), { action: "menuLink", brandId: B1, key: "a", pos: "無い物" }), Error, "レジにありません"); await assertRejects(() => handle(mk().sb, who(true), { action: "menuLink", brandId: B1, key: "", pos: null }), Error, "名前"); await assertRejects(() => handle(mk().sb, who(true), { action: "menuLink", brandId: B1, key: "a" }), Error, "選んで");
+  const g = mk(); await handle(g.sb, who(true), { action: "menuLink", brandId: B1, key: "a", pos: "枝豆" }); const u = g.calls.find((x) => x[0] === "upsert"); assertEquals([u[1], u[2].store_id, u[2].name_key, u[2].pos_name, u[2].updated_by], ["mnu_links", "s1", "a", "枝豆", "u1"]);
+  const h = mk(); await handle(h.sb, who(true), { action: "menuLink", brandId: B1, key: "a", undo: true }); assert(h.calls.some((x) => x[0] === "delete") && !h.calls.some((x) => x[0] === "upsert"));
+  // 店舗情報の画面には、メニューを送らない（重くしない）
+  const w = fake(); w.T.shp_current = [{ brand_id: B1, media: "tabelog", fields: { name: "x", menus: { at: "x" } }, read_at: "2026-12-30T00:00:00Z" }]; assertEquals(((await handle(w.sb, who(true), { action: "get", brandId: B1 })) as any).media.find((m: any) => m.media === "tabelog").raw, { name: "x" });
+});
