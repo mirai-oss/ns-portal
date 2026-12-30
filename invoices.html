@@ -5924,6 +5924,8 @@ const ARJ_AUTO_RULES={
 };
 function arjRuleFor_(source){ const k=String(source||""); return ARJ_AUTO_RULES[k]||(/uber/i.test(k)?ARJ_AUTO_RULES["Uber Eats"]:null); }
 function arjSalesAccountName_(tenantId){ return "飲食売上"; } // 2026-10-13: N-Styleもトーホーと同じ飲食売上
+// 2026-12-30: 部門名と補助科目名が別の書き方の店は、ここに「部門名: 補助科目名」を足す
+const ARJ_SUB_ALIAS={"うらやましか/多摩センター":"多摩/うらやましか"};
 function arjSubLabelForDept_(account,dept){
   const norm=x=>String(x||"").normalize("NFKC").replace(/[\s\/]/g,"");
   const names=(ARJ_STATE.subAccountsByAccountName&&ARJ_STATE.subAccountsByAccountName.get(account))||[];
@@ -5934,6 +5936,10 @@ function arjSubLabelForDept_(account,dept){
     const key=x=>String(x||"").normalize("NFKC").split("/").map(v=>v.replace(/\s/g,"")).filter(Boolean).sort().join("/");
     const k=key(dept.name);
     if(k.includes("/")){ const c=names.filter(n=>key(n)===k); if(c.length===1) sub=c[0]; }
+  }
+  if(!sub){
+    const alias=Object.keys(ARJ_SUB_ALIAS).find(k=>norm(k)===want);
+    if(alias) sub=names.find(n=>norm(n)===norm(ARJ_SUB_ALIAS[alias]));
   }
   if(!sub){
     const code=(String(dept.name).match(/^(\d+)/)||[])[1];
