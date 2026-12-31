@@ -25,6 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
       - name: 設定チェック（未設定ならスキップ）
         run: |
           if [ -z "${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}" ]; then
@@ -49,7 +50,7 @@ jobs:
             -d "$BODY")
           HTTP_CODE=$(echo "$RES" | tail -1)
           BODY_TEXT=$(echo "$RES" | sed '$d')
-          echo "$BODY_TEXT"
+          echo "$BODY_TEXT" | node .github/scripts/log-counts.mjs
           if [ "$HTTP_CODE" != "200" ]; then
             echo "::error::labor-allocation-compareが失敗しました（HTTP $HTTP_CODE）"
             exit 1

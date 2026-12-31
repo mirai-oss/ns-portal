@@ -35,6 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
+      - uses: actions/checkout@v4
       - name: 設定チェック
         run: |
           if [ -z "${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}" ]; then
@@ -49,7 +50,7 @@ jobs:
         run: |
           RES=$(curl -s -X POST "https://uuvsxzhpxtghojoubjcc.supabase.co/functions/v1/smaregi-attendance-backfill-check" \
             -H "Authorization: Bearer $SR_KEY" -H "Content-Type: application/json" -d '{}')
-          echo "$RES"
+          echo "$RES" | node .github/scripts/log-counts.mjs
           PENDING=$(echo "$RES" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{console.log(JSON.parse(d).pendingCount||0)}catch(e){console.log(0)}})")
           echo "新規登録者数: $PENDING"
           echo "pending=$PENDING" >> "$GITHUB_OUTPUT"
@@ -73,7 +74,7 @@ jobs:
               -H "Authorization: Bearer $SR_KEY" -H "Content-Type: application/json" -d "$BODY")
             HTTP_CODE=$(echo "$RES" | tail -1)
             BODY_TEXT=$(echo "$RES" | sed '$d')
-            echo "$BODY_TEXT"
+            echo "$BODY_TEXT" | node .github/scripts/log-counts.mjs
             if [ "$HTTP_CODE" != "200" ]; then
               echo "::warning::$FROM〜$TOの取得が失敗しました（HTTP $HTTP_CODE）。翌日以降の再実行に期待する"
             fi
@@ -89,7 +90,7 @@ jobs:
             -H "Authorization: Bearer $SR_KEY" -H "Content-Type: application/json" -d '{"mark":true}')
           HTTP_CODE=$(echo "$RES" | tail -1)
           BODY_TEXT=$(echo "$RES" | sed '$d')
-          echo "$BODY_TEXT"
+          echo "$BODY_TEXT" | node .github/scripts/log-counts.mjs
           # 2026-12-22 担当D: 印の書き込みに失敗したら、ワークフローも失敗で止める（失敗を見ずに終わると、毎朝「印なし」のまま全員分を取り込み直してしまう）
           if [ "$HTTP_CODE" != "200" ] || ! echo "$BODY_TEXT" | grep -q '"ok":true'; then
             echo "::error::取り込み済みの印の書き込みに失敗しました（HTTP $HTTP_CODE）"

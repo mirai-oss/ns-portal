@@ -60,6 +60,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v4
       - name: smaregi-affiliation-syncを呼び出す
         env:
           SR_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -80,7 +81,7 @@ jobs:
             -H "Authorization: Bearer $SR_KEY" -H "Content-Type: application/json" -d "$BODY")
           HTTP_CODE=$(echo "$RES" | tail -1)
           BODY_TEXT=$(echo "$RES" | sed '$d')
-          echo "$BODY_TEXT"
+          echo "$BODY_TEXT" | node .github/scripts/log-counts.mjs
           if [ "$HTTP_CODE" != "200" ]; then echo "::error::失敗しました（HTTP $HTTP_CODE）"; exit 1; fi
           OK=$(echo "$BODY_TEXT" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{console.log(JSON.parse(d).ok)}catch(e){console.log('false')}})")
-          if [ "$OK" != "true" ]; then echo "::error::一部でエラーまたは見送りがありました（上のJSON参照）"; exit 1; fi
+          if [ "$OK" != "true" ]; then echo "::error::一部でエラーまたは見送りがありました（中身はログに出しません。担当が確認します）"; exit 1; fi
