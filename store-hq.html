@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>お店の仕事（本部）</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--ink:#1f2328;--muted:#5f6871;--line:#dfe3e8;--accent:#1a73e8;--on-accent:#fff;--accent-soft:#e8f0fe;--warn:#a34c06;--warn-soft:#fff4e5;--bad:#c62828;--bad-soft:#fdecec;--ok:#2b6b3a;--ok-soft:#e9f4ea}
+@media(prefers-color-scheme:dark){:root{--bg:#16181c;--card:#1f2227;--ink:#eceef1;--muted:#a8b0b9;--line:#383d45;--accent:#7fb0f8;--on-accent:#0d1117;--accent-soft:#22304a;--warn:#f0b05a;--warn-soft:#382a15;--bad:#f28b82;--bad-soft:#3d2221;--ok:#8fce9b;--ok-soft:#1f3324}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--ink);font-size:15px;line-height:1.55;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;padding:16px;-webkit-text-size-adjust:100%}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.w{max-width:1160px;margin:0 auto;display:grid;grid-template-columns:360px minmax(0,1fr);gap:20px;align-items:start}
+.c{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px;min-width:0}
+h2{font-size:17px;margin-bottom:10px}
+.sub{color:var(--muted);font-size:14px}
+label.f,.f{display:block;font-weight:600;margin:14px 0 6px}
+textarea,input[type=text],input[type=date],select{width:100%;min-height:44px;padding:8px 10px;font-size:16px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+textarea{min-height:84px;resize:vertical}
+.g{display:flex;flex-wrap:wrap;gap:8px}
+.g button,.b{min-height:44px;padding:4px 14px;border:1px solid var(--line);border-radius:8px;background:var(--card);font-weight:500}
+.g button.on{border:2px solid var(--accent);background:var(--accent-soft);color:var(--accent);font-weight:700}
+.b.p{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:700}
+.b.full{width:100%;min-height:50px;margin-top:16px}
+.lk{min-height:44px;padding:0 4px;border:0;background:none;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.err{color:var(--bad);font-weight:600}
+.r{border-top:1px solid var(--line);padding:12px 0}
+.r:first-of-type{border-top:0;padding-top:0}
+.r .t{font-weight:700}
+.tag{display:inline-block;padding:0 8px;border-radius:4px;font-size:13px;line-height:22px;font-weight:600;background:var(--bg);color:var(--muted);margin-right:6px}
+.tag.w1{background:var(--warn-soft);color:var(--warn)}.tag.b1{background:var(--bad-soft);color:var(--bad)}.tag.o1{background:var(--ok-soft);color:var(--ok)}
+.pics{display:flex;gap:12px;flex-wrap:wrap;margin:10px 0}
+.pics figure{width:220px;max-width:100%}
+.pics img{width:100%;height:160px;object-fit:cover;border-radius:8px;display:block;border:1px solid var(--line)}
+.pics button{display:block;width:100%;border:0;background:none;padding:0}
+.pics figcaption{font-size:13px;color:var(--muted)}
+.i{display:flex;gap:4px 12px;flex-wrap:wrap;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.i>b{flex:1 1 180px;font-weight:500}
+.i img{width:56px;height:42px;object-fit:cover;border-radius:5px;display:block}
+.i button{border:0;background:none;padding:0}
+details{border:1px solid var(--line);border-radius:8px;padding:0 12px;margin-top:8px}
+summary{min-height:46px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;cursor:pointer;font-weight:700}
+summary .sub{font-weight:400;margin-left:auto}
+.bg{position:fixed;inset:0;z-index:20;display:flex;align-items:flex-start;justify-content:center;padding:6vh 14px;overflow:auto;background:rgba(0,0,0,.5)}
+.md{width:100%;max-width:640px;padding:18px;border-radius:12px;background:var(--card)}
+.md img{max-width:100%;max-height:70vh;display:block;margin:0 auto}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:30;max-width:calc(100% - 24px);padding:12px 18px;border-radius:8px;background:var(--ink);color:var(--bg);font-weight:600}
+@media(max-width:900px){.w{grid-template-columns:minmax(0,1fr);gap:0}body{padding:12px}}
+</style>
+</head>
+<body>
+<div id="app"><p class="sub">読み込んでいます</p></div><div id="ov"></div><div id="tw" aria-live="polite"></div>
+<script>
+(()=>{
+"use strict";
+/* お店の仕事の本部側（2026-12-31）: お店へのお願い・返事の確認・故障・1日の記録。受け口は EF store-work。社長と本部だけ。?demo=1 は見本 */
+const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co",SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr",LS_KEY="nsportal_session_v1",DEMO=new URLSearchParams(location.search).get("demo")==="1";
+const $=id=>document.getElementById(id),esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])),uuid=()=>crypto.randomUUID();
+const sess={get(){try{return JSON.parse(localStorage.getItem(LS_KEY))}catch(e){return null}},set(v){try{localStorage.setItem(LS_KEY,JSON.stringify(v))}catch(e){}}};
+async function api(path,opt,token){const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),20000);try{const r=await fetch(SUPA_URL+path,{...opt,signal:ac.signal,headers:{"apikey":SUPA_KEY,"Content-Type":"application/json",...(token?{"Authorization":"Bearer "+token}:{})}});let b=null;try{b=JSON.parse(await r.text())}catch(e){}return {ok:r.ok&&b!==null,status:r.status,body:b}}catch(e){return {ok:false,status:0,body:{error:"通信できませんでした。もう一度押してください"}}}finally{clearTimeout(tm)}}
+async function call(action,x={}){
+  if(DEMO)return demo(action,x);
+  const s=sess.get(),opt={method:"POST",body:JSON.stringify({action,...x})};if(!s)return {ok:false,status:401,body:{error:"ポータルでログインしてから開いてください",code:"login"}};
+  let r=await api("/functions/v1/store-work",opt,s.at);
+  if(r.status===401){const f=await api("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:s.rt})});if(f.ok){sess.set({at:f.body.access_token,rt:f.body.refresh_token,uid:f.body.user.id});r=await api("/functions/v1/store-work",opt,f.body.access_token)}else if(f.status===0||f.status>=500)return f;}
+  return r;
+}
+const jst=t=>new Date(new Date(t).getTime()+9*36e5),hm=t=>jst(t).toISOString().slice(11,16),md=t=>{const d=jst(t);return `${d.getUTCMonth()+1}/${d.getUTCDate()}`},dm=d=>`${+d.slice(5,7)}/${+d.slice(8)}`,FS={new:"受付",arranging:"業者を手配中",fixed:"修理済み"},ST={open:["まだ","w1"],again:["もう一度を待っている","w1"],done:["確認待ち","b1"],ok:["終わり","o1"],cancelled:["取り消し",""]};
+let me,D,day,sel={store:"",date:""},f,busy=false;
+const blank=()=>({id:uuid(),stores:me.stores.length===1?[me.stores[0].id]:[],title:"",photo:null,when:"today",date:"",blob:null,url:null});
+function toast(t){$("tw").innerHTML=`<div class="toast">${esc(t)}</div>`;clearTimeout(toast.t);toast.t=setTimeout(()=>$("tw").innerHTML="",3200);}
+const due=r=>r.urgent?"今すぐ":r.due_on?dm(r.due_on)+" まで":"";
+const pic=(u,c)=>u?`<figure><button data-a="see" data-u="${esc(u)}" aria-label="${c}を大きく見る"><img src="${esc(u)}" alt=""></button><figcaption>${c}</figcaption></figure>`:"";
+const pics=r=>r.photo||r.reply_photo?`<div class="pics">${pic(r.photo,"本部の写真")}${pic(r.reply_photo,"お店が直した写真")}</div>`:"";
+const head=r=>`<div class="t">${esc(r.title)}</div><p class="sub">${esc(r.store)}　${due(r)?due(r)+"　":""}${md(r.created_at)} ${esc(r.from)}さんが送信</p>`;
+function formV(){return `<section class="c" id="form"><h2>お店にお願いを送る</h2>
+ <span class="f">お店</span><div class="g">${me.stores.map(s=>`<button data-a="fs" data-v="${s.id}" class="${f.stores.includes(s.id)?"on":""}" aria-pressed="${f.stores.includes(s.id)}">${esc(s.name)}</button>`).join("")}</div>
+ <label class="f" for="ft">お願いする内容</label><textarea id="ft" maxlength="120" placeholder="例：看板の電気をつけてください">${esc(f.title)}</textarea>
+ <span class="f">直した写真</span><div class="g"><button data-a="fp" data-v="1" class="${f.photo===true?"on":""}" aria-pressed="${f.photo===true}">写真を送ってもらう</button><button data-a="fp" data-v="0" class="${f.photo===false?"on":""}" aria-pressed="${f.photo===false}">写真はいらない</button></div>
+ <span class="f">いつまで</span><div class="g">${[["now","今すぐ"],["today","今日中"],["date","日を選ぶ"],["none","決めない"]].map(([k,v])=>`<button data-a="fw" data-v="${k}" class="${f.when===k?"on":""}" aria-pressed="${f.when===k}">${v}</button>`).join("")}</div>${f.when==="date"?`<input type="date" id="fd" aria-label="期限の日" min="${D.date}" value="${f.date}" style="margin-top:8px">`:""}
+ <span class="f">見せたい写真（なくても送れます）</span>${f.url?`<div class="pics"><figure><img src="${f.url}" alt="見せたい写真"></figure></div>`:""}<div class="g"><button data-a="pick">${f.url?"選び直す":"写真を選ぶ"}</button>${f.url?`<button data-a="nopic">外す</button>`:""}</div><input type="file" id="fi" accept="image/*" hidden>
+ <p class="err" id="fe" role="alert" style="margin-top:10px"></p><button class="b p full" data-a="send">お店の iPad に送る</button></section>`;}
+function dayV(){
+  if(!day)return "";const T=m=>m==null?"":m>1440?`深夜 ${Math.floor(m/60)-24}:${String(m%60).padStart(2,"0")}`:`${Math.floor(m/60)}:${String(m%60).padStart(2,"0")}`;
+  return day.lists.filter(l=>l.items.length).map(l=>{const n=l.items.filter(i=>!i.rec).length;return `<details data-k="${l.id}"${dayV.open?.has(l.id)?" open":""}><summary>${esc(l.name)}${l.close?`<span class="tag o1">終わり</span>${l.close.late?`<span class="tag w1">遅れ</span>`:""}`:l.late?`<span class="tag b1">終わっていない</span>`:`<span class="tag">あと${n}つ</span>`}<span class="sub">${l.close?`${hm(l.close.at)} ${esc(l.close.by)}`:`締切 ${T(l.due)}`}</span></summary>${l.items.map(i=>{const r=i.rec,v=!r?`<span class="sub">まだ</span>`:r.result==="skip"?`<span class="tag w1">できない</span>${esc(r.fix)}`:i.kind==="temp"?`${r.result==="ng"?`<span class="tag b1">高い</span>`:""}${Number(r.temp)}℃ ${esc(r.fix)}`:r.result==="ng"?`<span class="tag w1">問題あり</span>${esc(r.fix)}`:`<span class="tag o1">${i.kind==="ask"||i.kind==="health"?"問題なし":"できた"}</span>`;return `<div class="i"><b>${esc(i.label)}</b>${r?.photo?`<button data-a="see" data-u="${esc(r.photo)}" aria-label="${esc(i.label)}の写真を大きく見る"><img src="${esc(r.photo)}" alt=""></button>`:""}<span>${v}</span>${r?`<span class="sub">${hm(r.at)} ${esc(r.by)}</span>`:""}</div>`}).join("")}</details>`}).join("");
+}
+function render(){
+  if($("ft"))f.title=$("ft").value;if($("fd"))f.date=$("fd").value;const y=scrollY,R=s=>D.requests.filter(r=>s.includes(r.status)),wait=R(["done"]),open=R(["open","again"]),old=R(["ok","cancelled"]),fa=D.faults.filter(x=>x.status!=="fixed"),fx=D.faults.filter(x=>x.status==="fixed");
+  $("app").innerHTML=`<div class="w"><div>${formV()}</div><div>
+  ${wait.length?`<section class="c"><h2>返事の確認　${wait.length}件</h2>${wait.map(r=>`<div class="r">${head(r)}${pics(r)}<p>${esc(r.by)}さん　${md(r.done_at)} ${hm(r.done_at)}${r.reply_note?`<br>「${esc(r.reply_note)}」`:""}</p><div class="g" style="margin-top:10px"><button class="b p" data-a="ok" data-id="${r.id}">OK</button><button data-a="again" data-id="${r.id}">もう一度お願いする</button></div></div>`).join("")}</section>`:""}
+  ${fa.length?`<section class="c"><h2>故障　${fa.length}件</h2>${fa.map(x=>`<div class="r"><div class="t">${x.stops?`<span class="tag b1">営業に困る</span>`:""}${esc(x.place)}</div><p class="sub">${esc(x.store)}　${md(x.at)} ${hm(x.at)} ${esc(x.by)}さん</p>${x.memo?`<p>${esc(x.memo)}</p>`:""}<div class="pics">${pic(x.photo,"故障の写真")}</div><div class="g">${Object.entries(FS).map(([k,v])=>`<button data-a="fault" data-id="${x.id}" data-v="${k}" class="${x.status===k?"on":""}" aria-pressed="${x.status===k}">${v}</button>`).join("")}</div></div>`).join("")}</section>`:""}
+  <section class="c"><h2>お店の返事を待っている　${open.length}件</h2>${open.length?open.map(r=>`<div class="r">${head(r)}${r.status==="again"?`<p><span class="tag w1">もう一度</span>${esc(r.again_note)}</p>`:""}${pics(r)}<button class="lk" data-a="cancel" data-id="${r.id}">取り消す</button></div>`).join(""):`<p class="sub">ありません</p>`}</section>
+  <section class="c"><h2>1日の記録</h2><div class="g"><select id="ds" aria-label="お店" style="width:auto">${me.stores.map(s=>`<option value="${s.id}"${s.id===sel.store?" selected":""}>${esc(s.name)}</option>`).join("")}</select><input type="date" id="dd" aria-label="日付" max="${D.date}" value="${sel.date}" style="width:auto"></div><div id="dv">${dayV()}</div><button class="lk" data-a="pins">番号を忘れた人の番号を消す</button></section>
+  ${old.length||fx.length?`<details class="c" id="old"${render.old?" open":""}><summary style="padding:0">30日の終わった分<span class="sub">お願い ${old.length}件・故障 ${fx.length}件</span></summary>${old.map(r=>`<div class="r">${head(r)}<span class="tag ${ST[r.status][1]}">${ST[r.status][0]}</span>${r.by?esc(r.by)+"さん":""}${pics(r)}</div>`).join("")}${fx.map(x=>`<div class="r"><div class="t">故障: ${esc(x.place)}</div><p class="sub">${esc(x.store)}　${md(x.at)}　修理済み</p></div>`).join("")}</details>`:""}
+  </div></div>`;
+  $("ds").onchange=e=>{sel.store=e.target.value;loadDay()};$("dd").onchange=e=>{if(e.target.value){sel.date=e.target.value;loadDay()}};
+  $("dv").addEventListener("toggle",e=>{dayV.open??=new Set();e.target.open?dayV.open.add(e.target.dataset.k):dayV.open.delete(e.target.dataset.k)},true);if($("old"))$("old").ontoggle=e=>{render.old=e.target.open};
+  $("fi").onchange=e=>{const x=e.target.files[0];if(!x)return;const u=URL.createObjectURL(x),im=new Image();im.onload=()=>{const k=Math.min(1,1600/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext("2d").drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>{f.blob=b;f.url=URL.createObjectURL(b);render()},"image/jpeg",.82)};im.onerror=()=>toast("写真を読めませんでした");im.src=u};
+  scrollTo(0,y);
+}
+async function loadDay(){const s=sel.store,d=sel.date,r=await call("day",{store_id:s,date:d});if(s!==sel.store||d!==sel.date)return;if(r.ok){day=r.body.day;render()}else toast(r.body?.error);}
+async function load(){const r=await call("hq_list");if(!r.ok)return D?toast(r.body?.error):stop(r.body?.error);D=r.body;if(!sel.date){sel.date=D.date;sel.store=me.stores[0].id;}const q=await call("day",{store_id:sel.store,date:sel.date});if(q.ok)day=q.body.day;render();}
+function stop(m){$("app").innerHTML=`<section class="c"><p>${esc(m||"読み込めませんでした。少し待って開き直してください")}</p></section>`;}
+async function go(action,x,msg){if(busy)return false;busy=true;const r=await call(action,x);busy=false;if(!r.ok){toast(r.body?.error||"うまくいきませんでした");if(r.body?.code==="conflict")load();return false}if(msg)toast(msg);await load();return true;}
+function modal(h){$("ov").innerHTML=`<div class="bg"><div class="md" role="dialog" aria-modal="true">${h}</div></div>`;$("ov").querySelector("textarea,button")?.focus();}
+const shut=()=>$("ov").innerHTML="";let yes;
+const sure=(t,b,cb)=>{yes=cb;modal(`<h2>${esc(t)}</h2><div class="g" style="margin-top:14px"><button class="b p" data-a="yes">${b}</button><button data-a="close">やめる</button></div>`)};
+const A={
+ fs(d){f.stores=f.stores.includes(d.v)?f.stores.filter(x=>x!==d.v):[...f.stores,d.v];render()},fp(d){f.photo=d.v==="1";render()},fw(d){f.when=d.v;render()},pick(){$("fi").click()},nopic(){f.blob=f.url=null;render()},
+ async send(){f.title=$("ft").value.trim();if($("fd"))f.date=$("fd").value;const m=!f.stores.length?"お店を選んでください":!f.title?"お願いする内容を書いてください":f.photo===null?"直した写真を送ってもらうかを選んでください":f.when==="date"&&!f.date?"期限の日を選んでください":"";$("fe").textContent=m;if(m||busy)return;
+  let photo;if(f.blob&&!DEMO){busy=true;const u=await call("hq_upload",{store_id:f.stores[0]});let ok=u.ok;if(ok)ok=await fetch(u.body.url,{method:"PUT",headers:{"Content-Type":"image/jpeg"},body:f.blob}).then(r=>r.ok,()=>false);busy=false;if(!ok)return void($("fe").textContent="写真を送れませんでした。もう一度押してください");photo=u.body.path;}
+  const x={send_id:f.id,store_ids:f.stores,title:f.title,need_photo:f.photo,urgent:f.when==="now",due_on:f.when==="today"?D.date:f.when==="date"?f.date:null,photo:photo||(DEMO?f.url:null)},old=f;if($("ft"))$("ft").value="";f=blank();if(!await go("hq_send",x,"お店の iPad に送りました")){f=old;$("ft").value=old.title;render();}},
+ ok(d){go("hq_ok",{id:d.id},"終わりにしました")},cancel(d){sure("このお願いを取り消しますか","取り消す",()=>go("hq_cancel",{id:d.id},"取り消しました"))},
+ again(d){A.id=d.id;modal(`<h2>どこを直してほしいですか</h2><textarea id="an" maxlength="200" aria-label="直してほしい所"></textarea><p class="err" id="ae" role="alert"></p><div class="g" style="margin-top:12px"><button class="b p" data-a="again2">もう一度お願いする</button><button data-a="close">やめる</button></div>`)},
+ again2(){const n=$("an").value.trim();if(!n){$("ae").textContent="直してほしい所を書いてください";return}shut();go("hq_again",{id:A.id,note:n},"お店の iPad に送りました")},
+ fault(d){const x=D.faults.find(y=>y.id===d.id);if(x.status===d.v)return;const g=()=>go("hq_fault",{id:d.id,status:d.v},`「${FS[d.v]}」にしました`);d.v==="fixed"?sure(`「${x.place}」を修理済みにしますか`,"修理済みにする",g):g()},
+ see(d){modal(`<img src="${esc(d.u)}" alt="写真"><div class="g" style="margin-top:12px"><button data-a="close">閉じる</button></div>`)},close:shut,yes(){shut();yes?.()},
+ async pins(){const r=await call("staff",{store_id:sel.store});if(!r.ok)return toast(r.body?.error);const p=r.body.staff.filter(x=>x.pin);modal(`<h2>番号を消す人</h2><p class="sub">消すと、次にその人が自分の名前を押したときに、新しい番号を決められます。</p><div class="g" style="margin:12px 0">${p.length?p.map(x=>`<button data-a="pin" data-id="${x.id}" data-n="${esc(x.name)}">${esc(x.name)}</button>`).join(""):"番号を決めた人は、まだいません"}</div><button class="b" data-a="close">閉じる</button>`)},
+ pin(d){sure(`${d.n}さんの番号を消しますか`,"消す",()=>go("pin_reset",{store_id:sel.store,user_id:d.id},"消しました"))}
+};
+document.addEventListener("click",e=>{if(e.target.classList.contains("bg"))return shut();const b=e.target.closest("[data-a]");if(b)A[b.dataset.a]?.(b.dataset)});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")shut()});
+const rest=()=>{if(document.visibilityState==="visible"&&D&&!busy&&!$("ov").innerHTML&&!document.activeElement?.matches?.("input,textarea,select")&&!DEMO)load()};setInterval(rest,60000);document.addEventListener("visibilitychange",rest);
+let dd;async function demo(a,x){const ok=b=>({ok:true,body:b}),now="2026-12-31T19:00:00+09:00",sv=(t,c)=>"data:image/svg+xml,"+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="${c}"/><text x="200" y="160" fill="#fff" font-size="28" text-anchor="middle">${t}</text></svg>`);
+ dd??={requests:[{id:"a",store:"見本の店",title:"看板の電気をつけてください",need_photo:true,urgent:true,status:"done",photo:sv("消えている看板","#3a3f4a"),reply_photo:sv("ついた看板","#b9770e"),reply_note:"電球を替えました",by:"佐藤",done_at:now,from:"本部",created_at:now},{id:"b",store:"見本の店",title:"傘立てを外に出してください",need_photo:false,due_on:"2027-01-02",status:"open",from:"本部",created_at:now}],faults:[{id:"f",store:"見本の店",place:"エアコン・換気",memo:"2番テーブルの上から水が落ちる",stops:false,status:"arranging",photo:sv("エアコン","#5b6b7b"),by:"田中",at:now}]};
+ const q=dd.requests.find(r=>r.id===x.id);
+ if(a==="me")return ok({admin:true,stores:[{id:"s",name:"見本の店"},{id:"t",name:"見本の2号店"}]});if(a==="hq_list")return ok({date:"2026-12-31",...dd});if(a==="staff")return ok({staff:[{id:"1",name:"佐藤",pin:true},{id:"2",name:"鈴木",pin:false}]});
+ if(a==="day")return ok({day:{lists:[{id:"o",name:"営業前の準備",due:680,close:{by:"佐藤",at:"2026-12-31T11:12:00+09:00",late:false},items:[{label:"照明・看板をつけた",kind:"check",rec:{result:"ok",by:"佐藤",at:"2026-12-31T11:02:00+09:00"}},{label:"客席を整えた",kind:"photo",rec:{result:"ok",by:"佐藤",at:"2026-12-31T11:08:00+09:00",photo:sv("客席","#6b8a5a")}}]},{id:"h",name:"衛生の記録",due:680,late:true,close:null,items:[{label:"冷蔵庫 1",kind:"temp",rec:{result:"ng",temp:12,fix:"店長に連絡した",by:"鈴木",at:"2026-12-31T11:10:00+09:00"}},{label:"冷凍庫",kind:"temp",rec:null}]}]}});
+ if(a==="hq_send")dd.requests=[...x.store_ids.map((s,i)=>({id:x.send_id+i,store:s==="s"?"見本の店":"見本の2号店",...x,status:"open",from:"本部",created_at:now})),...dd.requests];if(a==="hq_ok")q.status="ok";if(a==="hq_cancel")q.status="cancelled";if(a==="hq_again")Object.assign(q,{status:"again",again_note:x.note,reply_photo:null});if(a==="hq_fault")dd.faults.find(y=>y.id===x.id).status=x.status;return ok({});}
+(async()=>{const r=await call("me");if(!r.ok)return stop(r.body?.error);me=r.body;if(!me.admin)return stop("この画面は、社長と本部だけが使えます");if(!me.stores.length)return stop("始まっているお店が、まだありません");f=blank();await load();})();
+})();
+</script>
+</body>
+</html>

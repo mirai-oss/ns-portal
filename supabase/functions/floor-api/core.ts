@@ -182,8 +182,8 @@ async function withBook(sb: Sb, ids: string[], now: Date): Promise<string[]> {
 }
 
 /* ---- だれが使っているか ---- */
-type Actor = { kind: "device" | "user"; storeIds: string[]; user: string | null; device: string | null; manage: boolean; lead: boolean; label?: string };
-async function actorOf(sb: Sb, b: any, caller: () => Promise<Caller>, now: Date): Promise<Actor> {
+export type Actor = { kind: "device" | "user"; storeIds: string[]; user: string | null; device: string | null; manage: boolean; lead: boolean; label?: string };
+export async function actorOf(sb: Sb, b: any, caller: () => Promise<Caller>, now: Date): Promise<Actor> {
   if (b.device !== undefined && b.device !== null) {
     const d = /^[0-9a-f]{64}$/.test(String(b.device)) ? rows(await sb.from("flr_devices").select("id,store_id,label,last_seen_at,all_stores,created_by,stores(is_active)").eq("token_hash", await sha256Hex(String(b.device))).is("revoked_at", null))[0] : null;
     if (!d || d.stores?.is_active === false) return bad("この端末の登録が外れています。もう一度つないでください", "device_gone", 401);

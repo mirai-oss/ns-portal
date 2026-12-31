@@ -418,6 +418,7 @@ async function start(){
   await selectStore(me.stores.some(x=>x.id===s)?s:me.stores[0].id);
   if(DEMO&&Q.get("offline")==="1"){demoState.offline=true;load()}
   flush();
+  if(Q.get("book")==="1"&&day)book(); // お店の仕事（store.html）の「マニュアル」から開いたとき
 }
 
 /* ---- 入口 ---- */
