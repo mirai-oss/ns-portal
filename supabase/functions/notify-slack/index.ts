@@ -125,6 +125,9 @@ async function doSend(sb: any, b: SendBody, actor: string) {
   if (!channelKey) return json({ ok: false, error: "channel_key が必要です" }, 400);
   if (!text && !b.blocks) return json({ ok: false, error: "text か blocks が必要です" }, 400);
 
+  // 2026-12-31: 精算の古いGAS（更新が止まったシートを読む）の振込リマインドは送らない。正しい知らせは seisan-api が送る
+  if (b.source === "gas:seisan-dashboard" && b.event === "seisan_remind") return json({ ok: true, status: "suppressed" });
+
   // 冪等: dedupe_key が既に sent なら再送しない
   if (b.dedupe_key) {
     const { data: dup } = await sb.from("notification_deliveries").select("id,slack_channel_id,slack_ts,delivery_status")

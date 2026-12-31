@@ -8,6 +8,12 @@
 
 ---
 
+## 2026-12-31 精算の振込リマインドの誤通知を停止（本番反映済み）
+- 原因: 古いGAS（更新が止まったシートを読む）の振込リマインドが、12/23の対処の後も毎朝届いていた（送信元 gas:seisan-dashboard）。
+- notify-slack: その送信元の seisan_remind は送らずに捨てる。seisan-api: sd_cronNotify を追加し、通知は pg_cron `settle-notify-daily`（毎朝9:30）から直接送る。sd_cronDaily は通知を返さない。
+- 判定: 振込済みの店と、その月に明細・売上・発行が無い店は数えない。SQL は seisan-dashboard/supabase/2026-12-31_settle_notify_cron.sql。
+- 確認: 送らない確認用の呼び出しで当日のリマインド0件・二重登録0件。古い送信元は suppressed。定期実行での実送信はまだ起きていない。
+
 ## 2026-12-31 メニュー: 「レジを読み直す」ボタン
 - レジの値段を変えたあと、翌朝を待たずに比べられるようにした。shop-api の menuRegister が、ポータルの「再実行」と同じ頼み口（import_run_requests・job dinii-menu）に1行入れる。押せるのは社長・本部だけ。新しい表は無い。
 - 試験: shop-api 40件、画面 69件×2。
