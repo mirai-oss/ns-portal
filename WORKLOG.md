@@ -8,6 +8,15 @@
 
 ---
 
+## 2026-12-31 店の iPad の仕事と Slack（作成・試しの通知まで。スイッチは2つとも OFF）
+- SQL `2026-12-31d_store_work_slack.sql`（本番適用済み・流し直し可）: `stw_slack`（出した通知の控え）・`stw_off`（お店のお休みの日）・`stw_stores.slack_key`・`slack_channels` に `store.fault`・`app_settings.store_work_slack`・cron `stw-tick`（10分おき。OFF の間は何もしない）。
+- スイッチ `app_settings.store_work_slack`: `requests`＝Slack の「@アプリ お願い 本店 内容」とお店の返事の DM（［OK］［もう一度お願いする］）／`notices`＝清掃完了・締切から1時間過ぎ・温度・故障・翌朝9:33のまとめ（`hq.chat`）。**ON は社長の承認を待つ**。
+- EF: `store-work/slack.ts`（文面と見回り）、`_shared/store-ask.ts`（`slack-events` と `slack-interact` から）。「お願い」＋店の名前で始まる文だけを拾い、ほかは今までどおり本部タスクの下書きへ。
+- `slack-events`・`slack-interact` を反映。`_shared/exec-report.ts` と `_shared/attendance-fix-notify.ts` は**本番の版のまま**（main の方が新しい。次に配る人は確かめる）。
+- 試し: `{"action":"test","evs":[…]}`（合言葉のあるサーバーからだけ・頭に【テスト】）。Mac の `SUPABASE_SERVICE_KEY` では notify-slack を呼べない。12/31 に `store.honten` と `store.fault` へ1通ずつ送信。写真は `store-work` の `…/test-slack-20261231.jpg`（社長が見たら消してよい）。
+- 試験: `store-ask.test.ts` 4件、にせものの Slack で20件、画面 店50件×3・本部18件×2。
+---
+
 ## 2026-12-31 店の iPad の仕事 第1段（鳥一代 本店）
 - `store.html`（見本は `?demo=1`）・`store-hq.html`・EF `store-work`・SQL `2026-12-31c_store_work.sql`（本番適用済み・流し直し可。`stw_*` 11表と非公開の写真置き場 `store-work`）。`floor.html` は `?book=1` でマニュアルを開くだけ追加。`floor-api/core.ts` は `actorOf` を外から使えるようにしただけ（デプロイ不要）。
 - Slack には何も送らない。店を増やすときは `stw_stores` と `stw_due` に行を足す。

@@ -184,14 +184,15 @@ function plan(){
 }
 function homeV(){
   const {night,ks,need}=plan(),rq=reqs(),wait=D.requests.length-rq.length;let card;
-  if(need){const n=left(need),rest=need.items.filter(i=>!i.rec);
+  if(D.off)card=`<h3>今日はお休みの日です</h3><p class="sub">営業するときは、本部に連絡してください。</p>`;
+  else if(need){const n=left(need),rest=need.items.filter(i=>!i.rec);
     card=`<h3>${esc(need.name)}</h3><p>${stOf(need)}</p>${n?`<ul>${rest.slice(0,3).map(r=>`<li>${esc(r.label)}</li>`).join("")}</ul>`:""}${n>3?`<p class="sub" style="margin-top:8px">ほか ${n-3}つ</p>`:""}<button class="main" data-a="list" data-k="${need.id}">${n===need.items.length?"はじめる":"続きをやる"}</button>`;}
   else card=night?`<h3>今日の仕事は全部終わりました</h3><p class="sub">おつかれさまです。</p>`:`<h3>コースの提供</h3><p class="sub">開店の準備は終わっています。</p><button class="main" data-a="course">コースの画面を開く</button>`;
   const f=D.faults.filter(x=>x.status!=="fixed").length;
   return `<header class="top">${me.stores.length>1?`<select id="st" aria-label="お店">${me.stores.map(s=>`<option value="${s.id}"${s.id===store.id?" selected":""}>${esc(s.name)}</option>`).join("")}</select>`:`<h1>${esc(store.name)}</h1>`}<span class="t">${dayJ(nowMs())} ${hm(nowMs())}</span></header>${netBad?`<p style="padding:8px 16px;background:var(--bad-soft);color:var(--bad);font-weight:700">つながっていません。${hm(lastOk||nowMs())} の内容です</p>`:""}
   <main><div class="w home"><div>${rq.length?`<h2>本部からのお願い</h2>${rq.map(r=>`<button class="req" data-a="req" data-id="${r.id}"><b>${esc(r.title)}</b><span>${r.status==="again"?"もう一度":r.urgent?"今すぐ":r.due_on?md(r.due_on+"T00:00:00+09:00")+" まで":"見る"}</span></button>`).join("")}`:""}
   <h2>いまやること</h2><section class="now">${card}</section>
-  <div class="rest"><h2>今日の仕事</h2>${ks.filter(k=>k!==need).map(k=>`<button data-a="list" data-k="${k.id}"><b>${esc(k.name)}</b>${stOf(k)}</button>`).join("")}${wait?`<p class="sub">お願いの返事 ${wait}件は、本部が確認しています</p>`:""}</div></div>
+  <div class="rest"><h2>今日の仕事</h2>${ks.filter(k=>D.off||k!==need).map(k=>`<button data-a="list" data-k="${k.id}"><b>${esc(k.name)}</b>${stOf(k)}</button>`).join("")}${wait?`<p class="sub">お願いの返事 ${wait}件は、本部が確認しています</p>`:""}</div></div>
   <nav class="big" aria-label="いつでも使う"><button data-a="course"><b>コース提供</b><span class="sub">席ごとの料理の順番</span></button><button data-a="fault"><b>故障の報告</b><span class="sub">${f?`修理を待っている物 ${f}件`:"写真を撮って送る"}</span></button><button data-a="man"><b>マニュアル</b><span class="sub">商品の作り方</span></button></nav></div></main>`;
 }
 function itemV(l,i){

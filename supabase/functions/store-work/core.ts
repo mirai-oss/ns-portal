@@ -2,6 +2,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { callerOf, GbpError, type Sb } from "../_shared/gbp.ts";
 import { actorOf, businessDate } from "../floor-api/core.ts";
+import type { Ev } from "./slack.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, BUCKET = "store-work";
 const bad = (m: string, code = "input", status = 400): never => { throw new GbpError(status, m, code); };
@@ -28,6 +29,17 @@ export async function readWho(v: any, device: string, now: Date): Promise<string
   const [uid, e, sig] = String(v ?? "").split(".");
   if (!UUID.test(uid ?? "") || !(Number(e) > now.getTime()) || sig !== await hmac(`who|${uid}|${device}|${e}`)) return bad("担当の人を選び直してください", "who", 401);
   return uid;
+}
+
+// 終わっていない仕事（Slack の知らせ用）。お休みの日は空
+export async function openLists(sb: Sb, store: string, date: string): Promise<{ id: string; name: string; due: number | null; left: string[] }[]> {
+  const [of, ls, du, it, rc, cl] = await Promise.all([
+    sb.from("stw_off").select("off_on").eq("store_id", store).eq("off_on", date).then(rows), sb.from("stw_lists").select("id,name").eq("is_active", true).order("sort").then(rows), sb.from("stw_due").select("list_id,due_min,due_min_we").eq("store_id", store).then(rows),
+    sb.from("stw_items").select("id,list_id,store_id,label,days,sort").eq("is_active", true).or(`store_id.is.null,store_id.eq.${store}`).then(rows),
+    sb.from("stw_records").select("item_id").eq("store_id", store).eq("work_date", date).is("undone_at", null).then(rows), sb.from("stw_closes").select("list_id").eq("store_id", store).eq("work_date", date).is("undone_at", null).then(rows)]);
+  if (of.length) return [];
+  const we = [0, 6].includes(dayOf(date)), done = new Set(rc.map((x) => x.item_id));
+  return ls.filter((l) => !cl.some((x) => x.list_id === l.id)).map((l) => { const mine = todays(it.filter((i) => i.list_id === l.id), store, date), d = du.find((x) => x.list_id === l.id); return { id: l.id, name: l.name, n: mine.length, due: d ? (we && d.due_min_we) || d.due_min : null, left: mine.filter((i) => !done.has(i.id)).map((i) => i.label) }; }).filter((l) => l.n);
 }
 
 type Who = { stores: string[]; admin: boolean; manage: boolean; uid: string | null; device: string | null };
@@ -63,32 +75,33 @@ const REQ = "id,send_id,store_id,title,need_photo,urgent,due_on,photo,status,rep
 export const todays = (items: any[], store: string, date: string): any[] => items.filter((i) => (!i.store_id || i.store_id === store) && (!i.days || i.days.includes(dayOf(date)))).sort((a, b) => a.sort - b.sort);
 async function dayData(sb: Sb, store: string, date: string, now: Date): Promise<any> {
   const today = businessDate(now), we = [0, 6].includes(dayOf(date));
-  const [ls, du, it, rc, cl, fa, rq] = await Promise.all([
+  const [ls, du, it, rc, cl, fa, rq, of] = await Promise.all([
     sb.from("stw_lists").select("id,key,name,note,sort").eq("is_active", true).order("sort").then(rows), sb.from("stw_due").select("list_id,due_min,due_min_we").eq("store_id", store).then(rows),
     sb.from("stw_items").select("id,list_id,store_id,label,kind,note,max_temp,days,sort").eq("is_active", true).or(`store_id.is.null,store_id.eq.${store}`).then(rows),
     sb.from("stw_records").select("id,item_id,label,result,temp,fix,photo,late,by_user,at,stw_items(list_id,kind)").eq("store_id", store).eq("work_date", date).is("undone_at", null).order("at").then(rows),
     sb.from("stw_closes").select("list_id,late,by_user,at").eq("store_id", store).eq("work_date", date).is("undone_at", null).then(rows),
     sb.from("stw_faults").select("id,place,memo,stops,photo,status,by_user,at").eq("store_id", store).or(`status.neq.fixed,updated_at.gte.${new Date(now.getTime() - 7 * 864e5).toISOString()}`).order("at", { ascending: false }).limit(50).then(rows),
     sb.from("stw_requests").select(REQ).eq("store_id", store).in("status", ["open", "again", "done"]).order("urgent", { ascending: false }).order("created_at").limit(50).then(rows),
+    sb.from("stw_off").select("off_on").eq("store_id", store).eq("off_on", date).then(rows),
   ]);
   const ids = [...new Set([...rc, ...cl, ...fa].map((x) => x.by_user).concat(rq.map((x) => x.done_by)).filter(Boolean))];
   const nm = new Map((ids.length ? rows(await sb.from("users").select("id,name").in("id", ids)) : []).map((u) => [u.id, u.name]));
   const url = await signed(sb, [...rc, ...fa, ...rq].flatMap((x) => [x.photo, x.reply_photo])), min = date === today ? minuteOf(now) : date < today ? 1740 : 0;
   const recOut = (r: any) => ({ id: r.id, result: r.result, temp: r.temp, fix: r.fix, photo: url(r.photo), late: r.late, by: nm.get(r.by_user) ?? "", at: r.at });
   return {
-    date, today: date === today, now: now.toISOString(),
+    date, today: date === today, off: of.length > 0, now: now.toISOString(),
     lists: ls.map((l) => {
       const d = du.find((x) => x.list_id === l.id), due = d ? (we && d.due_min_we) || d.due_min : null, mine = todays(it.filter((i) => i.list_id === l.id), store, date), c = cl.find((x) => x.list_id === l.id);
       const items = mine.map((i) => { const r = rc.find((x) => x.item_id === i.id); return { id: i.id, label: r?.label ?? i.label, kind: i.kind, note: i.note, max: i.max_temp, rec: r ? recOut(r) : null }; });
       for (const r of rc) if (r.stw_items?.list_id === l.id && !mine.some((i) => i.id === r.item_id)) items.push({ id: r.item_id, label: r.label, kind: r.stw_items.kind, note: "", max: null, rec: recOut(r) }); // 後で無くした項目も、記録は見せる
-      return { id: l.id, key: l.key, name: l.name, note: l.note, due, late: due !== null && !c && min > due, soon: due !== null && !c && min <= due && due - min <= 30, items, close: c ? { by: nm.get(c.by_user) ?? "", at: c.at, late: c.late } : null };
+      return { id: l.id, key: l.key, name: l.name, note: l.note, due, late: due !== null && !c && !of.length && min > due, soon: due !== null && !c && min <= due && due - min <= 30, items, close: c ? { by: nm.get(c.by_user) ?? "", at: c.at, late: c.late } : null };
     }),
     faults: fa.map((f) => ({ id: f.id, place: f.place, memo: f.memo, stops: f.stops, photo: url(f.photo), status: f.status, by: nm.get(f.by_user) ?? "", at: f.at })),
     requests: rq.map((r) => ({ id: r.id, title: r.title, need_photo: r.need_photo, urgent: r.urgent, due_on: r.due_on, photo: url(r.photo), status: r.status, reply_photo: url(r.reply_photo), reply_note: r.reply_note, by: nm.get(r.done_by) ?? "", done_at: r.done_at, again_note: r.again_note, created_at: r.created_at })),
   };
 }
 
-export async function handle(sb: Sb, b: any, uidOf: () => Promise<string | null>, now = new Date()): Promise<any> {
+export async function handle(sb: Sb, b: any, uidOf: () => Promise<string | null>, now = new Date(), emit: (e: Ev) => void = () => {}): Promise<any> {
   const a = await whoIs(sb, b, uidOf, now), date = businessDate(now);
   const live = rows(await sb.from("stw_stores").select("store_id,stores(id,name,sort_order,is_active)")).filter((x) => x.stores?.is_active && a.stores.includes(x.store_id)).map((x) => x.stores).sort((x, y) => (x.sort_order ?? 0) - (y.sort_order ?? 0));
   if (b.action === "me") {
@@ -106,7 +119,7 @@ export async function handle(sb: Sb, b: any, uidOf: () => Promise<string | null>
     const move = async (from: string[], set: any, action: string, note = "") => {
       const r = await req(), q = rows(await sb.from("stw_requests").update({ ...set, updated_at: now.toISOString() }).eq("id", r.id).in("status", from).select("id"));
       if (!q.length) bad("ほかの人が先に変えました。画面を新しくします", "conflict", 409);
-      await log(r.id, action, note); return { ok: true };
+      await log(r.id, action, note); emit({ t: "decided", id: r.id }); return { ok: true };
     };
     switch (b.action) {
       case "hq_upload": return await upload(inScope(b.store_id));
@@ -116,9 +129,9 @@ export async function handle(sb: Sb, b: any, uidOf: () => Promise<string | null>
         const due = b.due_on ? (isDate(b.due_on) && b.due_on >= date ? b.due_on : bad("期限は、今日からあとの日にしてください")) : null;
         const src = String(b.photo ?? "").split("/")[0], photo = b.photo ? await photoOf(sb, b.photo, inScope(src), date) : null, send = uuid(b.send_id, "送信");
         const had = rows(await sb.from("stw_requests").select("id").eq("send_id", send)); if (had.length) return { sent: had.length }; // 2回押されても1回だけ
-        const xs = rows(await sb.from("stw_requests").insert(stores.map((s) => ({ send_id: send, store_id: s, title, need_photo: b.need_photo, urgent: b.urgent === true, due_on: due, photo, created_by: a.uid }))).select("id"));
+        const xs = rows(await sb.from("stw_requests").insert(stores.map((s) => ({ send_id: send, store_id: s, title, need_photo: b.need_photo, urgent: b.urgent === true, due_on: due, photo, source: b.source === "slack" ? "slack" : "portal", created_by: a.uid }))).select("id"));
         rows(await sb.from("stw_request_log").insert(xs.map((x) => ({ request_id: x.id, action: "sent", note: title, photo, by_user: a.uid }))).select("id"));
-        return { sent: xs.length };
+        xs.forEach((x) => emit({ t: "sent", id: x.id })); return { sent: xs.length };
       }
       case "hq_list": {
         const from = new Date(now.getTime() - 30 * 864e5).toISOString();
@@ -135,7 +148,11 @@ export async function handle(sb: Sb, b: any, uidOf: () => Promise<string | null>
       case "hq_fault": {
         const st = ["new", "arranging", "fixed"].includes(b.status) ? b.status : bad("状態が正しくありません"), id = uuid(b.id, "故障");
         if (!rows(await sb.from("stw_faults").update({ status: st, updated_at: now.toISOString() }).eq("id", id).in("store_id", mine).neq("status", st).select("id")).length) bad("ほかの人が先に変えました。画面を新しくします", "conflict", 409);
-        rows(await sb.from("stw_fault_log").insert({ fault_id: id, status: st, by_user: a.uid }).select("id")); return { ok: true };
+        rows(await sb.from("stw_fault_log").insert({ fault_id: id, status: st, by_user: a.uid }).select("id")); emit({ t: "fault_status", id }); return { ok: true };
+      }
+      case "hq_off": {
+        const s = inScope(b.store_id), d = isDate(b.date) && b.date >= date ? b.date : bad("お休みにできるのは、今日からあとの日です");
+        rows(b.on === true ? await sb.from("stw_off").upsert({ store_id: s, off_on: d, by_user: a.uid }).select("off_on") : await sb.from("stw_off").delete().eq("store_id", s).eq("off_on", d).select("off_on")); return { ok: true };
       }
     }
     bad("不正な操作です");
@@ -148,7 +165,7 @@ export async function handle(sb: Sb, b: any, uidOf: () => Promise<string | null>
   };
   switch (b.action) {
     case "day": {
-      const d = b.date === undefined ? date : isDate(b.date) && b.date <= date ? b.date : bad("日付が正しくありません");
+      const d = b.date === undefined ? date : isDate(b.date) && (b.date <= date || (a.manage && Date.parse(b.date) - Date.parse(date) <= 90 * 864e5)) ? b.date : bad("日付が正しくありません");
       if (d !== date && !a.manage) bad("前の日の記録は、店長以上だけが見られます", "forbidden", 403);
       return { day: await dayData(sb, store, d, now) };
     }
@@ -190,6 +207,7 @@ export async function handle(sb: Sb, b: any, uidOf: () => Promise<string | null>
       } else if (i.kind !== "check" && b.ng === true) { r.result = "ng"; r.fix = text(b.fix, 60) || bad("どうしたかを選んでください"); }
       if (rows(await sb.from("stw_records").select("id").eq("id", id)).length) return await out(); // 同じ送信が2回届いた
       rows(await sb.from("stw_records").insert({ id, item_id: i.id, store_id: store, work_date: date, label: i.label, late: await lateFor(i.list_id), ...r, ...stamp }).select("id"));
+      if (i.kind === "temp" && r.result === "ng") emit({ t: "temp", id });
       return await out();
     }
     case "undo": {
@@ -201,6 +219,7 @@ export async function handle(sb: Sb, b: any, uidOf: () => Promise<string | null>
       const list = uuid(b.list_id, "仕事"), xs = await active((q) => q.eq("list_id", list)), done = new Set(rows(await sb.from("stw_records").select("item_id").eq("store_id", store).eq("work_date", date).is("undone_at", null)).map((r) => r.item_id));
       if (!xs.length || xs.some((i) => !done.has(i.id))) bad("まだ終わっていない所があります", "conflict", 409);
       rows(await sb.from("stw_closes").insert({ list_id: list, store_id: store, work_date: date, late: await lateFor(list), ...stamp }).select("id"));
+      emit({ t: "finish", id: date, list, store });
       return await out();
     }
     case "fault": {
@@ -209,6 +228,7 @@ export async function handle(sb: Sb, b: any, uidOf: () => Promise<string | null>
       if (!rows(await sb.from("stw_faults").select("id").eq("id", id)).length) {
         rows(await sb.from("stw_faults").insert({ id, store_id: store, place, memo: text(b.memo, 200), stops: b.stops, photo, ...stamp }).select("id"));
         rows(await sb.from("stw_fault_log").insert({ fault_id: id, status: "new", by_user: by }).select("id"));
+        emit({ t: "fault", id });
       }
       return await out();
     }
@@ -217,6 +237,7 @@ export async function handle(sb: Sb, b: any, uidOf: () => Promise<string | null>
       const photo = r.need_photo || b.photo ? await photoOf(sb, b.photo, store, date) : null, note = text(b.note, 200);
       if (!rows(await sb.from("stw_requests").update({ status: "done", reply_photo: photo, reply_note: note, done_by: by, done_at: now.toISOString(), updated_at: now.toISOString() }).eq("id", r.id).in("status", ["open", "again"]).select("id")).length) bad("ほかの人が先に入れました。画面を新しくします", "conflict", 409);
       rows(await sb.from("stw_request_log").insert({ request_id: r.id, action: "done", note, photo, by_user: by, device_id: a.device }).select("id"));
+      emit({ t: "reply", id: r.id });
       return await out();
     }
   }

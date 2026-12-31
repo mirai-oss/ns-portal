@@ -9,6 +9,7 @@
 // =============================================================
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { handleMention } from "../_shared/hqtask-mention.ts";   // 2026-11-17: @アプリ へのメンション（本部タスクの下書き）
+import { handleStoreAsk } from "../_shared/store-ask.ts";   // 2026-12-31: 「お願い 店 内容」→ 店の iPad へのお願い。関係なければ今までどおり本部タスクの下書きへ
 import { handleDmThreadReply, isDmThreadReply } from "../_shared/hqtask-reply.ts";   // 2026-11-18: DM のスレッド返信 → 本部タスクのコメント（担当B）
 
 const svc = () => createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -87,7 +88,7 @@ Deno.serve(async (req) => {
   const ev = body.event ?? {};
   // 2026-11-17: @アプリ へのメンション → 本部タスクの下書き（既存の team_join・user_change の処理は変えていない）
   if (ev.type === "app_mention") {
-    if (!ev.bot_id && !req.headers.get("x-slack-retry-num")) waitUntil(handleMention(body));
+    if (!ev.bot_id && !req.headers.get("x-slack-retry-num")) waitUntil((async () => { if (!await handleStoreAsk(svc(), body)) await handleMention(body); })());
     return new Response("", { status: 200 });
   }
   // 2026-11-18: DM のスレッド返信は本部タスクのコメントとして取り込む（スイッチ・照合・権限確認は _shared/hqtask-reply.ts と DB 関数側）
@@ -100,7 +101,7 @@ Deno.serve(async (req) => {
     waitUntil((async () => {
       if (!retry && await forwardOnboardingReply(ev)) return;
       if (threadReply) await handleDmThreadReply(body);
-      else if (!retry) await handleMention(body);
+      else if (!retry && !await handleStoreAsk(svc(), body)) await handleMention(body);
     })());
     return new Response("", { status: 200 });
   }

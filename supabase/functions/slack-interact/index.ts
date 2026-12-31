@@ -41,6 +41,7 @@ import { assigneeOpen, assigneeSubmit, ASSIGNEE_ACTION, ASSIGNEE_MODAL, statusOp
 import { inviteOpen } from "../_shared/recruit-invite.ts";
 import { INVITE_ACTION, NIPPO_URL } from "../_shared/recruit-notice.ts";
 import { execReportHandlers } from "../_shared/exec-report-interact.ts";
+import { storeInteract } from "../_shared/store-ask.ts";   // 2026-12-31: store.*（店の iPad へのお願い）
 import { gmoOtpHandlers } from "../_shared/gmo-otp.ts";   // 2026-12-14: gmo.*（GMOの取り込みの開始と確認コード）
 
 const svc = () => createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -1069,6 +1070,7 @@ Deno.serve(async (req) => {
   if (payload.type === "view_submission" && payload.view?.callback_id === "gmo.otp.submit") {
     return await handlers["gmo.otp.submit"]({ sb, payload, actor: null as unknown as Actor, notificationId: null, value: null });
   }
+  const st = await storeInteract(sb, payload, { json, text, openModal, waitUntil, resolveActor, updateView, later: ephemeralLater }); if (st) return st;
   const actor = await resolveActor(sb, payload.user?.id ?? "");
   if (!actor) return ephemeral("あなたの Slack アカウントは管理システムに紐付いていません。本部に連絡してください。", payload.response_url);
 
