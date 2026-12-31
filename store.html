@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="お店の仕事">
+<link rel="apple-touch-icon" href="store-icon.png">
+<link rel="icon" href="store-icon.png">
+<title>お店の仕事（見本）</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f1eb;--card:#fff;--ink:#231f1a;--muted:#6f675f;--line:#e0d9cf;--accent:#1a73e8;--on-accent:#fff;--accent-soft:#e8f0fe;--warn:#a34c06;--warn-soft:#fff4e5;--bad:#c62828;--bad-soft:#fdecec;--ok:#2b6b3a;--ok-soft:#e9f4ea;--soft:#faf8f4}
+@media(prefers-color-scheme:dark){:root{--bg:#211d18;--card:#2b2620;--ink:#f2ede6;--muted:#b9b0a5;--line:#473f36;--accent:#7fb0f8;--on-accent:#0d1117;--accent-soft:#22304a;--warn:#f0b05a;--warn-soft:#382a15;--bad:#f28b82;--bad-soft:#3d2221;--ok:#8fce9b;--ok-soft:#1f3324;--soft:#322c25}}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--ink);font-size:17px;line-height:1.5;font-variant-numeric:tabular-nums;touch-action:manipulation;-webkit-text-size-adjust:100%;overflow-wrap:anywhere}
+button,input{font:inherit;color:inherit;touch-action:manipulation}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.shell{display:flex;flex-direction:column;height:100vh;height:100dvh}
+.demo{flex:none;display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding:6px 14px;padding-top:max(6px,env(safe-area-inset-top));background:var(--ink);color:var(--bg);font-size:14px}
+.demo b{margin-right:4px}
+.demo button{min-height:44px;padding:0 12px;border:1px solid currentColor;border-radius:6px;background:none;color:inherit}
+.demo button.on{background:var(--bg);color:var(--ink);font-weight:700}
+.demo .r{margin-left:auto}
+.top{flex:none;display:flex;gap:12px;align-items:center;min-height:60px;padding:6px 16px;background:var(--card);border-bottom:1px solid var(--line)}
+.top h1{font-size:19px;min-width:0}
+.top .t{margin-left:auto;white-space:nowrap;font-size:19px;font-weight:700}
+.back{min-height:48px;padding:0 16px;border:1px solid var(--line);border-radius:8px;background:var(--card);font-weight:600;white-space:nowrap}
+.who{margin-left:auto;min-height:48px;padding:0 16px;border:1px solid var(--line);border-radius:8px;background:var(--soft);white-space:nowrap}
+main{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:16px;padding-bottom:max(24px,env(safe-area-inset-bottom))}
+.w{max-width:1040px;margin:0 auto}
+.n{max-width:760px;margin:0 auto}
+h2{font-size:17px;margin:0 0 8px}
+.sub{color:var(--muted);font-size:15px}
+.home{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
+.now{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px}
+.now h3{font-size:27px;line-height:1.3}
+.now ul{list-style:none;margin:14px 0 0;border-top:1px solid var(--line)}
+.now li{padding:10px 0;border-bottom:1px solid var(--line)}
+.main{display:block;width:100%;min-height:64px;margin-top:16px;padding:8px 20px;border:0;border-radius:10px;background:var(--accent);color:var(--on-accent);font-size:20px;font-weight:700}
+.main.plain{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.rest{margin-top:18px}
+.rest button{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;padding:8px 16px;margin-bottom:8px;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:10px}
+.rest b{flex:1;min-width:0}
+.st{white-space:nowrap;font-size:15px;color:var(--muted)}
+.st.ok{color:var(--ok);font-weight:700}.st.bad{color:var(--bad);font-weight:700}
+.big{display:grid;gap:12px}
+.big button{display:block;width:100%;min-height:118px;padding:16px 20px;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:12px}
+.big b{display:block;font-size:22px}
+.it{display:flex;gap:10px 14px;align-items:center;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:8px;min-height:76px}
+.it>.x{flex:1 1 230px;min-width:0}
+.it>.x b{display:block;font-size:18px}
+.it.done{background:var(--ok-soft);border-color:transparent}
+.it.ng{background:var(--warn-soft);border-color:transparent}
+.act{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.b{min-height:52px;min-width:52px;padding:4px 18px;border:1px solid var(--accent);border-radius:8px;background:var(--card);color:var(--accent);font-weight:700}
+.b.f{background:var(--accent);color:var(--on-accent)}
+.b.q{border-color:var(--line);color:var(--ink);font-weight:500}
+.lk{min-height:44px;padding:0 6px;border:0;background:none;color:var(--muted);font-size:15px;text-decoration:underline;text-underline-offset:3px}
+.num{width:96px;min-height:52px;text-align:center;font-size:22px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.it img{width:72px;height:54px;object-fit:cover;border-radius:6px;display:block}
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:6px 0 16px}
+.bar i{display:block;height:100%;background:var(--ok)}
+.step{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:12px}
+.ch{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.ch button{min-height:60px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);font-weight:600}
+.ch button.on{border:2px solid var(--accent);background:var(--accent-soft);color:var(--accent)}
+.ph{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.ph img{width:200px;height:150px;object-fit:cover;border-radius:8px;display:block}
+.txt{width:100%;min-height:52px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.err{color:var(--bad);font-weight:600;min-height:0}
+.err:not(:empty){margin-top:8px}
+.fl{display:flex;gap:6px;margin-top:10px;font-size:15px}
+.fl span{flex:1;text-align:center;padding:6px 4px;border-radius:6px;background:var(--soft);color:var(--muted)}
+.fl span.on{background:var(--accent-soft);color:var(--accent);font-weight:700}
+.bg{position:fixed;inset:0;z-index:20;display:flex;align-items:flex-start;justify-content:center;padding:6vh 14px;overflow:auto;background:rgba(0,0,0,.45)}
+.md{width:100%;max-width:560px;padding:20px;border-radius:12px;background:var(--card);border:1px solid var(--line)}
+.md h2{font-size:20px;margin-bottom:12px}
+.sl{border-top:1px solid var(--line);padding:12px 0}
+.sl .c{font-size:15px;color:var(--muted)}
+.sl .p{font-weight:700;margin:2px 0}
+.sl .th{margin:6px 0 0 4px;padding-left:12px;border-left:3px solid var(--line);font-size:15px;white-space:pre-line}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:30;max-width:calc(100% - 28px);padding:14px 20px;border-radius:10px;background:var(--ink);color:var(--bg);font-weight:600}
+iframe{flex:1;width:100%;border:0;background:var(--bg)}
+ol{padding-left:26px}ol li{padding:6px 0}
+@media(max-width:860px){.home{grid-template-columns:minmax(0,1fr)}.big{grid-template-columns:repeat(3,minmax(0,1fr))}.big button{min-height:104px;padding:12px}.big b{font-size:19px}}
+@media(max-width:560px){.big{grid-template-columns:minmax(0,1fr)}.big button{min-height:76px}.now h3{font-size:23px}.demo .r{margin-left:0}.top h1{font-size:17px}}
+</style>
+</head>
+<body>
+<div class="shell" id="app"></div>
+<div id="ov"></div>
+<div id="tw" aria-live="polite"></div>
+<input type="file" id="cam" accept="image/*" capture="environment" hidden>
+<script>
+(()=>{
+"use strict";
+/* 店の iPad の見本。どこにも送らない・保存しない（写真もこの画面の中だけ）。本物につなぐときは、項目を checklist_* と結ぶ */
+const $=id=>document.getElementById(id),esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const STORE="見本の店",STAFF=["佐藤","鈴木","高橋","田中","伊藤","渡辺"],WHY=["時間が足りなかった","道具・材料がない","故障している","今日は必要ない"];
+const SCENE={pre:["営業前","15:30","open"],late:["締切のあと","16:40","open"],biz:["営業中","19:00","course"],end:["閉店","23:30","close"]};
+/* k: check=押すだけ photo=写真 temp=温度 ask=問題なし/あり */
+const LISTS={
+ open:{name:"営業前の準備",due:"16:30",items:[["照明・看板をつけた","check"],["客席を整えた","photo","卓上の調味料・箸・メニューまで写す"],["予約の席を確かめた","check"],["おしぼり・取り皿を補充した","check"],["レジのお金を確かめた","check"],["入口を整えた","photo","外から見た入口を写す"]]},
+ hygiene:{name:"衛生の記録",due:"16:30",note:"HACCP（食べ物の安全を守るための記録）です。実際に測った数字を入れてください。",items:[["冷蔵庫 1","temp","10℃以下",10],["冷蔵庫 2","temp","10℃以下",10],["冷凍庫","temp","−15℃以下",-15],["届いた食材の状態","ask","におい・包装・温度・期限"],["働く人の体調・手の傷","ask","吐き気・下痢・熱・手の傷がないか"],["手洗いの石けん・消毒液","ask","切れていないか"]]},
+ clean:{name:"清掃",due:"23:50",items:[["トイレ","photo","便器と床が入るように写す"],["客席・床","photo","奥から入口に向けて写す"],["厨房の床・排水溝","photo","ふたを開けて写す"],["まな板・包丁の消毒","check"],["グリストラップ","check","木曜日の分"]]},
+ close:{name:"閉店の準備",due:"24:00",items:[["火の元・ガスの元栓を閉めた","photo","元栓を写す"],["冷蔵庫・冷凍庫が閉まっている","check"],["食材にふた・日付をつけた","check"],["空調・照明を消した","check"],["レジを締めた","check"],["戸締まりをした","check"]]}};
+const PLACE=["製氷機・冷蔵庫","コンロ・厨房機器","エアコン・換気","水まわり・トイレ","電気・照明","レジ・iPad・通信","机・いす・建物","その他"];
+const MAN=[["トイレの清掃",["手袋をつける","便器の内側に洗剤をかけ、5分おく","便座・ふた・レバーを消毒する","床を奥から手前へふく","ペーパーと石けんを補充し、写真を撮る"]],["冷蔵庫の温度の測り方",["扉を閉めて10分以上たってから見る","庫内の温度計の数字を読む","10℃を超えていたら、扉のすき間と詰めすぎを確かめる","30分後にもう一度測る","下がらなければ「故障の報告」から送る"]],["閉店のときの火の元",["コンロ・フライヤーの火を全部消す","元栓を閉める","元栓の写真を撮る"]]];
+let S,view,who,fix,camTo;
+function reset(){
+  S={scene:"pre",slack:[],lists:{},faults:[{id:1,what:"エアコン・換気",memo:"2番テーブルの上から水が落ちる",stop:false,by:"田中",at:"12/29",st:1,img:null}],sent:{}};
+  for(const k in LISTS)S.lists[k]={items:LISTS[k].items.map(()=>({})),end:null};
+  view={p:"home"};who=null;fix=null;
+}
+const now=()=>SCENE[S.scene][1],isDone=x=>!!(x.ok||x.skip),left=k=>S.lists[k].items.filter(x=>!isDone(x)).length,late=k=>!S.lists[k].end&&now()>LISTS[k].due;
+function say(ch,p,th,key,img){if(key&&S.sent[key])return;if(key)S.sent[key]=1;S.slack.unshift({ch,p,th,at:now(),img,key});}
+function toast(t){$("tw").innerHTML=`<div class="toast">${esc(t)}</div>`;clearTimeout(toast.t);toast.t=setTimeout(()=>$("tw").innerHTML="",2600);}
+function demoBar(){return `<div class="demo"><b>見本</b>${Object.entries(SCENE).map(([k,v])=>`<button data-a="scene" data-k="${k}" class="${S.scene===k?"on":""}">${v[0]}</button>`).join("")}<button class="r" data-a="slack">Slackに届く通知 ${S.slack.length}通</button><button data-a="reset">最初から</button></div>`;}
+function top(t,right=""){return `<header class="top"><button class="back" data-a="home">戻る</button><h1>${esc(t)}</h1>${right}</header>`;}
+function stOf(k){const l=S.lists[k];if(l.end)return `<span class="st ok">終わり ${esc(l.end.at)} ${esc(l.end.by)}</span>`;const n=left(k),t=l.items.length;return late(k)?`<span class="st bad">締切を過ぎています　あと${n}つ</span>`:`<span class="st">${n===t?LISTS[k].due+" まで":"あと"+n+"つ"}</span>`;}
+function order(){const s=S.scene;return s==="biz"?["clean","open","hygiene","close"]:s==="end"?["clean","close","hygiene","open"]:["open","hygiene","clean","close"];}
+function home(){
+  const ks=order(),need=S.scene==="biz"?(["open","hygiene"].find(k=>!S.lists[k].end)||null):(S.scene==="end"?["clean","close"]:["open","hygiene"]).find(k=>!S.lists[k].end)||null;
+  let card;
+  if(S.scene==="biz"&&!need)card=`<h3>コースの提供</h3><p class="sub">今日のコースは 8組。次に出す料理が時刻順に並びます。</p><button class="main" data-a="course">コースの画面を開く</button>`;
+  else if(!need)card=`<h3>${S.scene==="end"?"今日の仕事は全部終わりました":"開店の準備ができました"}</h3><p class="sub">おつかれさまです。</p>`;
+  else{const l=S.lists[need],n=left(need),rest=LISTS[need].items.filter((_,i)=>!isDone(l.items[i])).slice(0,3);
+    card=`<h3>${LISTS[need].name}</h3><p>${stOf(need)}</p>${n?`<ul>${rest.map(r=>`<li>${esc(r[0])}</li>`).join("")}</ul>`:""}${n>3?`<p class="sub" style="margin-top:8px">ほか ${n-3}つ</p>`:""}<button class="main" data-a="list" data-k="${need}">${n===l.items.length?"はじめる":"続きをやる"}</button>`;}
+  const f=S.faults.filter(x=>x.st<2).length;
+  return `<header class="top"><h1>${STORE}</h1><span class="t">12月31日（木） ${now()}</span></header><main><div class="w home"><div><h2>いまやること</h2><section class="now">${card}</section>
+  <div class="rest"><h2>今日の仕事</h2>${ks.filter(k=>k!==need).map(k=>`<button data-a="list" data-k="${k}"><b>${LISTS[k].name}</b>${stOf(k)}</button>`).join("")}</div></div>
+  <nav class="big" aria-label="いつでも使う"><button data-a="course"><b>コース提供</b><span class="sub">今日 8組</span></button><button data-a="fault"><b>故障の報告</b><span class="sub">${f?`修理を待っている物 ${f}件`:"写真を撮って送る"}</span></button><button data-a="man"><b>マニュアル</b><span class="sub">商品・作業のやり方</span></button></nav></div></main>`;
+}
+function item(k,i){
+  const d=LISTS[k].items[i],x=S.lists[k].items[i],[t,kind,note,lim]=d,at=`data-k="${k}" data-i="${i}"`;let a="",cls="";
+  if(x.skip){cls="ng";a=`<span class="st">今日はできない: ${esc(x.skip)}</span><button class="lk" data-a="undo" ${at}>戻す</button>`;}
+  else if(x.ok){cls=x.ng?"ng":"done";a=`${x.img?`<img src="${x.img}" alt="${esc(t)}の写真">`:""}<span class="st ${x.ng?"":"ok"}">${esc(x.v||"できた")}${x.fix?`（${esc(x.fix)}）`:""}　${esc(x.by)}</span><button class="lk" data-a="undo" ${at}>直す</button>`;}
+  else{
+    if(kind==="check")a=`<button class="b" data-a="ok" ${at}>できた</button>`;
+    if(kind==="photo")a=`<button class="b" data-a="shot" ${at}>写真を撮る</button>`;
+    if(kind==="ask")a=`<button class="b" data-a="good" ${at}>問題なし</button><button class="b q" data-a="ngask" ${at}>問題あり</button>`;
+    if(kind==="temp")a=`<button class="b q" data-a="sign" ${at} aria-label="マイナスを付ける・外す">−</button><input class="num" id="n${k}${i}" inputmode="decimal" autocomplete="off" aria-label="${esc(t)}の温度" value="${lim<0?"-":""}"><span>℃</span><button class="b" data-a="temp" ${at}>入れる</button>`;
+    a+=`<button class="lk" data-a="skip" ${at}>できない</button>`;}
+  return `<div class="it ${cls}"><div class="x"><b>${esc(t)}</b>${note?`<span class="sub">${esc(note)}</span>`:""}<div class="err" id="e${k}${i}" aria-live="polite"></div></div><div class="act">${a}</div></div>`;
+}
+function listV(k){
+  const L=LISTS[k],l=S.lists[k],n=left(k),t=L.items.length;
+  return top(L.name,l.end?"":`<button class="who" data-a="who">${who?`担当 ${esc(who)}`:"担当を選ぶ"}</button>`)+`<main><div class="n"><p>${n?`<b>あと${n}つ</b>`:"<b>全部できました</b>"}　<span class="sub">${L.due} まで</span></p><div class="bar"><i style="width:${Math.round((t-n)/t*100)}%"></i></div>${L.note?`<p class="sub" style="margin-bottom:12px">${L.note}</p>`:""}${L.items.map((_,i)=>item(k,i)).join("")}
+  ${l.end?`<p class="st ok" style="margin-top:12px">終わり ${l.end.at} ${esc(l.end.by)}</p>`:n?"":`<button class="main" data-a="finish" data-k="${k}">${L.name}を終わりにする</button>`}</div></main>`;
+}
+const FS=["受付","業者を手配中","修理済み"];
+function faultV(){
+  const f=fix||(fix={what:"",img:null,stop:null,memo:""});
+  return top("故障の報告")+`<main><div class="n"><section class="step"><h2>1. 何がこわれましたか</h2><div class="ch">${PLACE.map(p=>`<button data-a="fw" data-v="${p}" class="${f.what===p?"on":""}" aria-pressed="${f.what===p}">${p}</button>`).join("")}</div></section>
+  <section class="step"><h2>2. 写真を撮ってください</h2><div class="ph">${f.img?`<img src="${f.img}" alt="故障の写真">`:""}<button class="b" data-a="fshot">${f.img?"撮り直す":"写真を撮る"}</button></div></section>
+  <section class="step"><h2>3. 営業はできますか</h2><div class="ch"><button data-a="fs" data-v="0" class="${f.stop===false?"on":""}" aria-pressed="${f.stop===false}">営業できる</button><button data-a="fs" data-v="1" class="${f.stop===true?"on":""}" aria-pressed="${f.stop===true}">営業に困る</button></div></section>
+  <section class="step"><label for="fm"><b>ひとこと</b> <span class="sub">書かなくても送れます</span></label><input class="txt" id="fm" maxlength="100" autocomplete="off" style="margin-top:8px" value="${esc(f.memo)}"></section>
+  <div class="err" id="fe" aria-live="polite"></div><button class="main" data-a="fsend">本部と店長に送る</button>
+  <h2 style="margin:26px 0 8px">修理の状況</h2>${S.faults.map(x=>`<div class="step"><b>${esc(x.what)}</b> <span class="sub">${esc(x.at)} ${esc(x.by)}</span>${x.memo?`<p>${esc(x.memo)}</p>`:""}<div class="fl">${FS.map((s,i)=>`<span class="${i===x.st?"on":""}">${s}</span>`).join("")}</div>${x.st<2?`<button class="lk" data-a="fnext" data-id="${x.id}">（見本）本部が「${FS[x.st+1]}」にする</button>`:""}</div>`).join("")}</div></main>`;
+}
+function manV(){return top("マニュアル")+`<main><div class="n"><h2>作業のやり方</h2><div class="rest" style="margin-top:0">${MAN.map((m,i)=>`<button data-a="m" data-i="${i}"><b>${m[0]}</b><span class="st">見る</span></button>`).join("")}</div><h2 style="margin-top:20px">商品マニュアル</h2><p class="sub">今ある商品マニュアルがここに並びます。コース提供の画面からも、料理を押すと開きます。</p></div></main>`;}
+function render(){
+  const keep=document.querySelector("main"),y=keep&&render.v===view.p+(view.k||"")?keep.scrollTop:0;render.v=view.p+(view.k||"");
+  const body=view.p==="home"?home():view.p==="list"?listV(view.k):view.p==="fault"?faultV():view.p==="man"?manV():top("コース提供")+`<iframe src="floor.html?demo=1" title="コース提供の画面（見本）"></iframe>`;
+  $("app").innerHTML=demoBar()+body;const m=document.querySelector("main");if(m)m.scrollTop=y;
+}
+let mdBack;
+function modal(html){mdBack=mdBack||document.activeElement;$("ov").innerHTML=`<div class="bg"><div class="md" role="dialog" aria-modal="true">${html}</div></div>`;$("ov").querySelector("button")?.focus();}
+function close(){$("ov").innerHTML="";mdBack?.isConnected&&mdBack.focus();mdBack=null;}
+let askCb;
+function ask(title,opts,cb){askCb=cb;modal(`<h2>${esc(title)}</h2><div class="ch">${opts.map(o=>`<button data-a="pick" data-v="${esc(o)}">${esc(o)}</button>`).join("")}</div><button class="main plain" data-a="close">やめる</button>`);}
+function withWho(cb){who?cb():ask("担当はだれですか",STAFF,v=>{who=v;cb();});}
+function set(k,i,v){withWho(()=>{S.lists[k].items[i]={ok:true,by:who,at:now(),...v};render();});}
+function shoot(cb){camTo=cb;modal(`<h2>写真</h2><button class="main" data-a="cam">カメラで撮る</button><button class="main plain" data-a="fake">見本の写真で試す</button><button class="main plain" data-a="close">やめる</button><p class="sub" style="margin-top:12px">見本なので、撮った写真はどこにも送りません。</p>`);}
+function fake(){const c=document.createElement("canvas");c.width=400;c.height=300;const g=c.getContext("2d");g.fillStyle="#cfc7ba";g.fillRect(0,0,400,300);g.fillStyle="#8f8578";g.fillRect(0,200,400,100);g.fillStyle="#f4f1eb";g.fillRect(140,90,120,130);g.fillStyle="#4a443d";g.font="24px sans-serif";g.textAlign="center";g.fillText("見本の写真",200,50);return c.toDataURL("image/jpeg",.8);}
+$("cam").onchange=e=>{const f=e.target.files[0];e.target.value="";if(!f)return;const u=URL.createObjectURL(f),im=new Image();im.onload=()=>{const r=Math.min(1,1200/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=im.width*r;c.height=im.height*r;c.getContext("2d").drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);close();camTo(c.toDataURL("image/jpeg",.8));};im.onerror=()=>{URL.revokeObjectURL(u);close();toast("写真を読めませんでした。もう一度撮ってください");};im.src=u;};
+const SHOP=`# ${STORE}`,FIX="# 故障報告（本部・店長以上）";
+const A={
+ home(){view={p:"home"};who=null;render();},
+ scene(d){S.scene=d.k;if(view.p!=="home")who=null;view={p:"home"};
+  if(d.k==="late")for(const k of["open","hygiene"])if(!S.lists[k].end)say(SHOP,`⚠️ ${LISTS[k].name} 未完了｜12/31`,`${LISTS[k].due} の締切を過ぎました。\n残り: ${LISTS[k].items.filter((_,i)=>!isDone(S.lists[k].items[i])).map(x=>x[0]).join("、")||"「終わりにする」が押されていません"}`,"late"+k);
+  render();},
+ reset(){reset();render();},
+ slack(){modal(`<h2>Slackに届く通知（見本）</h2><p class="sub">本物の Slack には送っていません。</p>${S.slack.length?S.slack.map(m=>`<div class="sl"><div class="c">${esc(m.ch)}　${m.at}</div><div class="p">${esc(m.p)}</div><div class="th">${esc(m.th)}</div></div>`).join(""):`<p style="padding:20px 0">まだ1通もありません。<br>普通に進んでいる間は届きません。</p>`}<button class="main plain" data-a="close">閉じる</button>`);},
+ close,pick(d){const f=askCb;close();f&&f(d.v);},
+ list(d){view={p:"list",k:d.k};who=null;render();},course(){view={p:"course"};render();},fault(){view={p:"fault"};render();},man(){view={p:"man"};render();},
+ m(d){const m=MAN[d.i];modal(`<h2>${m[0]}</h2><ol>${m[1].map(s=>`<li>${s}</li>`).join("")}</ol><button class="main plain" data-a="close">閉じる</button>`);},
+ who(){ask("担当はだれですか",STAFF,v=>{who=v;render();});},
+ ok(d){set(d.k,+d.i,{v:"できた"});},good(d){set(d.k,+d.i,{v:"問題なし"});},
+ undo(d){const l=S.lists[d.k];l.items[d.i]={};l.end=null;render();},
+ skip(d){withWho(()=>ask("できない理由は",WHY,v=>{S.lists[d.k].items[d.i]={skip:v,by:who};render();}));},
+ shot(d){withWho(()=>shoot(img=>set(d.k,+d.i,{img,v:"写真あり"})));},
+ ngask(d){const t=LISTS[d.k].items[d.i][0],body=t.includes("体調");ask(body?"どうしますか（だれかは書きません）":"どうしましたか",body?["店長に直接伝えた","調理から外れた"]:["使わずに返した・捨てた","補充した","店長に連絡した"],v=>set(d.k,+d.i,{v:"問題あり",ng:true,fix:v}));},
+ sign(d){const n=$("n"+d.k+d.i);n.value=n.value.startsWith("-")?n.value.slice(1):"-"+n.value;n.focus();},
+ temp(d){const raw=$("n"+d.k+d.i).value.normalize("NFKC").replace(/[−ー]/g,"-").trim(),v=Number(raw),lim=LISTS[d.k].items[d.i][3],t=LISTS[d.k].items[d.i][0],e=$("e"+d.k+d.i);
+  if(!/^-?\d+(\.\d)?$/.test(raw)||v<-60||v>60)return e.textContent="温度を数字で入れてください（例 "+(lim<0?"-18":"4")+"）";
+  if(v<=lim)return set(d.k,+d.i,{v:v+"℃"});
+  withWho(()=>ask(`${v}℃ は高すぎます。どうしましたか`,["扉を閉めて測り直す","食材を別の冷蔵庫へ移した","店長に連絡した"],f=>{if(f==="扉を閉めて測り直す"){render();return toast("30分後にもう一度測ってください");}
+   set(d.k,+d.i,{v:v+"℃",ng:true,fix:f});say(SHOP,`⚠️ 温度 注意｜${t} ${v}℃｜12/31`,`基準: ${LISTS[d.k].items[d.i][2]}\nしたこと: ${f}\n入れた人: ${who}`,"temp"+d.i);render();}));},
+ finish(d){withWho(()=>{const L=LISTS[d.k],l=S.lists[d.k];l.end={at:now(),by:who};
+  const sk=L.items.map((x,i)=>l.items[i].skip?`${x[0]}（${l.items[i].skip}）`:"").filter(Boolean);
+  if(d.k==="clean")say(SHOP,`✅ 清掃 完了｜12/31`,`写真 ${l.items.filter(x=>x.img).length}枚\n終わりにした人: ${who}${sk.length?"\nできなかった所: "+sk.join("、"):""}`,"clean");
+  const o=S.slack.find(m=>m.key==="late"+d.k);if(o){o.p=o.p.replace("⚠️","✅").replace("未完了","完了（遅れ）");o.th+=`\n${now()} に終わりました（${who}）`;}
+  view={p:"home"};who=null;render();toast(L.name+"が終わりました");});},
+ fw(d){fix.what=d.v;render();},fs(d){fix.stop=d.v==="1";render();},fshot(){shoot(img=>{fix.img=img;render();});},
+ fsend(){const m=!fix.what?"1. 何がこわれたかを選んでください":!fix.img?"2. 写真を撮ってください":fix.stop===null?"3. 営業できるかを選んでください":"";if(m)return $("fe").textContent=m;
+  ask("報告する人はだれですか",STAFF,v=>{const f=fix;fix=null;const id=Date.now();S.faults.unshift({id,...f,by:v,at:"12/31",st:0});
+   say(FIX,`🔴 故障 受付｜${STORE}｜${f.what}｜12/31`,`${f.stop?"営業に困る → 本部とこの店の店長を名指しで呼びます":"営業できる"}\n写真 1枚${f.memo?"\nひとこと: "+f.memo:""}\n報告した人: ${v}`,"f"+id);
+   render();document.querySelector("main").scrollTop=0;toast("本部と店長に送りました");});},
+ fnext(d){const x=S.faults.find(f=>String(f.id)===d.id);x.st++;const o=S.slack.find(m=>m.key==="f"+x.id);if(o){o.p=o.p.replace(/^\S+ 故障 [^｜]+/,x.st===2?"🟢 故障 修理済み":"🟡 故障 手配中");o.th+=`\n本部: ${FS[x.st]}`;}render();},
+ cam(){$("cam").click();},fake(){close();camTo(fake());}
+};
+document.addEventListener("input",e=>{if(e.target.id==="fm"&&fix)fix.memo=e.target.value;});
+document.addEventListener("click",e=>{if(e.target.classList.contains("bg"))return close();const b=e.target.closest("[data-a]");if(b)A[b.dataset.a]?.(b.dataset);});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("ov").innerHTML)close();if(e.key==="Enter"&&e.target.classList.contains("num"))e.target.parentElement.querySelector("[data-a=temp]").click();});
+reset();render();
+})();
+</script>
+</body>
+</html>
