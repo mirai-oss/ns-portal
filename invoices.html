@@ -4778,6 +4778,7 @@ async function mlsLoad_(){
   const S=RECEIVABLE_STATE;
   const r=await authed(`/rest/v1/invoices?select=id,vendor_name,amount,due_date,target_year_month,current_stage,blocked_reason,mf_journal_id,mf_journal_number,payment_status,payment_verified_at,journal_draft,corporation_id,corp:corporations(name)&journal_draft->>kind=eq.sales_deposit&order=created_at.desc&limit=500`);
   S.mailSales=nsCorpFilterRows_((r.ok&&Array.isArray(r.body))?r.body:[]);   // 2026-12-15: 選んだ法人の分だけ
+  S.mlsArErr=!(await arSalesStateApply_(S.mailSales).catch(()=>false));
   S.mls=S.mls||{sel:new Set(),ok:new Set(),res:{},log:""}; if(!S.mls.pay) S.mls.pay=new Set();
 }
 // 2026-11-26: ①対象月の絞り込みが効かず別の月（10月・11月分）も出ていた→ここで対象月（画面上部の「対象月」）に揃える。
@@ -4813,7 +4814,7 @@ function mlsPanelHtml_(){
       <td>${stateOf(x)}${res}</td>
       <td><button class="hq-btn" data-mls-open="${esc(x.id)}">${pend?"内容を確認して承認":(!x.mf_journal_id&&d.manual_sales?"内容を確認する":"開く")}</button>${x.mf_journal_id&&x.payment_verified_at?` <button class="hq-btn" style="color:var(--m-red)" data-mls-unpaid="${esc(x.id)}" title="入金済みを取り消して入金待ちに戻す">↩ 取り消し</button>`:""}</td></tr>`; }).join("");
   const pendN=mlsPendingCount_();
-  return `<div style="margin-bottom:8px;font-size:13px">メールで届いた売上入金と、アップロードした書類です。<b>内容（金額・科目・部門）を確認して、承認するとMFに登録されます</b>（売上のPL反映は不要です）。</div>
+  return (S.mlsArErr?`<div class="err">入金の記録を確かめられませんでした（入金済みの表示が実際と違うことがあります。🔄 更新で読み直してください）</div>`:"")+`<div style="margin-bottom:8px;font-size:13px">メールで届いた売上入金と、アップロードした書類です。<b>内容（金額・科目・部門）を確認して、承認するとMFに登録されます</b>（売上のPL反映は不要です）。</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
       <button class="hq-btn" id="mls-all">全部選ぶ／解除</button>
       <button class="hq-btn" id="mls-paid-all" ${mlsWaitingCount_()?"":"disabled"}>入金待ちを全部選ぶ／解除</button>
@@ -4842,19 +4843,21 @@ function mlsWire_(u){
   $("mls-paid").onclick=async()=>{
     const ids=[...M.pay].filter(id=>{ const x=(S.mailSales||[]).find(y=>y.id===id); return x&&mlsIsWaiting_(x); });
     if(!ids.length){ alert("入金待ちの行にチェックを付けてください"); return; }
-    const list=await payConfirmDialog_(ids.map(i=>{ const x=(S.mailSales||[]).find(y=>y.id===i)||{}; return {id:i,name:`${x.vendor_name||""} ${(x.target_year_month||"").slice(0,7)}`,amount:Number(x.amount)||0}; }),"入金済み");
+    const list=await payConfirmDialog_(ids.map(i=>{ const x=(S.mailSales||[]).find(y=>y.id===i)||{}; return {id:i,name:`${x.vendor_name||""} ${(x.target_year_month||"").slice(0,7)}`,amount:Number(x.amount)||0}; }),"入金済み",{askDate:S.mlsArErr||ids.some(i=>((S.mailSales||[]).find(y=>y.id===i)||{})._arLinked)});
     if(!list) return;
     $("mls-paid").disabled=true;
     const failed=await payMarkRows_(list);
     const done=ids.filter(id=>!failed.some(f=>f.id===id));
+    const got=list.filter(x=>done.includes(x.id)), dateById={}, amountById={};   // 2. 実際の金額 3. 入金日
+    got.forEach(x=>{ if(list.depositDate) dateById[x.id]=list.depositDate; amountById[x.id]=x.paid_amount; });
+    const se=await arSalesDepositSync_(got.map(x=>x.id),dateById,amountById); if(se) alert(se+"。請求書は入金済みになっています。");
     await Promise.all(done.map(id=>fireInvoiceEvent(id,"payment_completed").then(()=>fireInvoiceEvent(id,"payment_verified")).catch(()=>{})));
     done.forEach(i=>M.pay.delete(i)); M.log=`<b>💰 ${done.length}件を入金済みにしました</b>${failed.length?`　<span style="color:#b91c1c">${failed.length}件は失敗: ${esc(failed.map(f=>f.error).join("／"))}</span>`:""}`;
     await mlsLoad_(); await loadAcBadgeCounts().catch(()=>{}); receivableRender(u);
   };
   document.querySelectorAll("[data-mls-unpaid]").forEach(el=>el.onclick=async()=>{
-    if(!confirm("「入金済み」を取り消して、入金待ちに戻します。よろしいですか？")) return;
-    const r=await authed(`/rest/v1/invoices?id=eq.${el.dataset.mlsUnpaid}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({payment_status:"not_ready",paid_at:null,paid_by:null})});
-    if(!r.ok){ alert("取り消せませんでした（"+r.status+"）"); return; }
+    const res=await arSalesUndo_(el.dataset.mlsUnpaid);
+    if(!res.ok){ if(res.msg){ alert(res.msg); await mlsLoad_(); receivableRender(u); } return; }
     M.log="↩ 入金済みを取り消しました"; await mlsLoad_(); await loadAcBadgeCounts().catch(()=>{}); receivableRender(u);
   });
   $("mls-dry").onclick=async()=>{
@@ -4979,7 +4982,8 @@ function salesPayWire_(u){
     el.disabled=true; el.textContent="処理中…";
     const x=await authed(`/rest/v1/ar_deposits?receivable_id=eq.${id}`,{method:"DELETE",headers:{Prefer:"return=representation"}});
     if(!x.ok||!Array.isArray(x.body)||!x.body.length){ alert("できませんでした（取り消せませんでした）"); el.disabled=false; el.textContent="↩ 取消"; return; }
-    OVERDUE_CACHE={at:0,data:null}; alert("完了：入金済みを取り消しました"); await renderReceivableTab(u);
+    const okInv=await arSalesInvoiceRevert_(r);
+    OVERDUE_CACHE={at:0,data:null}; alert(okInv?"完了：入金済みを取り消しました":"入金の記録は取り消しましたが、売上の請求書を入金待ちに戻せませんでした。一覧で確かめてください"); await renderReceivableTab(u);
   });
   if($("rcv-pay-mark")) $("rcv-pay-mark").onclick=()=>{
     // 画面に出ていてチェックが付いているものだけを対象にする（別の月で付けたチェックは含めない）
@@ -4988,6 +4992,66 @@ function salesPayWire_(u){
     if(!rows.length){ alert("入金済みにする行に、左の欄でチェックを付けてください"); return; }
     salesPayDialog_(u,rows);
   };
+}
+// 2026-12-31 担当C案: 精算書の売上は「売上の請求書」と「入金予定表の行（linked_invoice_id）」の2つがある。
+// 入金済みかどうかの正は入金予定表の入金（ar_deposits）。請求書の側の操作は入金を記録・取り消しし、表示は入金の有無から作る。
+const AR_SYNC_SOURCE_="売上の請求書の入金確認と連動";
+async function arLinkedRows_(invoiceIds){
+  // 番号を1つのURLに並べると長すぎて断られることがあるので、100件ずつ読む。1回でも読めなければ {ok:false}
+  const rows=[], deps=[];
+  for(let i=0;i<invoiceIds.length;i+=100){
+    const a=await authed(`/rest/v1/ar_receivables?linked_invoice_id=in.(${invoiceIds.slice(i,i+100).join(",")})&source_table=eq.seisan_sales_issue&select=id,linked_invoice_id,expected_amount`);
+    if(!a.ok||!Array.isArray(a.body)) return {ok:false};
+    rows.push(...a.body);
+  }
+  for(let i=0;i<rows.length;i+=100){
+    const d=await authed(`/rest/v1/ar_deposits?receivable_id=in.(${rows.slice(i,i+100).map(x=>x.id).join(",")})&select=receivable_id,amount,deposit_date,bank_source`);
+    if(!d.ok||!Array.isArray(d.body)) return {ok:false};
+    deps.push(...d.body);
+  }
+  return {ok:true,rows,deps};
+}
+// 一覧の「入金確認」を、連動する売上だけ入金の有無で置きかえる（画面の表示だけ。請求書は書き換えない）。読めなければ置きかえない。
+async function arSalesStateApply_(list){
+  const L=await arLinkedRows_(list.map(x=>x.id));
+  if(!L.ok) return false;
+  for(const row of L.rows){
+    const x=list.find(y=>y.id===row.linked_invoice_id); if(!x) continue;
+    const ds=L.deps.filter(d=>d.receivable_id===row.id).map(d=>d.deposit_date||"").sort();
+    x._arLinked=true; x.payment_verified_at=ds.length?(ds[ds.length-1]||x.payment_verified_at):null;
+  }
+  return true;
+}
+// 記録済みの行は飛ばす（二重にしない）。失敗したら理由の文字列を返す（請求書の側の記録は戻さない）。
+async function arSalesDepositSync_(invoiceIds,dateById,amountById){
+  const L=await arLinkedRows_(invoiceIds);
+  if(!L.ok) return "入金予定表を確かめられませんでした";
+  const done=new Set(L.deps.map(x=>x.receivable_id)), today=new Date(Date.now()+9*3600e3).toISOString().slice(0,10);
+  const add=L.rows.filter(x=>!done.has(x.id)).map(x=>{ const v=amountById&&amountById[x.linked_invoice_id];
+    return {receivable_id:x.id,amount:Number(v!=null?v:x.expected_amount),deposit_date:(dateById&&dateById[x.linked_invoice_id])||today,bank_source:AR_SYNC_SOURCE_}; });
+  if(!add.length) return "";
+  const r=await authed("/rest/v1/ar_deposits",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify(add)});
+  return r.ok?"":"入金予定表への記録に失敗しました";
+}
+// 請求書の側の「取り消し」。連動する売上は、消す入金を見せて全部消し、消えた件数を確かめてから請求書を戻す。
+async function arSalesUndo_(invoiceId){
+  const L=await arLinkedRows_([invoiceId]);
+  if(!L.ok) return {ok:false,msg:"入金の記録を確かめられませんでした（何も変えていません）"};
+  const list=L.deps.map(d=>`${d.deposit_date||""}　${yen(d.amount)}　${d.bank_source||""}`).join("\n");
+  if(!confirm("「入金済み」を取り消して、入金待ちに戻します。よろしいですか？"+(list?"\n\n次の入金の記録も消します:\n"+list:""))) return {ok:false,msg:""};
+  if(L.deps.length){
+    const x=await authed(`/rest/v1/ar_deposits?receivable_id=in.(${L.rows.map(r=>r.id).join(",")})`,{method:"DELETE",headers:{Prefer:"return=representation"}});
+    if(!x.ok||!Array.isArray(x.body)||x.body.length!==L.deps.length) return {ok:false,msg:"入金の記録を取り消せませんでした（請求書は変えていません）。画面を更新して確かめてください"};
+  }
+  const r=await authed(`/rest/v1/invoices?id=eq.${invoiceId}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({payment_status:"not_ready",paid_at:null,paid_by:null})});
+  if(!r.ok) return {ok:false,msg:"請求書を戻せませんでした（"+r.status+"）"};
+  return {ok:true,msg:""};
+}
+// 入金予定表の側の「取消」で、連動する請求書も入金待ちに戻す
+async function arSalesInvoiceRevert_(row){
+  if(!row||row.source_table!=="seisan_sales_issue"||!row.linked_invoice_id) return true;
+  const r=await authed(`/rest/v1/invoices?id=eq.${row.linked_invoice_id}&payment_status=eq.paid`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({payment_status:"not_ready",paid_at:null,paid_by:null})});
+  return !!r.ok;
 }
 function salesPayDialog_(u,rows){
   const modal=document.createElement("div"); modal.className="modal-bg mail-shell";
@@ -10670,11 +10734,13 @@ async function receivablePaymentScan(u){
   // 入金が見つかって確認したら、その請求書を「入金確認済み」にする（ar_depositsは使わない）。絞り込み（店舗・法人・入金元）をかけているときは含めない
   // 2026-12-01: 入金元で絞っているときも、名前にその入金元を含むメールの売上入金は対象にする（例: 食べログ）
   if(!(RECEIVABLE_STATE.storeFilter||RECEIVABLE_STATE.corpFilter)){
-    try{ await mlsLoad_(); }catch(e){}
+    try{ await mlsLoad_(); }catch(e){ RECEIVABLE_STATE.mlsArErr=true; }
+    if(RECEIVABLE_STATE.mlsArErr){ alert("入金の記録を確かめられませんでした。🔄 更新してからやり直してください"); return; }
     const mailRows=(RECEIVABLE_STATE.mailSales||[]).filter(x=>x.mf_journal_id&&!x.payment_verified_at&&Number(x.amount)>0&&x.journal_draft&&x.journal_draft.tenant_id)
       .filter(x=>!RECEIVABLE_STATE.sourceFilter||String(x.vendor_name||"").includes(RECEIVABLE_STATE.sourceFilter))
       .map(x=>({id:x.id,source_name:x.vendor_name,year_month:(x.target_year_month||"").slice(0,7),expected_amount:Number(x.amount),expected_date:(x.journal_draft&&x.journal_draft.transaction_date)||x.due_date,store_id:null,_mail:true,_tenant:x.journal_draft.tenant_id}));
-    rows=rows.concat(mailRows);
+    const mailSet=new Set(mailRows.map(x=>x.id));
+    rows=rows.filter(r=>!(r.source_table==="seisan_sales_issue"&&mailSet.has(r.linked_invoice_id))).concat(mailRows);   // 同じ売上の入金予定表の行は外す（請求書の側から連動して記録する）
   }
   if(!rows.length){ alert("この月（今の絞り込み）に、入金待ちで仕訳登録済みの売上入金がありません。"); return; }
   setBusy("MFの仕訳を検索中…");
@@ -10738,6 +10804,7 @@ async function receivablePaymentScan(u){
       const dr=deps.length?await authed("/rest/v1/ar_deposits",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify(deps)}):{ok:true};
       if(!dr.ok){ $("rps-msg").textContent="入金の登録に失敗しました"; return; }
       if(mailIds.length){ const mr=await authed(`/rest/v1/invoices?id=in.(${mailIds.join(",")})`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({payment_status:"paid",payment_verified_at:nowIso,updated_at:nowIso})}); if(!mr.ok){ $("rps-msg").textContent="メールの売上入金の入金確認に失敗しました"; return; } }
+      if(mailIds.length){ const dateById={}, amountById={}; chosen.forEach(c=>c.invoice_ids.forEach(id=>{ dateById[id]=c.transaction_date; if(c.kind==="single") amountById[id]=c.outflow_amount; })); const se=await arSalesDepositSync_(mailIds,dateById,amountById); if(se) alert(se+"。請求書は入金確認済みになっています。"); }
       try{
         await authed(`/rest/v1/payment_match_candidates?on_conflict=cand_key`,{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(chosen.map(c=>({cand_key:["in",c.kind,c.tenant,c.journal_id,[...c.invoice_ids].sort().join(",")].join("|"),direction:"in",kind:c.kind,tenant_id:c.tenant,invoice_ids:c.invoice_ids,journal_id:c.journal_id,transaction_date:c.transaction_date,outflow_amount:c.outflow_amount,invoice_total:c.invoice_total,diff:c.diff,score:c.score,reasons:c.reasons,summary:c.summary,remark:c.remark,status:"confirmed",decided_by:ME.id,decided_at:nowIso})))});
         const rules=[]; for(const c of chosen){ const pat=payRulePattern(c.remark||""); if(pat.length<3) continue; for(const id of c.invoice_ids){ const r=rowById.get(id); if(r) rules.push({vendor_id:await payCounterpartyId(r.source_name||""),tenant_id:c.tenant,pattern:pat,sample_remark:String(c.remark||"").slice(0,120),created_by:ME.id}); } }
@@ -10882,7 +10949,8 @@ async function transferPaymentScan(u){
 }
 // 2026-11-28: 手動で振込済み・入金済みにするときは実際の金額を確認する。請求額と違うときは理由が無いと登録できない（DBのトリガーでも確認）
 // rows=[{id,name,amount}] 戻り値=[{id,paid_amount,paid_diff_reason}]（やめたときは null）
-function payConfirmDialog_(rows,label){
+function payConfirmDialog_(rows,label,opts){
+  const today=new Date(Date.now()+9*3600e3).toISOString().slice(0,10);
   return new Promise(resolve=>{
     const modal=document.createElement("div"); modal.className="modal-bg mail-shell";
     modal.innerHTML=`<div class="modal" style="max-width:760px;max-height:86vh;overflow:auto">
@@ -10892,6 +10960,7 @@ function payConfirmDialog_(rows,label){
         <div style="font-size:13px"><b>${esc(r.name||"—")}</b>　請求額 ${yen(r.amount)}</div>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:4px;font-size:12px">実際の金額 <input type="number" class="pc-amt" value="${(Number(r.amount)||0)+(r.fee||0)}" style="width:140px"><span class="pc-diff" style="color:var(--m-red,#c33)">${r.fee?`差 +${yen(r.fee)}`:""}</span></div>
         <input class="pc-reason" placeholder="金額が違う理由（必須）" value="${r.fee?`振替手数料${r.fee}円`:""}" style="display:${r.fee?"block":"none"};width:100%;margin-top:6px"></div>`).join("")}
+      ${opts&&opts.askDate?`<div class="ai-field" style="margin-top:8px"><small>入金日（通帳の日付）</small><input type="date" class="pc-date" max="${today}"></div>`:""}
       <div class="err pc-msg" style="margin-top:6px"></div>
       <div class="mail-actions" style="margin-top:10px"><button class="primary pc-ok">✅ ${label}にする</button><button class="pc-cancel">やめる</button></div></div>`;
     document.body.appendChild(modal);
@@ -10907,6 +10976,7 @@ function payConfirmDialog_(rows,label){
         if(differ&&!reason){ msg.textContent=`${rows[i].name}: 金額が違う理由を入力してください`; return; }
         out.push({id:rows[i].id,paid_amount:Number(v),paid_diff_reason:differ?reason:null});
       }
+      if(opts&&opts.askDate){ const dt=modal.querySelector(".pc-date").value; if(!dt){ msg.textContent="入金日を入れてください"; return; } if(dt>today){ msg.textContent="入金日が先の日付になっています"; return; } out.depositDate=dt; }
       modal.remove(); resolve(out);
     };
   });
