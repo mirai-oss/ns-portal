@@ -1,9 +1,10 @@
-// 集客の「メニュー」（2026-12-30）。媒体に出ているメニューと、レジの値段を並べる。違う品は、画面で選んだ分だけ、媒体をレジの値段に直す（menuPush）。
+// 集客の「メニュー」（2026-12-30・31）。レジ（ダイニー）の商品を正本にして、媒体に出ているメニューと比べる。
+// 値段が違う・載っていない・レジに無い品を、画面で選んだ分だけ、媒体に入れる（menuPush）。
 // deno-lint-ignore-file no-explicit-any
 import { type Caller, GbpError, type Sb } from "../_shared/gbp.ts";
-import { fixOf, itemsOf, matchShop, MEDIA_NAMES } from "../../../menu-match.js";
+import { fixOf, goneOf, headsOf, LIMIT, matchShop, MEDIA_NAMES, missing, opsOf, tidy, tooMany } from "../../../menu-match.js";
 
-// 値段を画面から直せる媒体。お店のパソコンの SHOP_MENU_WRITE と合わせる。止めるときは、両方から外す
+// 画面から直せる媒体。お店のパソコンの SHOP_MENU_WRITE と合わせる。止めるときは、両方から外す
 export const PRICE: string[] = [];
 
 const bad = (msg: string): never => { throw new GbpError(400, msg); };
@@ -12,10 +13,10 @@ const ck = <T>(r: { data: T; error: any }): T => { if (r.error) { console.error(
 // brands = 見てよい看板（core.ts で絞ってある）。corpOf = 店 → 法人
 export async function menuList(sb: Sb, c: Caller, brands: any[], corpOf: (storeId: string) => string | null) {
   const ids = brands.map((b) => b.id), stores = [...new Set(brands.map((b) => b.store_id as string))], ms = Object.keys(MEDIA_NAMES);
-  if (!ids.length) return { canEdit: c.admin, open: PRICE, shops: [], register: {}, links: [] };
-  const [cur, acc, off, reg, links] = await Promise.all([
+  if (!ids.length) return { canEdit: c.admin, open: PRICE, shops: [], register: {}, regAt: {}, links: [], offs: [] };
+  const [cur, acc, off, reg, links, offs] = await Promise.all([
     sb.from("shp_current").select("brand_id,media,menus:fields->menus").in("brand_id", ids).in("media", ms), sb.from("crs_media_accounts").select("id,brand_id,media").in("brand_id", ids).in("media", ms).eq("is_active", true),
-    sb.from("crs_media_unused").select("brand_id,media,used").in("brand_id", ids), sb.rpc("mnu_register", { p_stores: stores }), sb.from("mnu_links").select("store_id,name_key,pos_name").in("store_id", stores),
+    sb.from("crs_media_unused").select("brand_id,media,used").in("brand_id", ids), sb.rpc("mnu_master", { p_stores: stores }), sb.from("mnu_links").select("store_id,name_key,pos_name,keep").in("store_id", stores), sb.from("mnu_off").select("store_id,pos_key").in("store_id", stores),
   ]).then((xs) => xs.map(ck)) as any[];
   // いちばん新しい「値段を直す」仕事（途中の物・この3日の物だけ画面に出す）
   const jobs = acc.length ? ck(await sb.from("crs_push_jobs").select("account_id,status,changes,result,error,error_kind,created_at,finished_at").eq("kind", "shop_menu").neq("status", "cancelled").in("account_id", acc.map((a: any) => a.id))
@@ -30,45 +31,67 @@ export async function menuList(sb: Sb, c: Caller, brands: any[], corpOf: (storeI
     const on = ms.filter((m) => acc.some((a: any) => a.brand_id === b.id && a.media === m) && !off.some((o: any) => o.brand_id === b.id && o.media === m && o.used === false));
     return { brandId: b.id, storeId: b.store_id, corporationId: corpOf(b.store_id), name: b.customer_name || b.name, media: Object.fromEntries(on.map((m) => [m, cur.find((x: any) => x.brand_id === b.id && x.media === m)?.menus ?? null])), jobs: Object.fromEntries(on.map((m) => [m, jobOf(b.id, m)])) };
   }).filter((s) => Object.keys(s.media).length);
-  return { canEdit: c.admin, open: PRICE, shops, register: reg ?? {}, links };
+  const of = (k: string) => Object.fromEntries(Object.entries(reg ?? {}).map(([id, x]: any) => [id, x[k]]));
+  return { canEdit: c.admin, open: PRICE, shops, register: of("items"), regAt: of("at"), links, offs };
 }
 
-// 画面で選んだ品の値段を、レジに合わせる。b.items = [{ id: 画面の行, to: 見ていたレジの値段, from: { 媒体: 見ていた媒体の値段 } }]。
-// 何をいくらにするかは、ここでもう一度計算する（画面から来た値段は、見ていた物と同じかを確かめるためだけに使う）
+// 画面で選んだ品を、媒体に入れる。
+//   b.price = [{ id: 画面の行, to: 見ていたレジの値段, from: { 媒体: 見ていた媒体の値段 } }]／b.gone = [{ id }]（媒体から消す）
+//   b.add = [{ key, to, name: 入れる名前, spot: { 媒体: { menu, head, isNew } } }]（媒体に足す）
+// 何をどうするかは、ここでもう一度計算する（画面から来た値段は、見ていた物と同じかを確かめるためだけに使う）
 export async function menuPush(sb: Sb, c: Caller, brand: any, b: any): Promise<string[]> {
   if (!c.admin) throw new GbpError(403, "媒体に入れられるのは、社長・本部だけです");
-  const media = [...new Set(Array.isArray(b.media) ? b.media.map(String) : [])] as string[], want = Array.isArray(b.items) ? b.items : [];
+  const list = (v: any): any[] => Array.isArray(v) ? v : [], media = [...new Set(list(b.media).map(String))] as string[], want = { price: list(b.price), gone: list(b.gone), add: list(b.add) }, n = want.price.length + want.gone.length + want.add.length;
   if (!media.length) bad("入れる媒体を選んでください");
-  if (!want.length || want.length > 300) bad("直す品を選んでください");
-  for (const m of media) if (!PRICE.includes(m)) bad(`${(MEDIA_NAMES as any)[m] ?? "この媒体"}の値段を画面から直すのは、まだ準備中です`);
-  const now = await menuList(sb, c, [brand], () => null), shop = now.shops[0], moved = () => { throw new GbpError(409, "見ていた間に、値段が変わりました。もう一度選んでください", "conflict"); };
+  if (!n || n > 300) bad("直す品を選んでください");
+  const nm = (m: string) => (MEDIA_NAMES as any)[m] ?? "この媒体";
+  for (const m of media) if (!PRICE.includes(m)) bad(`${nm(m)}のメニューを画面から直すのは、まだ準備中です`);
+  const now = await menuList(sb, c, [brand], () => null), shop = now.shops[0] as any, moved = () => { throw new GbpError(409, "見ていた間に、内容が変わりました。もう一度選んでください", "conflict"); };
   if (!shop) return bad("このお店のメニューは、まだ読んでいません");
-  const rows = matchShop(shop, (now.register as any)[shop.storeId] ?? [], now.links) as any[], picked = want.map((w: any) => {
-    const r = rows.find((r) => r.id === w?.id), f = r ? fixOf(r) : null;
-    if (!f || f.to !== w.to || media.some((m) => (r.prices[m] ?? null) !== (w.from?.[m] ?? null))) return moved();
-    return r;
-  });
-  const acc = ck(await sb.from("crs_media_accounts").select("id,media").eq("brand_id", brand.id).eq("is_active", true).in("media", media)) as any[], names: string[] = [];
+  const register = (now.register as any)[shop.storeId] ?? [], rows = matchShop(shop, register, now.links) as any[], miss = missing(shop, register, rows, now.offs) as any[];
+  if (want.gone.length + want.add.length && !(Date.now() - new Date((now.regAt as any)[shop.storeId] ?? 0).getTime() < 3 * 864e5)) bad("レジの商品の一覧が3日以上読めていないので、足す・消すはできません");
+  const pick = {
+    price: want.price.map((w) => { const r = rows.find((r) => r.id === w?.id), f = r ? fixOf(r) : null; return !f || f.to !== w.to || media.some((m) => (r.prices[m] ?? null) !== (w.from?.[m] ?? null)) ? moved() : r; }),
+    gone: want.gone.map((w) => { const r = rows.find((r) => r.id === w?.id); return r && goneOf(r) ? r : moved(); }),
+    add: want.add.map((w) => {
+      const x = miss.find((x) => x.key === w?.key), name = tidy(w?.name).replace(/\n/g, " "); if (!x || x.to !== w.to) return moved();
+      if (!name) bad("足す品の名前を入れてください");
+      const spot: any = {};
+      for (const m of media.filter((m) => m in x.media)) {
+        const s = w.spot?.[m], head = tidy(s?.head).replace(/\n/g, " "), L = (LIMIT as any)[m], heads = (headsOf(shop.media[m]) as any[]).filter((h) => h.kind === x.kind);
+        if (!heads.length) bad(`${nm(m)}には、「${name}」を入れる所（${x.kind === "drink" ? "飲み物" : x.kind === "lunch" ? "ランチ" : "料理"}のメニュー）がまだありません。媒体の画面で作ってください`);
+        if (name.length > L.name) bad(`「${name.slice(0, 20)}…」は、${nm(m)}では${L.name}字までです`);
+        if (s?.isNew === true) { if (!head || head.length > L.head) bad(`${nm(m)}の新しい見出しは、1〜${L.head}字で入れてください`); const old = heads.find((h) => h.head === head); spot[m] = old ? { menu: old.menu, head } : { menu: heads[heads.length - 1].menu, head, isNew: true }; continue; }
+        const at = heads.find((h) => h.menu === s?.menu && h.head === s?.head); if (!at) return bad(`${nm(m)}の、「${name}」を入れる見出しを選んでください`);
+        spot[m] = { menu: at.menu, head: at.head };
+      }
+      return { m: x, name, spot };
+    }),
+  };
+  const acc = ck(await sb.from("crs_media_accounts").select("id,media").eq("brand_id", brand.id).eq("is_active", true).in("media", media)) as any[], go: any[] = [];
   for (const m of media) {
-    const items = itemsOf(picked, m), a = acc.find((x) => x.media === m);
-    if (!items.length) continue;
-    if (!a || !(m in shop.media)) bad(`${(MEDIA_NAMES as any)[m]}と、まだつながっていません`);
-    if (!ck(await sb.rpc("shp_menu_push", { p_account: a.id, p_items: items, p_user: c.id }))) throw new GbpError(409, `${(MEDIA_NAMES as any)[m]}には、いま入れている途中です。終わってから、もう一度押してください`);
-    names.push((MEDIA_NAMES as any)[m]);
+    const items = opsOf(pick, m), a = acc.find((x) => x.media === m); if (!items.length) continue;
+    if (!a || !(m in shop.media)) bad(`${nm(m)}と、まだつながっていません`);
+    const adds = items.filter((i: any) => i.op === "add").map((i: any) => JSON.stringify([i.kind, i.menu, i.head, i.name])); if (new Set(adds).size !== adds.length) bad("同じ名前の品を、同じ見出しに2つ足すことはできません");
+    const k = tooMany(items, shop.media[m]); if (k) bad(`${nm(m)}の${k}の、半分より多い品を1度に消すことになります。分けて消してください`);
+    go.push([m, a.id, items]);
   }
-  return names;
+  if (!go.length) bad("選んだ媒体に、直す物がありません");
+  for (const [m, id, items] of go) if (!ck(await sb.rpc("shp_menu_push", { p_account: id, p_items: items, p_user: c.id }))) throw new GbpError(409, `${nm(m)}には、いま入れている途中です。終わってから、もう一度押してください`);
+  return go.map(([m]) => nm(m));
 }
 
-// 「同じ物」（pos = レジの商品名）・「レジに無い物」（pos = null）・取り消し（undo）を覚える
+// 人の決めごとを覚える。b.key = 媒体の品: pos（レジの商品名）で「同じ物」／pos: null で「レジに無い物」（keep: true なら、載せておく）／undo で取り消し
+//   b.off = レジの商品: 媒体に載せない（undo で取り消し）
 export async function menuLink(sb: Sb, c: Caller, brand: any, b: any) {
   if (!c.admin) throw new GbpError(403, "決められるのは、社長・本部だけです");
-  const key = String(b.key ?? "");
+  const off = b.off !== undefined, key = String((off ? b.off : b.key) ?? ""), T = off ? "mnu_off" : "mnu_links", K = off ? "pos_key" : "name_key", base = { store_id: brand.store_id, [K]: key, updated_by: c.id, updated_at: new Date().toISOString() };
   if (!key || key.length > 200) bad("料理の名前が正しくありません");
-  if (b.undo === true) { ck(await sb.from("mnu_links").delete().eq("store_id", brand.store_id).eq("name_key", key)); return; }
-  if (b.pos !== null && typeof b.pos !== "string") bad("レジの商品を選んでください");
-  if (b.pos !== null) {
-    const reg = ck(await sb.rpc("mnu_register", { p_stores: [brand.store_id] })) as any;
-    if (!(reg?.[brand.store_id] ?? []).some((x: any) => x.n === b.pos)) bad("その商品は、このお店のレジにありません");
+  if (b.undo === true) { ck(await sb.from(T).delete().eq("store_id", brand.store_id).eq(K, key)); return; }
+  if (!off) {
+    if (b.pos !== null && typeof b.pos !== "string") bad("レジの商品を選んでください");
+    if (b.pos !== null) { const reg = ck(await sb.rpc("mnu_master", { p_stores: [brand.store_id] })) as any; if (!(reg?.[brand.store_id]?.items ?? []).some((x: any) => x.n === b.pos)) bad("その商品は、このお店のレジにありません"); }
+    Object.assign(base, { pos_name: b.pos, keep: b.pos === null && b.keep === true });
   }
-  ck(await sb.from("mnu_links").upsert({ store_id: brand.store_id, name_key: key, pos_name: b.pos, updated_by: c.id, updated_at: new Date().toISOString() }, { onConflict: "store_id,name_key" }));
+  ck(await sb.from(T).upsert(base, { onConflict: `store_id,${K}` }));
 }
