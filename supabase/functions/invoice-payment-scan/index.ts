@@ -11,6 +11,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { getValidAccessToken, mfFetch } from "../_shared/mf.ts";
 import { larkPost } from "../_shared/cockpit.ts";
+import { jstDayStartIso, maskSecrets, notifyPlan } from "../_shared/scan-notify.ts";
 import { counterpartyId, dateRange, fetchOutflows, matchPayments, norm, rulePatternOf, type PayItem, type Rule } from "../_shared/payment-match.ts";
 
 const cors: Record<string, string> = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, content-type, apikey, x-client-info" };
@@ -118,13 +119,14 @@ Deno.serve(async (req: Request) => {
     const { data: conf } = await db.from("payment_match_candidates").select("journal_id").eq("status", "confirmed").eq("direction", "out");
     const usedJ = new Set((conf ?? []).map((x: any) => x.journal_id));
     const created: any[] = []; const errors: string[] = [];
+    const errorDetail: { where: string; status?: number; body: string }[] = [];   // MFの返答（秘密の値は伏せる）。原因調べ用に実行の記録へ残す
     for (const [tenant, rs] of byTenant) {
       try {
         const items: PayItem[] = rs.map((r: any) => ({ invoice_id: r.id, vendor_id: r.vendor_id, vendor_name: r.vendor?.name ?? "", amount: (Number(r.amount) || 0) + ((r.journal_draft?.debit_lines ?? []) as any[]).filter((d) => d?.rule?.source === "policy").reduce((t, d) => t + Number(d.debit?.amount ?? 0), 0), due_date: r.due_date, method: methodOf(r) ?? undefined }));
         const range = dateRange(items, 5, 14);
         const { accessToken } = await getValidAccessToken(tenant);
         const fo = await fetchOutflows(accessToken, range.start, range.end, "out", tenant);
-        if ("error" in fo) { errors.push(`${tenant}: ${fo.error}`); continue; }
+        if ("error" in fo) { errors.push(`${tenant}: ${fo.error}`); errorDetail.push({ where: tenant, status: fo.status, body: maskSecrets(fo.detail) }); continue; }
         const { data: rl } = await db.from("payment_match_rules").select("vendor_id, pattern").eq("tenant_id", tenant);
         const cands = matchPayments(items, fo.outflows.filter((o) => !usedJ.has(o.journal_id)), (rl ?? []) as Rule[]);
         for (const c of cands) {
@@ -183,7 +185,7 @@ Deno.serve(async (req: Request) => {
           const range = dateRange(items, 5, 45);
           const { accessToken } = await getValidAccessToken(tenant);
           const fo = await fetchOutflows(accessToken, range.start, range.end, "in", tenant);
-          if ("error" in fo) { errors.push(`売上入金 ${tenant}: ${fo.error}`); continue; }
+          if ("error" in fo) { errors.push(`売上入金 ${tenant}: ${fo.error}`); errorDetail.push({ where: `売上入金 ${tenant}`, status: fo.status, body: maskSecrets(fo.detail) }); continue; }
           const { data: rl } = await db.from("payment_match_rules").select("vendor_id, pattern").eq("tenant_id", tenant);
           const cands = matchPayments(items, fo.outflows.filter((o) => !usedIn.has(o.journal_id)), (rl ?? []) as Rule[], 5, 45);
           for (const c of cands) {
@@ -248,17 +250,24 @@ Deno.serve(async (req: Request) => {
       lines.push(`⚠️ 売上入金で金額が合わないもの ${inBad.length}件（入金元は一致）`);
       for (const c of inBad.slice(0, 15)) lines.push(`・${inLabel(c)} 予定 ${yen(c.invoice_total)} ／ 入金 ${yen(c.outflow_amount)}（差 ${c.diff > 0 ? "+" : ""}${yen(c.diff)}・MF ${c.transaction_date}）`);
     }
-    // 期日を過ぎても残っている支払い・入金（毎日の実行で通知。解消するまで毎日出る）
+    // 失敗すると同じ日に何度も実行されるので、自動の実行では、今日もう知らせた期日超過・失敗は出さない（新しい候補と新しい失敗は出す）
+    const safeErrors = errors.map((e) => maskSecrets(e));
+    let plan = { sentToday: false, newErrors: safeErrors };
+    if (!body?.force && !body?.dry_run && run?.id) {
+      const { data: prev, error: pe } = await db.from("payment_scan_runs").select("summary").eq("trigger", "auto").gte("started_at", jstDayStartIso()).neq("id", run.id);
+      if (!pe) plan = notifyPlan(prev ?? [], safeErrors);   // 読めなければ通知する側に倒す
+    }
+    // 期日を過ぎても残っている支払い・入金（1日1回通知。解消するまで毎日出る）
     const payOverdue = body?.only_source ? [] : (invs ?? []).filter((r: any) => r.due_date && r.due_date < todayJst());
-    if (payOverdue.length) {
+    if (payOverdue.length && !plan.sentToday) {
       lines.push(`⏰ 期日を過ぎても支払い済みになっていないもの ${payOverdue.length}件（合計 ${yen(payOverdue.reduce((t: number, r: any) => t + (Number(r.amount) || 0), 0))}）`);
       for (const r of [...payOverdue].sort((a: any, b: any) => a.due_date.localeCompare(b.due_date)).slice(0, 15)) lines.push(`・${r.vendor?.name ?? "（不明）"} ${yen(Number(r.amount) || 0)}（期日 ${md(r.due_date)}・${daysOver(r.due_date)}日超過）`);
     }
-    if (inOverdue.length) {
+    if (inOverdue.length && !plan.sentToday) {
       lines.push(`⏰ 期日を過ぎても入金されていない売上入金 ${inOverdue.length}件（合計 ${yen(inOverdue.reduce((t: number, r: any) => t + (Number(r.expected_amount) || 0), 0))}）`);
       for (const r of [...inOverdue].sort((a: any, b: any) => a.due.localeCompare(b.due)).slice(0, 15)) lines.push(`・${r.source_name}（${r.year_month}）${yen(Number(r.expected_amount) || 0)}（期日 ${md(r.due)}・${daysOver(r.due)}日超過）`);
     }
-    if (errors.length) lines.push(`❗ 一部のMFを確認できませんでした: ${errors.join(" / ")}`);
+    if (plan.newErrors.length) lines.push(`❗ 一部のMFを確認できませんでした: ${plan.newErrors.join(" / ")}`);
     let notified = false;
     if (lines.length && !body?.dry_run) {
       notified = await larkPost(db, `【引き落とし・他行振込の自動照合】\n${lines.join("\n")}\n${PORTAL}`);
@@ -267,7 +276,7 @@ Deno.serve(async (req: Request) => {
     if (!body?.dry_run && !body?.only_source) {   // 仕入高の月次確定の再判定（TK-222）。失敗しても照合は続ける
       try { await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/shiire-confirm-check`, { method: "POST", headers: { "Content-Type": "application/json", apikey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, Authorization: `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}` }, body: JSON.stringify({ secret: body.secret }) }); } catch (_) { /* 無視 */ }
     }
-    const summary = { targets: targets.length, tenants: [...byTenant.keys()], ok: ok.length, mismatch: bad.length, in_ok: inOk.length, in_auto: autoDone.length, in_mismatch: inBad.length, overdue_pay: payOverdue.length, overdue_in: inOverdue.length, errors, notified };
+    const summary = { targets: targets.length, tenants: [...byTenant.keys()], ok: ok.length, mismatch: bad.length, in_ok: inOk.length, in_auto: autoDone.length, in_mismatch: inBad.length, overdue_pay: payOverdue.length, overdue_in: inOverdue.length, errors: safeErrors, error_detail: errorDetail, notified };
     if (run?.id) await db.from("payment_scan_runs").update({ finished_at: new Date().toISOString(), ok: errors.length === 0, summary }).eq("id", run.id);
     return json({ success: true, ...summary, ...(body?.dry_run ? { preview: [...created.map((c) => ({ ...c, _in: false })), ...inCreated.map((c) => ({ ...c, _in: true }))].map((c) => ({ kind: c.kind, vendor: c._in ? inLabel(c) : label(c), invoice_total: c.invoice_total, outflow: c.outflow_amount, diff: c.diff, date: c.transaction_date, score: c.score, summary: c.summary, remark: c.remark, reasons: c.reasons })), message: lines.join("\n") } : {}) });
   } catch (e) {
