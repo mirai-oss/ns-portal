@@ -126,13 +126,14 @@ input[type=radio]{width:20px;height:20px;min-height:0;flex:none;accent-color:var
 .acts{display:flex;gap:0 14px;flex-wrap:wrap;margin-left:29px}.see{max-height:42vh;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:2px 12px 10px;margin-top:10px}.see li{margin-left:18px;overflow-wrap:anywhere}
 .ck{display:flex;gap:9px;align-items:flex-start;min-height:32px;cursor:pointer}.ck input{width:20px;height:20px;min-height:0;flex:none;margin-top:2px;accent-color:var(--accent)}
 @media(max-width:600px){.t td,.t th{padding:8px 5px}.t{font-size:13.5px}}
+.chg{list-style:none;display:grid;gap:8px}.chg li{overflow-wrap:anywhere}.chg+div,.note .row{margin-top:8px}details .chg{margin-top:8px}
 </style>
 </head>
 <body>
 <div id="app"><p style="padding:20px">読み込み中…</p></div>
 <div id="toast" aria-live="polite"></div>
 <script type="module">
-import {KIND,MEDIA_NAMES,LIMIT,matchShop,missing,countOf,fixOf,goneOf,headsOf,opsOf,tooMany,tidy,isDiff,near,keyOf} from "./menu-match.js?v=5";
+import {KIND,MEDIA_NAMES,LIMIT,matchShop,missing,countOf,fixOf,goneOf,headsOf,opsOf,tooMany,tidy,isDiff,near,keyOf,newMenu,changedOf,todoOf} from "./menu-match.js?v=6";
 /* 認証・セッションは shukyaku.html 等と同一実装（nsportal_session_v1 の形式は変更しない） */
 const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
 const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
@@ -162,7 +163,7 @@ const fmtD=s=>s?new Date(s).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo",month:
 
 const yen=n=>n?n.toLocaleString("ja-JP")+"円":"";
 /* ---- 状態 ---- */
-let D=null,BID="",ROWS=[],MISS=[],SHOW="",PC=null,READING="",POLL=0,POLLS=0,BUSY=false,PICK=null; // PICK = 選んだ品（pickOf）。押すまで、媒体は何も変わらない
+let D=null,BID="",ROWS=[],MISS=[],CHG=[],SHOW="",PC=null,READING="",POLL=0,POLLS=0,BUSY=false,PICK=null; // PICK = 選んだ品（pickOf）。押すまで、媒体は何も変わらない
 const visShops=()=>{const c=PC?.mode==="corp"?PC.corporation_id:"",hit=D.shops.filter(s=>s.corporationId===c);return hit.length?hit:D.shops;};
 const shopOf=id=>D.shops.find(s=>s.brandId===id);
 const regOf=s=>D.register[s.storeId]||[];
@@ -192,11 +193,13 @@ const catKey=m=>m.kind+"|"+m.cat;
 function pickOf(s){
   const spot={},lack={};
   for(const m of MISS)for(const k of Object.keys(m.media)){
-    const g=catKey(m);if(spot[g]?.[k]||lack[g]?.[k])continue;const heads=headsOf(s.media[k]).filter(h=>h.kind===m.kind);
-    if(!heads.length)(lack[g]=lack[g]||{})[k]=true;else(spot[g]=spot[g]||{})[k]=m.media[k]?{...m.media[k]}:{menu:heads[heads.length-1].menu,head:tidy(m.cat).slice(0,LIMIT[k].head),isNew:true};
+    const g=catKey(m);if(spot[g]?.[k]||lack[g]?.[k])continue;const menu=newMenu(s.media[k],k,m.kind);
+    if(!menu)(lack[g]=lack[g]||{})[k]=true;else(spot[g]=spot[g]||{})[k]=m.media[k]?{...m.media[k]}:{menu,head:tidy(m.cat).slice(0,LIMIT[k].head)||KIND[m.kind],isNew:true};
   }
-  return {bid:s.brandId,media:Object.keys(s.media).filter(m=>s.media[m]),price:new Set(ROWS.filter(r=>fixOf(r)&&!fixOf(r).check).map(r=>r.id)),gone:new Set(),add:new Set(),name:{},spot,lack};
+  const read=Object.keys(s.media).filter(m=>s.media[m]),open=read.filter(isOpen); // まだ入れられない媒体は、初めから外しておく
+  return {bid:s.brandId,media:open.length?open:read,price:new Set(ROWS.filter(r=>fixOf(r)&&!fixOf(r).check).map(r=>r.id)),gone:new Set(),add:new Set(),name:{},spot,lack};
 }
+const isOpen=m=>(D.open||[]).includes(m);
 const canAdd=m=>PICK.media.some(k=>k in m.media&&PICK.spot[catKey(m)]?.[k]);
 const picked=()=>({price:ROWS.filter(r=>PICK.price.has(r.id)&&fixOf(r)),gone:ROWS.filter(r=>PICK.gone.has(r.id)&&goneOf(r)),
   add:MISS.filter(m=>PICK.add.has(m.key)&&canAdd(m)).map(m=>({m,name:PICK.name[m.key]||m.name,spot:Object.fromEntries(PICK.media.filter(k=>k in m.media&&PICK.spot[catKey(m)]?.[k]).map(k=>[k,PICK.spot[catKey(m)][k]]))}))});
@@ -232,10 +235,11 @@ const inTab={diff:isDiff,gone:r=>!!goneOf(r),ask:r=>r.state==="guess",all:()=>tr
 
 /* 全部のお店の知らせ */
 function sumHtml(){
-  const xs=visShops().map(s=>{const rows=rowsOf(s);return {s,ok:readOf(s),c:countOf(rows,missing(s,regOf(s),rows,D.offs))};}),ok=xs.filter(x=>x.ok),n=k=>ok.reduce((a,x)=>a+x.c[k],0),sum=n("diff")+n("miss")+n("gone");
+  const xs=visShops().map(s=>{const rows=rowsOf(s);const miss=missing(s,regOf(s),rows,D.offs);return {s,ok:readOf(s),c:countOf(rows,miss),g:changedOf(s,D.changes,rows,miss).filter(todoOf).length};}),moved=xs.filter(x=>x.ok&&x.g),ok=xs.filter(x=>x.ok),n=k=>ok.reduce((a,x)=>a+x.c[k],0),sum=n("diff")+n("miss")+n("gone");
   if(xs.length<2)return "";
   const cell=(x,k)=>`<td>${x.ok?x.c[k]?`<b>${x.c[k]}</b>`:`<span class="z">0</span>`:`<span class="z">—</span>`}</td>`;
   return `<div class="card"><h2>${sum?`レジと違う所が ${sum} 件あります`:"レジと違う所はありません"}</h2><p class="sub">正しいのはレジ（ダイニー）の商品です。毎朝、レジと媒体を読んで比べます。お店の名前を押すと、下に中身が出ます。</p>
+    ${moved.length?`<div class="note"><b>レジで変わった商品があるお店</b><div class="row">${moved.map(x=>`<button type="button" class="btn sec" data-shop="${esc(x.s.brandId)}">${esc(x.s.name)}　${x.g}品</button>`).join("")}</div></div>`:""}
     <table class="t sum"><thead><tr><th scope="col">お店</th><th scope="col">値段が違う</th><th scope="col">載っていない</th><th scope="col">レジに無い</th></tr></thead><tbody>${xs.map(x=>`<tr class="${x.s.brandId===BID?"now":""}"><td><button type="button" class="lnk" data-shop="${esc(x.s.brandId)}">${esc(x.s.name)}</button></td>${["diff","miss","gone"].map(k=>cell(x,k)).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
 function draw(){
@@ -246,15 +250,17 @@ function draw(){
   box.innerHTML=visShops().length?`<label for="shop-pick">お店<select id="shop-pick">${visShops().map(x=>`<option value="${esc(x.brandId)}" ${x.brandId===BID?"selected":""}>${esc(x.name)}</option>`).join("")}</select></label>`:"";
   if($("shop-pick")){$("shop-pick").onchange=e=>open_(e.target.value);if(had)$("shop-pick").focus();}
   if(!s){$("detail").innerHTML=`<div class="card">表示できるお店がありません。</div>`;return;}
-  ROWS=rowsOf(s);MISS=missing(s,regOf(s),ROWS,D.offs);if(!PICK||PICK.bid!==BID)PICK=pickOf(s);
+  ROWS=rowsOf(s);MISS=missing(s,regOf(s),ROWS,D.offs);CHG=changedOf(s,D.changes,ROWS,MISS);if(!PICK||PICK.bid!==BID)PICK=pickOf(s);
   const n=countOf(ROWS,MISS),ok=readOf(s);if(!SHOW)SHOW=["diff","miss","gone","ask"].find(k=>n[k])||"all";
   const up=ROWS.filter(r=>r.state==="diff"&&Object.values(r.prices).some(p=>p&&p<r.pos.p)).length,ms=Object.keys(s.media),at=D.regAt?.[s.storeId];
   $("detail").innerHTML=`<div class="card">
     <div class="row"><b>レジ</b><span class="sub">${at?`${esc(fmtD(at))} に読みました。${regOf(s).length}品`:"まだ読んでいません。明日の朝、自動で読みます"}</span>${at&&!fresh(s)?`<span class="tag bad">3日以上読めていません</span>`:""}</div>
     ${ms.map(m=>{const x=s.media[m],old=x&&Date.now()-new Date(x.at)>2*864e5;return `<div class="row"><b>${esc(MEDIA_NAMES[m])}</b><span class="sub">${x?`${esc(fmtD(x.at))} に読みました。${x.list.map(p=>`${KIND[p.kind]} ${p.rows.reduce((n,g)=>n+g.items.length,0)}品${p.updated?`（最後に直した日 ${esc(p.updated.replace(/-/g,"/"))}）`:""}`).join("、")||"メニューは登録されていません"}`:"まだ読んでいません。明日の朝、自動で読みます"}</span>${old?`<span class="tag warn">2日以上読めていません</span>`:""}</div>`;}).join("")}
+    ${D.google===false?`<div class="row"><b>Google</b><span class="sub">Google の許可を待っています。許可が出てつながると、ここに出て、同じように入れられます</span></div>`:""}
     ${D.canEdit?`<div class="row" style="margin-top:8px"><button type="button" class="btn sec" id="read" ${READING?"disabled":""}>${READING?"読み直しています（3〜5分）":"媒体を読み直す"}</button></div>`:""}</div>
     ${at&&!fresh(s)?`<div class="note bad" role="status">レジの商品の一覧が古いので、足す・消すはできません。値段を直すことはできます。</div>`:""}
     ${ok&&up?`<div class="note bad" role="status">お客様に見えている値段より、レジの方が高い品が ${up} 件あります。お会計が、見ていた値段より高くなります。</div>`:""}
+    ${ok?chgHtml(s):""}
     ${jobsHtml(s)}
     ${ok?`<div class="fil" role="group" aria-label="出す物を選ぶ">${TABS.map(([k,l])=>`<button type="button" data-show="${k}" class="${SHOW===k?"on":""}" aria-pressed="${SHOW===k}">${l} ${n[k]}</button>`).join("")}</div>
     <div class="card" id="table">${SHOW==="miss"?missTable(s):table(s,ms)}${D.canEdit&&["diff","miss","gone"].includes(SHOW)?saveBar(s):""}</div>`:""}`;
@@ -299,6 +305,27 @@ function missTable(s){
     ${mine.length?`<details><summary>載せないと決めた品（${mine.length}）</summary>${mine.map(o=>`<div class="row"><span>${esc(nameOf(o.pos_key))}</span>${D.canEdit?`<button type="button" class="lnk" data-on2="${esc(o.pos_key)}">元に戻す</button>`:""}</div>`).join("")}</details>`:""}`;
 }
 
+/* ---- レジで変わった商品（毎朝の読み取りで、前の日と違った物）---- */
+const TO={price:c=>`${yen(c.was)} → <b>${yen(c.now)}</b>`,new:c=>`新しい商品　<b>${yen(c.now)}</b>`,stop:()=>"レジで出すのをやめた商品"};
+const mdOf=c=>[...new Set([...c.rows.flatMap(r=>goneOf(r)?.media||fixOf(r)?.media||[]),...Object.keys(c.miss?.media||{})])].map(m=>MEDIA_NAMES[m]).join("と");
+const stateOf=c=>c.ask.length?`媒体の「${c.ask[0].name}」と同じ物か、確かめてください`:c.what==="stop"?`${mdOf(c)}に、まだ載っています`:c.rows.length?`${mdOf(c)}は、まだ前の値段です`:`${mdOf(c)}に、まだ載っていません`;
+const chgLine=(c,done)=>`<li><b>${esc(c.name)}</b>　${TO[c.what](c)}<span class="say ${done?"sub":"down"}">${esc(new Date(c.at).toLocaleDateString("ja-JP",{timeZone:"Asia/Tokyo",month:"numeric",day:"numeric"}))}に気づきました。${done?"直す所はありません":esc(stateOf(c))}</span></li>`;
+/* 一括で直す分: 値段が変わった品と、新しい品。レジから無くなった品は消すことになるので、人が「レジに無い」で選ぶ */
+const bulkOf=()=>({price:new Set(CHG.flatMap(c=>c.sure).filter(r=>fixOf(r).media.some(isOpen)).map(r=>r.id)),add:new Set(CHG.filter(c=>c.miss&&!c.rows.length&&!c.ask.length&&Object.keys(c.miss.media).some(isOpen)).map(c=>c.miss.key))});
+function chgHtml(s){
+  if(!CHG.length)return "";
+  const todo=CHG.filter(todoOf),done=CHG.filter(c=>!todoOf(c)),b=bulkOf(),n=b.price.size+b.add.size,busy=working(s);
+  return `<div class="card" id="chg"><h2>${todo.length?`レジで変わった商品が ${todo.length}品 あります`:"レジで変わった商品は、全部直してあります"}</h2>${todo.length?`<ul class="chg">${todo.map(c=>chgLine(c)).join("")}</ul>`:""}
+    ${todo.length&&D.canEdit?`<div class="row" style="margin-top:10px"><button type="button" class="btn" id="bulk" ${n&&!busy&&!BUSY?"":"disabled"}>変わった商品を一括で編集</button><span class="sub">${busy?"いま入れている途中です。":n?"押すと、直す品の一覧が出ます。まだ媒体は変わりません。":"一括で直せる品はありません。下の一覧で選んでください。"}</span></div>`:""}
+    ${done.length?`<details><summary>この60日に変わって、直す所のない商品（${done.length}）</summary><ul class="chg">${done.map(c=>chgLine(c,true)).join("")}</ul></details>`:""}</div>`;
+}
+function bulk(s){
+  const b=bulkOf(),base=pickOf(s);PICK={...base,...b,gone:new Set(),name:PICK?.name||{},spot:PICK?.spot||base.spot,lack:base.lack,media:base.media.filter(isOpen)};SHOW=b.price.size?"diff":"miss";draw();
+  const why=whyNot(s,picked(),opsAll(picked())),stop=CHG.filter(c=>c.what==="stop"&&c.rows.length).length,ask=CHG.filter(c=>c.ask.length||c.rows.length&&c.what!=="stop"&&!c.sure.length).length,wait=Object.keys(s.media).filter(m=>s.media[m]&&!isOpen(m));
+  if(why){flash(false,why);return;}
+  sure(s,[wait.length?`${wait.map(m=>MEDIA_NAMES[m]).join("と")}には、試し終わるまで入れられません。`:"",stop?`レジで出すのをやめた ${stop}品は、ここでは消しません。「レジに無い」で選ぶと消せます。`:"",ask?`同じ物か確かめる品が ${ask}品あります。ここには入っていません。`:""].filter(Boolean).map(t=>`<p class="sub">${esc(t)}</p>`).join(""));
+}
+
 /* ---- まとめて媒体に入れる ---- */
 const JOB={working:(n,j)=>["",`${n}に ${j.n}品を入れています（2〜5分）。この画面は閉じてもかまいません`],done:(n,j)=>["",`${n}に ${j.n}品を入れました（${fmtD(j.at)}）`],
   check:(n,j)=>["bad",`${n}に入れましたが、思ったとおりになっていない品があります: ${j.left.slice(0,5).join("、")}。${n}の画面で確かめてください`],failed:(n,j)=>["bad",`${n}に入れられませんでした: ${j.why}`]};
@@ -308,9 +335,9 @@ function watch(s){if(READING||!working(s))return;const id=s.brandId;clearTimeout
 const opsAll=p=>Object.fromEntries(PICK.media.map(m=>[m,opsOf(p,m)]));
 const cntOf=ops=>[["値段を直す",o=>!o.op],["足す",o=>o.op==="add"],["消す",o=>o.op==="del"]].map(([l,f])=>[l,ops.filter(f).length]).filter(x=>x[1]).map(([l,n])=>`${l} ${n}品`).join("・");
 function saveBar(s){
-  const p=picked(),ops=opsAll(p),ms=Object.keys(s.media).filter(m=>s.media[m]),go=PICK.media.filter(m=>ops[m].length),shut=PICK.media.filter(m=>!(D.open||[]).includes(m)),busy=PICK.media.some(m=>s.jobs?.[m]?.state==="working"),why=whyNot(s,p,ops),old=!fresh(s)&&p.gone.length+p.add.length>0,can=go.length&&!shut.length&&!why&&!old&&!busy&&!BUSY;
-  return `<div class="save"><div class="row"><b>値段を直す ${p.price.length}・足す ${p.add.length}・消す ${p.gone.length}</b>${ms.length>1?ms.map(m=>`<label class="ck"><input type="checkbox" data-media="${m}" ${PICK.media.includes(m)?"checked":""}><span>${esc(MEDIA_NAMES[m])}</span></label>`).join(""):""}<span class="grow"></span><button type="button" class="btn" id="go" ${can?"":"disabled"}>${BUSY?"頼んでいます…":PICK.media.length?`まとめて${PICK.media.map(m=>MEDIA_NAMES[m]).join("と")}に入れる`:"媒体を選んでください"}</button></div>
-    ${why?`<p class="say up">${esc(why)}</p>`:""}${busy?`<p class="sub">いま入れている途中です。終わると、また押せます。</p>`:""}${shut.length?`<p class="sub">${esc(shut.map(m=>MEDIA_NAMES[m]).join("と"))}に入れるボタンは、試し終わるまで押せません。今は、違う所の一覧を見られます。</p>`:""}</div>`;
+  const p=picked(),ops=opsAll(p),ms=Object.keys(s.media).filter(m=>s.media[m]),wait=ms.filter(m=>!isOpen(m)),go=PICK.media.filter(m=>ops[m].length),shut=PICK.media.filter(m=>!isOpen(m)),busy=PICK.media.some(m=>s.jobs?.[m]?.state==="working"),why=whyNot(s,p,ops),old=!fresh(s)&&p.gone.length+p.add.length>0,can=go.length&&!shut.length&&!why&&!old&&!busy&&!BUSY;
+  return `<div class="save"><div class="row"><b>値段を直す ${p.price.length}・足す ${p.add.length}・消す ${p.gone.length}</b>${ms.length>1?ms.map(m=>`<label class="ck"><input type="checkbox" data-media="${m}" ${PICK.media.includes(m)?"checked":""} ${isOpen(m)?"":"disabled"}><span>${esc(MEDIA_NAMES[m])}</span></label>`).join(""):""}<span class="grow"></span><button type="button" class="btn" id="go" ${can?"":"disabled"}>${BUSY?"頼んでいます…":PICK.media.length?`まとめて${PICK.media.map(m=>MEDIA_NAMES[m]).join("と")}に入れる`:"媒体を選んでください"}</button></div>
+    ${why?`<p class="say up">${esc(why)}</p>`:""}${busy?`<p class="sub">いま入れている途中です。終わると、また押せます。</p>`:""}${wait.length?`<p class="sub">${esc(wait.map(m=>MEDIA_NAMES[m]).join("と"))}には、試し終わるまで入れられません。今は、違う所の一覧を見られます。</p>`:""}</div>`;
 }
 function keep(sel,fn){const y=scrollY;fn();draw();scrollTo(0,y);if(sel)document.querySelector(sel)?.focus({preventScroll:true});}
 function bind(s){
@@ -318,7 +345,7 @@ function bind(s){
   all("[data-media]").forEach(b=>b.onchange=()=>keep(`[data-media="${b.dataset.media}"]`,()=>{PICK.media=Object.keys(s.media).filter(m=>m===b.dataset.media?b.checked:PICK.media.includes(m));}));
   if($("allon")){$("allon").onclick=()=>keep("#allon",()=>all("[data-on]:not(:disabled)").forEach(b=>PICK[b.dataset.on].add(b.dataset.id)));$("alloff").onclick=()=>keep("#alloff",()=>all("[data-on]").forEach(b=>PICK[b.dataset.on].delete(b.dataset.id)));}
   all("[data-spot]").forEach(b=>b.onchange=()=>keep(`[data-spot="${CSS.escape(b.dataset.spot)}"][data-m="${b.dataset.m}"]`,()=>{const g=b.dataset.spot,m=b.dataset.m,kind=g.split("|")[0],hs=headsOf(s.media[m]).filter(x=>x.kind===kind);
-    PICK.spot[g][m]=b.value==="new"?{menu:hs[hs.length-1].menu,head:tidy(g.slice(kind.length+1)).slice(0,LIMIT[m].head),isNew:true}:{menu:hs[+b.value].menu,head:hs[+b.value].head};}));
+    PICK.spot[g][m]=b.value==="new"?{menu:newMenu(s.media[m],m,kind),head:tidy(g.slice(kind.length+1)).slice(0,LIMIT[m].head),isNew:true}:{menu:hs[+b.value].menu,head:hs[+b.value].head};}));
   all("[data-head]").forEach(b=>b.onchange=()=>keep("",()=>{PICK.spot[b.dataset.head][b.dataset.m].head=tidy(b.value);}));
   all("[data-name]").forEach(b=>b.onclick=()=>nameModal(MISS.find(m=>m.key===b.dataset.name)));
   all("[data-off]").forEach(b=>b.onclick=()=>decide({off:b.dataset.off},`「${MISS.find(m=>m.key===b.dataset.off).name}」は、載せない品にしました`));
@@ -327,15 +354,16 @@ function bind(s){
   all("[data-same]").forEach(b=>b.onclick=()=>link(ROWS[+b.dataset.same],ROWS[+b.dataset.same].guess.n));
   all("[data-pick]").forEach(b=>b.onclick=()=>pickModal(ROWS[+b.dataset.pick]));
   if($("go"))$("go").onclick=()=>sure(s);
+  if($("bulk"))$("bulk").onclick=()=>bulk(s);
 }
 function nameModal(m){
   const max=Math.min(...Object.keys(m.media).map(k=>LIMIT[k].name)),{m:box,close}=modal(`<h2>媒体に入れる名前</h2><p class="sub">レジの名前は変わりません。</p><label class="f" for="nm">名前</label><input id="nm" type="text" maxlength="${max}" value="${esc(PICK.name[m.key]||m.name)}"><div class="row" style="margin-top:12px"><button type="button" class="btn" id="ok">決める</button></div>`);
   box.querySelector("#nm").focus();box.querySelector("#ok").onclick=()=>{const v=tidy(box.querySelector("#nm").value);close();keep("",()=>{if(v&&v!==m.name)PICK.name[m.key]=v;else delete PICK.name[m.key];});};
 }
 /* 押す前に、直す品を全部見せる */
-function sure(s){
+function sure(s,said=""){
   const p=picked(),ops=opsAll(p),go=PICK.media.filter(m=>ops[m].length),dead=go.some(m=>ops[m].some(o=>o.op==="del")),line=o=>!o.op?`${o.name}　${yen(+o.from)} → ${yen(+o.to)}`:o.op==="add"?`${o.name}　${yen(+o.to)}（${o.newHead?"新しい見出し ":""}${o.head||"見出しなし"}）`:`${o.name}${+o.from?"　"+yen(+o.from):""}`;
-  const {m,close}=modal(`<h2>${esc(go.map(k=>MEDIA_NAMES[k]).join("と"))}に入れますか？</h2>${go.map(k=>`<p><b>${esc(MEDIA_NAMES[k])}</b>　${esc(cntOf(ops[k]))}</p>`).join("")}${dead?`<p class="say up">消す品は、媒体に入っている説明と写真も一緒に消えます。元に戻すには、媒体の画面で登録し直す必要があります。</p>`:""}
+  const {m,close}=modal(`<h2>${esc(go.map(k=>MEDIA_NAMES[k]).join("と"))}に入れますか？</h2>${said}${go.map(k=>`<p><b>${esc(MEDIA_NAMES[k])}</b>　${esc(cntOf(ops[k]))}</p>`).join("")}${dead?`<p class="say up">消す品は、媒体に入っている説明と写真も一緒に消えます。元に戻すには、媒体の画面で登録し直す必要があります。</p>`:""}
     <div class="see" tabindex="0">${go.map(k=>[["値段を直す",o=>!o.op],["足す",o=>o.op==="add"],["消す",o=>o.op==="del"]].map(([l,f])=>{const xs=ops[k].filter(f);return xs.length?`<h3>${esc(MEDIA_NAMES[k])}：${l}（${xs.length}品）</h3><ul>${xs.map(o=>`<li>${esc(line(o))}</li>`).join("")}</ul>`:"";}).join("")).join("")}</div>
     <p class="sub" style="margin-top:8px">お客様に見えているメニューが変わります。2〜5分かかります。</p><div class="row" style="margin-top:12px"><button type="button" class="btn sec" id="no">やめる</button><button type="button" class="btn" id="yes">入れる</button></div>`);
   m.querySelector("#no").onclick=close;m.querySelector("#yes").onclick=()=>{close();push(p,go);};
@@ -343,7 +371,7 @@ function sure(s){
 async function push(p,media){
   if(BUSY)return;BUSY=true;draw();
   const id=BID,r=await load("menuPush",{brandId:id,media,price:p.price.filter(x=>fixOf(x).media.some(m=>media.includes(m))).map(x=>({id:x.id,to:x.pos.p,from:x.prices})),gone:p.gone.filter(x=>media.some(m=>x.src[m])).map(x=>({id:x.id})),add:p.add.filter(a=>media.some(m=>a.spot[m])).map(a=>({key:a.m.key,to:a.m.to,name:a.name,spot:a.spot}))});BUSY=false;
-  if(!r.ok){flash(false,r.body?.error||"うまくいきませんでした");if(r.body?.code==="conflict"||r.status===409){await load();PICK=null;}}else if(BID===id){PICK=null;flash(true,`${r.body.pushed.join("と")}に入れ始めました`);$("list").scrollIntoView({block:"start"});}
+  if(!r.ok){flash(false,r.body?.error||"うまくいきませんでした");if(r.body?.code==="conflict"||r.status===409){await load();PICK=null;}}else if(BID===id){PICK=null;flash(true,`${r.body.pushed.join("と")}に入れ始めました`);if(r.body.warn)flash(false,r.body.warn);$("list").scrollIntoView({block:"start"});}
   draw();
 }
 
@@ -383,11 +411,13 @@ function demoInit(){
   const food=x=>({kind:"food",name:"料理",updated:"2025-03-03",rows:[{head:"前菜",note:"",items:[it("枝豆",528),it("塩昆布ピーマン",495),it("いぶりがっこ",699)]},{head:"焼き鳥",note:"",items:[it("もも",198),it("レバー",220),it("焼き鳥5本盛り合わせ",x),it("鳥ユッケ",1098)]}]});
   const drink={kind:"drink",name:"飲み物",updated:"2023-10-30",rows:[{head:"ソフトドリンク",note:"",items:[it("ウーロン茶",330),it("コカコーラ",330),it("山崎","")]}]};
   const reg=(n,p,c="前菜",x={})=>({n,s:"",p,q:10,d:at,v:true,k:"food",c,note:"",...x}),dr={k:"drink"};
-  let read=at,links=[],offs=[],job=null,open=Q.get("shut")==="1"?[]:["tabelog","retty"],bad=Q.get("bad")==="1";
-  const s1=[reg("枝豆",499),reg("塩昆布ピーマン",495),reg("もも（2本）",396,"焼き鳥"),reg("レバー（2本）",462,"焼き鳥"),reg("焼き鳥五種盛り合わせ",1628,"焼き鳥"),reg("鶏ユッケ",1078),reg("いぶりがっこ",699,"前菜",{v:false,d:null}),reg("ウーロン茶",440,"ソフトドリンク",dr),reg("コーラ",495,"ソフトドリンク",dr),reg("山崎",1200,"ウイスキー",dr),
+  let read=at,links=[],offs=[],job=null,open=Q.get("shut")==="1"?[]:Q.get("half")==="1"?["tabelog"]:["tabelog","retty","google"],bad=Q.get("bad")==="1";
+  const s1=[reg("枝豆",499),reg("塩昆布ピーマン",495),reg("もも（2本）",396,"焼き鳥"),reg("レバー（2本）",462,"焼き鳥"),reg("焼き鳥五種盛り合わせ",1628,"焼き鳥"),reg("鶏ユッケ",1078),reg("いぶりがっこ",699,"前菜",{i:"i3",v:false,d:null}),reg("ウーロン茶",440,"ソフトドリンク",dr),reg("コーラ",495,"ソフトドリンク",dr),reg("山崎",1200,"ウイスキー",dr),
     reg("冷やしトマト",429,"前菜",{note:"甘いトマトを冷やしました。"}),reg("つくね",308,"焼き鳥"),reg("巨峰サワー",649,"サワー",dr),reg("桃サワー",649,"サワー",dr),reg("日替わり定食",1000,"ランチメニュー",{k:"lunch"}),reg("お通し",484),reg("追加スープ",330),reg("ニラ",429,"鍋トッピング")];
-  const body=()=>({canEdit:Q.get("ro")!=="1",open,links,offs,pushed:["食べログ"],regAt:{s1:Q.get("old")==="1"?"2026-01-01T00:00:00Z":at,s2:at},register:{s1,s2:[reg("枝豆",528)]},
-    shops:[{brandId:"b1",storeId:"s1",corporationId:"k1",name:"見本の店 一号",media:{tabelog:{at:read,list:[food(1628),drink]},retty:{at:read,list:[food(1518)]}},jobs:{tabelog:job}},{brandId:"b2",storeId:"s2",corporationId:"k1",name:"見本の店 二号",media:{tabelog:null}}]});
+  const ch=(item_id,what,name,was,now,kind="food")=>({store_id:"s1",item_id,what,name,kind,was,now,found_at:at});
+  const changes=Q.get("chg")==="1"?[ch("i1","price","ウーロン茶",330,440,"drink"),ch("i2","new","冷やしトマト",null,429),ch("i3","stop","いぶりがっこ",699,null),ch("i4","price","塩昆布ピーマン",460,495),ch("i5","price","鶏ユッケ",1098,1078)]:[],goo=Q.get("google")==="1";
+  const body=()=>({canEdit:Q.get("ro")!=="1",open,links,offs,changes,google:goo,pushed:["食べログ"],regAt:{s1:Q.get("old")==="1"?"2026-01-01T00:00:00Z":at,s2:at},register:{s1,s2:[reg("枝豆",528)]},
+    shops:[{brandId:"b1",storeId:"s1",corporationId:"k1",name:"見本の店 一号",media:{tabelog:{at:read,list:[food(1628),drink]},retty:{at:read,list:[food(1518)]},...(goo?{google:{at:read,list:[]}}:{})},jobs:{tabelog:job}},{brandId:"b2",storeId:"s2",corporationId:"k1",name:"見本の店 二号",media:{tabelog:null}}]});
   demoCall=async(a,x)=>{await new Promise(r=>setTimeout(r,60));if(a==="read")setTimeout(()=>{read=new Date().toISOString();},300);
     if(a==="menuLink"&&x.off){offs=offs.filter(o=>o.pos_key!==x.off);if(!x.undo)offs=[...offs,{store_id:"s1",pos_key:x.off}];}
     if(a==="menuLink"&&x.key){links=links.filter(l=>l.name_key!==x.key);if(!x.undo)links=[...links,{store_id:"s1",name_key:x.key,pos_name:x.pos,keep:!!x.keep}];}

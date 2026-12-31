@@ -4,6 +4,7 @@
 import { type Caller, GbpError, type Sb, storesWithCorp } from "../_shared/gbp.ts";
 import { type Band, compare, COUPON_EDIT, countOf, couponPush, couponView, DAYS, EMPTY_OWN, jobView, letterOf, MEDIA, nameNote, okTime, type Own, planView, PR, pushOf, type Shop } from "./media.ts";
 import { couponDelete, couponList, couponSave, couponSort } from "./coupons.ts";
+import { googleRead, googleShops } from "./google.ts";
 import { menuLink, menuList, menuPush } from "./menus.ts";
 
 const isUuid = (v: unknown) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v ?? ""));
@@ -140,14 +141,14 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<unknown> {
       return { ...await couponList(sb, c, brand.id), pushed };
     }
     case "menus": case "menuLink": case "menuPush": { // メニューの画面（menus.html）
-      let pushed: string[] = [];
+      let done: any = { pushed: [] };
       if (b.action !== "menus") {
         const brand = isUuid(b.brandId) ? brands.find((x) => x.id === b.brandId) : null;
         if (!brand) throw new GbpError(403, "このお店は操作できません");
-        if (b.action === "menuLink") await menuLink(sb, c, brand, b); else pushed = await menuPush(sb, c, brand, b);
+        if (b.action === "menuLink") await menuLink(sb, c, brand, b); else done = await menuPush(sb, c, brand, b);
       }
       brands.sort((x, y) => storeOf(x.store_id).sortOrder - storeOf(y.store_id).sortOrder || x.sort_order - y.sort_order);
-      return { ...await menuList(sb, c, brands, (id) => storeOf(id).corporationId), pushed };
+      return { ...await menuList(sb, c, brands, (id) => storeOf(id).corporationId, b.action === "menus"), ...done };
     }
     case "get": case "save": case "push": case "coupon": case "read": {
       const brand = isUuid(b.brandId) ? brands.find((x) => x.id === b.brandId) : null;
@@ -158,6 +159,7 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<unknown> {
         if (b.action === "push") pushed = await push(sb, c, brand.id, Object.hasOwn(MEDIA, String(b.media)) ? b.media : null, keysOf(b.keys));
         else if (b.action === "coupon") pushed = await pushCoupon(sb, c, brand.id, b);
         else ck(await sb.rpc("shp_request_read", { p_accounts: (await accountsOf(sb, brand.id)).map((a) => a.id), p_user: c.id }));
+        if (b.action === "read") await googleRead(sb, await googleShops(sb, [brand.id]));
       }
       if (b.action === "save") {
         if (!c.admin) throw new GbpError(403, "店舗情報を変えられるのは、社長・本部だけです");

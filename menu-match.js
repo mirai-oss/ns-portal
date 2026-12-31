@@ -1,8 +1,8 @@
 /* 媒体のメニューと、レジ（ダイニー）の商品を結ぶ決まり（2026-12-30）。画面（menus.html）と試験が、このファイルを使う。
-   レジの1つ = { n: 商品名, s: お店用の名前, c: 分類, k: food/drink/lunch, p: 税込の値段（端数は切り捨て）, v: お客様の注文画面に出しているか, q: 60日で売れた数, d: 最後に売れた日, note: 説明 }。
+   レジの1つ = { i: 商品の番号, n: 商品名, s: お店用の名前, c: 分類, k: food/drink/lunch, p: 税込の値段（端数は切り捨て）, v: お客様の注文画面に出しているか, q: 60日で売れた数, d: 最後に売れた日, note: 説明 }。
    正しいのはレジ（2026-12-31 社長「レジの商品が正本」）。割り方（水割りなど）はダイニーの「オプション」にあり、商品の一覧には初めから入っていない。 */
 export const KIND={food:"料理",drink:"飲み物",lunch:"ランチ"};
-export const MEDIA_NAMES={tabelog:"食べログ",retty:"Retty"};
+export const MEDIA_NAMES={tabelog:"食べログ",retty:"Retty",google:"Google"};
 const nf=s=>String(s??"").normalize("NFKC").toLowerCase();
 /* 名前の、書き方だけの違いをなくす: 【飾り】（産地など）・番号・焼酎の「芋)」・記号・ひらがなとカタカナ */
 export function keyOf(name){
@@ -111,7 +111,9 @@ export function missing(shop,register,rows,offs,now=Date.now()){
 /* 媒体にある見出しの並び（足す品の入れ先） */
 export const headsOf=x=>(x?.list||[]).flatMap(p=>p.rows.filter(g=>g.items.length).map(g=>({kind:p.kind,menu:p.name,head:g.head})));
 /* 媒体ごとの長さの決まり。説明が長すぎるときは、入る所までの文（「。」まで）にする */
-export const LIMIT={tabelog:{head:40,name:50,note:1000},retty:{head:20,name:130,note:200}};
+export const LIMIT={tabelog:{head:40,name:50,note:1000},retty:{head:20,name:130,note:200},google:{head:140,name:140,note:1000}};
+/* 新しい見出しを作るときの、入れ先のメニュー。食べログと Retty は、その分類（料理・飲み物）のメニューがもうあるときだけ。Google は、空でも作れる */
+export const newMenu=(x,media,kind)=>{const hs=headsOf(x).filter(h=>h.kind===kind);return hs.length?hs[hs.length-1].menu:media==="google"?KIND[kind]:null;};
 export const tidy=s=>String(s??"").replace(/\r\n?/g,"\n").replace(/[\u0000-\u0009\u000b-\u001f]/g," ").trim();
 export function noteFor(note,media){const t=tidy(note),n=LIMIT[media].note;return t.length<=n?t:t.slice(0,t.lastIndexOf("。",n-1)+1).trim();}
 /* 画面で選んだ品を、媒体1つ分の頼みにする（受け口と画面が同じ決まりを使う）
@@ -127,5 +129,22 @@ export function tooMany(ops,x){
   for(const p of x?.list||[]){const all=p.rows.reduce((n,g)=>n+g.items.length,0),dead=ops.filter(o=>o.op==="del"&&o.kind===p.kind&&o.menu===p.name).reduce((n,o)=>n+p.rows.filter(g=>g.head===o.head).reduce((k,g)=>k+g.items.filter(i=>i.name===o.name&&i.price===o.from).length,0),0);if(dead*2>all)return KIND[p.kind];}
   return null;
 }
+/* レジで変わった商品のうち、媒体をまだ直していない物が分かる一覧（2026-12-31 社長「レジの金額が変わったら画面に出て、変わった商品を一括で編集」）
+   changes = [{ store_id, item_id, what: price/new/stop, name, kind, was, now, found_at }]。何回か変わった商品は、初めと今だけを見る（元に戻っていれば出さない）
+   戻り値（新しい順）: [{ id, what, name, kind, was, now, at, rows: 直す行, miss: 足す品（新しい商品だけ）か null, ask: 同じ物か人が確かめる行, sure: まとめて直してよい行 }] */
+export function changedOf(shop,changes,rows,miss){
+  const by=new Map(),out=new Map();for(const c of [...(changes||[])].filter(c=>c.store_id===shop.storeId).sort((a,b)=>a.found_at===b.found_at?0:a.found_at<b.found_at?-1:1))(by.get(c.item_id)||by.set(c.item_id,[]).get(c.item_id)).push(c);
+  for(const [id,xs] of by){
+    const ps=xs.filter(c=>c.what==="price"),there=xs.filter(c=>c.what!=="price"),first=there[0],last=there[there.length-1],c=xs[xs.length-1],k=keyOf(c.name),is=p=>!!p&&(p.i===id||keyOf(p.n)===k&&p.p===now);
+    const what=last?.what==="stop"?first.what==="stop"?"stop":null:first?.what==="new"?"new":ps.length&&ps[0].was!==ps[ps.length-1].now?"price":null;if(!what)continue;
+    const was=what==="new"?null:ps[0]?.was??last?.was??null,now=what==="stop"?null:ps[ps.length-1]?.now??last?.now??null;
+    const hit=what==="stop"?rows.filter(r=>goneOf(r)&&(r.pos?r.pos.i===id:keyOf(r.name)===k)):rows.filter(r=>fixOf(r)&&is(r.pos)),add=what!=="new"?null:(miss||[]).find(m=>m.key===linkKey(c.kind,c.name))||null;
+    const o={id,what,name:c.name,kind:c.kind,was,now,at:c.found_at,rows:hit,miss:add,ask:what==="stop"?[]:rows.filter(r=>r.state==="guess"&&is(r.guess)||r.state==="unit"&&is(r.pos)),
+      sure:what==="stop"?[]:hit.filter(r=>!r.many&&(!fixOf(r).check||fixOf(r).media.every(m=>r.prices[m]===was)))}; // 媒体が前の値段のままなら、差が大きくても同じ物
+    out.set([what,linkKey(c.kind,c.name),was,now].join("|"),o);
+  }
+  return [...out.values()].sort((a,b)=>a.at===b.at?["price","new","stop"].indexOf(a.what)-["price","new","stop"].indexOf(b.what):a.at<b.at?1:-1);
+}
+export const todoOf=c=>c.rows.length>0||!!c.miss||c.ask.length>0;
 export const isDiff=r=>r.state==="diff"||r.state==="unit"||r.apart&&r.state!=="none"&&r.state!=="hid"&&r.state!=="keep";
 export const countOf=(rows,miss=[])=>({diff:rows.filter(isDiff).length,miss:miss.length,gone:rows.filter(goneOf).length,ask:rows.filter(r=>r.state==="guess").length,all:rows.length});

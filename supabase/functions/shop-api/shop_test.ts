@@ -404,3 +404,42 @@ Deno.test("メニュー: 見えるのは自分のお店だけ・決められる�
   // 店舗情報の画面には、メニューを送らない（重くしない）
   const w = fake(); w.T.shp_current = [{ brand_id: B1, media: "tabelog", fields: { name: "x", menus: { at: "x" } }, read_at: "2026-12-30T00:00:00Z" }]; assertEquals(((await handle(w.sb, who(true), { action: "get", brandId: B1 })) as any).media.find((m: any) => m.media === "tabelog").raw, { name: "x" });
 });
+
+import { changedOf, todoOf } from "../../../menu-match.js";
+import { applyMenu, diffOf, kindOf, toList } from "../../../google-menu.js";
+import { googlePush, googleShops } from "./google.ts";
+
+Deno.test("メニュー: レジで変わった商品と、まとめて直してよい品", () => {
+  const at = (n: number) => `2026-12-${20 + n}T00:20:00Z`, P = (i: string, n: string, p: number, x = {}) => ({ i, n, s: "", p, c: "前菜", k: "food", v: true, q: 1, d: null, note: "", ...x });
+  const reg = [P("1", "枝豆", 583), P("2", "鍋", 3000), P("3", "新顔", 500), P("4", "もどり", 400), P("5", "やめた", 300, { v: false }), P("6", "同じになった", 700), P("8", "鶏ユッケ", 1078), P("9", "大台", 2000), P("11", "載せていない", 900)];
+  const it = (name: string, price: number) => ({ name, price: String(price), note: "", mark: "", photo: false }), shop = { storeId: "s1", media: { tabelog: { at: "", list: [{ kind: "food", name: "基本", updated: "", rows: [{ head: "前菜", note: "", items: [it("枝豆", 528), it("鍋", 1200), it("やめた", 300), it("昔の品", 100), it("同じになった", 700), it("鳥ユッケ", 1098), it("大台", 1300)] }] }] } } };
+  const c = (item_id: string, what: string, name: string, was: number | null, now: number | null, n = 1, store_id = "s1") => ({ store_id, item_id, what, name, kind: "food", was, now, found_at: at(n) });
+  const chg = [c("1", "price", "枝豆", 528, 550), c("1", "price", "枝豆", 550, 583, 2), c("2", "price", "鍋", 2800, 3000), c("3", "new", "新顔", null, 500, 3), c("4", "price", "もどり", 400, 450), c("4", "price", "もどり", 450, 400, 2), c("5", "stop", "やめた", 300, null), c("6", "price", "同じになった", 650, 700), c("11", "price", "載せていない", 1, 900), c("7", "stop", "昔の品", 100, null), c("8", "price", "鶏ユッケ", 1098, 1078), c("9", "price", "大台", 1300, 2000), c("9", "price", "よその店", 1, 2, 1, "s2"), c("10", "new", "一日だけ", null, 1), c("10", "stop", "一日だけ", 1, null, 2)];
+  const rows = matchShop(shop, reg, []) as any[], miss = missing(shop, reg, rows, []) as any[], got = changedOf(shop, chg, rows, miss) as any[], by = Object.fromEntries(got.map((x) => [x.name, x]));
+  assertEquals(got[0].name, "新顔"); assertEquals(Object.keys(by).sort(), ["やめた", "同じになった", "載せていない", "大台", "新顔", "昔の品", "枝豆", "鍋", "鶏ユッケ"].sort());
+  assertEquals([by["枝豆"].was, by["枝豆"].now, by["枝豆"].sure.length], [528, 583, 1]); assertEquals([by["鍋"].rows.length, by["鍋"].sure.length], [1, 0]); assertEquals(by["大台"].sure.length, 1); // 差が大きくても、媒体が前の値段なら同じ物
+  assertEquals([by["新顔"].what, by["新顔"].miss.to], ["new", 500]); assertEquals([by["やめた"].rows.length, by["やめた"].sure.length, by["昔の品"].rows.length], [1, 0, 1]); assertEquals([by["鶏ユッケ"].ask.length, by["鶏ユッケ"].rows.length], [1, 0]); assertEquals([todoOf(by["同じになった"]), todoOf(by["載せていない"])], [false, false]); assertEquals(got.filter(todoOf).length, 7);
+});
+
+const L = (displayName: string, description = "", languageCode = "ja") => ({ displayName, ...(description ? { description } : {}), languageCode }), GI = (n: string, p: number, x: any = {}) => ({ labels: [L(n, x.note), ...(x.en ? [L(x.en, "", "en")] : [])], attributes: { price: { currencyCode: "JPY", units: String(p) }, ...(x.photo ? { mediaKeys: [x.photo] } : {}), ...(x.allergen ? { allergen: x.allergen } : {}) } });
+const FOOD = () => ({ name: "accounts/1/locations/2/foodMenus", menus: [{ labels: [L("メニュー")], cuisines: ["JAPANESE"], sections: [{ labels: [L("前菜")], items: [GI("枝豆", 429, { en: "Edamame", photo: "k1", allergen: ["SOY"] }), GI("昔の品", 100)] }, { labels: [L("サワー")], items: [GI("レモンサワー", 495, { note: "さっぱり" })] }] }] });
+Deno.test("Google のメニュー: 読む・直す（写真やほかの言葉は、そのまま残す）", () => {
+  assertEquals(toList(FOOD()).map((p: any) => [p.kind, p.name, p.rows.map((g: any) => [g.head, ...g.items.map((i: any) => i.name + i.price + i.photo)])]), [["food", "メニュー", [["前菜", "枝豆429true", "昔の品100false"]]], ["drink", "メニュー", [["サワー", "レモンサワー495false"]]]]);
+  assertEquals([kindOf("ランチメニュー", "丼"), kindOf("料理", "日本酒に合う"), kindOf("", "日本酒"), kindOf("", "酒の肴"), kindOf("", "お茶漬け")], ["lunch", "food", "drink", "food", "food"]); assertEquals([toList({}), (toList({ menus: [{ labels: [L("x")], sections: [{ labels: [L("a")], items: [{ labels: [L("b")], attributes: { price: { currencyCode: "USD", units: "5" } } }] }] }] } as any) as any)[0].rows[0].items[0].price], [[], ""]);
+  const was = FOOD(), set = { kind: "food", menu: "メニュー", head: "前菜", name: "枝豆", from: "429", to: "528" }, r = applyMenu(was, [set, { op: "del", kind: "drink", menu: "メニュー", head: "サワー", name: "レモンサワー", from: "495" }, { op: "add", kind: "food", menu: "メニュー", head: "前菜", name: "冷奴", to: "330", note: "ひやひや" }, { op: "add", kind: "drink", menu: "飲み物", head: "ビール", name: "生ビール", to: "638", note: "", newHead: true }, { op: "add", kind: "drink", menu: "飲み物", head: "ビール", name: "黒ビール", to: "638", note: "", newHead: true }]);
+  assertEquals(r.moved, []); assertEquals(was, FOOD()); assertEquals(r.menus[0].cuisines, ["JAPANESE"]);
+  assertEquals(r.menus[0].sections.map((s: any) => s.labels[0].displayName), ["前菜"]); // 品の無くなった見出しは送らない
+  assertEquals(r.menus[0].sections[0].items[0], { labels: [L("枝豆"), L("Edamame", "", "en")], attributes: { price: { currencyCode: "JPY", units: "528" }, mediaKeys: ["k1"], allergen: ["SOY"] } });
+  assertEquals(r.menus[0].sections[0].items[2], { labels: [L("冷奴", "ひやひや")], attributes: { price: { currencyCode: "JPY", units: "330" } } }); assertEquals(r.menus[1].sections.length, 1); assertEquals(r.menus[1].sections[0].items.length, 2);
+  assertEquals(applyMenu(FOOD(), [{ ...set, from: "400" }]).moved, ["枝豆"]); assertEquals(applyMenu(FOOD(), [{ op: "add", kind: "food", menu: "メニュー", head: "無い", name: "x", to: "1" }]).moved, ["無い"]); assertEquals(applyMenu(FOOD(), [{ op: "add", kind: "food", menu: "メニュー", head: "前菜", name: "枝豆", to: "1" }]).moved, ["枝豆"]);
+  assertEquals(diffOf({ menus: r.menus }, { menus: r.menus }), []); assertEquals(diffOf({ menus: r.menus }, FOOD()).sort(), ["枝豆", "冷奴", "生ビール", "黒ビール", "レモンサワー"].sort());
+});
+Deno.test("Google のメニュー: 送る前に読み直し、前の内容を残し、送ったあとに確かめる", async () => {
+  const run = async (food: any, ops: any[], lie = false) => { let now = food; const log: any[] = [], f = fake(); f.T.shp_current = []; f.T.gbp_audit = []; const sb = { ...f.sb, from: (t: string) => ({ insert: (v: any) => { log.push([t, v]); return Promise.resolve({ data: null, error: null }); }, upsert: (v: any) => { log.push([t, v]); return Promise.resolve({ data: null, error: null }); } }) } as any;
+    const g = { call: (_: string, url: string, init: any = {}) => { log.push([init.method ?? "GET", url]); if (init.method) { log[log.length - 1].push(init.body); if (!lie) now = init.body; } return Promise.resolve(structuredClone(now)); } };
+    let left: any, err: any; try { left = await googlePush(sb, "u1", B1, { id: "l1", connection_id: "c", account_name: "accounts/1", location_name: "locations/2" }, ops, g); } catch (e) { err = e; } return { log, left, err }; };
+  const set = { kind: "food", menu: "メニュー", head: "前菜", name: "枝豆", from: "429", to: "528" }, a = await run(FOOD(), [set]); assertEquals(a.log.map((x) => x[0]), ["GET", "gbp_audit", "PATCH", "GET", "shp_current"]); assertEquals(a.left, []); assertEquals(a.log[1][1].detail.before, FOOD().menus); assert(a.log[2][1].endsWith("/accounts/1/locations/2/foodMenus?updateMask=menus")); assertEquals(a.log[2][2].name, "accounts/1/locations/2/foodMenus"); assertEquals([a.log[4][1].media, a.log[4][1].fields.menus.list[0].rows[0].items[0].price], ["google", "528"]);
+  const b = await run(FOOD(), [{ ...set, from: "1" }]); assertEquals([b.err.status, b.log.some((x) => x[0] === "PATCH")], [409, false]); assertEquals((await run(FOOD(), [set], true)).left, ["枝豆"]);
+  const e = await run({}, [{ op: "add", kind: "food", menu: "料理", head: "前菜", name: "枝豆", to: "528", note: "", newHead: true }]); assertEquals([e.left, e.log[2][2].menus.length], [[], 1]); // 空のところへの登録
+  const f = fake(); f.T.gbp_locations = [{ id: "a", brand_id: B1, enabled: true, can_food_menu: true }, { id: "b", brand_id: B2, enabled: true, can_food_menu: true }, { id: "c", brand_id: B2, enabled: true, can_food_menu: true }, { id: "d", brand_id: B1, enabled: false, can_food_menu: true }]; assertEquals([...(await googleShops(f.sb, [B1, B2])).keys()], [B1]);
+});
