@@ -6,7 +6,7 @@ export const MEDIA_NAMES={tabelog:"食べログ",retty:"Retty"};
 const nf=s=>String(s??"").normalize("NFKC").toLowerCase();
 /* 名前の、書き方だけの違いをなくす: 【飾り】（産地など）・番号・焼酎の「芋)」・記号・ひらがなとカタカナ */
 export function keyOf(name){
-  const all=nf(name).replace(/([一二三四五六七八九])(?=(種|点|本|個|切))/g,c=>"一二三四五六七八九".indexOf(c)+1).replace(/(\d)\s*点/g,"$1種").replace(/盛り?合わ?せ|もり合わせ|盛り|もり(?=[\s)）】]|$)/g,"盛").replace(/搾/g,"絞").replace(/^\s*\d+\s*[.．、]\s*/,"").replace(/^\s*(芋|麦|米|黒糖|そば)\s*\)/,"");
+  const all=nf(name).replace(/([一二三四五六七八九])(?=(種|点|本|個|切))/g,c=>"一二三四五六七八九".indexOf(c)+1).replace(/(\d)\s*点/g,"$1種").replace(/盛り?合わ?せ|もり合わせ|盛り|もり(?=[\s)）】]|$)/g,"盛").replace(/搾/g,"絞").replace(/枝豆/g,"えだまめ").replace(/^\s*\d+\s*[.．、]\s*/,"").replace(/^\s*(芋|麦|米|黒糖|そば)\s*\)/,"");
   const tidy=s=>[...s.replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96))].join("").replace(/[\s・、。,.!?'’‘`★☆◆◇『』「」"”“\-/~〜&+()【】〈〉:：×x]/g,"");
   return tidy(all.replace(/【[^】]*】|\([^)]*\)|〈[^〉]*〉|~[^~]*~|〜[^〜]*〜/g,""))||tidy(all);
 }
@@ -25,7 +25,7 @@ const yen=v=>{const n=Number(String(v??"").replace(/[^\d.]/g,""));return n>0?Mat
 /* 媒体に載せなくてよい、補助の商品か（載っていなくても知らせない。媒体に載っていれば、値段は比べる） */
 export function support(r){
   const c=nf(r.c),n=nf(r.n);
-  return /トッピング|サービス|お通し|割増|フリー|チップ|カラオケ|コース|プラン|おすすめ用/.test(c)||/^(追加|おかわり|お代わり|替え?玉|\+|〆|鍋の追加)|お?かわり|お代わり|追加|ハッピーアワー|お通し|年末料金|チャージ|サービス料|おちょこ|口コミ/.test(n)||takeout(r)||r.p<=150||!/[^\W\d_]|[ぁ-んァ-ヶ一-龠]/.test(n);
+  return /トッピング|サービス|お通し|割増|フリー|チップ|カラオケ|コース|プラン|おすすめ用/.test(c)||/^(追加|おかわり|お代わり|替え?玉|\+|〆|鍋の追加)|お?かわり|お代わり|追加|ハッピーアワー|お通し|年末料金|チャージ|サービス料|おちょこ|口コミ/.test(n)||/追加メニュー|追加用/.test(nf(r.note))||takeout(r)||r.p<=150||!/[^\W\d_]|[ぁ-んァ-ヶ一-龠]/.test(n);
 }
 const DAY=864e5;
 /* 今も出している商品か: お客様の注文画面に出している、または、この30日で売れた（ランチなど、店員だけが打つ商品） */
@@ -50,7 +50,8 @@ export function matchShop(shop,register,links,now=Date.now()){
     if(!r){r={kind:p.kind,head:g.head,name:i.name,id:xs.length?id+"|"+(xs.length+1):id,key:k,prices:{},src:{}};rows.push(r);xs.push(r);}
     r.prices[m]=y;(r.src[m]||(r.src[m]=[])).push({kind:p.kind,menu:p.name,head:g.head,name:i.name,from:i.price});
   }
-  const mine=(r,l=said(r.key))=>l?by.get(keyOf(l.pos_name)):by.get(keyOf(r.name)),ps_=r=>Object.values(r.prices).filter(Boolean);
+  const mine=(r,l=said(r.key))=>l?by.get(keyOf(l.pos_name)):by.get(keyOf(r.head+" "+r.name))||by.get(keyOf(r.name)), // 見出しと合わせた名前（「鶏むしゃ鍋」の下の「コクの黒」）が先
+    ps_=r=>Object.values(r.prices).filter(Boolean);
   const taken=new Set(rows.flatMap(r=>{const l=said(r.key),xs=l&&!l.pos_name?null:mine(r,l);return xs?.length?[best(xs,r.kind,ps_(r))]:[];})); // もう相手の決まっている商品は、似た名前の候補にしない
   for(const r of rows){
     const ps=ps_(r),k=keyOf(r.name),l=said(r.key);
@@ -60,7 +61,7 @@ export function matchShop(shop,register,links,now=Date.now()){
     if(xs?.length)r.pos=best(xs,r.kind,ps);
     else{
       // 近さ = 名前の重なり。値段が同じ・片方の名前がもう片方に丸ごと入る・同じ種類（料理・飲み物・ランチ）なら、近いとみなす
-      let top=null;for(const [q,all] of by){const ys=all.filter(y=>!taken.has(y));if(!ys.length)continue;const pos=best(ys,r.kind,ps),s=near(k,q),same=ps.includes(pos.p),v=s+(same?.2:0)+((k.includes(q)||q.includes(k))&&(same||Math.min(k.length,q.length)>2)?.35:0)+(pos.k===r.kind?.05:-.1);if(v>=.55&&(s>=.3||same)&&(!top||v>top.v))top={s,v,pos,odd:other(k,q)};}
+      let top=null;const h=keyOf(r.head);for(const [full,all] of by){const ys=all.filter(y=>!taken.has(y));if(!ys.length)continue;const w=h&&full.startsWith(h)&&full.length>h.length?full.slice(h.length):full,q=near(k,w)>near(k,full)?w:full,pos=best(ys,r.kind,ps),s=near(k,q),same=ps.includes(pos.p),v=s+(same?.2:0)+((k.includes(q)||q.includes(k))&&(same||Math.min(k.length,q.length)>2)?.35:0)+(pos.k===r.kind?.05:-.1);if(v>=.55&&(s>=.3||same)&&(!top||v>top.v))top={s,v,pos,odd:other(k,q)};}
       // 名前が似ていて、どれかの媒体と値段も同じなら、同じ物とみなす
       if(top&&!top.odd&&ps.length&&(ps.every(p=>p===top.pos.p)||top.s>=.6&&ps.includes(top.pos.p)))r.pos=top.pos;else if(top){r.guess=top.pos;r.state="guess";continue;}
     }
@@ -72,8 +73,8 @@ export function matchShop(shop,register,links,now=Date.now()){
   }
   // 同じ名前の品が2つあって、片方の値段がレジと合うとき（もつ鍋と鶏鍋の「王道の白」など）: もう片方は、レジと見分けられないので「違う」と言わない
   const sure=r=>r.state==="same"||r.state==="diff"&&Object.values(r.prices).includes(r.pos.p);
-  for(const r of rows)if(r.state==="diff"&&!sure(r)&&rows.some(x=>x!==r&&x.kind===r.kind&&x.key===r.key&&sure(x))){r.state="none";r.pos=null;r.twin=true;}
-  for(const r of rows)if(r.state==="diff"&&!sure(r)&&rows.some(x=>x!==r&&x.kind===r.kind&&x.key===r.key))r.many=true;
+  for(const r of rows)if(r.state==="diff"&&!sure(r)&&rows.some(x=>x!==r&&x.pos===r.pos&&x.kind===r.kind&&x.key===r.key&&sure(x))){r.state="none";r.pos=null;r.twin=true;}
+  for(const r of rows)if(r.state==="diff"&&!sure(r)&&rows.some(x=>x!==r&&x.pos===r.pos&&x.kind===r.kind&&x.key===r.key))r.many=true;
   return rows;
 }
 /* レジの値段に直せる品か（2026-12-30 社長「レジの値段に合わせる」）。本数が違うかもしれない物・名前が決まっていない物は入れない。
@@ -94,10 +95,10 @@ export function missing(shop,register,rows,offs,now=Date.now()){
   for(const [m,x] of Object.entries(shop.media||{})){
     if(!x)continue;
     const here=rows.filter(r=>r.src[m]),had=here.flatMap(r=>[r.pos,r.guess]).filter(Boolean),twins=new Set(here.filter(r=>r.twin).map(r=>keyOf(r.name)));
-    const spots=headsOf(x);
+    const spots=headsOf(x),full=new Set(x.list.flatMap(p=>p.rows.flatMap(g=>g.items.map(i=>keyOf(g.head+" "+i.name)))));
     for(const p of register||[]){
       const key=(p.k==="lunch"?"l:":"")+keyOf(p.n);
-      if(support(p)||!live(p,now)||off.has(key)||twins.has(keyOf(p.n))||had.some(h=>h===p||sameAs(h,p)))continue;
+      if(support(p)||!live(p,now)||off.has(key)||twins.has(keyOf(p.n))||full.has(keyOf(p.n))||had.some(h=>h===p||sameAs(h,p)))continue;
       const n=new Map();for(const r of here)if(r.pos&&r.pos.c===p.c&&r.kind===p.k)for(const s of r.src[m]){const k=JSON.stringify([s.menu,s.head]);n.set(k,(n.get(k)||0)+1);}
       const top=[...n].sort((a,b)=>b[1]-a[1])[0],alike=spots.filter(s=>s.kind===p.k).map(s=>({s,v:near(keyOf(s.head),keyOf(p.c))})).sort((a,b)=>b.v-a.v)[0];
       const spot=top?JSON.parse(top[0]):alike&&alike.v>=.5?[alike.s.menu,alike.s.head]:null;

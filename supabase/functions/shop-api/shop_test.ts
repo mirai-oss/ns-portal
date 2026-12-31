@@ -342,6 +342,11 @@ Deno.test("メニュー: 同じ名前の品が2つあるとき、片方がレジ
   const go = (...ps: number[]) => (matchShop({ storeId: "s1", media: { tabelog: { at: "", list: [page("food", ...ps.map((p) => mi("王道の白", p)))] } } }, [rg("王道の白（味噌）", 1408)], []) as any[]).map((r) => [r.state, !!r.twin]);
   assertEquals(go(1408, 1298), [["same", false], ["none", true]]); assertEquals(go(1300, 1298), [["diff", false], ["diff", false]]); assertEquals(go(1298), [["diff", false]]);
 });
+Deno.test("メニュー: 見出しと合わせた名前が、レジの名前と同じなら、同じ物", () => {
+  const g = (head: string, ...items: any[]) => ({ head, note: "", items }), shop = { storeId: "s1", media: { tabelog: { at: "", list: [{ kind: "food", name: "", updated: "", rows: [g("もつ鍋", mi("王道の白", 1408), mi("コクの黒", 1408)), g("鶏むしゃ鍋", mi("王道の白", 1298), mi("コクの黒", 1408))] }] } } };
+  const reg = [rg("王道の白（味噌）", 1408), rg("コクの黒", 1408), rg("鶏むしゃ鍋　王道の白", 1398), rg("鶏むしゃ鍋　コクの黒", 1408)], rows = matchShop(shop, reg, []) as any[];
+  assertEquals(rows.map((r) => [r.name, r.prices.tabelog, r.state, r.pos?.p]), [["王道の白", 1408, "same", 1408], ["コクの黒", 1408, "same", 1408], ["王道の白", 1298, "diff", 1398]]); assertEquals(missing(shop, reg, rows, []), []);
+});
 Deno.test("メニュー: 媒体どうしは、同じ名前なら値段の同じ物を先に合わせる", () => {
   const rs = matchShop({ storeId: "s1", media: { tabelog: { at: "", list: [page("food", mi("王道", 1408), mi("王道", 1298))] }, retty: { at: "", list: [page("food", mi("王道", 1298), mi("王道", 1408))] } } }, [rg("王道", 1408)], []) as any[];
   assertEquals(rs.map((r) => [r.id, r.prices.tabelog, r.prices.retty, r.state]), [["food|おうどう", 1408, 1408, "same"], ["food|おうどう|2", 1298, 1298, "none"]].map((x, i) => [rs[i].id, ...x.slice(1)])); assertEquals(new Set(rs.map((r) => r.id)).size, 2);
@@ -361,6 +366,7 @@ Deno.test("メニュー: 載っていない品・レジに無い品・補助の�
   assertEquals(by, { "冷奴": { tabelog: { menu: "料理", head: "酒肴" } }, "巨峰サワー": { tabelog: { menu: "飲み物", head: "サワー" }, retty: null }, "男梅サワー": { retty: null }, "日替り定食": { tabelog: null, retty: null }, "新しい鍋": { tabelog: null, retty: null } });
   assertEquals(rows.filter(goneOf).map((r) => [r.name, r.state]), [["昔の品", "none"], ["レバ煮ラ", "hid"]]); assertEquals(missing(shop, reg, rows, [{ store_id: "s1", pos_key: m[0].key }]).length, m.length - 1); assertEquals(missing(shop, reg, rows, [{ store_id: "s2", pos_key: m[0].key }]).length, m.length);
   for (const [n, c, y] of [["ニラ", "鍋トッピング", true], ["おちょこ", "日本酒", true], ["テイクアウト　日替わり", "ランチ", true], ["シャンディガフ", "ビール", false], ["焼きおにぎり", "ご飯もの", false], ["サービス料", "割増料金", true], ["ハイボール　ハッピーアワー", "ウイスキー", true]] as any[]) assertEquals(support(rg(n, 500, 1, false, { c })), y, n);
+  assert(support(rg("焼き餅（2ヶ）", 418, 1, false, { note: "注文したお客様用の、追加メニューです" }))); assertEquals(keyOf("枝豆"), keyOf("えだまめ"));
   assertEquals(noteFor("あ。" + "い".repeat(198) + "。う", "retty"), "あ。"); assertEquals(noteFor("あ".repeat(300), "retty"), ""); assertEquals(noteFor(" a\r\nb ", "tabelog"), "a\nb");
 });
 Deno.test("メニュー: 媒体に入れる頼み（値段・消す・足すを一度に。社長・本部だけ・開いている媒体だけ・見ていた物と違えば断る）", async () => {
@@ -373,7 +379,7 @@ Deno.test("メニュー: 媒体に入れる頼み（値段・消す・足すを�
     PRICE.splice(0, 9); await no({}, "準備中"); PRICE.push("tabelog");
     await assertRejects(() => handle(mk().sb, who(false), ask()), Error, "社長・本部だけ"); await no({ brandId: B2 }, "操作できません"); await no({ media: ["gnavi"] }, "準備中");
     for (const p of [[{ id: id("枝豆"), to: 500, from: { tabelog: 429 } }], [{ id: id("枝豆"), to: 528, from: { tabelog: 400 } }], [{ id: "無い", to: 528, from: {} }]]) await no({ price: p }, "内容が変わりました");
-    await no({ price: [] }, "選んで"); await no({}, "途中", mk(true)); await no({ gone: [{ id: id("枝豆") }] }, "内容が変わりました"); await no({ add: [{ ...add[0], to: 1 }] }, "内容が変わりました"); await no({ add: [{ ...add[0], key: "枝豆" }] }, "内容が変わりました");
+    await no({ price: [] }, "選んで"); await no({}, "途中", mk(true)); await no({ gone: [{ id: id("枝豆") }] }, "内容が変わりました"); await no({ add: [{ ...add[0], to: 1 }] }, "内容が変わりました"); await no({ add: [{ ...add[0], key: keyOf("枝豆") }] }, "内容が変わりました");
     await no({ add: [{ ...add[0], name: " " }] }, "名前"); await no({ add: [{ ...add[0], name: "あ".repeat(51) }] }, "50字まで"); await no({ add: [{ ...add[0], spot: {} }] }, "見出しを選んで"); await no({ add: [{ ...add[0], spot: { tabelog: { head: "", isNew: true } } }] }, "見出しは");
     await no({ add }, "3日以上", mk(false, "2026-01-01T00:00:00Z")); await no({ gone }, "3日以上", mk(false, "2026-01-01T00:00:00Z")); await handle(mk(false, "2026-01-01T00:00:00Z").sb, who(true), ask()); // 値段だけは直せる
     assertEquals(await sent({}), [{ kind: "food", menu: "基本", head: "前菜", name: "枝豆", from: "429", to: "528" }]);
