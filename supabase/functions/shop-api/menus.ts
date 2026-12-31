@@ -8,6 +8,9 @@ import { googlePush, googleRead, googleShops } from "./google.ts";
 // 画面から直せる媒体。お店のパソコンの SHOP_MENU_WRITE と合わせる。止めるときは、両方から外す（Google は、お店のパソコンを使わずに、ここから直接入れる）
 //   tabelog: 2026-12-31 に2店で試して開いた。retty: 同じ日に2店（匠味 新横浜・うお蔵）で試して開いた（公開の確認の窓は社長の了解済み）。google: 許可が出て、1店で試してから
 export const PRICE: string[] = ["tabelog", "retty"];
+const REG_JOB = "dinii-menu"; // お店のパソコンの、レジ（ダイニー）の商品を読む仕事。ポータルの「再実行」と同じ頼み口（import_run_requests）を使う
+// 画面に出すのは、途中の物と、失敗した物だけ。30分たっても終わらない物は、止まったとみる
+const regJob = (r: any) => !r ? null : ["pending", "running"].includes(r.status) ? Date.now() - new Date(r.requested_at).getTime() < 30 * 6e4 ? { state: "working", at: r.requested_at } : { state: "failed", at: r.requested_at } : r.status === "success" ? null : { state: "failed", at: r.finished_at ?? r.requested_at };
 const GOOGLE_OLD = 20 * 36e5; // 画面を開いたとき、Google のメニューがこれより古ければ読み直す
 
 const bad = (msg: string): never => { throw new GbpError(400, msg); };
@@ -17,10 +20,11 @@ const ck = <T>(r: { data: T; error: any }): T => { if (r.error) { console.error(
 export async function menuList(sb: Sb, c: Caller, brands: any[], corpOf: (storeId: string) => string | null, fresh = false) {
   const ids = brands.map((b) => b.id), stores = [...new Set(brands.map((b) => b.store_id as string))], ms = Object.keys(MEDIA_NAMES);
   if (!ids.length) return { canEdit: c.admin, open: PRICE, shops: [], register: {}, regAt: {}, links: [], offs: [], changes: [], google: false };
-  const [cur, acc, off, reg, links, offs, changes, gs] = await Promise.all([
+  const [cur, acc, off, reg, links, offs, changes, req, gs] = await Promise.all([
     sb.from("shp_current").select("brand_id,media,menus:fields->menus").in("brand_id", ids).in("media", ms), sb.from("crs_media_accounts").select("id,brand_id,media").in("brand_id", ids).in("media", ms).eq("is_active", true),
     sb.from("crs_media_unused").select("brand_id,media,used").in("brand_id", ids), sb.rpc("mnu_master", { p_stores: stores }), sb.from("mnu_links").select("store_id,name_key,pos_name,keep").in("store_id", stores), sb.from("mnu_off").select("store_id,pos_key").in("store_id", stores),
     sb.from("mnu_pos_changes").select("store_id,item_id,what,name,kind,was,now,found_at").in("store_id", stores).gte("found_at", new Date(Date.now() - 60 * 864e5).toISOString()).order("found_at", { ascending: false }).limit(1000),
+    sb.from("import_run_requests").select("status,requested_at,finished_at").eq("job", REG_JOB).gte("requested_at", new Date(Date.now() - 864e5).toISOString()).order("requested_at", { ascending: false }).limit(1),
     googleShops(sb, ids).then((data) => ({ data, error: null })),
   ] as any[]).then((xs) => xs.map(ck)) as any[];
   const old = (b: string) => { const at = cur.find((x: any) => x.brand_id === b && x.media === "google")?.menus?.at; return !at || Date.now() - new Date(at).getTime() > GOOGLE_OLD; };
@@ -39,7 +43,7 @@ export async function menuList(sb: Sb, c: Caller, brands: any[], corpOf: (storeI
     return { brandId: b.id, storeId: b.store_id, corporationId: corpOf(b.store_id), name: b.customer_name || b.name, media: Object.fromEntries(on.map((m) => [m, (m === "google" ? read.get(b.id) : null) ?? cur.find((x: any) => x.brand_id === b.id && x.media === m)?.menus ?? null])), jobs: Object.fromEntries(on.map((m) => [m, jobOf(b.id, m)])) };
   }).filter((s) => Object.keys(s.media).length);
   const of = (k: string) => Object.fromEntries(Object.entries(reg ?? {}).map(([id, x]: any) => [id, x[k]]));
-  return { canEdit: c.admin, open: PRICE, shops, register: of("items"), regAt: of("at"), links, offs, changes, google: gs.size > 0 };
+  return { canEdit: c.admin, open: PRICE, shops, register: of("items"), regAt: of("at"), regJob: regJob(req[0]), links, offs, changes, google: gs.size > 0 };
 }
 
 // 画面で選んだ品を、媒体に入れる。
@@ -91,6 +95,13 @@ export async function menuPush(sb: Sb, c: Caller, brand: any, b: any): Promise<{
   if (g) try { const left = await googlePush(sb, c.id, brand.id, gl, g[2]); if (left.length) warn = `Googleに入れましたが、思ったとおりになっていない品があります: ${left.slice(0, 5).join("、")}`; }
     catch (e) { if (go.length === 1 || !(e instanceof GbpError)) throw e; warn = `Googleには入れられませんでした: ${e.message}`; go.splice(go.indexOf(g), 1); }
   return { pushed: go.map(([m]) => nm(m)), warn };
+}
+
+// レジの商品を、いま読み直す（全店の分をまとめて読む。2〜6分）
+export async function menuRegister(sb: Sb, c: Caller) {
+  if (!c.admin) throw new GbpError(403, "読み直せるのは、社長・本部だけです");
+  const { error } = await sb.from("import_run_requests").insert({ job: REG_JOB, requested_by: c.id });
+  if (error && error.code !== "23505") { console.error("mnu register", error.code); throw new GbpError(500, "読み直しを頼めませんでした"); } // 23505 = もう頼んである
 }
 
 // 人の決めごとを覚える。b.key = 媒体の品: pos（レジの商品名）で「同じ物」／pos: null で「レジに無い物」（keep: true なら、載せておく）／undo で取り消し

@@ -238,7 +238,7 @@ function sumHtml(){
   const xs=visShops().map(s=>{const rows=rowsOf(s);const miss=missing(s,regOf(s),rows,D.offs);return {s,ok:readOf(s),c:countOf(rows,miss),g:changedOf(s,D.changes,rows,miss).filter(todoOf).length};}),moved=xs.filter(x=>x.ok&&x.g),ok=xs.filter(x=>x.ok),n=k=>ok.reduce((a,x)=>a+x.c[k],0),sum=n("diff")+n("miss")+n("gone");
   if(xs.length<2)return "";
   const cell=(x,k)=>`<td>${x.ok?x.c[k]?`<b>${x.c[k]}</b>`:`<span class="z">0</span>`:`<span class="z">—</span>`}</td>`;
-  return `<div class="card"><h2>${sum?`レジと違う所が ${sum} 件あります`:"レジと違う所はありません"}</h2><p class="sub">正しいのはレジ（ダイニー）の商品です。毎朝、レジと媒体を読んで比べます。お店の名前を押すと、下に中身が出ます。</p>
+  return `<div class="card"><h2>${sum?`レジと違う所が ${sum} 件あります`:"レジと違う所はありません"}</h2><p class="sub">正しいのはレジ（ダイニー）の商品です。毎朝、レジと媒体を読んで比べます。レジを今日変えたときは、下の「レジを読み直す」を押すと、すぐ比べられます。お店の名前を押すと、下に中身が出ます。</p>
     ${moved.length?`<div class="note"><b>レジで変わった商品があるお店</b><div class="row">${moved.map(x=>`<button type="button" class="btn sec" data-shop="${esc(x.s.brandId)}">${esc(x.s.name)}　${x.g}品</button>`).join("")}</div></div>`:""}
     <table class="t sum"><thead><tr><th scope="col">お店</th><th scope="col">値段が違う</th><th scope="col">載っていない</th><th scope="col">レジに無い</th></tr></thead><tbody>${xs.map(x=>`<tr class="${x.s.brandId===BID?"now":""}"><td><button type="button" class="lnk" data-shop="${esc(x.s.brandId)}">${esc(x.s.name)}</button></td>${["diff","miss","gone"].map(k=>cell(x,k)).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
@@ -255,9 +255,10 @@ function draw(){
   const up=ROWS.filter(r=>r.state==="diff"&&Object.values(r.prices).some(p=>p&&p<r.pos.p)).length,ms=Object.keys(s.media),at=D.regAt?.[s.storeId];
   $("detail").innerHTML=`<div class="card">
     <div class="row"><b>レジ</b><span class="sub">${at?`${esc(fmtD(at))} に読みました。${regOf(s).length}品`:"まだ読んでいません。明日の朝、自動で読みます"}</span>${at&&!fresh(s)?`<span class="tag bad">3日以上読めていません</span>`:""}</div>
+    ${D.regJob?`<div class="row"><span class="tag ${D.regJob.state==="failed"?"bad":""}" role="status">${D.regJob.state==="working"?"レジを読み直しています（2〜6分）。この画面は閉じてもかまいません":`レジを読み直せませんでした（${esc(fmtD(D.regJob.at))}）。下の一覧は、前に読んだ物です`}</span></div>`:""}
     ${ms.map(m=>{const x=s.media[m],old=x&&Date.now()-new Date(x.at)>2*864e5;return `<div class="row"><b>${esc(MEDIA_NAMES[m])}</b><span class="sub">${x?`${esc(fmtD(x.at))} に読みました。${x.list.map(p=>`${KIND[p.kind]} ${p.rows.reduce((n,g)=>n+g.items.length,0)}品${p.updated?`（最後に直した日 ${esc(p.updated.replace(/-/g,"/"))}）`:""}`).join("、")||"メニューは登録されていません"}`:"まだ読んでいません。明日の朝、自動で読みます"}</span>${old?`<span class="tag warn">2日以上読めていません</span>`:""}</div>`;}).join("")}
     ${D.google===false?`<div class="row"><b>Google</b><span class="sub">Google の許可を待っています。許可が出てつながると、ここに出て、同じように入れられます</span></div>`:""}
-    ${D.canEdit?`<div class="row" style="margin-top:8px"><button type="button" class="btn sec" id="read" ${READING?"disabled":""}>${READING?"読み直しています（3〜5分）":"媒体を読み直す"}</button></div>`:""}</div>
+    ${D.canEdit?`<div class="row" style="margin-top:8px"><button type="button" class="btn sec" id="reg" ${D.regJob?.state==="working"||BUSY?"disabled":""}>レジを読み直す</button><button type="button" class="btn sec" id="read" ${READING?"disabled":""}>${READING?"読み直しています（3〜5分）":"媒体を読み直す"}</button></div>`:""}</div>
     ${at&&!fresh(s)?`<div class="note bad" role="status">レジの商品の一覧が古いので、足す・消すはできません。値段を直すことはできます。</div>`:""}
     ${ok&&up?`<div class="note bad" role="status">お客様に見えている値段より、レジの方が高い品が ${up} 件あります。お会計が、見ていた値段より高くなります。</div>`:""}
     ${ok?chgHtml(s):""}
@@ -265,7 +266,7 @@ function draw(){
     ${ok?`<div class="fil" role="group" aria-label="出す物を選ぶ">${TABS.map(([k,l])=>`<button type="button" data-show="${k}" class="${SHOW===k?"on":""}" aria-pressed="${SHOW===k}">${l} ${n[k]}</button>`).join("")}</div>
     <div class="card" id="table">${SHOW==="miss"?missTable(s):table(s,ms)}${D.canEdit&&["diff","miss","gone"].includes(SHOW)?saveBar(s):""}</div>`:""}`;
   all("[data-show]").forEach(b=>b.onclick=()=>{SHOW=b.dataset.show;draw();document.querySelector(`[data-show="${SHOW}"]`).focus({preventScroll:true});});
-  if($("read"))$("read").onclick=readNow;
+  if($("read"))$("read").onclick=readNow;if($("reg"))$("reg").onclick=regNow;
   watch(s);bind(s);
 }
 const HELP={diff:"印を付けた品の値段を、レジの値段に直します。",gone:"レジに無い品です。印を付けた品を、媒体から消します。初めは、どれにも印を付けていません。",ask:"名前は似ていますが、同じ物か分からない品です。「同じ物」を押すと、次からは同じ物として比べます。",all:"媒体に載っている品の全部です。"};
@@ -331,7 +332,7 @@ const JOB={working:(n,j)=>["",`${n}に ${j.n}品を入れています（2〜5分
   check:(n,j)=>["bad",`${n}に入れましたが、思ったとおりになっていない品があります: ${j.left.slice(0,5).join("、")}。${n}の画面で確かめてください`],failed:(n,j)=>["bad",`${n}に入れられませんでした: ${j.why}`]};
 const jobsHtml=s=>Object.entries(s.jobs||{}).filter(([,j])=>j).map(([m,j])=>{const [c,t]=JOB[j.state](MEDIA_NAMES[m],j);return `<div class="prog ${c}" role="status"><div class="row">${esc(t)}</div></div>`;}).join("");
 const working=s=>Object.values(s?.jobs||{}).some(j=>j?.state==="working");
-function watch(s){if(READING||!working(s))return;const id=s.brandId;clearTimeout(POLL);POLL=setTimeout(async()=>{if(BID!==id||READING)return;await load();if(BID!==id)return;if(document.activeElement?.matches?.("input[type=text],select")||document.querySelector(".mbg"))watch(shopOf(id));else keep("",()=>{});},DEMO?500:15000);}
+function watch(s){if(READING||!working(s)&&D.regJob?.state!=="working")return;const id=s.brandId;clearTimeout(POLL);POLL=setTimeout(async()=>{if(BID!==id||READING)return;await load();if(BID!==id)return;if(document.activeElement?.matches?.("input[type=text],select")||document.querySelector(".mbg"))watch(shopOf(id));else keep("",()=>{});},DEMO?500:15000);}
 const opsAll=p=>Object.fromEntries(PICK.media.map(m=>[m,opsOf(p,m)]));
 const cntOf=ops=>[["値段を直す",o=>!o.op],["足す",o=>o.op==="add"],["消す",o=>o.op==="del"]].map(([l,f])=>[l,ops.filter(f).length]).filter(x=>x[1]).map(([l,n])=>`${l} ${n}品`).join("・");
 function saveBar(s){
@@ -391,6 +392,8 @@ function pickModal(r){
   m.querySelector("#no").onclick=()=>{close();link(r,null);};if(set)m.querySelector("#undo").onclick=()=>{close();link(r,null,true);};
 }
 
+/* ---- レジを読み直す（全店の分）---- */
+async function regNow(){if(BUSY)return;BUSY=true;draw();const r=await load("menuRegister");BUSY=false;flash(r.ok,r.ok?"レジの読み直しを頼みました":r.body?.error||"うまくいきませんでした");draw();$("reg")?.focus({preventScroll:true});}
 /* ---- 媒体を読み直す ---- */
 async function readNow(){
   const id=BID,at=Date.now();READING=id;POLLS=0;draw();
@@ -411,14 +414,15 @@ function demoInit(){
   const food=x=>({kind:"food",name:"料理",updated:"2025-03-03",rows:[{head:"前菜",note:"",items:[it("枝豆",528),it("塩昆布ピーマン",495),it("いぶりがっこ",699)]},{head:"焼き鳥",note:"",items:[it("もも",198),it("レバー",220),it("焼き鳥5本盛り合わせ",x),it("鳥ユッケ",1098)]}]});
   const drink={kind:"drink",name:"飲み物",updated:"2023-10-30",rows:[{head:"ソフトドリンク",note:"",items:[it("ウーロン茶",330),it("コカコーラ",330),it("山崎","")]}]};
   const reg=(n,p,c="前菜",x={})=>({n,s:"",p,q:10,d:at,v:true,k:"food",c,note:"",...x}),dr={k:"drink"};
-  let read=at,links=[],offs=[],job=null,open=Q.get("shut")==="1"?[]:Q.get("half")==="1"?["tabelog"]:["tabelog","retty","google"],bad=Q.get("bad")==="1";
+  let read=at,links=[],offs=[],job=null,regJob=Q.get("regbad")==="1"?{state:"failed",at}:null,open=Q.get("shut")==="1"?[]:Q.get("half")==="1"?["tabelog"]:["tabelog","retty","google"],bad=Q.get("bad")==="1";
   const s1=[reg("枝豆",499),reg("塩昆布ピーマン",495),reg("もも（2本）",396,"焼き鳥"),reg("レバー（2本）",462,"焼き鳥"),reg("焼き鳥五種盛り合わせ",1628,"焼き鳥"),reg("鶏ユッケ",1078),reg("いぶりがっこ",699,"前菜",{i:"i3",v:false,d:null}),reg("ウーロン茶",440,"ソフトドリンク",dr),reg("コーラ",495,"ソフトドリンク",dr),reg("山崎",1200,"ウイスキー",dr),
     reg("冷やしトマト",429,"前菜",{note:"甘いトマトを冷やしました。"}),reg("つくね",308,"焼き鳥"),reg("巨峰サワー",649,"サワー",dr),reg("桃サワー",649,"サワー",dr),reg("日替わり定食",1000,"ランチメニュー",{k:"lunch"}),reg("お通し",484),reg("追加スープ",330),reg("ニラ",429,"鍋トッピング")];
   const ch=(item_id,what,name,was,now,kind="food")=>({store_id:"s1",item_id,what,name,kind,was,now,found_at:at});
   const changes=Q.get("chg")==="1"?[ch("i1","price","ウーロン茶",330,440,"drink"),ch("i2","new","冷やしトマト",null,429),ch("i3","stop","いぶりがっこ",699,null),ch("i4","price","塩昆布ピーマン",460,495),ch("i5","price","鶏ユッケ",1098,1078)]:[],goo=Q.get("google")==="1";
-  const body=()=>({canEdit:Q.get("ro")!=="1",open,links,offs,changes,google:goo,pushed:["食べログ"],regAt:{s1:Q.get("old")==="1"?"2026-01-01T00:00:00Z":at,s2:at},register:{s1,s2:[reg("枝豆",528)]},
+  const body=()=>({canEdit:Q.get("ro")!=="1",open,links,offs,changes,regJob,google:goo,pushed:["食べログ"],regAt:{s1:Q.get("old")==="1"?"2026-01-01T00:00:00Z":at,s2:at},register:{s1,s2:[reg("枝豆",528)]},
     shops:[{brandId:"b1",storeId:"s1",corporationId:"k1",name:"見本の店 一号",media:{tabelog:{at:read,list:[food(1628),drink]},retty:{at:read,list:[{...food(1518),name:""}]},...(goo?{google:{at:read,list:[]}}:{})},jobs:{tabelog:job}},{brandId:"b2",storeId:"s2",corporationId:"k1",name:"見本の店 二号",media:{tabelog:null}}]});
   demoCall=async(a,x)=>{await new Promise(r=>setTimeout(r,60));if(a==="read")setTimeout(()=>{read=new Date().toISOString();},300);
+    if(a==="menuRegister"){regJob={state:"working",at};setTimeout(()=>{regJob=null;s1[0].p=550;},900);}
     if(a==="menuLink"&&x.off){offs=offs.filter(o=>o.pos_key!==x.off);if(!x.undo)offs=[...offs,{store_id:"s1",pos_key:x.off}];}
     if(a==="menuLink"&&x.key){links=links.filter(l=>l.name_key!==x.key);if(!x.undo)links=[...links,{store_id:"s1",name_key:x.key,pos_name:x.pos,keep:!!x.keep}];}
     if(a==="menuPush"){window.SENT=x;job={state:"working",n:x.price.length+x.gone.length+x.add.length,left:[],at};setTimeout(()=>{job=bad?{...job,state:"failed",why:"媒体の方で、先に内容が変わっていました（枝豆）"}:{...job,state:"done",at:new Date().toISOString()};},900);}

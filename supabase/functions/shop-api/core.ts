@@ -5,7 +5,7 @@ import { type Caller, GbpError, type Sb, storesWithCorp } from "../_shared/gbp.t
 import { type Band, compare, COUPON_EDIT, countOf, couponPush, couponView, DAYS, EMPTY_OWN, jobView, letterOf, MEDIA, nameNote, okTime, type Own, planView, PR, pushOf, type Shop } from "./media.ts";
 import { couponDelete, couponList, couponSave, couponSort } from "./coupons.ts";
 import { googleRead, googleShops } from "./google.ts";
-import { menuLink, menuList, menuPush } from "./menus.ts";
+import { menuLink, menuList, menuPush, menuRegister } from "./menus.ts";
 
 const isUuid = (v: unknown) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v ?? ""));
 const bad = (msg: string): never => { throw new GbpError(400, msg); };
@@ -140,9 +140,10 @@ export async function handle(sb: Sb, c: Caller, b: any): Promise<unknown> {
       const act = { couponSave, couponDelete, couponSort }[b.action as string], pushed = act ? await act(sb, c, brand.id, b) : [];
       return { ...await couponList(sb, c, brand.id), pushed };
     }
-    case "menus": case "menuLink": case "menuPush": { // メニューの画面（menus.html）
+    case "menus": case "menuLink": case "menuPush": case "menuRegister": { // メニューの画面（menus.html）
       let done: any = { pushed: [] };
-      if (b.action !== "menus") {
+      if (b.action === "menuRegister") await menuRegister(sb, c);
+      else if (b.action !== "menus") {
         const brand = isUuid(b.brandId) ? brands.find((x) => x.id === b.brandId) : null;
         if (!brand) throw new GbpError(403, "このお店は操作できません");
         if (b.action === "menuLink") await menuLink(sb, c, brand, b); else done = await menuPush(sb, c, brand, b);

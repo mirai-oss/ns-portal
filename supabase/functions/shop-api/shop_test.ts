@@ -455,3 +455,11 @@ Deno.test("メニュー: 名前の無いメニュー（Retty）にも足せる�
     assertEquals(f.calls.filter((x) => x[0] === "shp_menu_push").map((x) => x[1].p_items), [[{ op: "add", kind: "food", menu: "", head: "前菜", name: "唐揚げ", to: "858", note: "" }], [{ op: "add", kind: "food", menu: "", head: "揚げ物", name: "唐揚げ", to: "858", note: "", newHead: true }]]);
   } finally { PRICE.splice(0, 9, ...was); }
 });
+
+Deno.test("メニュー: レジの読み直しを頼む。もう頼んであれば、そのまま。見るだけの人はできない", async () => {
+  const mk = (code: string | null, rows: any[] = []) => { const f = fake(), from = f.sb.from, put: any[] = []; f.T.shp_current = []; f.T.mnu_links = []; f.T.mnu_off = []; f.T.import_run_requests = rows; f.sb.from = (t: string) => { const q = from(t); if (t === "import_run_requests") q.insert = (v: any) => { put.push(v); return Promise.resolve({ error: code ? { code } : null }); }; return q; };
+    f.sb.rpc = () => Promise.resolve({ data: {}, error: null }); return { f, put }; }, go = (m: any, admin = true) => handle(m.f.sb, who(admin), { action: "menuRegister" }) as any;
+  const a = mk(null); await go(a); assertEquals(a.put, [{ job: "dinii-menu", requested_by: "u1" }]); await go(mk("23505")); await assertRejects(() => go(mk("500")), Error, "頼めませんでした"); const n = mk(null); await assertRejects(() => go(n, false), Error, "社長・本部だけ"); assertEquals(n.put, []);
+  const st = async (status: string, min: number) => (await go(mk(null, [{ job: "dinii-menu", status, requested_at: new Date(Date.now() - min * 6e4).toISOString() }]))).regJob?.state ?? null;
+  assertEquals([await st("pending", 1), await st("running", 5), await st("running", 40), await st("failed", 5), await st("success", 5)], ["working", "working", "failed", "failed", null]);
+});
