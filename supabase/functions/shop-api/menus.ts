@@ -6,8 +6,8 @@ import { fixOf, goneOf, headsOf, LIMIT, matchShop, MEDIA_NAMES, missing, newMenu
 import { googlePush, googleRead, googleShops } from "./google.ts";
 
 // 画面から直せる媒体。お店のパソコンの SHOP_MENU_WRITE と合わせる。止めるときは、両方から外す（Google は、お店のパソコンを使わずに、ここから直接入れる）
-//   tabelog: 2026-12-31 に2店で試して開いた。retty: 公開の確認の窓を押してよいか、社長に確認中。google: 許可が出て、1店で試してから
-export const PRICE: string[] = ["tabelog"];
+//   tabelog: 2026-12-31 に2店で試して開いた。retty: 同じ日に2店（匠味 新横浜・うお蔵）で試して開いた（公開の確認の窓は社長の了解済み）。google: 許可が出て、1店で試してから
+export const PRICE: string[] = ["tabelog", "retty"];
 const GOOGLE_OLD = 20 * 36e5; // 画面を開いたとき、Google のメニューがこれより古ければ読み直す
 
 const bad = (msg: string): never => { throw new GbpError(400, msg); };
@@ -67,7 +67,7 @@ export async function menuPush(sb: Sb, c: Caller, brand: any, b: any): Promise<{
       for (const m of media.filter((m) => m in x.media)) {
         const s = w.spot?.[m], head = tidy(s?.head).replace(/\n/g, " "), L = (LIMIT as any)[m], heads = (headsOf(shop.media[m]) as any[]).filter((h) => h.kind === x.kind);
         const menu = newMenu(shop.media[m], m, x.kind);
-        if (!menu) bad(`${nm(m)}には、「${name}」を入れる所（${x.kind === "drink" ? "飲み物" : x.kind === "lunch" ? "ランチ" : "料理"}のメニュー）がまだありません。媒体の画面で作ってください`);
+        if (menu === null) bad(`${nm(m)}には、「${name}」を入れる所（${x.kind === "drink" ? "飲み物" : x.kind === "lunch" ? "ランチ" : "料理"}のメニュー）がまだありません。媒体の画面で作ってください`);
         if (name.length > L.name) bad(`「${name.slice(0, 20)}…」は、${nm(m)}では${L.name}字までです`);
         if (s?.isNew === true) { if (!head || head.length > L.head) bad(`${nm(m)}の新しい見出しは、1〜${L.head}字で入れてください`); const old = heads.find((h) => h.head === head); spot[m] = old ? { menu: old.menu, head } : { menu, head, isNew: true }; continue; }
         const at = heads.find((h) => h.menu === s?.menu && h.head === s?.head); if (!at) return bad(`${nm(m)}の、「${name}」を入れる見出しを選んでください`);

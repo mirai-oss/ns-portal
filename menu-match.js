@@ -112,7 +112,7 @@ export function missing(shop,register,rows,offs,now=Date.now()){
 export const headsOf=x=>(x?.list||[]).flatMap(p=>p.rows.filter(g=>g.items.length).map(g=>({kind:p.kind,menu:p.name,head:g.head})));
 /* 媒体ごとの長さの決まり。説明が長すぎるときは、入る所までの文（「。」まで）にする */
 export const LIMIT={tabelog:{head:40,name:50,note:1000},retty:{head:20,name:130,note:200},google:{head:140,name:140,note:1000}};
-/* 新しい見出しを作るときの、入れ先のメニュー。食べログと Retty は、その分類（料理・飲み物）のメニューがもうあるときだけ。Google は、空でも作れる */
+/* 新しい見出しを作るときの、入れ先のメニュー（無ければ null。Retty はメニューに名前が無いので、空の文字が正しい）。食べログと Retty は、その分類（料理・飲み物）のメニューがもうあるときだけ。Google は、空でも作れる */
 export const newMenu=(x,media,kind)=>{const hs=headsOf(x).filter(h=>h.kind===kind);return hs.length?hs[hs.length-1].menu:media==="google"?KIND[kind]:null;};
 export const tidy=s=>String(s??"").replace(/\r\n?/g,"\n").replace(/[\u0000-\u0009\u000b-\u001f]/g," ").trim();
 export function noteFor(note,media){const t=tidy(note),n=LIMIT[media].note;return t.length<=n?t:t.slice(0,t.lastIndexOf("。",n-1)+1).trim();}

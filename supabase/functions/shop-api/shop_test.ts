@@ -405,7 +405,7 @@ Deno.test("メニュー: 見えるのは自分のお店だけ・決められる�
   const w = fake(); w.T.shp_current = [{ brand_id: B1, media: "tabelog", fields: { name: "x", menus: { at: "x" } }, read_at: "2026-12-30T00:00:00Z" }]; assertEquals(((await handle(w.sb, who(true), { action: "get", brandId: B1 })) as any).media.find((m: any) => m.media === "tabelog").raw, { name: "x" });
 });
 
-import { changedOf, todoOf } from "../../../menu-match.js";
+import { changedOf, newMenu, todoOf } from "../../../menu-match.js";
 import { applyMenu, diffOf, kindOf, toList } from "../../../google-menu.js";
 import { googlePush, googleShops } from "./google.ts";
 
@@ -442,4 +442,16 @@ Deno.test("Google のメニュー: 送る前に読み直し、前の内容を残
   const b = await run(FOOD(), [{ ...set, from: "1" }]); assertEquals([b.err.status, b.log.some((x) => x[0] === "PATCH")], [409, false]); assertEquals((await run(FOOD(), [set], true)).left, ["枝豆"]);
   const e = await run({}, [{ op: "add", kind: "food", menu: "料理", head: "前菜", name: "枝豆", to: "528", note: "", newHead: true }]); assertEquals([e.left, e.log[2][2].menus.length], [[], 1]); // 空のところへの登録
   const f = fake(); f.T.gbp_locations = [{ id: "a", brand_id: B1, enabled: true, can_food_menu: true }, { id: "b", brand_id: B2, enabled: true, can_food_menu: true }, { id: "c", brand_id: B2, enabled: true, can_food_menu: true }, { id: "d", brand_id: B1, enabled: false, can_food_menu: true }]; assertEquals([...(await googleShops(f.sb, [B1, B2])).keys()], [B1]);
+});
+
+Deno.test("メニュー: 名前の無いメニュー（Retty）にも足せる。Google は空でも見出しを作れる", async () => {
+  const f = fake(), list = [{ kind: "food", name: "", updated: "", rows: [{ head: "前菜", note: "", items: [{ name: "冷奴", price: "300", note: "", mark: "", photo: false }] }] }], was = [...PRICE];
+  assertEquals([newMenu({ list }, "retty", "food"), newMenu({ list }, "retty", "drink"), newMenu({ list: [] }, "google", "drink")], ["", null, "飲み物"]);
+  f.T.shp_current = [{ brand_id: B1, media: "retty", menus: { at: "x", list } }]; f.T.mnu_links = []; f.T.mnu_off = []; f.T.mnu_pos_changes = []; f.T.gbp_locations = []; f.T.crs_push_jobs = []; f.T.crs_media_accounts = [{ id: "r1", brand_id: B1, media: "retty", is_active: true }];
+  const rpc = f.sb.rpc; f.sb.rpc = (n: string, a: any) => n === "mnu_master" ? Promise.resolve({ data: { s1: { at: new Date().toISOString(), items: [{ i: "1", n: "唐揚げ", s: "", c: "前菜", k: "food", p: 858, v: true, q: 1, d: null, note: "" }] } }, error: null }) : rpc(n, a);
+  try {
+    PRICE.splice(0, 9, "retty"); const add = (spot: any) => handle(f.sb, who(true), { action: "menuPush", brandId: B1, media: ["retty"], add: [{ key: keyOf("唐揚げ"), to: 858, name: "唐揚げ", spot: { retty: spot } }] });
+    await add({ menu: "", head: "前菜" }); await add({ menu: "", head: "揚げ物", isNew: true });
+    assertEquals(f.calls.filter((x) => x[0] === "shp_menu_push").map((x) => x[1].p_items), [[{ op: "add", kind: "food", menu: "", head: "前菜", name: "唐揚げ", to: "858", note: "" }], [{ op: "add", kind: "food", menu: "", head: "揚げ物", name: "唐揚げ", to: "858", note: "", newHead: true }]]);
+  } finally { PRICE.splice(0, 9, ...was); }
 });

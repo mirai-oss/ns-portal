@@ -133,7 +133,7 @@ input[type=radio]{width:20px;height:20px;min-height:0;flex:none;accent-color:var
 <div id="app"><p style="padding:20px">読み込み中…</p></div>
 <div id="toast" aria-live="polite"></div>
 <script type="module">
-import {KIND,MEDIA_NAMES,LIMIT,matchShop,missing,countOf,fixOf,goneOf,headsOf,opsOf,tooMany,tidy,isDiff,near,keyOf,newMenu,changedOf,todoOf} from "./menu-match.js?v=6";
+import {KIND,MEDIA_NAMES,LIMIT,matchShop,missing,countOf,fixOf,goneOf,headsOf,opsOf,tooMany,tidy,isDiff,near,keyOf,newMenu,changedOf,todoOf} from "./menu-match.js?v=7";
 /* 認証・セッションは shukyaku.html 等と同一実装（nsportal_session_v1 の形式は変更しない） */
 const SUPA_URL="https://uuvsxzhpxtghojoubjcc.supabase.co";
 const SUPA_KEY="sb_publishable_MrwPJAx_Ws_fdRutprKCiQ_dg3wCiTr";
@@ -194,7 +194,7 @@ function pickOf(s){
   const spot={},lack={};
   for(const m of MISS)for(const k of Object.keys(m.media)){
     const g=catKey(m);if(spot[g]?.[k]||lack[g]?.[k])continue;const menu=newMenu(s.media[k],k,m.kind);
-    if(!menu)(lack[g]=lack[g]||{})[k]=true;else(spot[g]=spot[g]||{})[k]=m.media[k]?{...m.media[k]}:{menu,head:tidy(m.cat).slice(0,LIMIT[k].head)||KIND[m.kind],isNew:true};
+    if(menu===null)(lack[g]=lack[g]||{})[k]=true;else(spot[g]=spot[g]||{})[k]=m.media[k]?{...m.media[k]}:{menu,head:tidy(m.cat).slice(0,LIMIT[k].head)||KIND[m.kind],isNew:true};
   }
   const read=Object.keys(s.media).filter(m=>s.media[m]),open=read.filter(isOpen); // まだ入れられない媒体は、初めから外しておく
   return {bid:s.brandId,media:open.length?open:read,price:new Set(ROWS.filter(r=>fixOf(r)&&!fixOf(r).check).map(r=>r.id)),gone:new Set(),add:new Set(),name:{},spot,lack};
@@ -417,7 +417,7 @@ function demoInit(){
   const ch=(item_id,what,name,was,now,kind="food")=>({store_id:"s1",item_id,what,name,kind,was,now,found_at:at});
   const changes=Q.get("chg")==="1"?[ch("i1","price","ウーロン茶",330,440,"drink"),ch("i2","new","冷やしトマト",null,429),ch("i3","stop","いぶりがっこ",699,null),ch("i4","price","塩昆布ピーマン",460,495),ch("i5","price","鶏ユッケ",1098,1078)]:[],goo=Q.get("google")==="1";
   const body=()=>({canEdit:Q.get("ro")!=="1",open,links,offs,changes,google:goo,pushed:["食べログ"],regAt:{s1:Q.get("old")==="1"?"2026-01-01T00:00:00Z":at,s2:at},register:{s1,s2:[reg("枝豆",528)]},
-    shops:[{brandId:"b1",storeId:"s1",corporationId:"k1",name:"見本の店 一号",media:{tabelog:{at:read,list:[food(1628),drink]},retty:{at:read,list:[food(1518)]},...(goo?{google:{at:read,list:[]}}:{})},jobs:{tabelog:job}},{brandId:"b2",storeId:"s2",corporationId:"k1",name:"見本の店 二号",media:{tabelog:null}}]});
+    shops:[{brandId:"b1",storeId:"s1",corporationId:"k1",name:"見本の店 一号",media:{tabelog:{at:read,list:[food(1628),drink]},retty:{at:read,list:[{...food(1518),name:""}]},...(goo?{google:{at:read,list:[]}}:{})},jobs:{tabelog:job}},{brandId:"b2",storeId:"s2",corporationId:"k1",name:"見本の店 二号",media:{tabelog:null}}]});
   demoCall=async(a,x)=>{await new Promise(r=>setTimeout(r,60));if(a==="read")setTimeout(()=>{read=new Date().toISOString();},300);
     if(a==="menuLink"&&x.off){offs=offs.filter(o=>o.pos_key!==x.off);if(!x.undo)offs=[...offs,{store_id:"s1",pos_key:x.off}];}
     if(a==="menuLink"&&x.key){links=links.filter(l=>l.name_key!==x.key);if(!x.undo)links=[...links,{store_id:"s1",name_key:x.key,pos_name:x.pos,keep:!!x.keep}];}
