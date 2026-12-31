@@ -141,6 +141,7 @@ export type AlertFormRow = {
   id: string; status: string; request_kind: string; user_id: string; name: string; store_id: string; store_name: string; work_date: string;
   clock_in: string | null; clock_out: string | null; break_start_1: string | null; break_end_1: string | null; break_start_2: string | null; break_end_2: string | null;
   worked_minutes: number | null; break_minutes: number | null; locked: boolean; changed_since_alert: boolean;
+  labor_cost_daily_id: string | null;   // 画面が取消・修正の相手をこの行で指定する（同じ日に2件あるとき用・2026-12-31）
 };
 /**
  * フォームに入れる「いまの勤怠」。勤怠実績（labor_cost_daily）の今の値を使う（承認で上書きされるのはこの行。アラートの後に
@@ -149,7 +150,7 @@ export type AlertFormRow = {
  */
 export function alertFormRow(
   alert: TimeRow & { id: string; status: string; request_kind?: string | null; user_id: string; store_id: string; work_date: string },
-  labor: TimeRow & { worked_minutes?: number | string | null; break_minutes?: number | string | null; manual_fixed_at?: string | null },
+  labor: TimeRow & { id?: string | null; worked_minutes?: number | string | null; break_minutes?: number | string | null; manual_fixed_at?: string | null },
   names: { user: string | null; store: string | null },
 ): AlertFormRow {
   const t = (v: unknown) => isoToJstLocal(v);
@@ -157,6 +158,7 @@ export function alertFormRow(
   const changed = TIME_COLS.some((c) => t(alert[c]) !== t(labor[c]));
   return {
     id: alert.id, status: alert.status, request_kind: alert.request_kind ?? "fix",
+    labor_cost_daily_id: labor.id ?? null,
     user_id: alert.user_id, name: names.user ?? "", store_id: alert.store_id, store_name: names.store ?? "", work_date: String(alert.work_date).slice(0, 10),
     clock_in: t(labor.clock_in), clock_out: t(labor.clock_out),
     break_start_1: t(labor.break_start_1), break_end_1: t(labor.break_end_1), break_start_2: t(labor.break_start_2), break_end_2: t(labor.break_end_2),

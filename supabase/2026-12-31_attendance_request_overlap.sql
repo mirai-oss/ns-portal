@@ -75,6 +75,12 @@ begin
     if l.store_id <> p_store_id then
       return jsonb_build_object('ok', false, 'code', 'other_store', 'message', format('その日の勤怠実績は %s のものです。店舗を選び直してください', (select name from stores where id = l.store_id)));
     end if;
+    -- 直した時刻が、同じ店の別の勤務と新しく重なるときは止める（もともと重なっている2件を直すのは通す）
+    if exists (select 1 from labor_cost_daily x where x.user_id = l.user_id and x.work_date = l.work_date and x.store_id = l.store_id and x.id <> l.id
+      and coalesce(x.clock_in, '-infinity') < p_clock_out and p_clock_in < coalesce(x.clock_out, 'infinity')
+      and not (coalesce(x.clock_in, '-infinity') < coalesce(l.clock_out, 'infinity') and coalesce(l.clock_in, '-infinity') < coalesce(x.clock_out, 'infinity'))) then
+      return jsonb_build_object('ok', false, 'code', 'exists', 'message', '同じ店の別の勤務と時間が重なります。時刻を確かめてください');
+    end if;
   else
     -- 2026-12-31: 同じ店でも、時間が重ならなければ2回目の勤務として追加できる（接する時刻は重なりにしない）
     if exists (select 1 from labor_cost_daily x where x.user_id = p_user_id and x.work_date = p_work_date and x.store_id = p_store_id
@@ -137,6 +143,10 @@ begin
     select * into l from labor_cost_daily where id = p_record_id and user_id = p_user_id and work_date = p_work_date;
     if not found then return jsonb_build_object('ok', false, 'code', 'no_record', 'message', '選んだ勤怠が見つかりません。画面を開き直してください'); end if;
   else
+    -- 行の指定が無いまま、同じ店に2件以上あるときは選ばない（古い画面が残っていても、別の勤務を消さない）
+    if (select count(*) from labor_cost_daily where user_id = p_user_id and work_date = p_work_date and store_id = p_store_id) >= 2 then
+      return jsonb_build_object('ok', false, 'code', 'ambiguous', 'message', 'この日は勤怠が2件以上あります。画面を開き直して、取り消す勤務を選んでください');
+    end if;
     select * into l from labor_cost_daily where user_id = p_user_id and work_date = p_work_date order by (store_id = p_store_id) desc, clock_in limit 1;
   end if;
   if l.store_id <> p_store_id then
@@ -203,6 +213,11 @@ begin
        and date_trunc('minute', l.break_start_2) is not distinct from date_trunc('minute', p_break_start_2)
        and date_trunc('minute', l.break_end_2) is not distinct from date_trunc('minute', p_break_end_2)
       into v_same;
+    if exists (select 1 from labor_cost_daily x where x.user_id = l.user_id and x.work_date = l.work_date and x.store_id = l.store_id and x.id <> l.id
+      and coalesce(x.clock_in, '-infinity') < p_clock_out and p_clock_in < coalesce(x.clock_out, 'infinity')
+      and not (coalesce(x.clock_in, '-infinity') < coalesce(l.clock_out, 'infinity') and coalesce(l.clock_in, '-infinity') < coalesce(x.clock_out, 'infinity'))) then
+      return jsonb_build_object('ok', false, 'code', 'exists', 'message', '同じ店の別の勤務と時間が重なります。時刻を確かめてください');
+    end if;
     if v_same then
       return jsonb_build_object('ok', false, 'code', 'no_change', 'message', '修正前から変わっていません。直す時刻を入れてから出し直してください');
     end if;
@@ -269,6 +284,11 @@ begin
       v_same := false;
     end if;
   end loop;
+  if r.kind = 'fix' and exists (select 1 from labor_cost_daily x where x.user_id = l.user_id and x.work_date = l.work_date and x.store_id = l.store_id and x.id <> l.id
+    and coalesce(x.clock_in, '-infinity') < r.clock_out and r.clock_in < coalesce(x.clock_out, 'infinity')
+    and not (coalesce(x.clock_in, '-infinity') < coalesce(l.clock_out, 'infinity') and coalesce(l.clock_in, '-infinity') < coalesce(x.clock_out, 'infinity'))) then
+    return jsonb_build_object('state', 'changed', 'current', v_cur);
+  end if;
   if v_same then return jsonb_build_object('state', 'same'); end if;
   return jsonb_build_object('state', 'changed', 'current', v_cur);
 end $function$;
