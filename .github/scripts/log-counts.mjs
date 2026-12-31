@@ -1,7 +1,7 @@
 // Edge Function の応答を、件数だけにしてログへ出す。
 // ★このリポジトリは公開。応答には氏名・スタッフID・金額が入ることがあるので、全文は出さない（2026-12-31 担当D）。
 // 出すのは ok / 年月 / 件数（…Count と、配列の長さ）だけ。文字列の値は、エラー文も含めて出さない。
-const NUMBER_KEYS = /(Count|^year$|^month$|^inserted$|^skipped$|^updated$|^marked$|^markedContracts$|^notified$|^totalLinked$)/;
+const NUMBER_KEYS = /(Count|^year$|^month$|^inserted$|^skipped$|^updated$|^marked$|^markedContracts$|^notified$|^totalLinked$|^rows_changed$)/;
 
 export function summarize(text) {
   let j;

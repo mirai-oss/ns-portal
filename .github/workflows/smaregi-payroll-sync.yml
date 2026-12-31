@@ -125,5 +125,6 @@ jobs:
           MONTHS="$CUR"; if [ "$DAY" -le 10 ]; then MONTHS="$PREV $CUR"; fi
           for YM in $MONTHS; do
             echo "補正: $YM"
-            curl -s -X POST "https://uuvsxzhpxtghojoubjcc.supabase.co/rest/v1/rpc/labor_cost_apply_payroll" -H "apikey: $SR_KEY" -H "Authorization: Bearer $SR_KEY" -H "Content-Type: application/json" -d "{\"p_ym\":\"$YM\"}"; echo
+            R=$(curl -s -X POST "https://uuvsxzhpxtghojoubjcc.supabase.co/rest/v1/rpc/labor_cost_apply_payroll" -H "apikey: $SR_KEY" -H "Authorization: Bearer $SR_KEY" -H "Content-Type: application/json" -d "{\"p_ym\":\"$YM\"}")
+            echo "$R" | node .github/scripts/log-counts.mjs
           done
