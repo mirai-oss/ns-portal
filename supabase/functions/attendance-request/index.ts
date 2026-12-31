@@ -106,18 +106,21 @@ Deno.serve(async (req) => {
   if (String(b.kind ?? "") === "fix" && b.user_id && b.work_date) {
     let q = sb.from("labor_cost_daily").select("clock_in,clock_out,break_start_1,break_end_1,break_start_2,break_end_2").eq("user_id", b.user_id).eq("work_date", b.work_date);
     if (b.store_id) q = q.eq("store_id", b.store_id);
+    if (isUuid(String(b.record_id ?? ""))) q = q.eq("id", b.record_id);
     const { data: curRows } = await q.limit(2);
     if (curRows && curRows.length === 1 && sameTimes(curRows[0], { clock_in: toIso(b.clock_in), clock_out: toIso(b.clock_out), break_start_1: toIso(b.break_start_1), break_end_1: toIso(b.break_end_1), break_start_2: toIso(b.break_start_2), break_end_2: toIso(b.break_end_2) }))
       return json({ ok: false, code: "no_change", error: NO_CHANGE_MESSAGE }, 400);
   }
   // 2026-11-19 出勤取消（その日の勤務の記録を丸ごと削除する申請）。時刻は使わない。理由は必須（DB の関数が検査）。承認の流れは勤怠修正と同じ
+  // 2026-12-31: 画面で選んだ勤怠の行（同じ日に2件あるとき用）。指定が無ければ渡さない＝DB の関数が選ぶ
+  const record = isUuid(String(b.record_id ?? "")) ? { p_record_id: String(b.record_id) } : {};
   const { data, error } = String(b.kind ?? "") === "delete"
-    ? await sb.rpc("sf_attendance_request_submit_delete", { p_actor: actor.id, p_store_id: b.store_id ?? null, p_user_id: b.user_id ?? null, p_work_date: b.work_date ?? null, p_reason: String(b.reason ?? ""), p_via: "form" })
+    ? await sb.rpc("sf_attendance_request_submit_delete", { p_actor: actor.id, p_store_id: b.store_id ?? null, p_user_id: b.user_id ?? null, p_work_date: b.work_date ?? null, p_reason: String(b.reason ?? ""), p_via: "form", ...record })
     : await sb.rpc("sf_attendance_request_submit", {
     p_actor: actor.id, p_kind: String(b.kind ?? ""), p_store_id: b.store_id ?? null, p_user_id: b.user_id ?? null, p_work_date: b.work_date ?? null,
     p_clock_in: toIso(b.clock_in), p_clock_out: toIso(b.clock_out), p_reason: String(b.reason ?? ""),
     p_break_start_1: toIso(b.break_start_1), p_break_end_1: toIso(b.break_end_1), p_break_start_2: toIso(b.break_start_2), p_break_end_2: toIso(b.break_end_2),
-    p_via: "form",
+    p_via: "form", ...record,
   });
   if (error) return json({ ok: false, error: error.message }, 400);
   if (!data?.ok) return json({ ok: false, error: data?.message ?? "申請できませんでした", code: data?.code }, 400);

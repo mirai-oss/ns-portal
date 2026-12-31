@@ -206,7 +206,7 @@ function summaryText(T,before){   // before={row,T}（勤怠追加のときは n
 function buildSubmitBody(o){   // o={kind,alertId,store,user,date,T,reason}
   const t={};for(const k of KEYS)t[COL[k]]=fieldDt(o.date,o.T[k]);
   if(o.alertId)return {op:"alert_fix",alert_id:o.alertId,...t,no_break:!t.break_start_1&&!t.break_end_1&&!t.break_start_2&&!t.break_end_2,reason:o.reason};
-  return {op:"submit",kind:o.kind,store_id:o.store,user_id:o.user,work_date:o.date,...t,reason:o.reason};
+  return {op:"submit",kind:o.kind,store_id:o.store,user_id:o.user,work_date:o.date,...t,reason:o.reason,...(o.kind==="fix"&&o.record?{record_id:o.record}:{})};
 }
 /* アラート（op=alert の返り値）→ 画面の自動入力 */
 function alertPrefill(a){
@@ -292,8 +292,8 @@ function dayListHtml(){
   if(DAYLOAD) return `<div class="empty">読み込み中…</div>`;
   if(!DAY.length) return `<div class="empty">この日の勤怠はありません${KIND==="fix"?"（打刻が無い日は「➕ 勤怠追加」で申請してください）":KIND==="delete"?"（取り消す勤務がありません）":""}</div>`;
   return DAY.map(r=>(KIND==="fix"||KIND==="delete")
-    ?`<div class="${r.user_id===USER?"sel":""}" onclick="pickRow('${r.user_id}')">${esc(r.name)}${r.pending?" <span style='font-size:12px;color:var(--bad)'>承認待ちの申請あり</span>":""}${r.locked?" <span style='font-size:12px'>🔒修正済</span>":""}<span class="sub">${esc(fmtRow(r))}</span></div>`
-    :`<div class="ro">${esc(r.name)}<span class="sub">${esc(fmtRow(r))}${KIND==="add"?"（すでに勤怠あり → 直すときは「✏️ 勤怠修正」）":""}</span></div>`).join("");
+    ?`<div class="${BEFORE&&BEFORE.labor_cost_daily_id===r.labor_cost_daily_id?"sel":""}" onclick="pickRow('${r.labor_cost_daily_id}')">${esc(r.name)}${r.pending?" <span style='font-size:12px;color:var(--bad)'>承認待ちの申請あり</span>":""}${r.locked?" <span style='font-size:12px'>🔒修正済</span>":""}<span class="sub">${esc(fmtRow(r))}</span></div>`
+    :`<div class="ro">${esc(r.name)}<span class="sub">${esc(fmtRow(r))}${KIND==="add"?"（時間を直すときは「✏️ 勤怠修正」。別の時間の勤務は、そのまま追加できます）":""}</span></div>`).join("");
 }
 function staffListHtml(){
   if(!STORE)return `<div class="empty">先に店舗を選んでください</div>`;
@@ -435,9 +435,9 @@ async function loadDay(){
   DAYLOAD=false;DAY=(r.ok&&r.body?.rows)||[];render();
 }
 /* 修正する人を選ぶ: 修正前の出勤・退勤・休憩を入力欄に入れる */
-function pickRow(uid){
-  const r=DAY.find(x=>x.user_id===uid);if(!r)return;
-  USER=uid;BEFORE=r;BEFORE_T=timesFromRow(DATE,r,true);T=timesFromRow(DATE,r);SHOW_B2=beforeHasB2();MSG="";render();
+function pickRow(recordId){   // 同じ人が同じ日に2件あることがあるので、行の番号で選ぶ
+  const r=DAY.find(x=>x.labor_cost_daily_id===recordId);if(!r)return;
+  USER=r.user_id;BEFORE=r;BEFORE_T=timesFromRow(DATE,r,true);T=timesFromRow(DATE,r);SHOW_B2=beforeHasB2();MSG="";render();
 }
 function setQ(v){Q=v;const el=$("staff");if(el)el.innerHTML=staffListHtml();}
 function setUser(id){USER=id;const el=$("staff");if(el)el.innerHTML=staffListHtml();}
@@ -462,7 +462,7 @@ async function submit(){
   if(e){showErr(e);return;}
   if(BEFORE_T&&!hasChange(BEFORE_T,T)){showErr("修正前から変わっていません。直すところを変えてから申請してください");return;}
   const label=ALERT||KIND==="fix"?"修正を申請する":"追加を申請する";
-  const r=await send(buildSubmitBody({kind:KIND,alertId:ALERT?ALERT.id:null,store:STORE,user:USER,date:DATE,T,reason}),label);
+  const r=await send(buildSubmitBody({kind:KIND,alertId:ALERT?ALERT.id:null,store:STORE,user:USER,date:DATE,T,reason,record:BEFORE&&BEFORE.labor_cost_daily_id}),label);
   if(!r.ok||!r.body?.ok){showErr(serverError(r));return;}
   REASON="";
   if(ALERT){
@@ -478,7 +478,7 @@ async function submitDelete(){   // 出勤取消（2026-11-19）: 理由は必�
   if(!STORE||!USER||!DATE){showErr("店舗・勤務日・取り消す人を選んでください");return;}
   const e=validateReason(reason);if(e){showErr(e);return;}
   if(!confirm("この日の勤務の記録を、丸ごと取り消す申請を出します（承認されると削除され、元には戻せません）。よろしいですか？"))return;
-  const r=await send({op:"submit",kind:"delete",store_id:STORE,user_id:USER,work_date:DATE,reason},"出勤取消を申請する");
+  const r=await send({op:"submit",kind:"delete",store_id:STORE,user_id:USER,work_date:DATE,reason,...(BEFORE&&BEFORE.labor_cost_daily_id?{record_id:BEFORE.labor_cost_daily_id}:{})},"出勤取消を申請する");
   if(!r.ok||!r.body?.ok){showErr(serverError(r));return;}
   REASON="";
   MSG=`<div class="msg-ok">✅ 出勤取消を申請しました。承認（一次承認 → 社長の最終承認）のあとに、管理システムとスマレジの記録が消えます。<br>${esc(r.body.summary||"")}</div>`;
@@ -626,7 +626,7 @@ async function main(){
   if(isUuid(pf.store)&&/^\d{4}-\d{2}-\d{2}$/.test(pf.date||"")){
     KIND="fix";DATE=pf.date;await setStore(pf.store);
     for(let i=0;i<50&&DAYLOAD;i++)await new Promise(r=>setTimeout(r,100));   // その日の一覧が読み込まれるまで待つ
-    if(isUuid(pf.user)&&DAY.some(x=>x.user_id===pf.user))pickRow(pf.user);else if(isUuid(pf.user))setUser(pf.user);
+    const own=isUuid(pf.user)?DAY.find(x=>x.user_id===pf.user):null;if(own)pickRow(own.labor_cost_daily_id);else if(isUuid(pf.user))setUser(pf.user);
     return;
   }
   render();
